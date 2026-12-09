@@ -13,6 +13,14 @@ for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list; do
 		uris+=("$uri")
 	done <"$f"
 done
+# Unsigned sources ([trusted=yes] / Trusted: yes), e.g. live-build's local pool on the medium.
+unsigned="$(grep -hEs '^[[:space:]]*deb(-src)?[[:space:]]+\[[^]]*trusted=yes' /etc/apt/sources.list /etc/apt/sources.list.d/*.list || true)"
+unsigned+="$(grep -lEis '^[[:space:]]*Trusted:[[:space:]]*yes' /etc/apt/sources.list.d/*.sources || true)"
+if [ -z "$unsigned" ]; then
+	pass apt.sources_signed "no [trusted=yes] sources"
+else
+	fail apt.sources_signed "unsigned APT source(s): $(tr '\n' ' ' <<<"$unsigned")"
+fi
 for f in /etc/apt/sources.list.d/*.sources; do
 	[ -r "$f" ] || continue
 	while read -r k v; do
