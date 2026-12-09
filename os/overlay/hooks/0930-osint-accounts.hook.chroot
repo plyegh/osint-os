@@ -1,0 +1,48 @@
+#!/bin/sh
+# OSINT OS (role 3): remove passwordless-root paths, pre-empt live-config components we do
+# not want, point Firefox's distribution policy at ours, and hide VM clipboard/DnD agents.
+# Idempotent.
+set -e
+
+divert_away() { # <file>: rename a package file so it is ignored (name gets a '.' suffix)
+	if [ "$(dpkg-divert --truename "$1")" = "$1" ]; then
+		dpkg-divert --local --rename --divert "$1.osint-disabled" --add "$1"
+	fi
+}
+
+# kali-grant-root: "%kali-trusted ALL=(ALL:ALL) NOPASSWD: ALL" + passwordless pkexec rule.
+# sudo ignores sudoers.d names containing '.', polkit only reads *.rules.
+divert_away /etc/sudoers.d/kali-grant-root
+divert_away /usr/share/polkit-1/rules.d/org.kali.pkexec.rules
+if getent group kali-trusted >/dev/null; then
+	for m in $(getent group kali-trusted | cut -d: -f4 | tr ',' ' '); do
+		gpasswd -d "$m" kali-trusted >/dev/null
+	done
+fi
+
+# live-config components skipped by pre-creating their state files:
+#  policykit      - would grant the live user every polkit action without a password
+#  openssh-server - would generate host keys for an sshd that is masked anyway
+mkdir -p /var/lib/live/config
+touch /var/lib/live/config/policykit /var/lib/live/config/openssh-server
+
+# Firefox: /etc/firefox-esr/policies/policies.json is read first ("SysConfD"); also replace
+# Kali's distribution policies.json (kali-defaults-desktop) with a link to ours, so there is
+# a single policy whichever location Firefox (or a human) looks at.
+D=/usr/share/firefox-esr/distribution/policies.json
+if [ -d /usr/share/firefox-esr/distribution ]; then
+	divert_away "$D"
+	ln -sfn /etc/firefox-esr/policies/policies.json "$D"
+fi
+
+# Hypervisor clipboard / drag-and-drop user agents: hide their autostart entries.
+# (VirtualBox: VBoxClient --clipboard/--draganddrop; VMware: vmtoolsd -n vmusr; SPICE: vdagent.)
+for a in /etc/xdg/autostart/kali-vboxclient.desktop /etc/xdg/autostart/vboxclient.desktop \
+	/etc/xdg/autostart/vmware-user.desktop /etc/xdg/autostart/spice-vdagent.desktop; do
+	[ -f "$a" ] || continue
+	grep -qx 'Hidden=true' "$a" || printf 'Hidden=true\n' >>"$a"
+done
+if [ -e /usr/lib/systemd/system/spice-vdagentd.service ]; then
+	ln -sfn /dev/null /etc/systemd/system/spice-vdagentd.service
+	ln -sfn /dev/null /etc/systemd/system/spice-vdagentd.socket
+fi

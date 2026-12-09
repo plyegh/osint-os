@@ -1,0 +1,57 @@
+#!/bin/bash
+# APT: HTTPS sources, no build proxy / build CA leftovers, seccomp sandbox.
+# shellcheck source=SCRIPTDIR/../lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+
+uris=()
+for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list; do
+	[ -r "$f" ] || continue
+	while read -r typ rest; do
+		case "$typ" in deb|deb-src) ;; *) continue ;; esac
+		rest="$(sed -E 's/\[[^]]*\]//' <<<"$rest")"
+		read -r uri _ <<<"$rest"
+		uris+=("$uri")
+	done <"$f"
+done
+for f in /etc/apt/sources.list.d/*.sources; do
+	[ -r "$f" ] || continue
+	while read -r k v; do
+		[ "$k" = "URIs:" ] && for u in $v; do uris+=("$u"); done
+	done <"$f"
+done
+if [ "${#uris[@]}" -eq 0 ]; then
+	fail apt.sources "no APT sources configured"
+else
+	insecure=()
+	for u in "${uris[@]}"; do [[ "$u" == https://* ]] || insecure+=("$u"); done
+	if [ "${#insecure[@]}" -eq 0 ]; then
+		pass apt.sources "all HTTPS (${uris[*]})"
+	else
+		fail apt.sources "non-HTTPS sources: ${insecure[*]}"
+	fi
+	if printf '%s\n' "${uris[@]}" | grep -qx 'https://http.kali.org/kali/\{0,1\}'; then
+		pass apt.sources_kali "https://http.kali.org/kali"
+	else
+		warn apt.sources_kali "official mirror https://http.kali.org/kali not configured"
+	fi
+fi
+
+shopt -s nullglob
+proxy_files=(/etc/apt/apt.conf.d/*proxy* /etc/apt/apt.conf.d/*Proxy*)
+proxy_cfg="$(apt-config dump 2>/dev/null | grep -iE '^Acquire::[a-z]+::Proxy' || true)"
+if [ "${#proxy_files[@]}" -eq 0 ] && [ -z "$proxy_cfg" ]; then
+	pass apt.no_build_proxy "no APT proxy configured"
+else
+	fail apt.no_build_proxy "proxy leftovers: ${proxy_files[*]} ${proxy_cfg}"
+fi
+cas=(/usr/local/share/ca-certificates/* /usr/local/share/ca-certificates/*/*)
+if [ "${#cas[@]}" -eq 0 ]; then
+	pass apt.no_extra_ca "no local CA certificates"
+else
+	fail apt.no_extra_ca "extra CAs: ${cas[*]}"
+fi
+if apt-config dump 2>/dev/null | grep -qx 'APT::Sandbox::Seccomp "true";'; then
+	pass apt.seccomp "APT::Sandbox::Seccomp true"
+else
+	fail apt.seccomp "APT seccomp sandbox not enabled"
+fi
