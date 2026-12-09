@@ -8,7 +8,7 @@ from typing import Any
 
 from .entities import Entity, Evidence, Level
 from .evidence import EvidenceFiles
-from .module import BinResult, DnsResolver, HttpClient, Module
+from .module import BinResult, DnsResolver, EgressDenied, HttpClient, Module
 from .sandbox import SandboxLimits, run_sandboxed
 from .scope import in_scope
 from .secrets_store import lookup_secret
@@ -58,6 +58,10 @@ class RunContext:
     async def run_bin(self, argv: list[str], *, timeout: float = 300.0, stdin: bytes | None = None,
                       network: bool = True, workdir_files: Mapping[str, bytes] | None = None) -> BinResult:
         self._sink("log", self.module, {"level": "info", "message": f"run_bin {argv[0] if argv else ''}"})
+        net = self.settings.get("net", {}) if isinstance(self.settings, Mapping) else {}
+        if network and isinstance(net, Mapping) and net.get("mode") == "tor":
+            # External tools resolve and connect on their own and would bypass Tor: fail closed.
+            raise EgressDenied(f"{self.module}: networked external tools are disabled in Tor mode")
         return await run_sandboxed(argv, allowed_bins=tuple(self._cls.requires_bins),
                                    timeout=min(timeout, self._cls.timeout), stdin=stdin,
                                    network=network, workdir_files=workdir_files, limits=self._limits)

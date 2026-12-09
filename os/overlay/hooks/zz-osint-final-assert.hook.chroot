@@ -34,10 +34,17 @@ visudo -cq || fail "sudoers syntax check failed"
 for f in /etc/sudoers /etc/sudoers.d/*; do
 	[ -f "$f" ] || continue
 	case "$(basename "$f")" in *.*|*~) continue ;; esac
-	if grep -v '^[[:space:]]*#' "$f" | grep -q 'NOPASSWD' && [ "$f" != /etc/sudoers.d/osint-net ]; then
+	if grep -v '^[[:space:]]*#' "$f" | grep -q 'NOPASSWD' && [ "$f" != /etc/sudoers.d/osint-net ] && [ "$f" != /etc/sudoers.d/osint-ai ]; then
 		fail "NOPASSWD rule in $f"
 	fi
 done
+# osint-ai rule: may only target the unprivileged osint-ai user, never root/ALL
+if [ -e /etc/sudoers.d/osint-ai ]; then
+	[ "$(stat -c '%a %U %G' /etc/sudoers.d/osint-ai)" = "440 root root" ] || fail "/etc/sudoers.d/osint-ai must be 0440 root:root"
+	if grep -v '^[[:space:]]*#' /etc/sudoers.d/osint-ai | grep -Eq '\((ALL|root)'; then
+		fail "osint-ai sudoers rule must not target root/ALL"
+	fi
+fi
 [ ! -e /usr/share/polkit-1/rules.d/org.kali.pkexec.rules ] || fail "kali pkexec rule still active"
 
 # ---- services ----------------------------------------------------------------------------

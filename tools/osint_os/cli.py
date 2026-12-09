@@ -345,7 +345,14 @@ def cmd_update(a: argparse.Namespace) -> int:
 
 
 def cmd_ai(a: argparse.Namespace) -> int:
-    return sysc.cmd_ai_setup(a.provider)
+    if a.action == "setup":
+        if not a.provider:
+            print("usage: osint ai setup claude|codex|grok|ollama", file=sys.stderr)
+            return 1
+        return sysc.cmd_ai_setup(a.provider)
+    # `osint ai claude|codex`: start the pinned CLI as the unprivileged osint-ai user
+    from .ai import launch
+    return launch.main([a.action])
 
 
 def cmd_studio(a: argparse.Namespace) -> int:
@@ -413,9 +420,9 @@ def build_parser() -> argparse.ArgumentParser:
     cmd("doctor", cmd_doctor, "self-test", js=True)
     cmd("update", cmd_update, "update OS, catalog and run a vulnerability scan").add_argument(
         "--check", action="store_true")
-    sp = cmd("ai", cmd_ai, "AI provider setup")
-    sp.add_argument("action", choices=["setup"])
-    sp.add_argument("provider", choices=["claude", "codex", "grok", "ollama"])
+    sp = cmd("ai", cmd_ai, "AI provider setup / start an AI agent CLI as osint-ai")
+    sp.add_argument("action", choices=["setup", "claude", "codex"])
+    sp.add_argument("provider", nargs="?", choices=["claude", "codex", "grok", "ollama"])
     cmd("studio", cmd_studio, "start the GUI")
     return p
 

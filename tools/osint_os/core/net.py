@@ -208,6 +208,9 @@ class PolicyDnsResolver:
 
     async def resolve(self, name: str, rdtype: str) -> list[str]:
         rdtype = str(rdtype).upper()
+        if self._shared.config.net_mode == "tor":
+            # dnspython would query the system resolvers directly and leak the lookup outside Tor.
+            raise EgressDenied(f"{self._module}: DNS lookups are disabled in Tor mode (would bypass Tor)")
         if rdtype not in DNS_RDTYPES:
             raise ModuleError(f"DNS record type {rdtype!r} not allowed")
         if rdtype == "PTR" and parse_ip_literal(name) is not None:

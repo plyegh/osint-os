@@ -41,5 +41,10 @@ else
     rm -f /etc/sudoers.d/live
 fi
 
+# Investigator home must not be readable by other users (osint-ai in particular).
+if [ -d "/home/${LIVE_USERNAME}" ]; then
+    chmod 0700 "/home/${LIVE_USERNAME}"
+fi
+
 # live-config 1080-policykit: "live user may do anything without a prompt" -> remove.
 rm -f /usr/share/polkit-1/rules.d/sudo_on_live.rules /etc/polkit-1/rules.d/sudo_on_live.rules
