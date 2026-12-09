@@ -1,0 +1,5 @@
+{"objectClassName":"ip network","handle":"NET-93-184-208-0-1","startAddress":"93.184.208.0","endAddress":"93.184.215.255","ipVersion":"v4","name":"EDGECAST-NETBLK-03","type":"DIRECT ALLOCATION","country":"US","parentHandle":"NET-93-0-0-0-0",
+ "cidr0_cidrs":[{"v4prefix":"93.184.208.0","length":21}],
+ "entities":[{"objectClassName":"entity","handle":"EDGEC-20","roles":["registrant"],"vcardArray":["vcard",[["version",{},"text","4.0"],["fn",{},"text","Edgecast Inc."],["kind",{},"text","org"],["adr",{"label":"13031 W Jefferson Blvd\nLos Angeles\nCA\n90094\nUnited States"},"text",["","","","","","",""]]]],
+   "entities":[{"objectClassName":"entity","handle":"NOC2546-ARIN","roles":["abuse","noc"],"vcardArray":["vcard",[["version",{},"text","4.0"],["fn",{},"text","NOC"],["kind",{},"text","group"],["email",{},"text","noc@edgecast.com"]]]}]}],
+ "events":[{"eventAction":"registration","eventDate":"2008-06-02T17:17:35-04:00"}]}

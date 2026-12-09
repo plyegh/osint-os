@@ -1,0 +1,139 @@
+"""infra.crtsh — Certificate Transparency search via crt.sh (passive).
+
+``GET https://crt.sh/?q=%.<domain>&output=json`` returns a JSON array of log entries.
+Popular domains produce very large answers; when the body hits ``max_bytes`` we salvage the
+complete objects at the start of the (truncated) array instead of failing.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import AsyncIterator
+from typing import Any
+
+from ...core.entities import Entity, Finding
+from ...core.module import Context, Module, ModuleError
+from ._common import fetch, is_subdomain, mk, opt_int, rel, s, warn
+
+URL = "https://crt.sh/"
+
+
+def salvage_array(content: bytes, max_items: int) -> tuple[list[Any], bool]:
+    """Decode objects from a (possibly truncated) JSON array one by one.
+
+    Returns (items, complete). Never raises on malformed input."""
+    text = content.decode("utf-8", errors="replace")
+    i = text.find("[")
+    if i < 0:
+        return [], False
+    dec = json.JSONDecoder()
+    items: list[Any] = []
+    i += 1
+    n = len(text)
+    while len(items) < max_items:
+        while i < n and text[i] in " \t\r\n,":
+            i += 1
+        if i >= n:
+            return items, False
+        if text[i] == "]":
+            return items, True
+        try:
+            obj, i = dec.raw_decode(text, i)
+        except (ValueError, RecursionError):
+            return items, False
+        items.append(obj)
+    return items, False
+
+
+class CrtSh(Module):
+    name = "infra.crtsh"
+    title = "crt.sh certificate transparency"
+    description = "Sub-domains and certificates for a domain from crt.sh CT log search."
+    category = "infra"
+    input_types = frozenset({"domain"})
+    output_types = frozenset({"domain", "certificate"})
+    level = "passive"
+    hosts = ("crt.sh",)
+    rate_per_host = 0.5
+    timeout = 180.0
+    catalog_refs = ()
+
+    async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
+        n = self.name
+        dom = entity.value
+        max_bytes = opt_int(ctx, n, "max_bytes", 25_000_000, 100_000, 100_000_000)
+        max_certs = opt_int(ctx, n, "max_certificates", 500, 0, 5000)
+        max_subs = opt_int(ctx, n, "max_subdomains", 5000, 1, 50000)
+        params = {"q": f"%.{dom}", "output": "json", "deduplicate": "Y"}
+        f = await fetch(ctx, URL, what="crt.sh", params=params, max_bytes=max_bytes, timeout=120.0)
+        if f is None:
+            return
+        yield f.evidence
+        ev = f.evidence.sha256
+        items, complete = salvage_array(f.resp.content, 200_000)
+        if f.resp.truncated or not complete:
+            if not items and not f.resp.truncated:
+                raise ModuleError("crt.sh: response is not a JSON array (service overloaded?)")
+            yield warn(f"crt.sh: response too large or malformed; using the first {len(items)} entries")
+
+        subs: dict[str, set[str]] = {}  # name -> cert ids
+        certs: dict[str, dict[str, Any]] = {}
+        for it in items:
+            if not isinstance(it, dict):
+                continue
+            cid = it.get("id")
+            if isinstance(cid, bool) or not isinstance(cid, (int, str)) or not str(cid).isdigit():
+                continue
+            cid = str(cid)
+            names: set[str] = set()
+            raw = " ".join(x for x in (it.get("name_value"), it.get("common_name")) if isinstance(x, str))
+            for token in raw.split()[:1000]:
+                if "@" in token:
+                    continue
+                wildcard = token.startswith("*.")
+                d = mk("domain", token, n)
+                if d is None or not is_subdomain(d.value, dom):
+                    continue
+                names.add(d.value)
+                if len(subs) < max_subs or d.value in subs:
+                    subs.setdefault(d.value, set()).add(cid)
+                if wildcard:
+                    subs.setdefault(d.value, set()).add("wildcard")
+            if names and cid not in certs:
+                certs[cid] = {
+                    "issuer": s(it.get("issuer_name"), 300),
+                    "not_before": s(it.get("not_before"), 40),
+                    "not_after": s(it.get("not_after"), 40),
+                    "serial": s(it.get("serial_number"), 100),
+                    "logged_at": s(it.get("entry_timestamp"), 40),
+                    "names": sorted(names)[:100],
+                }
+
+        for sub in sorted(subs):
+            wildcard = "wildcard" in subs[sub]
+            d = mk(
+                "domain",
+                sub,
+                n,
+                evidence=ev,
+                ct_certificates=len(subs[sub] - {"wildcard"}),
+                wildcard_cert=True if wildcard else None,
+            )
+            if d is None:
+                continue
+            yield d
+            if d.value != dom:
+                yield rel(d, entity, "subdomain_of", n)
+
+        newest = sorted(certs.items(), key=lambda kv: (kv[1]["not_before"] or "", kv[0]), reverse=True)
+        for cid, c in newest[:max_certs]:
+            ce = mk("certificate", f"crt.sh:{cid}", n, evidence=ev, url=f"https://crt.sh/?id={cid}", **c)
+            if ce is None:
+                continue
+            yield ce
+            for name in c["names"]:
+                d = mk("domain", name, n) if name in subs else None
+                if d:
+                    yield rel(ce, d, "issued_for", n)
+        if len(certs) > max_certs:
+            yield warn(f"crt.sh: {len(certs)} certificates found, emitted the {max_certs} newest")

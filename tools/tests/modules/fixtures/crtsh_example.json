@@ -1,0 +1,7 @@
+[{"issuer_ca_id":295815,"issuer_name":"C=US, O=Let's Encrypt, CN=R11","common_name":"www.example.com","name_value":"example.com\nwww.example.com","id":15379285117,"entry_timestamp":"2024-11-08T10:12:01.123","not_before":"2024-11-08T09:13:30","not_after":"2025-02-06T09:13:29","serial_number":"04a1b2c3d4e5f60718293a4b5c6d7e8f9a0b","result_count":3},
+{"issuer_ca_id":183267,"issuer_name":"C=US, O=DigiCert Inc, CN=DigiCert Global G2 TLS RSA SHA256 2020 CA1","common_name":"*.example.com","name_value":"*.example.com\nexample.com","id":12337892544,"entry_timestamp":"2024-03-01T00:00:01.000","not_before":"2024-01-30T00:00:00","not_after":"2025-03-01T23:59:59","serial_number":"075bcef30689c8addf13e51af4afe187","result_count":2},
+{"issuer_ca_id":1,"issuer_name":"C=US, O=Evil","common_name":"mail.example.com","name_value":"mail.example.com\nadmin@example.com\nevil.attacker.net\n-rf.example.com\n<script>.example.com","id":99,"entry_timestamp":"2023-01-01T00:00:00","not_before":"2023-01-01T00:00:00","not_after":"2023-04-01T00:00:00","serial_number":"01","result_count":5},
+{"id":"not-a-number","name_value":"x.example.com"},
+"garbage",
+{"id":100,"name_value":["list","not","string"]}
+]

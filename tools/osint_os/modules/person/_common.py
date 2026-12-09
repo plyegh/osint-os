@@ -1,0 +1,259 @@
+"""Shared helpers for OSINT OS modules (owners: ⑥ ⑦ ⑧).
+
+CANONICAL COPY: ``modules/infra/_common.py``. ``modules/person/_common.py`` and
+``modules/media/_common.py`` are byte-identical copies so that one broken category package
+cannot take the others down (the registry imports categories independently).
+``tests/modules/test_common.py`` fails if the copies drift.
+
+Everything here treats remote data as hostile: bounded sizes, bounded list lengths, no eval,
+entity values always go through the ``Entity`` constructor (which normalises and validates).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from ...core.entities import Entity, Evidence, InvalidEntity, LogEvent, Relation
+from ...core.module import Context, HttpResponse, ModuleError
+
+MAX_TEXT = 1000  # max length of a free-text attribute we keep
+MAX_LIST = 200  # default cap for lists stored inside attrs
+_CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[@-_]")
+
+
+def clip(value: Any, limit: int = MAX_TEXT) -> str:
+    """Stringify, drop control characters and cap the length of an untrusted value."""
+    s = _CTRL_RE.sub("", str(value))
+    return s if len(s) <= limit else s[:limit] + "…"
+
+
+def strip_ansi(s: str) -> str:
+    return _ANSI_RE.sub("", s)
+
+
+def mk(type_: str, value: Any, module: str, **attrs: Any) -> Entity | None:
+    """Build an Entity or return None if the value does not normalise (hostile/garbage input)."""
+    if value is None or isinstance(value, (dict, list)):
+        return None
+    try:
+        e = Entity(type=type_, value=str(value)[:4096], sources=[module])
+    except InvalidEntity:
+        return None
+    e.attrs.update({k: v for k, v in attrs.items() if v is not None and v != "" and v != []})
+    return e
+
+
+def rel(src: Entity, dst: Entity, kind: str, module: str, **attrs: Any) -> Relation:
+    return Relation(
+        src=src.id,
+        dst=dst.id,
+        kind=kind,
+        source=module,
+        attrs={k: v for k, v in attrs.items() if v is not None},
+    )
+
+
+def info(msg: str) -> LogEvent:
+    return LogEvent(level="info", message=clip(msg, 500))
+
+
+def warn(msg: str) -> LogEvent:
+    return LogEvent(level="warning", message=clip(msg, 500))
+
+
+def opt(ctx: Context, module: str, key: str, default: Any) -> Any:
+    """Per-module setting: ``ctx.settings["modules"][<module name>][key]`` (falls back to default)."""
+    try:
+        mods = ctx.settings.get("modules", {}) if isinstance(ctx.settings, Mapping) else {}
+        val = mods.get(module, {}).get(key, default) if isinstance(mods, Mapping) else default
+    except AttributeError:
+        return default
+    return val
+
+
+def opt_int(ctx: Context, module: str, key: str, default: int, lo: int, hi: int) -> int:
+    try:
+        v = int(opt(ctx, module, key, default))
+    except (TypeError, ValueError):
+        v = default
+    return max(lo, min(hi, v))
+
+
+@dataclass(slots=True)
+class Fetched:
+    resp: HttpResponse
+    evidence: Evidence
+    data: Any = None
+
+
+def _check_status(resp: HttpResponse, what: str) -> None:
+    if resp.status == 429:
+        raise ModuleError(f"{what}: rate limited (HTTP 429), try again later")
+    if resp.status in (401, 403):
+        raise ModuleError(f"{what}: access denied (HTTP {resp.status}); an API key may be required")
+    if not 200 <= resp.status < 300:
+        raise ModuleError(f"{what}: unexpected HTTP status {resp.status}")
+
+
+async def fetch(
+    ctx: Context,
+    url: str,
+    *,
+    what: str,
+    params: Mapping[str, str] | None = None,
+    headers: Mapping[str, str] | None = None,
+    max_bytes: int = 5_000_000,
+    timeout: float = 30.0,
+    not_found_ok: bool = True,
+) -> Fetched | None:
+    """GET ``url`` through the policy-enforcing client, store the raw body as evidence.
+
+    Returns None on 404 (when ``not_found_ok``); raises ModuleError on other non-2xx codes."""
+    resp = await ctx.http.get(url, params=params, headers=headers, max_bytes=max_bytes, timeout=timeout)
+    if resp.status == 404 and not_found_ok:
+        return None
+    _check_status(resp, what)
+    ev = await ctx.save_evidence(
+        resp.content,
+        url=resp.url,
+        content_type=str(resp.headers.get("content-type", ""))[:100],
+        note=f"{ctx.module}: {what}" + (" (truncated)" if resp.truncated else ""),
+    )
+    return Fetched(resp=resp, evidence=ev)
+
+
+def loads(content: bytes, what: str) -> Any:
+    """json.loads with friendly errors (also guards against absurd nesting)."""
+    try:
+        return json.loads(content)
+    except (ValueError, RecursionError) as e:
+        raise ModuleError(f"{what}: response is not valid JSON") from e
+
+
+async def fetch_json(ctx: Context, url: str, *, what: str, **kw: Any) -> Fetched | None:
+    f = await fetch(ctx, url, what=what, **kw)
+    if f is None:
+        return None
+    if f.resp.truncated:
+        raise ModuleError(f"{what}: response exceeded the size limit")
+    f.data = loads(f.resp.content, what)
+    return f
+
+
+def as_list(v: Any, cap: int = MAX_LIST) -> list[Any]:
+    """Return v as a bounded list (non-lists become [])."""
+    return list(v[:cap]) if isinstance(v, list) else []
+
+
+def as_dict(v: Any) -> dict[str, Any]:
+    return v if isinstance(v, dict) else {}
+
+
+def s(v: Any, limit: int = MAX_TEXT) -> str | None:
+    """Clip a scalar from JSON into a string attribute; drop non-scalars."""
+    if isinstance(v, bool) or v is None:
+        return None
+    if isinstance(v, (str, int, float)):
+        out = clip(v, limit).strip()
+        return out or None
+    return None
+
+
+def dedupe(items: Iterable[str]) -> list[str]:
+    seen: dict[str, None] = {}
+    for i in items:
+        seen.setdefault(i, None)
+    return list(seen)
+
+
+def is_subdomain(name: str, parent: str) -> bool:
+    return name == parent or name.endswith("." + parent)
+
+
+def safe_arg(value: str) -> str:
+    """Refuse values that a CLI could interpret as an option (argv-injection guard)."""
+    if not value or value.startswith("-") or "\x00" in value or "\n" in value:
+        raise ModuleError(f"refusing unsafe command-line value {value[:40]!r}")
+    return value
+
+
+# ---------------------------------------------------------------- DNS TXT / SPF / DMARC parsing
+_TXT_CHUNK_RE = re.compile(r'"((?:[^"\\]|\\.)*)"')
+_ESC_RE = re.compile(r"\\(\d{3}|.)")
+
+
+def txt_join(rdata: str) -> str:
+    """dnspython renders TXT as one or more quoted strings; join them and undo escapes."""
+    chunks = _TXT_CHUNK_RE.findall(rdata)
+    raw = "".join(chunks) if chunks else rdata
+
+    def _unesc(m: re.Match[str]) -> str:
+        g = m.group(1)
+        if g.isdigit():
+            n = int(g)
+            return chr(n) if n < 256 else ""
+        return g
+
+    return clip(_ESC_RE.sub(_unesc, raw), 4000)
+
+
+def parse_spf(txt: str) -> dict[str, Any] | None:
+    """Parse an SPF record (RFC 7208) into mechanisms; None if it is not SPF."""
+    parts = txt.split()
+    if not parts or parts[0].lower() != "v=spf1":
+        return None
+    out: dict[str, Any] = {
+        "include": [],
+        "ip4": [],
+        "ip6": [],
+        "a": [],
+        "mx": [],
+        "redirect": None,
+        "all": None,
+        "exists": [],
+    }
+    for term in parts[1:60]:
+        q = "+"
+        if term[:1] in "+-~?":
+            q, term = term[0], term[1:]
+        if term.lower().startswith("redirect="):
+            out["redirect"] = clip(term.split("=", 1)[1], 255)
+            continue
+        name, _, val = term.partition(":")
+        name = name.lower().split("/", 1)[0]
+        if name == "all":
+            out["all"] = q
+        elif name in ("include", "ip4", "ip6", "exists") and val:
+            out[name].append(clip(val, 255))
+        elif name in ("a", "mx"):
+            out[name].append(clip(val, 255) if val else "")
+    return out
+
+
+def parse_dmarc(txt: str) -> dict[str, Any] | None:
+    """Parse a DMARC record (RFC 7489) into its tags; None if it is not DMARC."""
+    if not txt.lower().lstrip().startswith("v=dmarc1"):
+        return None
+    tags: dict[str, Any] = {}
+    for part in txt.split(";")[:30]:
+        k, sep, v = part.partition("=")
+        if sep:
+            tags[k.strip().lower()[:20]] = clip(v.strip(), 500)
+    for k in ("rua", "ruf"):
+        if k in tags:
+            tags[k] = [clip(x.strip(), 255) for x in str(tags[k]).split(",") if x.strip()][:20]
+    return tags
+
+
+def mailto_addrs(uris: Iterable[str]) -> list[str]:
+    out = []
+    for u in uris:
+        if u.lower().startswith("mailto:"):
+            addr = u[7:].split("!", 1)[0]  # strip DMARC size suffix "!10m"
+            out.append(addr)
+    return out
