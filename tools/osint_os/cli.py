@@ -1,0 +1,448 @@
+"""``osint`` command line (docs/contracts/cli.md). argparse only, no extra dependencies.
+
+Exit codes: 0 ok, 1 usage, 2 not found, 3 policy denied, 4 partial failure.
+Collected data is untrusted: human output is stripped of control characters (no terminal
+escape injection) and ``--json`` output is ASCII-escaped JSON, one object per line.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import sys
+from collections.abc import AsyncIterator, Callable
+from pathlib import Path
+from typing import Any, NoReturn
+
+from . import __version__, api
+from .config import user_config_dir
+from .core import system_cmds as sysc
+from .core.case import Case, validate_name
+from .core.confirm import human_confirm, sanitize
+from .core.errors import CaseNotFound, InvalidCaseName
+from .core.fsutil import ensure_private_dir, write_private
+from .core.module import RunEvent
+
+EXIT_OK, EXIT_USAGE, EXIT_NOT_FOUND, EXIT_DENIED, EXIT_PARTIAL = 0, 1, 2, 3, 4
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        self.print_usage(sys.stderr)
+        self.exit(EXIT_USAGE, f"{self.prog}: error: {message}\n")
+
+
+def out(text: str) -> None:
+    print(sanitize(text, limit=100_000))
+
+
+def out_json(obj: Any) -> None:
+    print(json.dumps(obj, ensure_ascii=True, sort_keys=True, default=str))
+
+
+def err(text: str) -> None:
+    print(f"osint: {sanitize(text)}", file=sys.stderr)
+
+
+# --------------------------------------------------------------------------- current case
+def _current_file() -> Path:
+    return user_config_dir() / "current-case"
+
+
+def current_case_name(explicit: str | None) -> str:
+    if explicit:
+        return validate_name(explicit)
+    f = _current_file()
+    if f.is_file():
+        name = f.read_text(encoding="utf-8", errors="replace").strip()
+        if name:
+            return validate_name(name)
+    raise CaseNotFound("no case selected: use `osint case use <name>` or --case NAME")
+
+
+def _open(explicit: str | None) -> Case:
+    return api.open_case(current_case_name(explicit))
+
+
+# --------------------------------------------------------------------------- simple commands
+def cmd_detect(a: argparse.Namespace) -> int:
+    cands = api.detect(a.input)
+    if not cands:
+        err("nothing detected")
+        return EXIT_NOT_FOUND
+    for c in cands:
+        out_json(c) if a.json else out(f"{c['type']:15} {c['value']}")
+    return EXIT_OK
+
+
+def cmd_suggest(a: argparse.Namespace) -> int:
+    items = api.suggest(a.input, limit=a.limit, category=a.category)
+    if not items:
+        err("no suggestions (catalog missing or nothing matches)")
+        return EXIT_NOT_FOUND
+    for it in items:
+        if a.json:
+            out_json(it)
+        else:
+            flags = ",".join(it.get("flags") or [])
+            out(f"{it.get('name', '?')} — {it.get('url', '')}" + (f" [{flags}]" if flags else ""))
+    return EXIT_OK
+
+
+def cmd_catalog(a: argparse.Namespace) -> int:
+    try:
+        from . import catalog
+        load, search, stats = catalog.load, catalog.search, catalog.stats  # type: ignore[attr-defined]
+    except (ImportError, AttributeError):
+        err("catalog is not available (osint_os.catalog not installed)")
+        return EXIT_NOT_FOUND
+    if a.action == "stats":
+        out_json(stats()) if a.json else out(json.dumps(stats(), indent=2, ensure_ascii=False))
+        return EXIT_OK
+    if a.action == "search":
+        for it in search(a.arg or "", limit=a.limit):
+            out_json(it) if a.json else out(f"{it.get('id')}: {it.get('name')} — {it.get('url')}")
+        return EXIT_OK
+    for it in load().get("items", []):
+        if it.get("id") == a.arg:
+            out_json(it) if a.json else out(json.dumps(it, indent=2, ensure_ascii=False))
+            return EXIT_OK
+    err(f"no catalog item {a.arg!r}")
+    return EXIT_NOT_FOUND
+
+
+def cmd_modules(a: argparse.Namespace) -> int:
+    for m in api.list_modules():
+        if a.json:
+            out_json(m)
+        else:
+            avail = "ok" if m["available"] else "missing " + ",".join(m["missing"])
+            out(f"{m['name']:28} {m['level']:8} {','.join(m['input_types']):30} {avail}")
+    return EXIT_OK
+
+
+# --------------------------------------------------------------------------- case commands
+def cmd_case(a: argparse.Namespace) -> int:
+    if a.action == "new":
+        scope = [s for s in (a.scope or "").split(",") if s.strip()]
+        with api.create_case(a.name, description=a.desc or "", scope=scope) as c:
+            c.audit_event("cli", "case.select", {"name": c.name})
+        ensure_private_dir(user_config_dir())
+        write_private(_current_file(), (a.name + "\n").encode())
+        out(f"created case {a.name} ({api.cases_root() / a.name}) and selected it")
+        return EXIT_OK
+    if a.action == "list":
+        cur = _current_file().read_text().strip() if _current_file().is_file() else ""
+        for c in api.list_cases():
+            if a.json:
+                out_json(c)
+            else:
+                mark = "*" if c["name"] == cur else " "
+                out(f"{mark} {c['name']:24} {c['entities']:6} entities  {c['description']}")
+        return EXIT_OK
+    if a.action == "use":
+        api.open_case(validate_name(a.name)).close()
+        ensure_private_dir(user_config_dir())
+        write_private(_current_file(), (a.name + "\n").encode())
+        out(f"current case: {a.name}")
+        return EXIT_OK
+    with _open(a.name) as c:
+        if a.action == "show":
+            info = {"name": c.name, "path": str(c.path), **c.settings,
+                    "counts": {t: c.store.count(t) for t in ("entities", "relations", "evidence", "runs")}}
+            out_json(info) if a.json else out(json.dumps(info, indent=2, ensure_ascii=False))
+            return EXIT_OK
+        if a.action == "verify":
+            ok, msg = c.verify_audit()
+            bad = [e["sha256"] for e in c.evidence() if not c.files.verify(e["sha256"])]
+            out(f"audit: {'OK' if ok else 'BROKEN'} — {msg}")
+            out(f"evidence: {'OK' if not bad else f'{len(bad)} file(s) missing or modified'}")
+            for sha in bad:
+                out(f"  bad evidence {sha}")
+            return EXIT_OK if ok and not bad else EXIT_PARTIAL
+        dest = Path(a.output) if a.output else c.path / "exports"
+        out(str(c.export(dest)))
+        return EXIT_OK
+
+
+# --------------------------------------------------------------------------- runs
+def _level(a: argparse.Namespace) -> str:
+    return "active" if a.active else "direct" if a.direct else "passive"
+
+
+def _confirm_active(case: Case, target: str) -> bool:
+    if not case.settings["scope"]:
+        raise PermissionError("--active needs a case scope (osint case new NAME --scope ...)")
+    from .core.confirm import confirm_typed, has_tty
+    if not has_tty():
+        err("--active requires an interactive terminal confirmation")
+        return False
+    return confirm_typed(f"ACTIVE collection (scanning) against {target} in case {case.name}.\n"
+                         "Only proceed if you are authorised to test this target.", case.name)
+
+
+def _print_event(ev: RunEvent) -> None:
+    d, m = ev.data, ev.module
+    match ev.kind:
+        case "started":
+            out(f"run {ev.run_id[:8]} on {d['entity']['id']} (level {d['level_max']}, "
+                f"{len(d['modules'])} module(s))")
+        case "module_started":
+            out(f"  > {m}")
+        case "entity":
+            out(f"  + {d['id']}  [{m}]")
+        case "relation":
+            out(f"  ~ {d['src']} -{d['kind']}-> {d['dst']}")
+        case "evidence":
+            out(f"  # evidence {d['sha256'][:16]} {d.get('url', '')}")
+        case "log":
+            out(f"  . {d.get('level', 'info')} {m}: {d.get('message', '')}")
+        case "module_finished":
+            out(f"  = {m} ok ({d.get('findings', 0)} findings, {d.get('seconds', 0)}s)")
+        case "module_error":
+            out(f"  ! {m}: {d.get('message', '')}")
+        case "finished":
+            out(f"done: {d['status']} — {d['entities']} entities, {d['relations']} relations, "
+                f"{d['evidence']} evidence, {d['errors']} error(s)")
+
+
+async def _consume(gen: AsyncIterator[RunEvent], as_json: bool) -> int:
+    status = "ok"
+    async for ev in gen:
+        out_json(ev.to_dict()) if as_json else _print_event(ev)
+        if ev.kind == "finished":
+            status = ev.data.get("status", "ok")
+    return EXIT_OK if status == "ok" else EXIT_PARTIAL
+
+
+def _modules(a: argparse.Namespace) -> list[str] | None:
+    return [m.strip() for m in a.modules.split(",") if m.strip()] if a.modules else None
+
+
+def cmd_run(a: argparse.Namespace) -> int:
+    with _open(a.case) as c:
+        if a.active and not _confirm_active(c, a.input):
+            return EXIT_DENIED
+        return asyncio.run(_consume(c.run(a.input, modules=_modules(a), level_max=_level(a), actor="cli"),
+                                    a.json))
+
+
+def cmd_pivot(a: argparse.Namespace) -> int:
+    with _open(a.case) as c:
+        if c.store.get_entity(a.entity_id) is None:
+            raise LookupError(f"no entity {a.entity_id!r} in case {c.name}")
+        if a.active and not _confirm_active(c, a.entity_id):
+            return EXIT_DENIED
+        return asyncio.run(_consume(c.pivot(a.entity_id, modules=_modules(a), level_max=_level(a),
+                                            actor="cli"), a.json))
+
+
+def _dot_str(s: str) -> str:
+    return '"' + sanitize(s, 1000).replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ") + '"'
+
+
+def cmd_graph(a: argparse.Namespace) -> int:
+    with _open(a.case) as c:
+        g = c.graph()
+    if a.format == "json":
+        print(json.dumps(g, ensure_ascii=True, sort_keys=True))
+        return EXIT_OK
+    lines = ["digraph osint {", "  node [shape=box];"]
+    for n in g["nodes"]:
+        lines.append(f"  {_dot_str(n['data']['id'])} [label={_dot_str(n['data']['label'])}];")
+    for e in g["edges"]:
+        d = e["data"]
+        lines.append(f"  {_dot_str(d['source'])} -> {_dot_str(d['target'])} [label={_dot_str(d['kind'])}];")
+    lines.append("}")
+    print("\n".join(lines))
+    return EXIT_OK
+
+
+def cmd_report(a: argparse.Namespace) -> int:
+    with _open(a.case) as c:
+        out(str(c.report(a.format, out=Path(a.output) if a.output else None)))
+    return EXIT_OK
+
+
+# --------------------------------------------------------------------------- approvals
+def _find_approval(approval_id: str, explicit: str | None) -> tuple[Case, dict[str, Any]]:
+    names: list[str] = []
+    try:
+        names.append(current_case_name(explicit))
+    except (CaseNotFound, InvalidCaseName):
+        pass
+    names += [c["name"] for c in api.list_cases() if c["name"] not in names]
+    for n in names:
+        c = api.open_case(n)
+        ap = c.get_approval(approval_id)
+        if ap is not None:
+            return c, ap
+        c.close()
+    raise LookupError(f"no approval {approval_id!r}")
+
+
+def cmd_approvals(a: argparse.Namespace) -> int:
+    if a.action == "list":
+        with _open(a.case) as c:
+            for ap in c.approvals(a.status):
+                out_json(ap) if a.json else out(
+                    f"{ap['id']}  {ap['status']:8} {ap['actor']:16} {ap['tool']} "
+                    f"{json.dumps(ap['args'], ensure_ascii=False)[:200]}  {ap['reason'][:120]}")
+        return EXIT_OK
+    if not a.id:
+        err("approval id required")
+        return EXIT_USAGE
+    case, ap = _find_approval(a.id, a.case)
+    with case:
+        if ap["status"] != "pending":
+            err(f"approval {ap['id']} is already {ap['status']}")
+            return EXIT_DENIED
+        approve = a.action == "approve"
+        verb = "APPROVE" if approve else "DENY"
+        summary = (f"{verb} request {ap['id']} in case {case.name}\n"
+                   f"requested by: {ap['actor']}\ntool: {ap['tool']}\n"
+                   f"args: {json.dumps(ap['args'], ensure_ascii=False, sort_keys=True)[:1200]}\n"
+                   f"reason: {ap['reason'][:400]}")
+        answer = human_confirm(f"OSINT OS — {verb.lower()} request", summary, ap["id"][-6:],
+                               ok_label="Approve" if approve else "Deny")
+        if answer is None:
+            case.audit_event("cli", "approval.resolve", {"id": ap["id"]}, "denied: no human confirmation")
+            err("approvals need a human: run this in a desktop session (dialog) or an interactive terminal")
+            return EXIT_DENIED
+        if not answer:
+            case.audit_event("cli", "approval.resolve", {"id": ap["id"], "action": a.action},
+                             "cancelled by user")
+            err("cancelled")
+            return EXIT_DENIED
+        res = case.resolve_approval(ap["id"], approve, "cli")
+        out(f"{res['id']}: {res['status']}")
+    return EXIT_OK
+
+
+# --------------------------------------------------------------------------- delegations
+def cmd_tools(a: argparse.Namespace) -> int:
+    return sysc.cmd_tools(a.action, a.name, a.json)
+
+
+def cmd_net(a: argparse.Namespace) -> int:
+    args = [a.action] + ([a.value] if a.value else [])
+    if a.action in ("tor", "lan") and not a.value:
+        err(f"usage: osint net {a.action} " + ("on|off" if a.action == "tor" else "allow|deny"))
+        return EXIT_USAGE
+    allowed = {"status": {None}, "tor": {"on", "off"}, "lan": {"allow", "deny"}}
+    if a.value not in allowed[a.action]:
+        err(f"invalid value {a.value!r} for `net {a.action}`")
+        return EXIT_USAGE
+    return sysc.cmd_net(args)
+
+
+def cmd_doctor(a: argparse.Namespace) -> int:
+    return sysc.cmd_doctor(a.json)
+
+
+def cmd_update(a: argparse.Namespace) -> int:
+    return sysc.cmd_update(a.check)
+
+
+def cmd_ai(a: argparse.Namespace) -> int:
+    return sysc.cmd_ai_setup(a.provider)
+
+
+def cmd_studio(a: argparse.Namespace) -> int:
+    return sysc.cmd_studio()
+
+
+# --------------------------------------------------------------------------- parser
+def build_parser() -> argparse.ArgumentParser:
+    p = _Parser(prog="osint", description="OSINT OS engine CLI")
+    p.add_argument("--version", action="version", version=f"osint-os {__version__}")
+    sub = p.add_subparsers(dest="command", required=True, parser_class=_Parser)
+
+    def cmd(name: str, fn: Callable[[argparse.Namespace], int], help_: str, *, js: bool = False,
+            case: bool = False) -> argparse.ArgumentParser:
+        sp = sub.add_parser(name, help=help_)
+        sp.set_defaults(func=fn)
+        if js:
+            sp.add_argument("--json", action="store_true", help="one JSON object per line")
+        if case:
+            sp.add_argument("--case", metavar="NAME", help="case (default: current case)")
+        return sp
+
+    cmd("detect", cmd_detect, "show detected entity types", js=True).add_argument("input")
+    sp = cmd("suggest", cmd_suggest, "suggest catalog tools for an input", js=True)
+    sp.add_argument("input")
+    sp.add_argument("--category")
+    sp.add_argument("--limit", type=int, default=15)
+    sp = cmd("catalog", cmd_catalog, "browse the tool catalog", js=True)
+    sp.add_argument("action", choices=["stats", "search", "show"])
+    sp.add_argument("arg", nargs="?")
+    sp.add_argument("--limit", type=int, default=20)
+    cmd("modules", cmd_modules, "list engine modules", js=True)
+
+    sp = cmd("case", cmd_case, "manage cases", js=True)
+    sp.add_argument("action", choices=["new", "list", "use", "show", "verify", "export"])
+    sp.add_argument("name", nargs="?")
+    sp.add_argument("--desc")
+    sp.add_argument("--scope", help="comma separated domains / IPs / CIDRs")
+    sp.add_argument("-o", "--output")
+
+    for name, fn, arg in (("run", cmd_run, "input"), ("pivot", cmd_pivot, "entity_id")):
+        sp = cmd(name, fn, f"{name} modules", js=True, case=True)
+        sp.add_argument(arg)
+        sp.add_argument("-m", "--modules", help="comma separated module names")
+        sp.add_argument("--direct", action="store_true", help="allow direct requests to the target")
+        sp.add_argument("--active", action="store_true", help="allow active collection (scope + TTY)")
+
+    sp = cmd("graph", cmd_graph, "export the case graph", case=True)
+    sp.add_argument("--format", choices=["json", "dot"], default="json")
+    sp = cmd("report", cmd_report, "write a case report", case=True)
+    sp.add_argument("--format", choices=["html", "md", "json"], default="html")
+    sp.add_argument("-o", "--output")
+
+    sp = cmd("approvals", cmd_approvals, "list / approve / deny AI requests", js=True, case=True)
+    sp.add_argument("action", choices=["list", "approve", "deny"])
+    sp.add_argument("id", nargs="?")
+    sp.add_argument("--status", choices=["pending", "approved", "denied"])
+
+    sp = cmd("tools", cmd_tools, "external tools from tools.lock.json", js=True)
+    sp.add_argument("action", choices=["list", "install", "verify"])
+    sp.add_argument("name", nargs="?")
+    sp = cmd("net", cmd_net, "network mode (Tor / LAN)")
+    sp.add_argument("action", choices=["status", "tor", "lan"])
+    sp.add_argument("value", nargs="?")
+    cmd("doctor", cmd_doctor, "self-test", js=True)
+    cmd("update", cmd_update, "update OS, catalog and run a vulnerability scan").add_argument(
+        "--check", action="store_true")
+    sp = cmd("ai", cmd_ai, "AI provider setup")
+    sp.add_argument("action", choices=["setup"])
+    sp.add_argument("provider", choices=["claude", "codex", "grok", "ollama"])
+    cmd("studio", cmd_studio, "start the GUI")
+    return p
+
+
+def _needs_name(a: argparse.Namespace) -> bool:
+    return a.command == "case" and a.action in ("new", "use") and not a.name
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    a = parser.parse_args(argv)
+    if _needs_name(a) or (a.command == "catalog" and a.action in ("search", "show") and not a.arg):
+        parser.error(f"{a.command} {a.action}: missing argument")
+    try:
+        return int(a.func(a))
+    except PermissionError as e:
+        err(f"denied: {e}")
+        return EXIT_DENIED
+    except (CaseNotFound, LookupError, FileNotFoundError) as e:
+        err(str(e.args[0]) if e.args else str(e))
+        return EXIT_NOT_FOUND
+    except (InvalidCaseName, ValueError, KeyError, TypeError, FileExistsError) as e:
+        err(str(e))
+        return EXIT_USAGE
+    except KeyboardInterrupt:
+        return 130
+
+
+if __name__ == "__main__":  # pragma: no cover
+    sys.exit(main())

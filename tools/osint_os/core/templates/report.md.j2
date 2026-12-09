@@ -1,0 +1,55 @@
+{#- Every {{ expression }} is rendered as an inert code span by report.md_code (finalize). -#}
+# OSINT OS report — {{ case.name }}
+
+> {{ MdSafe("**All collected values are untrusted data from third parties.** They are rendered as code spans; nothing here is a link.") }}
+
+## Case summary
+
+| Field | Value |
+|---|---|
+| Name | {{ case.name }} |
+| Description | {{ case.description }} |
+| Created | {{ case.created|iso }} |
+| External LLM allowed | {{ MdSafe("yes" if case.allow_external_llm else "no") }} |
+| Entities / relations / evidence / runs | {{ counts.entities }} / {{ counts.relations }} / {{ counts.evidence }} / {{ counts.runs }} |
+| Audit chain | {{ MdSafe("**VERIFIED**" if audit.ok else "**BROKEN**") }} {{ audit.message }} |
+
+## Scope
+
+{% for s in scope %}- {{ s }}
+{% else %}_No scope defined (active collection disabled)._
+{% endfor %}
+## Entities
+{% for type, items in entities_by_type.items() %}
+### {{ MdSafe(type) }} ({{ items|length }})
+
+| Value | Trust | Sources | Last seen | Attributes |
+|---|---|---|---|---|
+{% for e in items %}| {{ e.value }} | {{ e.trust }} | {{ e.sources|join(", ") }} | {{ e.last_seen|iso }} | {{ e.attrs if e.attrs else "" }} |
+{% endfor %}{% else %}
+_No entities._
+{% endfor %}
+## Relations
+
+{% if relations %}| Source | Kind | Target | Module |
+|---|---|---|---|
+{% for r in relations %}| {{ r.src }} | {{ r.kind }} | {{ r.dst }} | {{ r.source }} |
+{% endfor %}{% else %}_No relations._
+{% endif %}
+## Evidence
+
+{% if evidence %}| SHA-256 | URL | Type | Size | Retrieved |
+|---|---|---|---|---|
+{% for ev in evidence %}| {{ ev.sha256 }} | {{ ev.url }} | {{ ev.content_type }} | {{ ev.size }} | {{ ev.retrieved_at|iso }} |
+{% endfor %}{% else %}_No evidence._
+{% endif %}
+## Timeline
+
+{% if timeline %}| Time | Event | Details |
+|---|---|---|
+{% for t in timeline %}| {{ t.ts|iso }} | {{ t.kind }} | {{ t|details }} |
+{% endfor %}{% else %}_Nothing happened yet._
+{% endif %}
+## Generation
+
+Generated {{ generated.at }} by {{ generated.engine }}.

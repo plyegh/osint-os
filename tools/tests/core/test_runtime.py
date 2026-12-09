@@ -1,0 +1,128 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from osint_os.core.case import Case
+
+from . import dummies
+
+
+@pytest.fixture
+def case(tmp_path: Path, cfg) -> Case:
+    c = Case.create(tmp_path / "cases", "rt", scope=["example.com"], config=cfg,
+                    registry=dummies.REGISTRY)
+    yield c
+    c.close()
+
+
+async def collect(gen):
+    return [ev async for ev in gen]
+
+
+def by_kind(events, kind):
+    return [e for e in events if e.kind == kind]
+
+
+async def test_run_isolates_failures(case: Case, monkeypatch) -> None:
+    monkeypatch.setattr("osint_os.core.runtime.lookup_secret", lambda n: None)
+    case.registry = {k: v for k, v in dummies.REGISTRY.items() if k != "test.secret"}
+    events = await collect(case.run("Example.com"))
+    assert events[0].kind == "started" and events[-1].kind == "finished"
+    run_id = events[0].run_id
+    assert all(e.run_id == run_id for e in events)
+    errors = {e.module: e.data["message"] for e in by_kind(events, "module_error")}
+    assert "boom" in errors["test.crash"]
+    assert "timed out" in errors["test.slow"]
+    assert errors["test.expected"] == "API said no"
+    assert "egress denied" in errors["test.egress"] and "evil.example.net" in errors["test.egress"]
+    assert {e.module for e in by_kind(events, "module_finished")} == {"test.good"}
+    # level gating: direct/active skipped at passive; email-only module not selected
+    skipped = [e.data["message"] for e in by_kind(events, "log") if "skipped" in e.data.get("message", "")]
+    assert len(skipped) == 2
+    assert "test.emailonly" not in events[0].data["modules"]
+    assert events[-1].data["status"] == "partial" and events[-1].data["errors"] == 4
+    # merged into the store while streaming
+    ip = case.entity("ip:93.184.215.14")
+    assert ip and ip["sources"] == ["test.good"] and ip["trust"] == "untrusted"
+    assert case.entity("keyword:before crash") is not None          # partial output kept
+    assert case.entity("domain:example.com")["trust"] == "analyst"
+    assert case.entity("domain:sub.example.net") is not None        # relation stub endpoint
+    assert len(case.relations()) == 2
+    assert len(case.evidence()) == 1 and len(by_kind(events, "evidence")) == 1
+    # audit trail
+    actions = [a["action"] for a in case.audit(limit=1000)]
+    assert actions.count("run.start") == 1 and actions.count("run.finish") == 1
+    assert actions.count("module.start") == 5 and actions.count("module.error") == 4
+    assert actions.count("module.finish") == 1
+    ok, _ = case.verify_audit()
+    assert ok
+    runs = case.store.runs()
+    assert runs[0]["status"] == "partial" and runs[0]["id"] == run_id
+    kinds = {t["kind"] for t in case.timeline()}
+    assert {"run", "module.start", "module.error", "evidence"} <= kinds
+
+
+async def test_direct_level(case: Case) -> None:
+    events = await collect(case.run("example.com", modules=["test.direct"], level_max="direct"))
+    assert by_kind(events, "module_finished") and case.entity("keyword:direct ran")
+
+
+async def test_active_requires_scope_and_in_scope(tmp_path: Path, cfg, case: Case) -> None:
+    with pytest.raises(PermissionError, match="outside"):
+        await collect(case.run("other.org", modules=["test.active"], level_max="active"))
+    events = await collect(case.run("www.example.com", modules=["test.active"], level_max="active"))
+    assert case.entity("keyword:active ran in_scope=True") is not None
+    assert events[-1].data["status"] == "ok"
+    with Case.create(tmp_path / "cases", "noscope", config=cfg, registry=dummies.REGISTRY) as c2:
+        with pytest.raises(PermissionError, match="scope"):
+            await collect(c2.run("example.com", modules=["test.active"], level_max="active"))
+
+
+async def test_unknown_module_and_level(case: Case) -> None:
+    with pytest.raises(LookupError):
+        await collect(case.run("example.com", modules=["nope"]))
+    with pytest.raises(ValueError):
+        await collect(case.run("example.com", level_max="ultra"))
+
+
+async def test_missing_secret_skips_module(case: Case, monkeypatch) -> None:
+    monkeypatch.setattr("osint_os.core.runtime.lookup_secret", lambda n: None)
+    case.registry = {"test.secret": dummies.SecretModule}
+    events = await collect(case.run("example.com"))
+    assert "missing API key" in by_kind(events, "module_error")[0].data["message"]
+
+
+async def test_secret_provided(case: Case, monkeypatch) -> None:
+    monkeypatch.setattr("osint_os.core.runtime.lookup_secret", lambda n: "k" if n == "demo_key" else None)
+    case.registry = {"test.secret": dummies.SecretModule}
+    await collect(case.run("example.com"))
+    assert case.entity("keyword:has key") is not None
+
+
+async def test_pivot(case: Case) -> None:
+    await collect(case.run("example.com", modules=["test.good"]))
+    case.registry = dict(dummies.REGISTRY)
+    events = await collect(case.pivot("domain:sub.example.net", modules=["test.good"]))
+    assert events[0].data["entity"]["id"] == "domain:sub.example.net"
+    assert events[-1].data["status"] == "ok"
+    with pytest.raises(LookupError):
+        await collect(case.pivot("domain:none.example"))
+
+
+async def test_run_id_passthrough_and_ai_actor_untrusted(case: Case) -> None:
+    events = await collect(case.run("seed.example.com", modules=["test.good"], actor="mcp:claude",
+                                    run_id="fixed-id"))
+    assert events[0].run_id == "fixed-id"
+    assert case.entity("domain:seed.example.com")["trust"] == "untrusted"
+    assert case.audit(limit=50)[-1]["actor"] == "mcp:claude"
+
+
+async def test_consumer_abort_cancels_modules(case: Case) -> None:
+    gen = case.run("example.com", modules=["test.slow"])
+    first = await gen.__anext__()
+    assert first.kind == "started"
+    await gen.aclose()
+    assert case.store.runs()[-1]["status"] == "cancelled"
+    assert case.verify_audit()[0]
