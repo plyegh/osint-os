@@ -22,9 +22,12 @@ fi
 
 # live-config components skipped by pre-creating their state files:
 #  policykit      - would grant the live user every polkit action without a password
+#  sudo           - would write "<user> ALL=(ALL) NOPASSWD: ALL" and add the user to group sudo;
+#                   OSINT OS grants sudo only after the user has chosen its own password
+#                   (9990-osint-hardening + /usr/lib/osint-os/set-initial-password, review H-1)
 #  openssh-server - would generate host keys for an sshd that is masked anyway
 mkdir -p /var/lib/live/config
-touch /var/lib/live/config/policykit /var/lib/live/config/openssh-server
+touch /var/lib/live/config/policykit /var/lib/live/config/sudo /var/lib/live/config/openssh-server
 
 # Firefox: /etc/firefox-esr/policies/policies.json is read first ("SysConfD"); also replace
 # Kali's distribution policies.json (kali-defaults-desktop) with a link to ours, so there is

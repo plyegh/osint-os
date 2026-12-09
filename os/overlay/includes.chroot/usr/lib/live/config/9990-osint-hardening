@@ -1,9 +1,16 @@
 #!/bin/sh
 # OSINT OS live-config component (role 3). Runs at EVERY boot, after live-config's
-# 0040-sudo and 1080-policykit components, and undoes their passwordless-root defaults:
-#   * /etc/sudoers.d/live: "<user> ALL=(ALL:ALL) ALL" (password REQUIRED) + sudo Defaults
-#   * removes the passwordless polkit rule for the live user
-#   * removes the user from kali-trusted (kali-grant-root NOPASSWD group)
+# 0031-kali-user-setup / 0040-sudo / 1080-policykit components (0040 and 1080 are pre-stamped
+# by hook 0930, so normally they do nothing), and enforces "no root path with the public
+# default password" (security review H-1):
+#   * while the live user still has the public password "osint" (fresh boot): NO sudo at all -
+#     /etc/sudoers.d/live absent, not in group sudo - and the one-shot stamp
+#     /run/osint-os/initial-password-pending (root 0600) is created. The first-boot wizard then
+#     runs /usr/lib/osint-os/set-initial-password via pkexec, which sets the user's own
+#     password, writes the password-protected sudo rule and removes the stamp.
+#   * if a password was already set in an earlier boot (persistence) and the sudo rule written
+#     by set-initial-password is present, the rule is re-written in its canonical form.
+#   * removes the passwordless polkit rule for the live user and kali-trusted membership.
 # Verified by /usr/lib/osint-os/selftest/checks.d/50-auth.sh.
 
 LIVE_USERNAME="${LIVE_USERNAME:-osint}"
@@ -13,11 +20,25 @@ case "$LIVE_USERNAME" in
         LIVE_USERNAME=osint ;;
 esac
 
+STATE_DIR=/run/osint-os
+STAMP="${STATE_DIR}/initial-password-pending"
+SUDOERS=/etc/sudoers.d/live
+
 printf ' osint-hardening'
 
-if getent passwd "$LIVE_USERNAME" >/dev/null && [ "$LIVE_USERNAME" != root ]; then
-    tmp="$(mktemp /etc/sudoers.d/.live.XXXXXX)"
-    cat > "$tmp" <<SUDOERS
+# 0 if the user's password hash still verifies the public default password "osint".
+has_default_password() {
+    _h="$(getent shadow "$1" | cut -d: -f2)"
+    case "$_h" in
+        '$'*) ;;
+        *) return 1 ;;   # locked / empty / no hash: not the default
+    esac
+    OSINT_H="$_h" perl -e 'exit(crypt("osint", $ENV{OSINT_H}) eq $ENV{OSINT_H} ? 0 : 1)'
+}
+
+write_sudoers() {
+    _tmp="$(mktemp /etc/sudoers.d/.live.XXXXXX)" || return 1
+    cat > "$_tmp" <<SUDOERS
 # Written by /usr/lib/live/config/9990-osint-hardening (OSINT OS). Password required.
 Defaults use_pty
 Defaults timestamp_timeout=5
@@ -25,20 +46,46 @@ Defaults logfile=/var/log/sudo.log
 Defaults passwd_tries=3
 ${LIVE_USERNAME} ALL=(ALL:ALL) ALL
 SUDOERS
-    chown root:root "$tmp"
-    chmod 0440 "$tmp"
-    if visudo -cqf "$tmp"; then
-        mv -f "$tmp" /etc/sudoers.d/live
+    chown root:root "$_tmp"
+    chmod 0440 "$_tmp"
+    if visudo -cqf "$_tmp"; then
+        mv -f "$_tmp" "$SUDOERS"
     else
-        # Never leave a NOPASSWD rule behind if our file is somehow invalid.
-        rm -f "$tmp" /etc/sudoers.d/live
+        rm -f "$_tmp" "$SUDOERS"
+        return 1
     fi
-    usermod -a -G sudo "$LIVE_USERNAME" 2>/dev/null || true
+}
+
+no_sudo() {
+    rm -f "$SUDOERS"
+    gpasswd -d "$LIVE_USERNAME" sudo >/dev/null 2>&1 || true
+}
+
+install -d -m 0755 -o root -g root "$STATE_DIR"
+
+if getent passwd "$LIVE_USERNAME" >/dev/null && [ "$LIVE_USERNAME" != root ]; then
+    if [ -f "$SUDOERS" ] && ! has_default_password "$LIVE_USERNAME" \
+        && grep -qx "${LIVE_USERNAME} ALL=(ALL:ALL) ALL" "$SUDOERS" \
+        && ! grep -q 'NOPASSWD' "$SUDOERS"; then
+        # Password set by set-initial-password in an earlier (persistent) boot: keep sudo.
+        if write_sudoers; then
+            rm -f "$STAMP"
+        else
+            no_sudo
+        fi
+    else
+        # Public default password (or a sudo rule we did not write): no root path at all.
+        no_sudo
+        rm -f "$STAMP"
+        ( umask 077; : > "$STAMP" )
+        chown root:root "$STAMP"
+        chmod 0600 "$STAMP"
+    fi
     if getent group kali-trusted >/dev/null; then
         gpasswd -d "$LIVE_USERNAME" kali-trusted >/dev/null 2>&1 || true
     fi
 else
-    rm -f /etc/sudoers.d/live
+    rm -f "$SUDOERS"
 fi
 
 # Investigator home must not be readable by other users (osint-ai in particular).
@@ -48,3 +95,9 @@ fi
 
 # live-config 1080-policykit: "live user may do anything without a prompt" -> remove.
 rm -f /usr/share/polkit-1/rules.d/sudo_on_live.rules /etc/polkit-1/rules.d/sudo_on_live.rules
+
+# live-build's installer stage writes an unsigned "deb [trusted=yes] file:/run/live/medium"
+# line into sources.list (os/build.sh strips it from the image; this is defence in depth).
+if [ -f /etc/apt/sources.list ] && grep -q '^[[:space:]]*deb[[:space:]].*file:/run/live/medium' /etc/apt/sources.list; then
+    sed -i '\#^[[:space:]]*deb[[:space:]].*file:/run/live/medium#d' /etc/apt/sources.list
+fi

@@ -45,7 +45,42 @@ if [ -e /etc/sudoers.d/osint-ai ]; then
 		fail "osint-ai sudoers rule must not target root/ALL"
 	fi
 fi
+# Exactly the documented NOPASSWD lines (selftest auth.sudo_nopasswd uses the same strings).
+grep -qx 'osint ALL=(root) NOPASSWD: OSINT_NET_SAFE' /etc/sudoers.d/osint-net || fail "osint-net NOPASSWD rule changed"
+[ "$(grep -c 'NOPASSWD' /etc/sudoers.d/osint-net)" -eq 1 ] || fail "osint-net must contain exactly one NOPASSWD rule"
+if [ -e /etc/sudoers.d/osint-ai ]; then
+	grep -qx 'osint ALL=(osint-ai) NOPASSWD: OSINT_AI_LAUNCH' /etc/sudoers.d/osint-ai || fail "osint-ai NOPASSWD rule changed"
+	[ "$(grep -c 'NOPASSWD' /etc/sudoers.d/osint-ai)" -eq 1 ] || fail "osint-ai must contain exactly one NOPASSWD rule"
+fi
+[ -s /usr/lib/osint-os/selftest/sudoers.sha256 ] || fail "sudoers sha256 manifest missing (hook 0950)"
+(cd / && sha256sum --quiet --strict -c /usr/lib/osint-os/selftest/sudoers.sha256) || fail "sudoers manifest does not match"
 [ ! -e /usr/share/polkit-1/rules.d/org.kali.pkexec.rules ] || fail "kali pkexec rule still active"
+
+# ---- H-1: no root path with the public default password ------------------------------------
+# No general sudo rule in the image: /etc/sudoers.d/live is written only by
+# set-initial-password after the user chose a password; live-config's sudo component (which
+# would add "NOPASSWD: ALL" + group sudo) is pre-stamped.
+[ ! -e /etc/sudoers.d/live ] || fail "/etc/sudoers.d/live must not be in the image"
+[ -e /var/lib/live/config/sudo ] || fail "live-config sudo component not pre-stamped"
+[ -e /var/lib/live/config/policykit ] || fail "live-config policykit component not pre-stamped"
+[ "$(stat -c '%a %U %G' /usr/lib/osint-os/set-initial-password)" = "755 root root" ] || fail "set-initial-password must be 0755 root:root"
+P=/usr/share/polkit-1/actions/org.osintos.set-initial-password.policy
+[ -f "$P" ] || fail "polkit action $P missing"
+grep -q '<allow_any>no</allow_any>' "$P" || fail "$P must not allow any session"
+grep -q '<allow_inactive>no</allow_inactive>' "$P" || fail "$P must not allow inactive sessions"
+grep -q '<annotate key="org.freedesktop.policykit.exec.path">/usr/lib/osint-os/set-initial-password</annotate>' "$P" \
+	|| fail "$P exec.path must be the helper"
+if ! grep -Eq '^[[:space:]]*%sudo[[:space:]]+ALL=\(ALL(:ALL)?\)[[:space:]]+ALL[[:space:]]*$' /etc/sudoers; then
+	warn "/etc/sudoers has no standard %sudo rule (unexpected Debian default)"
+fi
+if grep -v '^[[:space:]]*#' /etc/sudoers | grep -Eq '^[[:space:]]*(osint|%users|ALL)[[:space:]]'; then
+	fail "/etc/sudoers grants rights to osint/%users/ALL directly"
+fi
+
+# ---- M-5: no investigator-side AI agent configs ------------------------------------------
+for f in /etc/skel/.claude.json /etc/skel/.claude /etc/skel/.codex; do
+	[ ! -e "$f" ] || fail "$f must not exist (agents run only as osint-ai via 'osint ai')"
+done
 
 # ---- services ----------------------------------------------------------------------------
 [ "$(systemctl is-enabled nftables.service 2>/dev/null)" = enabled ] || fail "nftables.service not enabled"
@@ -55,6 +90,27 @@ case "$(systemctl is-enabled tor.service 2>/dev/null || true)" in
 esac
 for u in ssh.service avahi-daemon.service cups.service bluetooth.service ModemManager.service rpcbind.service; do
 	[ "$(readlink "/etc/systemd/system/$u")" = /dev/null ] || fail "$u not masked"
+done
+
+# AppArmor must load on live boots too (Kali's unit skips overlayfs live systems).
+grep -qx 'ConditionPathExists=' /etc/systemd/system/apparmor.service.d/osint-live.conf 2>/dev/null \
+	|| fail "apparmor.service live drop-in missing"
+[ "$(systemctl is-enabled apparmor.service 2>/dev/null)" = enabled ] || fail "apparmor.service not enabled"
+for u in regenerate-ssh-host-keys.service rsync.service saned.service saned.socket; do
+	case "$(systemctl is-enabled "$u" 2>/dev/null || true)" in
+		enabled*) fail "$u enabled" ;;
+	esac
+done
+for s in rsync saned exim4; do
+	for l in /etc/rc[2-5].d/S??"$s"; do
+		if [ -e "$l" ]; then fail "SysV start link $l"; fi
+	done
+done
+
+# ---- set[ug]id (verify/expectations/setuid-baseline.txt) -----------------------------------
+[ ! -e /usr/sbin/exim4 ] || fail "exim4 still installed (setuid-root MTA)"
+for f in /usr/sbin/mount.nfs /usr/bin/ntfs-3g; do
+	[ ! -u "$f" ] || fail "$f is still setuid"
 done
 
 # ---- config files ------------------------------------------------------------------------
