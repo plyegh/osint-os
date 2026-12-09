@@ -1,0 +1,8 @@
+# OSINT OS (role 11): the investigator may start the two pinned AI CLIs as the unprivileged
+# user osint-ai — exact argv only, no other command, no other target user. The launcher
+# scrubs the environment itself; sudo's env_reset applies and -E / VAR=value are refused.
+# osint-ai itself has no sudo rights at all.
+Cmnd_Alias OSINT_AI_LAUNCH = /usr/lib/osint-os/ai/launch claude, \
+                             /usr/lib/osint-os/ai/launch codex
+Defaults!OSINT_AI_LAUNCH env_reset, !setenv
+osint ALL=(osint-ai) NOPASSWD: OSINT_AI_LAUNCH

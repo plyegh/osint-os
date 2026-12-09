@@ -1,0 +1,18 @@
+# OSINT OS (role 11): Codex CLI config for the AI user osint-ai (/var/lib/osint-ai/.codex).
+# Shell commands need your approval when the model asks to leave the sandbox; file writes are
+# confined to the working directory /var/lib/osint-ai/work and the sandbox has no network.
+# OSINT tools come only from the osint MCP server, which forwards to the policy gateway.
+approval_policy = "on-request"
+sandbox_mode = "workspace-write"
+check_for_update_on_startup = false
+
+[sandbox_workspace_write]
+network_access = false
+
+[mcp_servers.osint]
+command = "/usr/local/bin/osint-mcp"
+args = []
+env = { OSINT_MCP_CLIENT = "codex" }
+env_vars = ["OSINT_GATEWAY_SOCK"]
+startup_timeout_sec = 20
+tool_timeout_sec = 1800
