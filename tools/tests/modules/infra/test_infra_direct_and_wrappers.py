@@ -1,4 +1,5 @@
 """Offline tests: infra.http_fingerprint (direct), MurmurHash3, subfinder and theHarvester wrappers."""
+
 from __future__ import annotations
 
 import base64
@@ -42,22 +43,35 @@ ICON = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 
 
 def _site(ctx: FakeContext, https_ok: bool = True) -> None:
-    hdrs = {"Content-Type": "text/html; charset=utf-8", "Server": "nginx/1.25.3",
-            "X-Powered-By": "PHP/8.2.1", "Strict-Transport-Security": "max-age=63072000",
-            "Set-Cookie": "PHPSESSID=abc; path=/", "CF-RAY": "8a1b2c3d4e5f-FRA"}
+    hdrs = {
+        "Content-Type": "text/html; charset=utf-8",
+        "Server": "nginx/1.25.3",
+        "X-Powered-By": "PHP/8.2.1",
+        "Strict-Transport-Security": "max-age=63072000",
+        "Set-Cookie": "PHPSESSID=abc; path=/",
+        "CF-RAY": "8a1b2c3d4e5f-FRA",
+    }
     if https_ok:
         ctx.http.add("https://example.com/", resp(HTML, headers=hdrs, final_url="https://example.com/"))
     else:
         ctx.http.add("https://example.com/", ConnectionError("tls handshake failed"))
         ctx.http.add("http://example.com/", resp(HTML, headers=hdrs))
     scheme = "https" if https_ok else "http"
-    ctx.http.add(f"{scheme}://example.com/robots.txt",
-                 resp("User-agent: *\nDisallow: /admin # secret\nDisallow: /admin\nSitemap: https://example.com/sm.xml\n",
-                      headers={"Content-Type": "text/plain"}))
-    ctx.http.add(f"{scheme}://example.com/.well-known/security.txt",
-                 resp("-----BEGIN PGP SIGNED MESSAGE-----\nContact: mailto:security@example.com\n"
-                      "Contact: https://example.com/vdp\nExpires: 2026-01-01T00:00:00.000Z\n",
-                      headers={"Content-Type": "text/plain"}))
+    ctx.http.add(
+        f"{scheme}://example.com/robots.txt",
+        resp(
+            "User-agent: *\nDisallow: /admin # secret\nDisallow: /admin\nSitemap: https://example.com/sm.xml\n",
+            headers={"Content-Type": "text/plain"},
+        ),
+    )
+    ctx.http.add(
+        f"{scheme}://example.com/.well-known/security.txt",
+        resp(
+            "-----BEGIN PGP SIGNED MESSAGE-----\nContact: mailto:security@example.com\n"
+            "Contact: https://example.com/vdp\nExpires: 2026-01-01T00:00:00.000Z\n",
+            headers={"Content-Type": "text/plain"},
+        ),
+    )
     ctx.http.add(f"{scheme}://example.com/static/fav.png", resp(ICON, headers={"Content-Type": "image/png"}))
 
 
@@ -90,11 +104,17 @@ async def test_http_fingerprint_falls_back_to_http_and_hostile_html():
     assert any("failed" in log.message for log in r.logs)
 
     ctx = FakeContext(HttpFingerprint, target_host="example.com")
-    evil = b"<html><title>" + b"A" * 50_000 + b"<link rel=icon href='data:image/png;base64,iVBORw0KGgo='>" \
-        + b"<" * 10000 + b"</title>"
+    evil = (
+        b"<html><title>"
+        + b"A" * 50_000
+        + b"<link rel=icon href='data:image/png;base64,iVBORw0KGgo='>"
+        + b"<" * 10000
+        + b"</title>"
+    )
     ctx.http.add("https://example.com/", resp(evil, headers={"content-type": "text/html"}))
-    ctx.http.add("https://example.com/robots.txt", resp("<html>soft 404</html>",
-                                                       headers={"content-type": "text/html"}))
+    ctx.http.add(
+        "https://example.com/robots.txt", resp("<html>soft 404</html>", headers={"content-type": "text/html"})
+    )
     ctx.http.add("https://example.com/.well-known/security.txt", resp("", status=404))
     ctx.http.add("https://example.com/favicon.ico", resp("", status=404))
     r = await run_module(HttpFingerprint, ctx, DOM)
@@ -113,7 +133,7 @@ async def test_http_fingerprint_unreachable():
 
 async def test_http_fingerprint_is_direct_and_declares_no_third_party_hosts():
     assert HttpFingerprint.level == "direct" and HttpFingerprint.hosts == ()
-    ctx = FakeContext(HttpFingerprint, target_host="other.org")   # runtime allows only the target
+    ctx = FakeContext(HttpFingerprint, target_host="other.org")  # runtime allows only the target
     with pytest.raises(ModuleError, match="egress"):
         await run_module(HttpFingerprint, ctx, DOM)
 
@@ -126,7 +146,8 @@ async def test_subfinder_argv_and_parsing():
         {"host": "api.example.com", "input": "example.com", "source": "hackertarget"},
         {"host": "www.example.com", "input": "example.com", "source": "anubis"},
         {"host": "evil.com", "input": "example.com", "source": "x"},
-        {"host": ["x"]}, "str",
+        {"host": ["x"]},
+        "str",
     ]
     out = b"\n".join(json.dumps(x).encode() for x in lines) + b"\nnot json\n" + b"{" * 100_000
     ctx.bins["subfinder"] = BinResult(returncode=0, stdout=out, stderr=b"")
@@ -182,8 +203,14 @@ def test_harvester_parse_output():
 
 
 async def test_theharvester_module():
-    ctx = FakeContext(TheHarvester, settings={"modules": {"infra.theharvester": {
-        "sources": ["crtsh", "haveibeenpwned", "dehashed", "otx", "-x"]}}})
+    ctx = FakeContext(
+        TheHarvester,
+        settings={
+            "modules": {
+                "infra.theharvester": {"sources": ["crtsh", "haveibeenpwned", "dehashed", "otx", "-x"]}
+            }
+        },
+    )
     ctx.bins["theHarvester"] = BinResult(returncode=0, stdout=HARVEST.encode(), stderr=b"")
     r = await run_module(TheHarvester, ctx, DOM)
     argv = ctx.bin_calls[0]["argv"]
@@ -197,7 +224,9 @@ async def test_theharvester_module():
 
 
 async def test_theharvester_rejects_all_unsafe_sources():
-    ctx = FakeContext(TheHarvester, settings={"modules": {"infra.theharvester": {"sources": "dehashed,intelx"}}})
+    ctx = FakeContext(
+        TheHarvester, settings={"modules": {"infra.theharvester": {"sources": "dehashed,intelx"}}}
+    )
     with pytest.raises(ModuleError, match="no allowed sources"):
         await run_module(TheHarvester, ctx, DOM)
     assert not ctx.bin_calls

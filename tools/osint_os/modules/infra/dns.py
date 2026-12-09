@@ -3,6 +3,7 @@
 Queries A/AAAA/MX/NS/TXT/SOA/CAA plus ``_dmarc.<domain>`` TXT, parses SPF and DMARC and
 recognises a few well-known verification tokens / mail providers as technologies.
 """
+
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -62,7 +63,7 @@ def _last_dot_split(rname: str) -> str | None:
             i += 2
             continue
         if rname[i] == ".":
-            return rname[:i].replace("\\.", ".") + "@" + rname[i + 1:]
+            return rname[:i].replace("\\.", ".") + "@" + rname[i + 1 :]
         i += 1
     return None
 
@@ -70,8 +71,10 @@ def _last_dot_split(rname: str) -> str | None:
 class DnsRecords(Module):
     name = "infra.dns"
     title = "DNS records"
-    description = ("A/AAAA/MX/NS/TXT/SOA/CAA records and _dmarc TXT via the system resolver; "
-                   "parses SPF/DMARC; flags known verification tokens and mail providers.")
+    description = (
+        "A/AAAA/MX/NS/TXT/SOA/CAA records and _dmarc TXT via the system resolver; "
+        "parses SPF/DMARC; flags known verification tokens and mail providers."
+    )
     category = "infra"
     input_types = frozenset({"domain"})
     output_types = frozenset({"ip", "domain", "email", "netblock", "technology"})
@@ -98,7 +101,7 @@ class DnsRecords(Module):
             if len(parts) != 2 or not parts[0].isdigit():
                 continue
             if parts[1] == ".":
-                attrs["null_mx"] = True        # RFC 7505: domain accepts no mail
+                attrs["null_mx"] = True  # RFC 7505: domain accepts no mail
                 continue
             mx = mk("domain", parts[1], n)
             if mx:

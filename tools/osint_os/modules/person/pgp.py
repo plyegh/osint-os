@@ -6,6 +6,7 @@ parsed by a small, bounds-checked OpenPGP packet reader (RFC 4880 / RFC 9580): p
 fingerprint (v4 SHA-1, v6 SHA-256), creation time, algorithm and user IDs. No crypto is
 performed; nothing is imported into a keyring.
 """
+
 from __future__ import annotations
 
 import base64
@@ -21,8 +22,20 @@ from ...core.module import Context, Module, ModuleError
 from ._common import clip, fetch, mk, rel
 
 API = "https://keys.openpgp.org/vks/v1/by-email/"
-ALGOS = {1: "RSA", 2: "RSA", 3: "RSA", 16: "Elgamal", 17: "DSA", 18: "ECDH", 19: "ECDSA",
-         22: "EdDSA", 25: "X25519", 26: "X448", 27: "Ed25519", 28: "Ed448"}
+ALGOS = {
+    1: "RSA",
+    2: "RSA",
+    3: "RSA",
+    16: "Elgamal",
+    17: "DSA",
+    18: "ECDH",
+    19: "ECDSA",
+    22: "EdDSA",
+    25: "X25519",
+    26: "X448",
+    27: "Ed25519",
+    28: "Ed448",
+}
 MAX_PACKETS = 500
 
 
@@ -47,7 +60,7 @@ def dearmor(text: str) -> bytes:
     except StopIteration as e:
         raise PgpParseError("no armoured public key block") from e
     i = start + 1
-    while i < len(lines) and lines[i].strip():          # armour headers until blank line
+    while i < len(lines) and lines[i].strip():  # armour headers until blank line
         if ":" not in lines[i]:
             break
         i += 1
@@ -70,7 +83,7 @@ def _packets(data: bytes):
         b = data[i]
         if not b & 0x80:
             raise PgpParseError("invalid packet header")
-        if b & 0x40:                                    # new format
+        if b & 0x40:  # new format
             tag = b & 0x3F
             if i + 1 >= n:
                 raise PgpParseError("truncated header")
@@ -84,18 +97,18 @@ def _packets(data: bytes):
             elif o1 == 255:
                 if i + 5 >= n:
                     raise PgpParseError("truncated header")
-                ln, hl = int.from_bytes(data[i + 2:i + 6], "big"), 6
+                ln, hl = int.from_bytes(data[i + 2 : i + 6], "big"), 6
             else:
                 raise PgpParseError("partial lengths not allowed in key packets")
-        else:                                           # old format
+        else:  # old format
             tag, lt = (b >> 2) & 0x0F, b & 0x03
             if lt == 3:
                 raise PgpParseError("indeterminate length")
             size = (1, 2, 4)[lt]
             if i + size >= n:
                 raise PgpParseError("truncated header")
-            ln, hl = int.from_bytes(data[i + 1:i + 1 + size], "big"), 1 + size
-        body = data[i + hl:i + hl + ln]
+            ln, hl = int.from_bytes(data[i + 1 : i + 1 + size], "big"), 1 + size
+        body = data[i + hl : i + hl + ln]
         if len(body) != ln:
             raise PgpParseError("truncated packet")
         yield tag, body
@@ -110,8 +123,9 @@ def parse_key(data: bytes) -> PgpKey:
                 raise PgpParseError("short key packet")
             key.version = body[0]
             if key.version == 4:
-                key.fingerprint = hashlib.sha1(b"\x99" + len(body).to_bytes(2, "big") + body,
-                                               usedforsecurity=False).hexdigest()
+                key.fingerprint = hashlib.sha1(
+                    b"\x99" + len(body).to_bytes(2, "big") + body, usedforsecurity=False
+                ).hexdigest()
             elif key.version == 6:
                 key.fingerprint = hashlib.sha256(b"\x9b" + len(body).to_bytes(4, "big") + body).hexdigest()
             else:
@@ -130,7 +144,7 @@ def parse_key(data: bytes) -> PgpKey:
 
 def _uid_email(uid: str) -> str | None:
     if "<" in uid and uid.endswith(">"):
-        return uid[uid.rindex("<") + 1:-1]
+        return uid[uid.rindex("<") + 1 : -1]
     return uid if "@" in uid and " " not in uid else None
 
 
@@ -149,7 +163,9 @@ class OpenPgpKey(Module):
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
-        f = await fetch(ctx, API + quote(entity.value, safe="@"), what="keys.openpgp.org", max_bytes=1_000_000)
+        f = await fetch(
+            ctx, API + quote(entity.value, safe="@"), what="keys.openpgp.org", max_bytes=1_000_000
+        )
         if f is None:
             return
         yield f.evidence
@@ -161,12 +177,26 @@ class OpenPgpKey(Module):
         except PgpParseError as e:
             raise ModuleError(f"keys.openpgp.org: could not parse key ({e})") from e
         fpr = key.fingerprint.upper()
-        info = {"fingerprint": fpr, "key_version": key.version, "created": key.created,
-                "algorithm": key.algorithm, "uids": key.uids, "subkeys": key.subkeys,
-                "key_url": f"https://keys.openpgp.org/vks/v1/by-fingerprint/{fpr}"}
+        info = {
+            "fingerprint": fpr,
+            "key_version": key.version,
+            "created": key.created,
+            "algorithm": key.algorithm,
+            "uids": key.uids,
+            "subkeys": key.subkeys,
+            "key_url": f"https://keys.openpgp.org/vks/v1/by-fingerprint/{fpr}",
+        }
         yield mk("email", entity.value, n, evidence=ev, pgp=info) or entity
-        h = mk("hash", key.fingerprint, n, evidence=ev, algorithm="sha1" if key.version == 4 else "sha256",
-               kind="pgp_fingerprint", created=key.created, uids=key.uids)
+        h = mk(
+            "hash",
+            key.fingerprint,
+            n,
+            evidence=ev,
+            algorithm="sha1" if key.version == 4 else "sha256",
+            kind="pgp_fingerprint",
+            created=key.created,
+            uids=key.uids,
+        )
         if h is None:
             return
         yield h

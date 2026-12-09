@@ -1,4 +1,5 @@
 """Offline tests: infra.dns, infra.asn, infra.ptr (ctx.dns only)."""
+
 from __future__ import annotations
 
 from conftest import FakeContext, run_module
@@ -13,8 +14,10 @@ from osint_os.modules.infra.ptr import ReverseDns
 def test_txt_join_and_spf_dmarc_parsing():
     assert txt_join('"v=spf1 include:_spf.google.com " "~all"') == "v=spf1 include:_spf.google.com ~all"
     assert txt_join(r'"a\"b\059c"') == 'a"b;c'
-    spf = parse_spf("v=spf1 ip4:192.0.2.0/24 ip6:2001:db8::/32 a mx:mail.example.com include:x.net "
-                    "redirect=_spf.example.com -all")
+    spf = parse_spf(
+        "v=spf1 ip4:192.0.2.0/24 ip6:2001:db8::/32 a mx:mail.example.com include:x.net "
+        "redirect=_spf.example.com -all"
+    )
     assert spf["ip4"] == ["192.0.2.0/24"] and spf["ip6"] == ["2001:db8::/32"]
     assert spf["include"] == ["x.net"] and spf["redirect"] == "_spf.example.com" and spf["all"] == "-"
     assert spf["mx"] == ["mail.example.com"]
@@ -32,8 +35,15 @@ async def test_dns_module_full():
     dns.add("example.com", "MX", ["10 aspmx.l.google.com.", "garbage", "0 ."])
     dns.add("example.com", "NS", ["a.iana-servers.net.", "b.iana-servers.net."])
     dns.add("example.com", "SOA", ["ns.icann.org. noc\\.dns.icann.org. 2024081457 7200 3600 1209600 3600"])
-    dns.add("example.com", "TXT", ['"v=spf1 include:_spf.google.com ip4:198.51.100.0/24 -all"',
-                                   '"google-site-verification=abcdef"', '"MS=ms12345678"'])
+    dns.add(
+        "example.com",
+        "TXT",
+        [
+            '"v=spf1 include:_spf.google.com ip4:198.51.100.0/24 -all"',
+            '"google-site-verification=abcdef"',
+            '"MS=ms12345678"',
+        ],
+    )
     dns.add("_dmarc.example.com", "TXT", ['"v=DMARC1; p=quarantine; rua=mailto:dmarc@example.com"'])
     dns.add("example.com", "CAA", ['0 issue "letsencrypt.org"'])
     ent = Entity("domain", "example.com")
@@ -72,8 +82,11 @@ def test_origin_names():
 
 async def test_asn_module():
     ctx = FakeContext(CymruAsn)
-    ctx.dns.add("34.216.184.93.origin.asn.cymru.com", "TXT",
-                ['"15133 | 93.184.216.0/24 | EU | ripencc | 2008-06-02"', '"broken"'])
+    ctx.dns.add(
+        "34.216.184.93.origin.asn.cymru.com",
+        "TXT",
+        ['"15133 | 93.184.216.0/24 | EU | ripencc | 2008-06-02"', '"broken"'],
+    )
     ctx.dns.add("AS15133.asn.cymru.com", "TXT", ['"15133 | US | arin | 2007-03-19 | EDGECAST, US"'])
     r = await run_module(CymruAsn, ctx, Entity("ip", "93.184.216.34"))
     assert r.values("netblock") == {"93.184.216.0/24"}

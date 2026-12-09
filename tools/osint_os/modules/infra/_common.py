@@ -8,6 +8,7 @@ cannot take the others down (the registry imports categories independently).
 Everything here treats remote data as hostile: bounded sizes, bounded list lengths, no eval,
 entity values always go through the ``Entity`` constructor (which normalises and validates).
 """
+
 from __future__ import annotations
 
 import json
@@ -19,8 +20,8 @@ from typing import Any
 from ...core.entities import Entity, Evidence, InvalidEntity, LogEvent, Relation
 from ...core.module import Context, HttpResponse, ModuleError
 
-MAX_TEXT = 1000          # max length of a free-text attribute we keep
-MAX_LIST = 200           # default cap for lists stored inside attrs
+MAX_TEXT = 1000  # max length of a free-text attribute we keep
+MAX_LIST = 200  # default cap for lists stored inside attrs
 _CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[@-_]")
 
@@ -48,8 +49,13 @@ def mk(type_: str, value: Any, module: str, **attrs: Any) -> Entity | None:
 
 
 def rel(src: Entity, dst: Entity, kind: str, module: str, **attrs: Any) -> Relation:
-    return Relation(src=src.id, dst=dst.id, kind=kind, source=module,
-                    attrs={k: v for k, v in attrs.items() if v is not None})
+    return Relation(
+        src=src.id,
+        dst=dst.id,
+        kind=kind,
+        source=module,
+        attrs={k: v for k, v in attrs.items() if v is not None},
+    )
 
 
 def info(msg: str) -> LogEvent:
@@ -94,9 +100,17 @@ def _check_status(resp: HttpResponse, what: str) -> None:
         raise ModuleError(f"{what}: unexpected HTTP status {resp.status}")
 
 
-async def fetch(ctx: Context, url: str, *, what: str, params: Mapping[str, str] | None = None,
-                headers: Mapping[str, str] | None = None, max_bytes: int = 5_000_000,
-                timeout: float = 30.0, not_found_ok: bool = True) -> Fetched | None:
+async def fetch(
+    ctx: Context,
+    url: str,
+    *,
+    what: str,
+    params: Mapping[str, str] | None = None,
+    headers: Mapping[str, str] | None = None,
+    max_bytes: int = 5_000_000,
+    timeout: float = 30.0,
+    not_found_ok: bool = True,
+) -> Fetched | None:
     """GET ``url`` through the policy-enforcing client, store the raw body as evidence.
 
     Returns None on 404 (when ``not_found_ok``); raises ModuleError on other non-2xx codes."""
@@ -104,9 +118,12 @@ async def fetch(ctx: Context, url: str, *, what: str, params: Mapping[str, str] 
     if resp.status == 404 and not_found_ok:
         return None
     _check_status(resp, what)
-    ev = await ctx.save_evidence(resp.content, url=resp.url,
-                                 content_type=str(resp.headers.get("content-type", ""))[:100],
-                                 note=f"{ctx.module}: {what}" + (" (truncated)" if resp.truncated else ""))
+    ev = await ctx.save_evidence(
+        resp.content,
+        url=resp.url,
+        content_type=str(resp.headers.get("content-type", ""))[:100],
+        note=f"{ctx.module}: {what}" + (" (truncated)" if resp.truncated else ""),
+    )
     return Fetched(resp=resp, evidence=ev)
 
 
@@ -190,8 +207,16 @@ def parse_spf(txt: str) -> dict[str, Any] | None:
     parts = txt.split()
     if not parts or parts[0].lower() != "v=spf1":
         return None
-    out: dict[str, Any] = {"include": [], "ip4": [], "ip6": [], "a": [], "mx": [], "redirect": None,
-                           "all": None, "exists": []}
+    out: dict[str, Any] = {
+        "include": [],
+        "ip4": [],
+        "ip6": [],
+        "a": [],
+        "mx": [],
+        "redirect": None,
+        "all": None,
+        "exists": [],
+    }
     for term in parts[1:60]:
         q = "+"
         if term[:1] in "+-~?":
@@ -229,6 +254,6 @@ def mailto_addrs(uris: Iterable[str]) -> list[str]:
     out = []
     for u in uris:
         if u.lower().startswith("mailto:"):
-            addr = u[7:].split("!", 1)[0]   # strip DMARC size suffix "!10m"
+            addr = u[7:].split("!", 1)[0]  # strip DMARC size suffix "!10m"
             out.append(addr)
     return out

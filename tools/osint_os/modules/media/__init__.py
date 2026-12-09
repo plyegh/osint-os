@@ -1,4 +1,5 @@
 """Media & geo modules (role ⑧). User files are never uploaded anywhere automatically."""
+
 from __future__ import annotations
 
 from ...core.module import Module

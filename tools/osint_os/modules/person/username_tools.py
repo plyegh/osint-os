@@ -14,6 +14,7 @@ starting with '-' — re-checked by ``safe_arg``) placed after ``--``.
 
 Both only request public profile URLs (like a visitor); no logins, no credentials.
 """
+
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -29,7 +30,7 @@ class _UsernameTool(Module):
     input_types = frozenset({"username"})
     output_types = frozenset({"account"})
     level = "passive"
-    hosts = ()          # profile sites are contacted by the sandboxed tool, not by ctx.http
+    hosts = ()  # profile sites are contacted by the sandboxed tool, not by ctx.http
     timeout = 900.0
     bin: str = ""
 
@@ -43,13 +44,13 @@ class _UsernameTool(Module):
         if res.timed_out:
             yield warn(f"{self.bin} timed out; partial results")
         if res.returncode != 0 and not res.stdout:
-            raise ModuleError(f"{self.bin} failed (exit {res.returncode}): "
-                              f"{res.stderr[-300:].decode('utf-8', 'replace')}")
+            raise ModuleError(
+                f"{self.bin} failed (exit {res.returncode}): {res.stderr[-300:].decode('utf-8', 'replace')}"
+            )
         ev = await ctx.save_evidence(res.stdout, content_type="text/plain", note=f"{n}: stdout")
         yield ev
         for site, url in parse_found_lines(res.stdout.decode("utf-8", errors="replace")):
-            acc = account(n, url, site, user, evidence=ev.sha256, found_by=self.bin,
-                          confidence="unverified")
+            acc = account(n, url, site, user, evidence=ev.sha256, found_by=self.bin, confidence="unverified")
             if acc is None:
                 continue
             yield acc
@@ -67,8 +68,21 @@ class Maigret(_UsernameTool):
     def argv(self, ctx: Context, user: str) -> list[str]:
         top = opt_int(ctx, self.name, "top_sites", 500, 10, 3000)
         t = opt_int(ctx, self.name, "timeout", 20, 5, 60)
-        return ["maigret", "--no-color", "--no-progressbar", "--no-recursion", "--no-extracting",
-                "--top-sites", str(top), "--timeout", str(t), "--retries", "0", "--", user]
+        return [
+            "maigret",
+            "--no-color",
+            "--no-progressbar",
+            "--no-recursion",
+            "--no-extracting",
+            "--top-sites",
+            str(top),
+            "--timeout",
+            str(t),
+            "--retries",
+            "0",
+            "--",
+            user,
+        ]
 
 
 class Sherlock(_UsernameTool):
@@ -81,5 +95,14 @@ class Sherlock(_UsernameTool):
 
     def argv(self, ctx: Context, user: str) -> list[str]:
         t = opt_int(ctx, self.name, "timeout", 20, 5, 60)
-        return ["sherlock", "--no-color", "--print-found", "--local", "--no-txt", "--timeout", str(t),
-                "--", user]
+        return [
+            "sherlock",
+            "--no-color",
+            "--print-found",
+            "--local",
+            "--no-txt",
+            "--timeout",
+            str(t),
+            "--",
+            user,
+        ]

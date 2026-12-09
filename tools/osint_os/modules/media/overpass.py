@@ -6,6 +6,7 @@ so no untrusted text reaches Overpass QL. Each feature becomes a ``geo`` entity 
 OSM id and selected tags, linked from the input position with ``mentions`` (relation attrs
 ``relation=nearby``, ``distance_m``).
 """
+
 from __future__ import annotations
 
 import math
@@ -17,17 +18,40 @@ from ...core.module import Context, Module, ModuleError
 from ._common import _check_status, as_dict, as_list, clip, loads, mk, opt_int, rel, s
 
 API = "https://overpass-api.de/api/interpreter"
-TAG_KEYS = ("name", "name:en", "amenity", "shop", "tourism", "building", "highway", "railway", "leisure",
-            "historic", "office", "landuse", "natural", "addr:street", "addr:housenumber", "addr:city",
-            "addr:postcode", "operator", "brand", "website", "wikidata", "opening_hours")
+TAG_KEYS = (
+    "name",
+    "name:en",
+    "amenity",
+    "shop",
+    "tourism",
+    "building",
+    "highway",
+    "railway",
+    "leisure",
+    "historic",
+    "office",
+    "landuse",
+    "natural",
+    "addr:street",
+    "addr:housenumber",
+    "addr:city",
+    "addr:postcode",
+    "operator",
+    "brand",
+    "website",
+    "wikidata",
+    "opening_hours",
+)
 
 
 def build_query(lat: float, lon: float, radius: int, limit: int) -> str:
-    return (f"[out:json][timeout:25];"
-            f"(node(around:{radius},{lat:.6f},{lon:.6f})[name];"
-            f"way(around:{radius},{lat:.6f},{lon:.6f})[name];"
-            f"relation(around:{radius},{lat:.6f},{lon:.6f})[name];);"
-            f"out center qt {limit};")
+    return (
+        f"[out:json][timeout:25];"
+        f"(node(around:{radius},{lat:.6f},{lon:.6f})[name];"
+        f"way(around:{radius},{lat:.6f},{lon:.6f})[name];"
+        f"relation(around:{radius},{lat:.6f},{lon:.6f})[name];);"
+        f"out center qt {limit};"
+    )
 
 
 def haversine_m(a: tuple[float, float], b: tuple[float, float]) -> float:
@@ -65,13 +89,15 @@ class Overpass(Module):
         origin = (float(lat_s), float(lon_s))
         radius = opt_int(ctx, n, "radius_m", 150, 10, 1000)
         limit = opt_int(ctx, n, "max_results", 50, 1, 200)
-        resp = await ctx.http.post(API, data={"data": build_query(*origin, radius, limit)},
-                                   max_bytes=5_000_000, timeout=40.0)
+        resp = await ctx.http.post(
+            API, data={"data": build_query(*origin, radius, limit)}, max_bytes=5_000_000, timeout=40.0
+        )
         _check_status(resp, "overpass")
         if resp.truncated:
             raise ModuleError("overpass: response exceeded the size limit")
-        ev = await ctx.save_evidence(resp.content, url=resp.url, content_type="application/json",
-                                     note=f"{n}: radius {radius} m")
+        ev = await ctx.save_evidence(
+            resp.content, url=resp.url, content_type="application/json", note=f"{n}: radius {radius} m"
+        )
         yield ev
         data = as_dict(loads(resp.content, "overpass"))
         if "elements" not in data:
@@ -87,9 +113,16 @@ class Overpass(Module):
                 continue
             feats.append((haversine_m(origin, c), name, c, f"{etype}/{eid}", tags))
         for dist, name, c, osm, tags in sorted(feats, key=lambda x: x[0])[:limit]:
-            g = mk("geo", f"{c[0]:.6f},{c[1]:.6f}", n, evidence=ev.sha256, name=name, osm=osm,
-                   osm_url=f"https://www.openstreetmap.org/{osm}",
-                   tags={k: clip(tags[k], 200) for k in TAG_KEYS if isinstance(tags.get(k), str)})
+            g = mk(
+                "geo",
+                f"{c[0]:.6f},{c[1]:.6f}",
+                n,
+                evidence=ev.sha256,
+                name=name,
+                osm=osm,
+                osm_url=f"https://www.openstreetmap.org/{osm}",
+                tags={k: clip(tags[k], 200) for k in TAG_KEYS if isinstance(tags.get(k), str)},
+            )
             if g is None or g.id == entity.id:
                 continue
             yield g

@@ -4,6 +4,7 @@ These modules never contact anything: they only attach URLs for the analyst to o
 Opening a reverse-image link shares the *image URL* (never a local file) with that service;
 local-only images get a note to upload manually if the analyst chooses to.
 """
+
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -64,9 +65,15 @@ class ReverseImageLinks(Module):
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         url = _image_url(entity)
         if url is None:
-            upd = mk(entity.type, entity.value, self.name, reverse_image_links={
-                "note": "local image only: upload it manually to a reverse-image service if appropriate; "
-                        "OSINT OS never uploads files automatically"})
+            upd = mk(
+                entity.type,
+                entity.value,
+                self.name,
+                reverse_image_links={
+                    "note": "local image only: upload it manually to a reverse-image service if appropriate; "
+                    "OSINT OS never uploads files automatically"
+                },
+            )
         else:
             upd = mk(entity.type, entity.value, self.name, reverse_image_links=reverse_image_links(url))
         if upd:
@@ -76,8 +83,10 @@ class ReverseImageLinks(Module):
 class GeoLinks(Module):
     name = "media.geo_links"
     title = "Map links for a position"
-    description = ("OpenStreetMap, Google/Bing/Yandex Maps, Sentinel Hub EO Browser, Mapillary, Wikimapia "
-                   "and Overpass Turbo links for a coordinate (no network).")
+    description = (
+        "OpenStreetMap, Google/Bing/Yandex Maps, Sentinel Hub EO Browser, Mapillary, Wikimapia "
+        "and Overpass Turbo links for a coordinate (no network)."
+    )
     category = "media"
     input_types = frozenset({"geo"})
     output_types = frozenset({"geo"})

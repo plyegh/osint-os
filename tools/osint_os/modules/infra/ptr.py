@@ -1,4 +1,5 @@
 """infra.ptr — reverse DNS (PTR) for an IP, with forward-confirmation (FCrDNS) (passive)."""
+
 from __future__ import annotations
 
 import ipaddress
@@ -29,8 +30,11 @@ class ReverseDns(Module):
             d = mk("domain", rd, n)
             if d is None:
                 continue
-            fwd = {str(ipaddress.ip_address(x)) for x in (await ctx.dns.resolve(d.value, rdtype))[:50]
-                   if _is_ip(x)}
+            fwd = {
+                str(ipaddress.ip_address(x))
+                for x in (await ctx.dns.resolve(d.value, rdtype))[:50]
+                if _is_ip(x)
+            }
             confirmed = entity.value in fwd
             d.attrs["ptr_for"] = entity.value
             d.attrs["fcrdns"] = confirmed

@@ -11,6 +11,7 @@ Sources are an allowlist: breach/leak sources theHarvester also offers (haveibee
 dehashed, leaklookup, hudsonrock, intelx, ...) are excluded by policy §6 and cannot be enabled;
 active options (``-c`` DNS brute force, ``-n``, ``-r``, ``-t``, ``--screenshot``, ``-a``) are never used.
 """
+
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -20,8 +21,20 @@ from ...core.module import Context, Module, ModuleError
 from ._common import is_subdomain, mk, opt, opt_int, rel, safe_arg, strip_ansi, warn
 
 # passive, key-less sources of theHarvester 4.11.1 that are not leak/breach databases
-SAFE_SOURCES = ("certspotter", "crtsh", "duckduckgo", "hackertarget", "otx", "rapiddns", "robtex",
-                "subdomaincenter", "thc", "urlscan", "waybackarchive", "commoncrawl")
+SAFE_SOURCES = (
+    "certspotter",
+    "crtsh",
+    "duckduckgo",
+    "hackertarget",
+    "otx",
+    "rapiddns",
+    "robtex",
+    "subdomaincenter",
+    "thc",
+    "urlscan",
+    "waybackarchive",
+    "commoncrawl",
+)
 DEFAULT_SOURCES = ("crtsh", "certspotter", "hackertarget", "otx", "rapiddns", "urlscan", "waybackarchive")
 MAX_LINES = 50_000
 
@@ -57,7 +70,7 @@ class TheHarvester(Module):
     input_types = frozenset({"domain"})
     output_types = frozenset({"domain", "ip", "email"})
     level = "passive"
-    hosts = ()      # contacted by the sandboxed binary, not by ctx.http
+    hosts = ()  # contacted by the sandboxed binary, not by ctx.http
     requires_bins = ("theHarvester",)
     timeout = 600.0
     catalog_refs = ()
@@ -68,7 +81,11 @@ class TheHarvester(Module):
         wanted = opt(ctx, n, "sources", DEFAULT_SOURCES)
         if isinstance(wanted, str):
             wanted = wanted.split(",")
-        srcs = [x.strip().lower() for x in wanted if isinstance(x, str)] if isinstance(wanted, (list, tuple)) else []
+        srcs = (
+            [x.strip().lower() for x in wanted if isinstance(x, str)]
+            if isinstance(wanted, (list, tuple))
+            else []
+        )
         rejected = [x for x in srcs if x not in SAFE_SOURCES]
         srcs = [x for x in dict.fromkeys(srcs) if x in SAFE_SOURCES]
         if rejected:
@@ -81,8 +98,9 @@ class TheHarvester(Module):
         if res.timed_out:
             yield warn("theHarvester timed out; partial results")
         if res.returncode != 0 and not res.stdout:
-            raise ModuleError(f"theHarvester failed (exit {res.returncode}): "
-                              f"{res.stderr[-300:].decode('utf-8', 'replace')}")
+            raise ModuleError(
+                f"theHarvester failed (exit {res.returncode}): {res.stderr[-300:].decode('utf-8', 'replace')}"
+            )
         ev = await ctx.save_evidence(res.stdout, content_type="text/plain", note=f"{n}: stdout")
         yield ev
         e = ev.sha256
@@ -114,8 +132,14 @@ class TheHarvester(Module):
             em = mk("email", line, n, evidence=e)
             if em and once(em):
                 yield em
-                yield rel(entity, em, "has_email", n, via="theharvester",
-                          same_domain=is_subdomain(em.value.split("@", 1)[1], dom))
+                yield rel(
+                    entity,
+                    em,
+                    "has_email",
+                    n,
+                    via="theharvester",
+                    same_domain=is_subdomain(em.value.split("@", 1)[1], dom),
+                )
         for line in sec["ips"]:
             ip = mk("ip", line, n, evidence=e) or mk("netblock", line, n, evidence=e)
             if ip and once(ip):

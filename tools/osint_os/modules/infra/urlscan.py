@@ -3,6 +3,7 @@
 ``GET https://urlscan.io/api/v1/search/?q=domain:<d>&size=<n>``; optional key from the keyring
 (``urlscan_api_key``) sent as ``API-Key`` header for a higher quota.
 """
+
 from __future__ import annotations
 
 import re
@@ -36,8 +37,14 @@ class Urlscan(Module):
         key = ctx.secret("urlscan_api_key")
         headers = {"API-Key": key} if key else None
         # dom is a normalised hostname ([a-z0-9_.-]) so it cannot break out of the query syntax
-        f = await fetch_json(ctx, API, what="urlscan", params={"q": f"domain:{dom}", "size": str(size)},
-                             headers=headers, max_bytes=20_000_000)
+        f = await fetch_json(
+            ctx,
+            API,
+            what="urlscan",
+            params={"q": f"domain:{dom}", "size": str(size)},
+            headers=headers,
+            max_bytes=20_000_000,
+        )
         if f is None:
             return
         yield f.evidence
@@ -58,9 +65,17 @@ class Urlscan(Module):
             page, task = as_dict(r.get("page")), as_dict(r.get("task"))
             uid = s(r.get("_id"), 40) or s(task.get("uuid"), 40)
             report = f"https://urlscan.io/result/{uid}/" if uid and _UUID.fullmatch(uid) else None
-            u = mk("url", page.get("url"), n, evidence=ev, scanned_at=s(task.get("time"), 40),
-                   title=s(page.get("title"), 300), http_status=s(page.get("status"), 5),
-                   server=s(page.get("server"), 100), urlscan_report=report)
+            u = mk(
+                "url",
+                page.get("url"),
+                n,
+                evidence=ev,
+                scanned_at=s(task.get("time"), 40),
+                title=s(page.get("title"), 300),
+                http_status=s(page.get("status"), 5),
+                server=s(page.get("server"), 100),
+                urlscan_report=report,
+            )
             d = mk("domain", page.get("domain"), n, evidence=ev)
             if d is None or not is_subdomain(d.value, dom):
                 continue

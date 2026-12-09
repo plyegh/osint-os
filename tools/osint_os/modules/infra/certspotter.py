@@ -4,6 +4,7 @@
 &expand=dns_names&expand=issuer`` — works without a key (low hourly quota); an optional key
 from the keyring (``certspotter_api_key``) is sent as a Bearer token. Paginates with ``after=<id>``.
 """
+
 from __future__ import annotations
 
 import re
@@ -27,7 +28,7 @@ class CertSpotter(Module):
     output_types = frozenset({"domain", "certificate"})
     level = "passive"
     hosts = ("api.certspotter.com",)
-    requires_secrets = ()          # optional: certspotter_api_key
+    requires_secrets = ()  # optional: certspotter_api_key
     rate_per_host = 0.5
     timeout = 120.0
     catalog_refs = ()
@@ -42,13 +43,18 @@ class CertSpotter(Module):
         seen_subs: set[str] = set()
         seen_certs: set[str] = set()
         for _ in range(pages):
-            q = [("domain", dom), ("include_subdomains", "true"), ("expand", "dns_names"),
-                 ("expand", "issuer")]
+            q = [
+                ("domain", dom),
+                ("include_subdomains", "true"),
+                ("expand", "dns_names"),
+                ("expand", "issuer"),
+            ]
             if after:
                 q.append(("after", after))
             try:
-                f = await fetch_json(ctx, f"{API}?{urlencode(q)}", what="certspotter", headers=headers,
-                                     max_bytes=10_000_000)
+                f = await fetch_json(
+                    ctx, f"{API}?{urlencode(q)}", what="certspotter", headers=headers, max_bytes=10_000_000
+                )
             except ModuleError as e:
                 if after is None:
                     raise
@@ -82,13 +88,19 @@ class CertSpotter(Module):
                 fp = s(it.get("cert_sha256"), 64) or s(it.get("tbs_sha256"), 64)
                 if not fp or not names or not _HEX64.fullmatch(fp):
                     continue
-                cert = mk("certificate", f"sha256:{fp.lower()}", n, evidence=ev,
-                          issuer=s(as_dict(it.get("issuer")).get("name"), 300)
-                          or s(as_dict(it.get("issuer")).get("friendly_name"), 300),
-                          not_before=s(it.get("not_before"), 40), not_after=s(it.get("not_after"), 40),
-                          revoked=it.get("revoked") if isinstance(it.get("revoked"), bool) else None,
-                          names=sorted({d.value for d in names})[:100],
-                          url=f"https://crt.sh/?sha256={fp.lower()}")
+                cert = mk(
+                    "certificate",
+                    f"sha256:{fp.lower()}",
+                    n,
+                    evidence=ev,
+                    issuer=s(as_dict(it.get("issuer")).get("name"), 300)
+                    or s(as_dict(it.get("issuer")).get("friendly_name"), 300),
+                    not_before=s(it.get("not_before"), 40),
+                    not_after=s(it.get("not_after"), 40),
+                    revoked=it.get("revoked") if isinstance(it.get("revoked"), bool) else None,
+                    names=sorted({d.value for d in names})[:100],
+                    url=f"https://crt.sh/?sha256={fp.lower()}",
+                )
                 if cert is None or cert.value in seen_certs:
                     continue
                 seen_certs.add(cert.value)

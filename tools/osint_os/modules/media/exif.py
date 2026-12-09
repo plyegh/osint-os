@@ -6,6 +6,7 @@ end-of-options marker — ``--TAG`` means "exclude tag" — so a constant filena
 GPS coordinates become a ``geo`` entity (``located_at``); camera, software, authorship and
 date fields are kept as attributes. The raw JSON is stored as evidence.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -20,13 +21,49 @@ from ._common import clip, mk, opt_int, rel, warn
 from ._files import input_path, read_all, safe_suffix
 
 DEFAULT_MAX = 512 * 1024**2
-KEEP = ("FileType", "MIMEType", "ImageWidth", "ImageHeight", "Make", "Model", "LensModel", "Software",
-        "SerialNumber", "BodySerialNumber", "InternalSerialNumber", "LensSerialNumber", "CameraSerialNumber",
-        "DateTimeOriginal", "CreateDate", "ModifyDate", "OffsetTimeOriginal", "GPSDateTime", "GPSAltitude",
-        "GPSImgDirection", "Artist", "Author", "Creator", "Copyright", "OwnerName", "CameraOwnerName",
-        "HostComputer", "CreatorTool", "Producer", "Company", "LastModifiedBy", "Title", "Description",
-        "ImageDescription", "UserComment", "ImageUniqueID", "DocumentID", "OriginalDocumentID", "Duration",
-        "XMPToolkit", "Orientation")
+KEEP = (
+    "FileType",
+    "MIMEType",
+    "ImageWidth",
+    "ImageHeight",
+    "Make",
+    "Model",
+    "LensModel",
+    "Software",
+    "SerialNumber",
+    "BodySerialNumber",
+    "InternalSerialNumber",
+    "LensSerialNumber",
+    "CameraSerialNumber",
+    "DateTimeOriginal",
+    "CreateDate",
+    "ModifyDate",
+    "OffsetTimeOriginal",
+    "GPSDateTime",
+    "GPSAltitude",
+    "GPSImgDirection",
+    "Artist",
+    "Author",
+    "Creator",
+    "Copyright",
+    "OwnerName",
+    "CameraOwnerName",
+    "HostComputer",
+    "CreatorTool",
+    "Producer",
+    "Company",
+    "LastModifiedBy",
+    "Title",
+    "Description",
+    "ImageDescription",
+    "UserComment",
+    "ImageUniqueID",
+    "DocumentID",
+    "OriginalDocumentID",
+    "Duration",
+    "XMPToolkit",
+    "Orientation",
+)
 
 
 def _num(v: Any) -> float | None:
@@ -90,8 +127,12 @@ class Exif(Module):
         path, _ = input_path(entity, max_bytes)
         data = await asyncio.to_thread(read_all, path, max_bytes)
         fname = "input" + safe_suffix(path)
-        res = await ctx.run_bin(["exiftool", "-json", "-n", "-G", "-api", "largefilesupport=1", fname],
-                                timeout=90.0, network=False, workdir_files={fname: data})
+        res = await ctx.run_bin(
+            ["exiftool", "-json", "-n", "-G", "-api", "largefilesupport=1", fname],
+            timeout=90.0,
+            network=False,
+            workdir_files={fname: data},
+        )
         if res.timed_out:
             raise ModuleError("exiftool timed out")
         if not res.stdout.strip():
@@ -105,22 +146,29 @@ class Exif(Module):
         if not isinstance(parsed, list) or not parsed or not isinstance(parsed[0], dict):
             raise ModuleError("unexpected exiftool output shape")
         tags = parsed[0]
-        ev = await ctx.save_evidence(res.stdout, content_type="application/json", note=f"{n}: exiftool -json",
-                                     entity_ids=[entity.id])
+        ev = await ctx.save_evidence(
+            res.stdout, content_type="application/json", note=f"{n}: exiftool -json", entity_ids=[entity.id]
+        )
         yield ev
         if tags.get("ExifTool:Error"):
             yield warn(f"exiftool: {clip(tags['ExifTool:Error'], 200)}")
         meta = summarize(tags)
         gps = extract_gps(tags)
-        upd = mk(entity.type, entity.value, n, evidence=ev.sha256, exif=meta or None,
-                 has_gps=gps is not None)
+        upd = mk(entity.type, entity.value, n, evidence=ev.sha256, exif=meta or None, has_gps=gps is not None)
         if upd:
             yield upd
         if gps:
             lat, lon = gps
-            g = mk("geo", f"{lat:.6f},{lon:.6f}", n, evidence=ev.sha256, source="exif",
-                   altitude=meta.get("GPSAltitude"), gps_time=meta.get("GPSDateTime"),
-                   suspect=True if (abs(lat) < 1e-6 and abs(lon) < 1e-6) else None)
+            g = mk(
+                "geo",
+                f"{lat:.6f},{lon:.6f}",
+                n,
+                evidence=ev.sha256,
+                source="exif",
+                altitude=meta.get("GPSAltitude"),
+                gps_time=meta.get("GPSDateTime"),
+                suspect=True if (abs(lat) < 1e-6 and abs(lon) < 1e-6) else None,
+            )
             if g:
                 yield g
                 yield rel(entity, g, "located_at", n, via="exif")

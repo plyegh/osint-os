@@ -1,4 +1,5 @@
 """Offline tests: HTTP-based passive infra modules (crt.sh, Cert Spotter, RDAP, Wayback, urlscan, OTX)."""
+
 from __future__ import annotations
 
 import json
@@ -24,7 +25,7 @@ def test_salvage_array():
     assert salvage_array(b'[{"a":1},{"b":2}]', 10) == ([{"a": 1}, {"b": 2}], True)
     assert salvage_array(b'[{"a":1},{"b":2', 10) == ([{"a": 1}], False)
     assert salvage_array(b"<html>502</html>", 10) == ([], False)
-    assert salvage_array(b"[" + b"[" * 5000, 10)[1] is False   # deep nesting does not crash
+    assert salvage_array(b"[" + b"[" * 5000, 10)[1] is False  # deep nesting does not crash
     assert salvage_array(b"[1,2,3]", 2) == ([1, 2], False)
 
 
@@ -69,19 +70,28 @@ async def test_crtsh_errors():
 
 
 # ------------------------------------------------------------------ Cert Spotter
-CS = ("https://api.certspotter.com/v1/issuances?domain=example.com&include_subdomains=true"
-      "&expand=dns_names&expand=issuer")
+CS = (
+    "https://api.certspotter.com/v1/issuances?domain=example.com&include_subdomains=true"
+    "&expand=dns_names&expand=issuer"
+)
 SHA_A, SHA_B = "a" * 64, "b" * 64
 
 
 async def test_certspotter_pagination_and_key():
     ctx = FakeContext(CertSpotter, secrets={"certspotter_api_key": "k123"})
-    page1 = [{"id": "100", "cert_sha256": SHA_A, "dns_names": ["example.com", "www.example.com", "other.net"],
-              "issuer": {"name": "C=US, O=Let's Encrypt, CN=R3"}, "not_before": "2024-01-01T00:00:00Z",
-              "not_after": "2024-04-01T00:00:00Z", "revoked": False},
-             {"id": "101", "cert_sha256": "nothex", "dns_names": ["api.example.com"]}]
-    page2 = [{"id": "102", "cert_sha256": SHA_B, "dns_names": ["*.dev.example.com", 42, None]},
-             "junk"]
+    page1 = [
+        {
+            "id": "100",
+            "cert_sha256": SHA_A,
+            "dns_names": ["example.com", "www.example.com", "other.net"],
+            "issuer": {"name": "C=US, O=Let's Encrypt, CN=R3"},
+            "not_before": "2024-01-01T00:00:00Z",
+            "not_after": "2024-04-01T00:00:00Z",
+            "revoked": False,
+        },
+        {"id": "101", "cert_sha256": "nothex", "dns_names": ["api.example.com"]},
+    ]
+    page2 = [{"id": "102", "cert_sha256": SHA_B, "dns_names": ["*.dev.example.com", 42, None]}, "junk"]
     ctx.http.add(CS, resp(page1))
     ctx.http.add(CS + "&after=101", resp(page2))
     ctx.http.add(CS + "&after=102", resp([]))
@@ -98,8 +108,15 @@ async def test_certspotter_rate_limit_first_page_raises_later_page_warns():
     with pytest.raises(ModuleError, match="rate limited"):
         await run_module(CertSpotter, ctx, DOM)
     ctx = FakeContext(CertSpotter)
-    ctx.http.add(CS, resp([{"id": "5", "cert_sha256": SHA_A, "dns_names": ["a.example.com"]},
-                           {"id": "6", "cert_sha256": SHA_B, "dns_names": ["b.example.com"]}]))
+    ctx.http.add(
+        CS,
+        resp(
+            [
+                {"id": "5", "cert_sha256": SHA_A, "dns_names": ["a.example.com"]},
+                {"id": "6", "cert_sha256": SHA_B, "dns_names": ["b.example.com"]},
+            ]
+        ),
+    )
     ctx.http.add(CS + "&after=6", resp({}, status=429))
     r = await run_module(CertSpotter, ctx, DOM)
     assert {"a.example.com", "b.example.com"} <= r.values("domain")
@@ -116,9 +133,13 @@ async def test_certspotter_wrong_shape():
 # ------------------------------------------------------------------ RDAP
 async def test_rdap_domain_via_redirect():
     ctx = FakeContext(Rdap)
-    ctx.http.add("https://rdap.org/domain/example.com",
-                 resp(fixture_bytes("rdap_domain_example.json"),
-                      final_url="https://rdap.verisign.com/com/v1/domain/example.com"))
+    ctx.http.add(
+        "https://rdap.org/domain/example.com",
+        resp(
+            fixture_bytes("rdap_domain_example.json"),
+            final_url="https://rdap.verisign.com/com/v1/domain/example.com",
+        ),
+    )
     r = await run_module(Rdap, ctx, DOM)
     orgs = r.values("organization")
     assert "Example Holdings Ltd" in orgs and "RESERVED-Internet Assigned Numbers Authority" in orgs
@@ -135,11 +156,15 @@ async def test_rdap_domain_via_redirect():
 
 async def test_rdap_ip():
     ctx = FakeContext(Rdap)
-    ctx.http.add("https://rdap.org/ip/93.184.215.14",
-                 resp(fixture_bytes("rdap_ip_example.json"), final_url="https://rdap.arin.net/registry/ip/93.184.215.14"))
+    ctx.http.add(
+        "https://rdap.org/ip/93.184.215.14",
+        resp(
+            fixture_bytes("rdap_ip_example.json"), final_url="https://rdap.arin.net/registry/ip/93.184.215.14"
+        ),
+    )
     r = await run_module(Rdap, ctx, Entity("ip", "93.184.215.14"))
     assert r.values("netblock") == {"93.184.208.0/21"}
-    assert r.values("organization") == {"Edgecast Inc."}       # 'NOC' contact is not an org
+    assert r.values("organization") == {"Edgecast Inc."}  # 'NOC' contact is not an org
     assert r.values("email") == {"noc@edgecast.com"}
     assert ("netblock:93.184.208.0/21", "organization:Edgecast Inc.") in r.rels("registered_by")
     assert r.get("netblock", "93.184.208.0/21").attrs["rdap"]["name"] == "EDGECAST-NETBLK-03"
@@ -147,8 +172,10 @@ async def test_rdap_ip():
 
 async def test_rdap_undeclared_registry_redirect_is_refused():
     ctx = FakeContext(Rdap)
-    ctx.http.add("https://rdap.org/domain/example.zz",
-                 resp({}, final_url="https://rdap.evil.example/domain/example.zz"))
+    ctx.http.add(
+        "https://rdap.org/domain/example.zz",
+        resp({}, final_url="https://rdap.evil.example/domain/example.zz"),
+    )
     with pytest.raises(ModuleError, match="allowlist"):
         await run_module(Rdap, ctx, Entity("domain", "example.zz"))
 
@@ -164,19 +191,28 @@ async def test_rdap_404_and_garbage():
 
 
 # ------------------------------------------------------------------ Wayback
-WB_PARAMS = {"url": "example.com", "matchType": "domain", "output": "json",
-             "fl": "original,timestamp,mimetype,statuscode", "collapse": "urlkey", "limit": "500"}
+WB_PARAMS = {
+    "url": "example.com",
+    "matchType": "domain",
+    "output": "json",
+    "fl": "original,timestamp,mimetype,statuscode",
+    "collapse": "urlkey",
+    "limit": "500",
+}
 
 
 async def test_wayback():
     ctx = FakeContext(Wayback)
-    rows = [["original", "timestamp", "mimetype", "statuscode"],
-            ["http://example.com:80/", "20020120142510", "text/html", "200"],
-            ["https://dev.example.com/login?next=/", "20190101000000", "text/html", "302"],
-            ["https://evil.net/", "20190101000000", "text/html", "200"],
-            ["javascript:alert(1)", "20190101000000", "text/html", "200"],
-            ["https://example.com/x", "notatimestamp", "text/html", "200"],
-            ["short-row"], {"a": 1}]
+    rows = [
+        ["original", "timestamp", "mimetype", "statuscode"],
+        ["http://example.com:80/", "20020120142510", "text/html", "200"],
+        ["https://dev.example.com/login?next=/", "20190101000000", "text/html", "302"],
+        ["https://evil.net/", "20190101000000", "text/html", "200"],
+        ["javascript:alert(1)", "20190101000000", "text/html", "200"],
+        ["https://example.com/x", "notatimestamp", "text/html", "200"],
+        ["short-row"],
+        {"a": 1},
+    ]
     ctx.http.add("https://web.archive.org/cdx/search/cdx", resp(rows), params=WB_PARAMS)
     r = await run_module(Wayback, ctx, DOM)
     urls = r.values("url")
@@ -197,15 +233,41 @@ async def test_wayback_bad_header():
 # ------------------------------------------------------------------ urlscan
 async def test_urlscan():
     ctx = FakeContext(Urlscan, secrets={"urlscan_api_key": "secret"})
-    body = {"total": 3, "has_more": False, "results": [
-        {"_id": "0e3c1f6a-1111-4a2b-9c3d-123456789abc",
-         "task": {"time": "2024-05-01T10:00:00.000Z", "url": "https://www.example.com/", "visibility": "public"},
-         "page": {"url": "https://www.example.com/", "domain": "www.example.com", "ip": "93.184.215.14",
-                  "asn": "AS15133", "asnname": "EDGECAST, US", "country": "US", "server": "ECAcc (nyd/D184)",
-                  "status": "200", "title": "Example Domain"}},
-        {"_id": "../../etc", "task": {}, "page": {"url": "https://unrelated.org/", "domain": "unrelated.org"}},
-        {"page": "not-a-dict"}, 7]}
-    ctx.http.add("https://urlscan.io/api/v1/search/", resp(body), params={"q": "domain:example.com", "size": "100"})
+    body = {
+        "total": 3,
+        "has_more": False,
+        "results": [
+            {
+                "_id": "0e3c1f6a-1111-4a2b-9c3d-123456789abc",
+                "task": {
+                    "time": "2024-05-01T10:00:00.000Z",
+                    "url": "https://www.example.com/",
+                    "visibility": "public",
+                },
+                "page": {
+                    "url": "https://www.example.com/",
+                    "domain": "www.example.com",
+                    "ip": "93.184.215.14",
+                    "asn": "AS15133",
+                    "asnname": "EDGECAST, US",
+                    "country": "US",
+                    "server": "ECAcc (nyd/D184)",
+                    "status": "200",
+                    "title": "Example Domain",
+                },
+            },
+            {
+                "_id": "../../etc",
+                "task": {},
+                "page": {"url": "https://unrelated.org/", "domain": "unrelated.org"},
+            },
+            {"page": "not-a-dict"},
+            7,
+        ],
+    }
+    ctx.http.add(
+        "https://urlscan.io/api/v1/search/", resp(body), params={"q": "domain:example.com", "size": "100"}
+    )
     r = await run_module(Urlscan, ctx, DOM)
     assert r.values("url") == {"https://www.example.com/"}
     assert r.get("url", "https://www.example.com/").attrs["urlscan_report"].endswith("123456789abc/")
@@ -218,8 +280,11 @@ async def test_urlscan():
 
 async def test_urlscan_shape():
     ctx = FakeContext(Urlscan)
-    ctx.http.add("https://urlscan.io/api/v1/search/", resp({"message": "x"}), params={"q": "domain:example.com",
-                                                                                    "size": "100"})
+    ctx.http.add(
+        "https://urlscan.io/api/v1/search/",
+        resp({"message": "x"}),
+        params={"q": "domain:example.com", "size": "100"},
+    )
     with pytest.raises(ModuleError):
         await run_module(Urlscan, ctx, DOM)
 
@@ -227,13 +292,24 @@ async def test_urlscan_shape():
 # ------------------------------------------------------------------ OTX
 async def test_otx_domain():
     ctx = FakeContext(OtxPassiveDns)
-    body = {"count": 4, "passive_dns": [
-        {"address": "93.184.215.14", "first": "2023-01-01T00:00:00", "last": "2024-06-01T00:00:00",
-         "hostname": "www.example.com", "record_type": "A", "asn": "AS15133 edgecast"},
-        {"address": "example.edgesuite.net", "hostname": "cdn.example.com", "record_type": "CNAME"},
-        {"address": "1.2.3.4", "hostname": "notexample.com", "record_type": "A"},
-        {"address": "NXDOMAIN", "hostname": "x.example.com", "record_type": "A"},
-        {"address": "v=spf1", "hostname": "example.com", "record_type": "TXT"}, None]}
+    body = {
+        "count": 4,
+        "passive_dns": [
+            {
+                "address": "93.184.215.14",
+                "first": "2023-01-01T00:00:00",
+                "last": "2024-06-01T00:00:00",
+                "hostname": "www.example.com",
+                "record_type": "A",
+                "asn": "AS15133 edgecast",
+            },
+            {"address": "example.edgesuite.net", "hostname": "cdn.example.com", "record_type": "CNAME"},
+            {"address": "1.2.3.4", "hostname": "notexample.com", "record_type": "A"},
+            {"address": "NXDOMAIN", "hostname": "x.example.com", "record_type": "A"},
+            {"address": "v=spf1", "hostname": "example.com", "record_type": "TXT"},
+            None,
+        ],
+    }
     ctx.http.add("https://otx.alienvault.com/api/v1/indicators/domain/example.com/passive_dns", resp(body))
     r = await run_module(OtxPassiveDns, ctx, DOM)
     assert ("domain:www.example.com", "ip:93.184.215.14") in r.rels("resolves_to")
@@ -244,7 +320,8 @@ async def test_otx_domain():
 
 async def test_otx_ipv6_path():
     ctx = FakeContext(OtxPassiveDns)
-    ctx.http.add("https://otx.alienvault.com/api/v1/indicators/IPv6/2001:db8::1/passive_dns",
-                 resp({"passive_dns": []}))
+    ctx.http.add(
+        "https://otx.alienvault.com/api/v1/indicators/IPv6/2001:db8::1/passive_dns", resp({"passive_dns": []})
+    )
     r = await run_module(OtxPassiveDns, ctx, Entity("ip", "2001:db8::1"))
     assert len(r.evidence) == 1 and not r.entities

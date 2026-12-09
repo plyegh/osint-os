@@ -4,6 +4,7 @@
 &fl=original,timestamp,mimetype,statuscode&collapse=urlkey&limit=<n>``
 The first row of the JSON answer is the header.
 """
+
 from __future__ import annotations
 
 import re
@@ -35,8 +36,14 @@ class Wayback(Module):
         n = self.name
         dom = entity.value
         limit = opt_int(ctx, n, "limit", 500, 1, 10000)
-        params = {"url": dom, "matchType": "domain", "output": "json",
-                  "fl": "original,timestamp,mimetype,statuscode", "collapse": "urlkey", "limit": str(limit)}
+        params = {
+            "url": dom,
+            "matchType": "domain",
+            "output": "json",
+            "fl": "original,timestamp,mimetype,statuscode",
+            "collapse": "urlkey",
+            "limit": str(limit),
+        }
         f = await fetch_json(ctx, API, what="wayback cdx", params=params, max_bytes=20_000_000, timeout=150.0)
         if f is None:
             return
@@ -52,14 +59,21 @@ class Wayback(Module):
             raise ModuleError("wayback: unexpected CDX header")
         hosts_seen: set[str] = set()
         count = 0
-        for row in rows[1:limit + 1]:
+        for row in rows[1 : limit + 1]:
             if not isinstance(row, list) or len(row) != 4 or not all(isinstance(c, str) for c in row):
                 continue
             original, ts, mime, status = row
             if not _TS.fullmatch(ts):
                 continue
-            u = mk("url", original, n, evidence=ev, archived_first=ts, mimetype=s(mime, 100),
-                   archived_status=s(status, 5))
+            u = mk(
+                "url",
+                original,
+                n,
+                evidence=ev,
+                archived_first=ts,
+                mimetype=s(mime, 100),
+                archived_status=s(status, 5),
+            )
             if u is None:
                 continue
             host = urlsplit(u.value).hostname or ""

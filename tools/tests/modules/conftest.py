@@ -8,6 +8,7 @@ documented runtime guarantees that matter for modules:
 * run_bin: argv[0] must be in ``module.requires_bins``; returns canned BinResult.
 * save_evidence: sha256 content addressing.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -42,11 +43,12 @@ class Route:
     status: int = 200
     body: bytes = b""
     headers: dict[str, str] = field(default_factory=dict)
-    final_url: str | None = None      # simulate a (policy-checked) redirect
+    final_url: str | None = None  # simulate a (policy-checked) redirect
 
 
-def resp(body: Any = b"", status: int = 200, headers: Mapping[str, str] | None = None,
-         final_url: str | None = None) -> Route:
+def resp(
+    body: Any = b"", status: int = 200, headers: Mapping[str, str] | None = None, final_url: str | None = None
+) -> Route:
     if isinstance(body, (dict, list)):
         body = json.dumps(body).encode()
     elif isinstance(body, str):
@@ -60,8 +62,12 @@ class FakeHttp:
         self.routes: dict[str, Route | Callable[..., Route] | Exception] = {}
         self.calls: list[tuple[str, str, Any]] = []
 
-    def add(self, url: str, route: Route | Callable[..., Route] | Exception,
-            params: Mapping[str, str] | None = None) -> None:
+    def add(
+        self,
+        url: str,
+        route: Route | Callable[..., Route] | Exception,
+        params: Mapping[str, str] | None = None,
+    ) -> None:
         self.routes[_key(url, params)] = route
 
     def _allowed(self, host: str) -> bool:
@@ -91,8 +97,9 @@ class FakeHttp:
         body = route.body
         truncated = len(body) > max_bytes
         headers = {k.lower(): v for k, v in route.headers.items()}
-        return HttpResponse(status=route.status, url=final, headers=headers,
-                            content=body[:max_bytes], truncated=truncated)
+        return HttpResponse(
+            status=route.status, url=final, headers=headers, content=body[:max_bytes], truncated=truncated
+        )
 
     async def get(self, url, *, params=None, headers=None, max_bytes=10_000_000, timeout=30.0):
         return await self._do("GET", url, params, max_bytes, None)
@@ -116,9 +123,16 @@ class FakeDns:
 
 
 class FakeContext:
-    def __init__(self, module_cls: type[Module] | None = None, *, level_max: str = "direct",
-                 settings: Mapping[str, Any] | None = None, secrets: Mapping[str, str] | None = None,
-                 target_host: str | None = None, scope: tuple[str, ...] = ()):
+    def __init__(
+        self,
+        module_cls: type[Module] | None = None,
+        *,
+        level_max: str = "direct",
+        settings: Mapping[str, Any] | None = None,
+        secrets: Mapping[str, str] | None = None,
+        target_host: str | None = None,
+        scope: tuple[str, ...] = (),
+    ):
         self.case_id = "test-case"
         self.module_cls = module_cls
         self.module = module_cls.name if module_cls else "test"
@@ -139,20 +153,40 @@ class FakeContext:
         self.secret_requests.append(name)
         return self._secrets.get(name)
 
-    async def save_evidence(self, data: bytes, *, url: str = "", content_type: str = "",
-                            entity_ids: list[str] | None = None, note: str = "") -> Evidence:
+    async def save_evidence(
+        self,
+        data: bytes,
+        *,
+        url: str = "",
+        content_type: str = "",
+        entity_ids: list[str] | None = None,
+        note: str = "",
+    ) -> Evidence:
         h = hashlib.sha256(data).hexdigest()
         self.evidence[h] = data
-        return Evidence(sha256=h, module=self.module, url=url, content_type=content_type or
-                        "application/octet-stream", size=len(data), entity_ids=list(entity_ids or []),
-                        note=note)
+        return Evidence(
+            sha256=h,
+            module=self.module,
+            url=url,
+            content_type=content_type or "application/octet-stream",
+            size=len(data),
+            entity_ids=list(entity_ids or []),
+            note=note,
+        )
 
     async def run_bin(self, argv, *, timeout=300.0, stdin=None, network=True, workdir_files=None):
         assert self.module_cls is not None
         assert argv and argv[0] in self.module_cls.requires_bins, f"undeclared binary {argv[:1]}"
         assert all(isinstance(a, str) for a in argv)
-        self.bin_calls.append({"argv": list(argv), "timeout": timeout, "stdin": stdin,
-                               "network": network, "workdir_files": dict(workdir_files or {})})
+        self.bin_calls.append(
+            {
+                "argv": list(argv),
+                "timeout": timeout,
+                "stdin": stdin,
+                "network": network,
+                "workdir_files": dict(workdir_files or {}),
+            }
+        )
         r = self.bins.get(argv[0])
         if r is None:
             raise AssertionError(f"no canned result for {argv[0]}")

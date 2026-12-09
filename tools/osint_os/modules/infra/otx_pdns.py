@@ -3,6 +3,7 @@
 ``GET https://otx.alienvault.com/api/v1/indicators/{domain|IPv4|IPv6}/<v>/passive_dns``
 An optional key from the keyring (``otx_api_key``) is sent as ``X-OTX-API-KEY``.
 """
+
 from __future__ import annotations
 
 import ipaddress
@@ -37,8 +38,14 @@ class OtxPassiveDns(Module):
         cap = opt_int(ctx, n, "max_records", 1000, 1, 10000)
         key = ctx.secret("otx_api_key")
         headers = {"X-OTX-API-KEY": key} if key else None
-        f = await fetch_json(ctx, f"{API}/{kind}/{entity.value}/passive_dns", what="otx passive dns",
-                             headers=headers, max_bytes=20_000_000, timeout=60.0)
+        f = await fetch_json(
+            ctx,
+            f"{API}/{kind}/{entity.value}/passive_dns",
+            what="otx passive dns",
+            headers=headers,
+            max_bytes=20_000_000,
+            timeout=60.0,
+        )
         if f is None:
             return
         yield f.evidence

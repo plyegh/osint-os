@@ -6,6 +6,7 @@ status, <title>, server banners, present/missing security headers, a small set o
 signatures (headers, cookies, markup) and the Shodan-style favicon hash (MurmurHash3 over the
 MIME-base64 favicon) so the analyst can pivot (``http.favicon.hash:<n>``) by hand.
 """
+
 from __future__ import annotations
 
 import base64
@@ -21,30 +22,64 @@ from ...core.module import Context, EgressDenied, HttpResponse, Module, ModuleEr
 from ._common import clip, mk, rel, warn
 from ._mmh3 import favicon_hash
 
-SECURITY_HEADERS = ("strict-transport-security", "content-security-policy", "x-frame-options",
-                    "x-content-type-options", "referrer-policy", "permissions-policy",
-                    "cross-origin-opener-policy", "cross-origin-resource-policy")
+SECURITY_HEADERS = (
+    "strict-transport-security",
+    "content-security-policy",
+    "x-frame-options",
+    "x-content-type-options",
+    "referrer-policy",
+    "permissions-policy",
+    "cross-origin-opener-policy",
+    "cross-origin-resource-policy",
+)
 BANNER_HEADERS = ("server", "x-powered-by", "x-aspnet-version", "x-aspnetmvc-version", "x-generator", "via")
 HEADER_SIGS: dict[str, str] = {
-    "cf-ray": "Cloudflare", "x-amz-cf-id": "Amazon CloudFront", "x-vercel-id": "Vercel",
-    "x-github-request-id": "GitHub Pages", "x-nf-request-id": "Netlify", "x-drupal-cache": "Drupal",
-    "x-drupal-dynamic-cache": "Drupal", "x-shopify-stage": "Shopify", "x-wix-request-id": "Wix",
-    "x-litespeed-cache": "LiteSpeed Cache", "x-akamai-transformed": "Akamai", "x-azure-ref": "Azure Front Door",
-    "x-goog-generation": "Google Cloud Storage", "x-amz-bucket-region": "Amazon S3",
-    "fly-request-id": "Fly.io", "x-pantheon-styx-hostname": "Pantheon",
+    "cf-ray": "Cloudflare",
+    "x-amz-cf-id": "Amazon CloudFront",
+    "x-vercel-id": "Vercel",
+    "x-github-request-id": "GitHub Pages",
+    "x-nf-request-id": "Netlify",
+    "x-drupal-cache": "Drupal",
+    "x-drupal-dynamic-cache": "Drupal",
+    "x-shopify-stage": "Shopify",
+    "x-wix-request-id": "Wix",
+    "x-litespeed-cache": "LiteSpeed Cache",
+    "x-akamai-transformed": "Akamai",
+    "x-azure-ref": "Azure Front Door",
+    "x-goog-generation": "Google Cloud Storage",
+    "x-amz-bucket-region": "Amazon S3",
+    "fly-request-id": "Fly.io",
+    "x-pantheon-styx-hostname": "Pantheon",
 }
 COOKIE_SIGS: dict[str, str] = {
-    "phpsessid": "PHP", "jsessionid": "Java Servlet", "asp.net_sessionid": "ASP.NET",
-    "laravel_session": "Laravel", "wordpress_": "WordPress", "wp-settings": "WordPress",
-    "csrftoken": "Django", "_shopify_": "Shopify", "ci_session": "CodeIgniter", "connect.sid": "Express",
-    "__cf_bm": "Cloudflare", "awsalb": "AWS Elastic Load Balancing",
+    "phpsessid": "PHP",
+    "jsessionid": "Java Servlet",
+    "asp.net_sessionid": "ASP.NET",
+    "laravel_session": "Laravel",
+    "wordpress_": "WordPress",
+    "wp-settings": "WordPress",
+    "csrftoken": "Django",
+    "_shopify_": "Shopify",
+    "ci_session": "CodeIgniter",
+    "connect.sid": "Express",
+    "__cf_bm": "Cloudflare",
+    "awsalb": "AWS Elastic Load Balancing",
 }
 BODY_SIGS: dict[str, str] = {
-    "/wp-content/": "WordPress", "/wp-includes/": "WordPress", "/_next/static/": "Next.js",
-    "window.__nuxt__": "Nuxt.js", "/sites/default/files/": "Drupal", "cdn.shopify.com": "Shopify",
-    "data-reactroot": "React", "ng-version=": "Angular", "static.squarespace.com": "Squarespace",
-    "static.wixstatic.com": "Wix", "/media/jui/": "Joomla", "gatsby-": "Gatsby",
-    "googletagmanager.com/gtm.js": "Google Tag Manager", "google-analytics.com/": "Google Analytics",
+    "/wp-content/": "WordPress",
+    "/wp-includes/": "WordPress",
+    "/_next/static/": "Next.js",
+    "window.__nuxt__": "Nuxt.js",
+    "/sites/default/files/": "Drupal",
+    "cdn.shopify.com": "Shopify",
+    "data-reactroot": "React",
+    "ng-version=": "Angular",
+    "static.squarespace.com": "Squarespace",
+    "static.wixstatic.com": "Wix",
+    "/media/jui/": "Joomla",
+    "gatsby-": "Gatsby",
+    "googletagmanager.com/gtm.js": "Google Tag Manager",
+    "google-analytics.com/": "Google Analytics",
 }
 MAX_PAGE = 2_000_000
 MAX_SMALL = 512_000
@@ -67,8 +102,12 @@ class _Html(HTMLParser):
             self._in_title = True
         elif tag == "meta" and a.get("name", "").lower() == "generator" and not self.generator:
             self.generator = clip(a.get("content", ""), 120).strip() or None
-        elif (tag == "link" and "icon" in a.get("rel", "").lower().split() and a.get("href")
-              and len(self.icons) < 10):
+        elif (
+            tag == "link"
+            and "icon" in a.get("rel", "").lower().split()
+            and a.get("href")
+            and len(self.icons) < 10
+        ):
             self.icons.append(a["href"][:2000])
 
     def handle_endtag(self, tag: str) -> None:
@@ -98,8 +137,17 @@ def _parse_security_txt(text: str) -> dict[str, list[str]]:
             continue
         k, sep, v = line.partition(":")
         k = k.strip().lower()
-        if sep and k in ("contact", "expires", "encryption", "policy", "acknowledgments",
-                         "preferred-languages", "canonical", "hiring", "csaf"):
+        if sep and k in (
+            "contact",
+            "expires",
+            "encryption",
+            "policy",
+            "acknowledgments",
+            "preferred-languages",
+            "canonical",
+            "hiring",
+            "csaf",
+        ):
             vals = out.setdefault(k, [])
             if len(vals) < 20:
                 vals.append(clip(v.strip(), 500))
@@ -116,8 +164,11 @@ def _data_uri(uri: str) -> bytes | None:
     if not sep or len(payload) > 1_500_000:
         return None
     try:
-        return base64.b64decode(payload, validate=False) if head.endswith(";base64") \
+        return (
+            base64.b64decode(payload, validate=False)
+            if head.endswith(";base64")
             else unquote_to_bytes(payload)
+        )
     except (binascii.Error, ValueError):
         return None
 
@@ -125,20 +176,26 @@ def _data_uri(uri: str) -> bytes | None:
 class HttpFingerprint(Module):
     name = "infra.http_fingerprint"
     title = "HTTP fingerprint (direct)"
-    description = ("Visits the target web site like a browser (/, robots.txt, security.txt, favicon): "
-                   "status, title, banners, security headers, technologies, favicon hash.")
+    description = (
+        "Visits the target web site like a browser (/, robots.txt, security.txt, favicon): "
+        "status, title, banners, security headers, technologies, favicon hash."
+    )
     category = "infra"
     input_types = frozenset({"domain", "url"})
     output_types = frozenset({"url", "technology", "email", "hash"})
     level = "direct"
-    hosts = ()          # only the target's own host (allowed for level "direct")
+    hosts = ()  # only the target's own host (allowed for level "direct")
     rate_per_host = 1.0
     timeout = 90.0
     catalog_refs = ()
 
     async def _get(self, ctx: Context, url: str, max_bytes: int) -> HttpResponse:
-        return await ctx.http.get(url, max_bytes=max_bytes, timeout=20.0,
-                                  headers={"Accept": "text/html,application/xhtml+xml,*/*;q=0.8"})
+        return await ctx.http.get(
+            url,
+            max_bytes=max_bytes,
+            timeout=20.0,
+            headers={"Accept": "text/html,application/xhtml+xml,*/*;q=0.8"},
+        )
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
@@ -160,8 +217,12 @@ class HttpFingerprint(Module):
         if page is None:
             raise ModuleError(f"http_fingerprint: target not reachable ({last_err})")
 
-        ev = await ctx.save_evidence(page.content, url=page.url, content_type=str(
-            page.headers.get("content-type", ""))[:100], note=f"{n}: homepage")
+        ev = await ctx.save_evidence(
+            page.content,
+            url=page.url,
+            content_type=str(page.headers.get("content-type", ""))[:100],
+            note=f"{n}: homepage",
+        )
         yield ev
         subject = entity
         final = mk("url", page.url, n, evidence=ev.sha256)
@@ -176,7 +237,9 @@ class HttpFingerprint(Module):
             except (AssertionError, ValueError, RecursionError):  # malformed markup
                 pass
         info: dict[str, Any] = {
-            "status": page.status, "final_url": clip(page.url, 500), "title": html.title,
+            "status": page.status,
+            "final_url": clip(page.url, 500),
+            "title": html.title,
             "banners": {h: clip(hdrs[h], 200) for h in BANNER_HEADERS if h in hdrs},
             "security_headers_present": [h for h in SECURITY_HEADERS if h in hdrs],
             "security_headers_missing": [h for h in SECURITY_HEADERS if h not in hdrs],
@@ -225,7 +288,9 @@ class HttpFingerprint(Module):
                 continue
             if r.status != 200 or not r.content or _looks_html(r):
                 continue
-            rev = await ctx.save_evidence(r.content, url=r.url, content_type="text/plain", note=f"{n}: {path}")
+            rev = await ctx.save_evidence(
+                r.content, url=r.url, content_type="text/plain", note=f"{n}: {path}"
+            )
             yield rev
             text = r.content.decode("utf-8", errors="replace")
             if key == "robots":
@@ -258,12 +323,19 @@ class HttpFingerprint(Module):
                     data = r.content
             if not data:
                 continue
-            fev = await ctx.save_evidence(data, url=icon_url, content_type="image/x-icon", note=f"{n}: favicon")
+            fev = await ctx.save_evidence(
+                data, url=icon_url, content_type="image/x-icon", note=f"{n}: favicon"
+            )
             yield fev
             mm = favicon_hash(data)
             sha = hashlib.sha256(data).hexdigest()
-            info["favicon"] = {"url": clip(icon_url, 500), "mmh3": mm, "md5": hashlib.md5(data, usedforsecurity=False).hexdigest(),
-                               "sha256": sha, "shodan_query": f"http.favicon.hash:{mm}"}
+            info["favicon"] = {
+                "url": clip(icon_url, 500),
+                "mmh3": mm,
+                "md5": hashlib.md5(data, usedforsecurity=False).hexdigest(),
+                "sha256": sha,
+                "shodan_query": f"http.favicon.hash:{mm}",
+            }
             hsh = mk("hash", sha, n, evidence=fev.sha256, algorithm="sha256", kind="favicon", favicon_mmh3=mm)
             fu = mk("url", icon_url, n, evidence=fev.sha256)
             if hsh and fu:

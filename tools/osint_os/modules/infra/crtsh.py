@@ -4,6 +4,7 @@
 Popular domains produce very large answers; when the body hits ``max_bytes`` we salvage the
 complete objects at the start of the (truncated) array instead of failing.
 """
+
 from __future__ import annotations
 
 import json
@@ -75,7 +76,7 @@ class CrtSh(Module):
                 raise ModuleError("crt.sh: response is not a JSON array (service overloaded?)")
             yield warn(f"crt.sh: response too large or malformed; using the first {len(items)} entries")
 
-        subs: dict[str, set[str]] = {}       # name -> cert ids
+        subs: dict[str, set[str]] = {}  # name -> cert ids
         certs: dict[str, dict[str, Any]] = {}
         for it in items:
             if not isinstance(it, dict):
@@ -110,8 +111,14 @@ class CrtSh(Module):
 
         for sub in sorted(subs):
             wildcard = "wildcard" in subs[sub]
-            d = mk("domain", sub, n, evidence=ev, ct_certificates=len(subs[sub] - {"wildcard"}),
-                   wildcard_cert=True if wildcard else None)
+            d = mk(
+                "domain",
+                sub,
+                n,
+                evidence=ev,
+                ct_certificates=len(subs[sub] - {"wildcard"}),
+                wildcard_cert=True if wildcard else None,
+            )
             if d is None:
                 continue
             yield d

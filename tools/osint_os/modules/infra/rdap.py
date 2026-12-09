@@ -8,6 +8,7 @@ five RIRs and the largest gTLD/ccTLD registries; an object served by any other r
 with a clear "not in allowlist" error rather than silently contacting an undeclared host.
 Extending coverage = adding a host here (reviewed by ⑩), never a wildcard.
 """
+
 from __future__ import annotations
 
 import ipaddress
@@ -21,21 +22,29 @@ from ._common import as_dict, as_list, clip, fetch_json, mk, rel, s
 BOOTSTRAP = "https://rdap.org"
 RIR_HOSTS = ("rdap.arin.net", "rdap.db.ripe.net", "rdap.apnic.net", "rdap.lacnic.net", "rdap.afrinic.net")
 REGISTRY_HOSTS = (
-    "rdap.verisign.com",                  # .com .net
-    "rdap.publicinterestregistry.org",    # .org
-    "rdap.identitydigital.services",      # .info .io .ai and ~300 Identity Digital gTLDs
-    "pubapi.registry.google",             # .dev .app .page ...
-    "rdap.centralnic.com",                # .xyz .online .site ...
-    "rdap.nominet.uk",                    # .uk
-    "rdap.nic.fr",                        # .fr
-    "rdap.sidn.nl",                       # .nl
-    "rdap.registro.br",                   # .br
-    "rdap.nic.cz",                        # .cz
+    "rdap.verisign.com",  # .com .net
+    "rdap.publicinterestregistry.org",  # .org
+    "rdap.identitydigital.services",  # .info .io .ai and ~300 Identity Digital gTLDs
+    "pubapi.registry.google",  # .dev .app .page ...
+    "rdap.centralnic.com",  # .xyz .online .site ...
+    "rdap.nominet.uk",  # .uk
+    "rdap.nic.fr",  # .fr
+    "rdap.sidn.nl",  # .nl
+    "rdap.registro.br",  # .br
+    "rdap.nic.cz",  # .cz
 )
-REDACTED_HINTS = ("redacted", "privacy", "not disclosed", "withheld", "data protected", "gdpr",
-                  "statutory masking", "non-public")
+REDACTED_HINTS = (
+    "redacted",
+    "privacy",
+    "not disclosed",
+    "withheld",
+    "data protected",
+    "gdpr",
+    "statutory masking",
+    "non-public",
+)
 MAX_ENTITIES = 50
-NAMED_ROLES = frozenset({"registrar", "registrant", "sponsor"})   # contact roles keep only e-mails
+NAMED_ROLES = frozenset({"registrar", "registrant", "sponsor"})  # contact roles keep only e-mails
 
 
 def _vcard(ent: dict[str, Any]) -> dict[str, Any]:
@@ -91,8 +100,10 @@ def _events(obj: dict[str, Any]) -> dict[str, str]:
 class Rdap(Module):
     name = "infra.rdap"
     title = "RDAP registration data"
-    description = ("Registrar, registrant organisation, abuse contacts, dates and status for a domain, "
-                   "IP, netblock or ASN via RDAP (rdap.org bootstrap redirector).")
+    description = (
+        "Registrar, registrant organisation, abuse contacts, dates and status for a domain, "
+        "IP, netblock or ASN via RDAP (rdap.org bootstrap redirector)."
+    )
     category = "infra"
     input_types = frozenset({"domain", "ip", "netblock", "asn"})
     output_types = frozenset({"organization", "email", "netblock", "domain", "asn"})
@@ -111,11 +122,18 @@ class Rdap(Module):
         else:
             path = f"autnum/{entity.value[2:]}"
         try:
-            f = await fetch_json(ctx, f"{BOOTSTRAP}/{path}", what="rdap", max_bytes=2_000_000,
-                                 headers={"Accept": "application/rdap+json, application/json"})
+            f = await fetch_json(
+                ctx,
+                f"{BOOTSTRAP}/{path}",
+                what="rdap",
+                max_bytes=2_000_000,
+                headers={"Accept": "application/rdap+json, application/json"},
+            )
         except EgressDenied as e:
-            raise ModuleError("rdap: the authoritative RDAP server for this object is not in the "
-                              f"module's host allowlist ({e})") from e
+            raise ModuleError(
+                "rdap: the authoritative RDAP server for this object is not in the "
+                f"module's host allowlist ({e})"
+            ) from e
         if f is None:
             return
         yield f.evidence
@@ -125,9 +143,12 @@ class Rdap(Module):
             raise ModuleError("rdap: unexpected response shape")
         if s(obj.get("errorCode"), 10):
             raise ModuleError(f"rdap: server error {s(obj.get('errorCode'), 10)}: {s(obj.get('title'), 200)}")
-        info: dict[str, Any] = {"server": clip(f.resp.url, 300), "handle": s(obj.get("handle"), 100),
-                                "status": [x for x in (s(v, 60) for v in as_list(obj.get("status"), 20)) if x],
-                                "events": _events(obj)}
+        info: dict[str, Any] = {
+            "server": clip(f.resp.url, 300),
+            "handle": s(obj.get("handle"), 100),
+            "status": [x for x in (s(v, 60) for v in as_list(obj.get("status"), 20)) if x],
+            "events": _events(obj),
+        }
 
         subject = entity
         if entity.type == "ip" or entity.type == "netblock":
@@ -143,9 +164,16 @@ class Rdap(Module):
                 if start and end:
                     nets.extend(_range_to_cidrs(start, end))
             for net in nets[:10]:
-                nb = mk("netblock", net, n, evidence=ev, name=s(obj.get("name"), 200),
-                        country=s(obj.get("country"), 10), rdap_handle=info["handle"],
-                        type=s(obj.get("type"), 60))
+                nb = mk(
+                    "netblock",
+                    net,
+                    n,
+                    evidence=ev,
+                    name=s(obj.get("name"), 200),
+                    country=s(obj.get("country"), 10),
+                    rdap_handle=info["handle"],
+                    type=s(obj.get("type"), 60),
+                )
                 if nb is None or nb.id == entity.id:
                     continue
                 yield nb
@@ -193,8 +221,13 @@ class Rdap(Module):
                     yield em
                     yield rel(subject, em, "registered_by", n, role=role)
 
-        upd = mk(subject.type, subject.value, n, evidence=ev,
-                 rdap={k: v for k, v in info.items() if v not in (None, "", [], {})})
+        upd = mk(
+            subject.type,
+            subject.value,
+            n,
+            evidence=ev,
+            rdap={k: v for k, v in info.items() if v not in (None, "", [], {})},
+        )
         if upd:
             yield upd
 

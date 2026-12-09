@@ -1,4 +1,5 @@
 """The category-local _common.py copies must stay byte-identical to the canonical infra copy."""
+
 from __future__ import annotations
 
 from pathlib import Path

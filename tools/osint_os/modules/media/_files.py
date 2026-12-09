@@ -5,6 +5,7 @@ The Context has no file API yet, so media modules read the analyst-supplied file
 special filesystems. Files are never uploaded anywhere; they are only hashed locally or handed
 to a sandboxed tool via ``run_bin(workdir_files=...)`` with networking disabled.
 """
+
 from __future__ import annotations
 
 import os

@@ -4,6 +4,7 @@ MX (incl. RFC 7505 null MX), SPF and DMARC of the domain via ctx.dns, plus offli
 from small bundled lists: disposable-address providers and large free-mail providers. Nothing
 is sent to the mail server (no SMTP RCPT probing — that would be active and is unreliable).
 """
+
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -13,29 +14,123 @@ from ...core.module import Context, Module
 from ._common import mk, parse_dmarc, parse_spf, rel, txt_join
 
 # Small curated sample of well-known disposable/throw-away mail domains (heuristic only).
-DISPOSABLE = frozenset({
-    "10minutemail.com", "10minutemail.net", "20minutemail.com", "33mail.com", "anonaddy.me",
-    "burnermail.io", "discard.email", "dispostable.com", "dropmail.me", "emailondeck.com",
-    "fakeinbox.com", "getairmail.com", "getnada.com", "guerrillamail.biz", "guerrillamail.com",
-    "guerrillamail.de", "guerrillamail.info", "guerrillamail.net", "guerrillamail.org",
-    "guerrillamailblock.com", "harakirimail.com", "inboxbear.com", "incognitomail.org",
-    "jetable.org", "mail.tm", "mail-temp.com", "mailcatch.com", "maildrop.cc", "mailinator.com",
-    "mailinator.net", "mailinator2.com", "mailnesia.com", "mailpoof.com", "mintemail.com",
-    "moakt.com", "mohmal.com", "mytemp.email", "nada.email", "sharklasers.com", "spam4.me",
-    "spambox.us", "spamgourmet.com", "tempail.com", "tempinbox.com", "tempmail.dev",
-    "tempmail.net", "tempmail.plus", "tempmailo.com", "temp-mail.io", "temp-mail.org",
-    "tempr.email", "throwawaymail.com", "trashmail.com", "trashmail.de", "trashmail.net",
-    "yopmail.com", "yopmail.fr", "yopmail.net", "minuteinbox.com", "emailfake.com",
-    "fakemail.net", "luxusmail.org", "tmail.ws", "tmpmail.org", "tmpmail.net", "1secmail.com",
-    "1secmail.net", "1secmail.org", "byom.de", "trbvm.com", "grr.la", "pokemail.net",
-})
-FREEMAIL = frozenset({
-    "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "msn.com", "yahoo.com",
-    "ymail.com", "icloud.com", "me.com", "mac.com", "aol.com", "proton.me", "protonmail.com",
-    "pm.me", "gmx.com", "gmx.de", "gmx.net", "web.de", "mail.com", "yandex.ru", "yandex.com",
-    "mail.ru", "qq.com", "163.com", "126.com", "naver.com", "daum.net", "hanmail.net", "zoho.com",
-    "tutanota.com", "tuta.io", "fastmail.com", "seznam.cz", "libero.it", "orange.fr", "free.fr",
-})
+DISPOSABLE = frozenset(
+    {
+        "10minutemail.com",
+        "10minutemail.net",
+        "20minutemail.com",
+        "33mail.com",
+        "anonaddy.me",
+        "burnermail.io",
+        "discard.email",
+        "dispostable.com",
+        "dropmail.me",
+        "emailondeck.com",
+        "fakeinbox.com",
+        "getairmail.com",
+        "getnada.com",
+        "guerrillamail.biz",
+        "guerrillamail.com",
+        "guerrillamail.de",
+        "guerrillamail.info",
+        "guerrillamail.net",
+        "guerrillamail.org",
+        "guerrillamailblock.com",
+        "harakirimail.com",
+        "inboxbear.com",
+        "incognitomail.org",
+        "jetable.org",
+        "mail.tm",
+        "mail-temp.com",
+        "mailcatch.com",
+        "maildrop.cc",
+        "mailinator.com",
+        "mailinator.net",
+        "mailinator2.com",
+        "mailnesia.com",
+        "mailpoof.com",
+        "mintemail.com",
+        "moakt.com",
+        "mohmal.com",
+        "mytemp.email",
+        "nada.email",
+        "sharklasers.com",
+        "spam4.me",
+        "spambox.us",
+        "spamgourmet.com",
+        "tempail.com",
+        "tempinbox.com",
+        "tempmail.dev",
+        "tempmail.net",
+        "tempmail.plus",
+        "tempmailo.com",
+        "temp-mail.io",
+        "temp-mail.org",
+        "tempr.email",
+        "throwawaymail.com",
+        "trashmail.com",
+        "trashmail.de",
+        "trashmail.net",
+        "yopmail.com",
+        "yopmail.fr",
+        "yopmail.net",
+        "minuteinbox.com",
+        "emailfake.com",
+        "fakemail.net",
+        "luxusmail.org",
+        "tmail.ws",
+        "tmpmail.org",
+        "tmpmail.net",
+        "1secmail.com",
+        "1secmail.net",
+        "1secmail.org",
+        "byom.de",
+        "trbvm.com",
+        "grr.la",
+        "pokemail.net",
+    }
+)
+FREEMAIL = frozenset(
+    {
+        "gmail.com",
+        "googlemail.com",
+        "outlook.com",
+        "hotmail.com",
+        "live.com",
+        "msn.com",
+        "yahoo.com",
+        "ymail.com",
+        "icloud.com",
+        "me.com",
+        "mac.com",
+        "aol.com",
+        "proton.me",
+        "protonmail.com",
+        "pm.me",
+        "gmx.com",
+        "gmx.de",
+        "gmx.net",
+        "web.de",
+        "mail.com",
+        "yandex.ru",
+        "yandex.com",
+        "mail.ru",
+        "qq.com",
+        "163.com",
+        "126.com",
+        "naver.com",
+        "daum.net",
+        "hanmail.net",
+        "zoho.com",
+        "tutanota.com",
+        "tuta.io",
+        "fastmail.com",
+        "seznam.cz",
+        "libero.it",
+        "orange.fr",
+        "free.fr",
+    }
+)
 
 
 def _matches(dom: str, names: frozenset[str]) -> bool:
@@ -61,7 +156,10 @@ class EmailDomain(Module):
         d = mk("domain", dom, n)
         if d is None:
             return
-        info: dict[str, object] = {"disposable": _matches(dom, DISPOSABLE), "freemail": _matches(dom, FREEMAIL)}
+        info: dict[str, object] = {
+            "disposable": _matches(dom, DISPOSABLE),
+            "freemail": _matches(dom, FREEMAIL),
+        }
         mx_hosts = []
         null_mx = False
         for rd in (await ctx.dns.resolve(dom, "MX"))[:20]:
@@ -79,11 +177,20 @@ class EmailDomain(Module):
         if not mx_hosts and not null_mx:
             info["implicit_mx_a"] = bool(await ctx.dns.resolve(dom, "A"))
         info["accepts_mail"] = bool(mx_hosts) or bool(info.get("implicit_mx_a"))
-        spf = next((x for x in (parse_spf(txt_join(t)) for t in (await ctx.dns.resolve(dom, "TXT"))[:30]) if x),
-                   None)
+        spf = next(
+            (x for x in (parse_spf(txt_join(t)) for t in (await ctx.dns.resolve(dom, "TXT"))[:30]) if x), None
+        )
         info["spf"] = {"present": spf is not None, "all": spf["all"] if spf else None}
-        dmarc = next((x for x in (parse_dmarc(txt_join(t)) for t in
-                                  (await ctx.dns.resolve(f"_dmarc.{dom}", "TXT"))[:5]) if x), None)
+        dmarc = next(
+            (
+                x
+                for x in (
+                    parse_dmarc(txt_join(t)) for t in (await ctx.dns.resolve(f"_dmarc.{dom}", "TXT"))[:5]
+                )
+                if x
+            ),
+            None,
+        )
         info["dmarc"] = {"present": dmarc is not None, "policy": dmarc.get("p") if dmarc else None}
 
         upd = mk("email", entity.value, n, email_domain=info, disposable=info["disposable"])

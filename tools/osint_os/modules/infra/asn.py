@@ -5,6 +5,7 @@
 * ``AS<n>.asn.cymru.com TXT`` -> ``"ASN | CC | registry | date | AS-NAME, CC"``
 Queries go through the runtime resolver (ctx.dns); no HTTP.
 """
+
 from __future__ import annotations
 
 import ipaddress
@@ -50,8 +51,15 @@ class CymruAsn(Module):
                 f = _fields(txt, 5)
                 if not f:
                     continue
-                nb = mk("netblock", f[1], n, country=clip(f[2], 10) or None, registry=clip(f[3], 20) or None,
-                        allocated=clip(f[4], 20) or None, via="team-cymru")
+                nb = mk(
+                    "netblock",
+                    f[1],
+                    n,
+                    country=clip(f[2], 10) or None,
+                    registry=clip(f[3], 20) or None,
+                    allocated=clip(f[4], 20) or None,
+                    via="team-cymru",
+                )
                 if nb is None:
                     continue
                 yield nb
@@ -71,7 +79,14 @@ class CymruAsn(Module):
                 if not f:
                     continue
                 desc = clip("|".join(f[4:]), 300).strip()
-                asn = mk("asn", a, n, name=desc or None, country=clip(f[1], 10) or None,
-                         registry=clip(f[2], 20) or None, allocated=clip(f[3], 20) or None)
+                asn = mk(
+                    "asn",
+                    a,
+                    n,
+                    name=desc or None,
+                    country=clip(f[1], 10) or None,
+                    registry=clip(f[2], 20) or None,
+                    allocated=clip(f[3], 20) or None,
+                )
                 if asn:
                     yield asn

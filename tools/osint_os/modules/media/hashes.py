@@ -1,4 +1,5 @@
 """media.hashes — MD5 / SHA-1 / SHA-256 of a local file (offline, nothing leaves the machine)."""
+
 from __future__ import annotations
 
 import asyncio
@@ -15,8 +16,11 @@ DEFAULT_MAX = 4 * 1024**3
 
 
 def file_hashes(path: Path, max_bytes: int) -> tuple[dict[str, str], int]:
-    hs = {"md5": hashlib.md5(usedforsecurity=False), "sha1": hashlib.sha1(usedforsecurity=False),
-          "sha256": hashlib.sha256()}
+    hs = {
+        "md5": hashlib.md5(usedforsecurity=False),
+        "sha1": hashlib.sha1(usedforsecurity=False),
+        "sha256": hashlib.sha256(),
+    }
     size = 0
     for block in iter_chunks(path, max_bytes):
         size += len(block)
@@ -42,8 +46,15 @@ class FileHashes(Module):
         max_bytes = opt_int(ctx, n, "max_bytes", DEFAULT_MAX, 1, 64 * 1024**3)
         path, _ = input_path(entity, max_bytes)
         digests, size = await asyncio.to_thread(file_hashes, path, max_bytes)
-        upd = mk(entity.type, entity.value, n, size=size, md5=digests["md5"], sha1=digests["sha1"],
-                 sha256=digests["sha256"])
+        upd = mk(
+            entity.type,
+            entity.value,
+            n,
+            size=size,
+            md5=digests["md5"],
+            sha1=digests["sha1"],
+            sha256=digests["sha256"],
+        )
         if upd:
             yield upd
         for algo, hexd in digests.items():

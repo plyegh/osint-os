@@ -1,4 +1,5 @@
 """Infra modules (role ⑥): domain / IP / web."""
+
 from __future__ import annotations
 
 from ...core.module import Module
@@ -16,6 +17,16 @@ from .urlscan import Urlscan
 from .wayback import Wayback
 
 MODULES: list[type[Module]] = [
-    DnsRecords, CrtSh, CertSpotter, Rdap, CymruAsn, ReverseDns, Wayback, Urlscan, OtxPassiveDns,
-    HttpFingerprint, Subfinder, TheHarvester,
+    DnsRecords,
+    CrtSh,
+    CertSpotter,
+    Rdap,
+    CymruAsn,
+    ReverseDns,
+    Wayback,
+    Urlscan,
+    OtxPassiveDns,
+    HttpFingerprint,
+    Subfinder,
+    TheHarvester,
 ]

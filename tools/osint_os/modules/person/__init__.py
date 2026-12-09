@@ -3,6 +3,7 @@
 Policy §6: no breach/leak-database lookups, no face recognition, never log in to third-party
 services with credentials.
 """
+
 from __future__ import annotations
 
 from ...core.module import Module

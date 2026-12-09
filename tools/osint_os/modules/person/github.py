@@ -6,6 +6,7 @@ exposed by accident (git config), not published by the person, so harvesting the
 invasive than this default module should be; an analyst who needs it must do it deliberately.
 Optional token from the keyring (``github_token``) only raises the rate limit (60/h -> 5000/h).
 """
+
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -35,7 +36,7 @@ class GitHubProfile(Module):
         n = self.name
         user = entity.value
         if len(user) > 39 or user.startswith(("-", ".")) or "." in user or "_" in user:
-            return      # not a valid GitHub login: [A-Za-z0-9-]{1,39}
+            return  # not a valid GitHub login: [A-Za-z0-9-]{1,39}
         headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
         token = ctx.secret("github_token")
         if token:
@@ -49,14 +50,25 @@ class GitHubProfile(Module):
         login = s(p.get("login"), 39)
         if not login or login.lower() != user:
             raise ModuleError("github: unexpected response (login mismatch)")
-        acc = account(n, f"https://github.com/{user}", "GitHub", login, evidence=ev,
-                      github_id=p.get("id") if isinstance(p.get("id"), int) else None,
-                      type=s(p.get("type"), 20), display_name=s(p.get("name"), 200), bio=s(p.get("bio"), 500),
-                      location=s(p.get("location"), 200), company=s(p.get("company"), 200),
-                      blog=s(p.get("blog"), 300), avatar_url=s(p.get("avatar_url"), 300),
-                      public_repos=p.get("public_repos") if isinstance(p.get("public_repos"), int) else None,
-                      followers=p.get("followers") if isinstance(p.get("followers"), int) else None,
-                      created_at=s(p.get("created_at"), 40), updated_at=s(p.get("updated_at"), 40))
+        acc = account(
+            n,
+            f"https://github.com/{user}",
+            "GitHub",
+            login,
+            evidence=ev,
+            github_id=p.get("id") if isinstance(p.get("id"), int) else None,
+            type=s(p.get("type"), 20),
+            display_name=s(p.get("name"), 200),
+            bio=s(p.get("bio"), 500),
+            location=s(p.get("location"), 200),
+            company=s(p.get("company"), 200),
+            blog=s(p.get("blog"), 300),
+            avatar_url=s(p.get("avatar_url"), 300),
+            public_repos=p.get("public_repos") if isinstance(p.get("public_repos"), int) else None,
+            followers=p.get("followers") if isinstance(p.get("followers"), int) else None,
+            created_at=s(p.get("created_at"), 40),
+            updated_at=s(p.get("updated_at"), 40),
+        )
         if acc is None:
             return
         yield acc
@@ -74,8 +86,14 @@ class GitHubProfile(Module):
             if un:
                 yield un
                 yield rel(acc, un, "mentions", n, via="github-profile")
-                xacc = account(n, f"https://x.com/{un.value}", "X/Twitter", un.value, evidence=ev,
-                               claimed_by="github-profile")
+                xacc = account(
+                    n,
+                    f"https://x.com/{un.value}",
+                    "X/Twitter",
+                    un.value,
+                    evidence=ev,
+                    claimed_by="github-profile",
+                )
                 if xacc:
                     yield xacc
                     yield rel(un, xacc, "has_account", n)

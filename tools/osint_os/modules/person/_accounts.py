@@ -4,6 +4,7 @@ Convention: an ``account`` entity's value is the canonical profile URL (``normal
 so the same profile found by different modules (github, maigret, sherlock, gravatar) merges
 into one entity. ``attrs``: ``site``, ``username``, ``url``.
 """
+
 from __future__ import annotations
 
 import re
@@ -13,7 +14,9 @@ from ...core.entities import Entity, InvalidEntity, normalize
 from ._common import clip, mk, strip_ansi
 
 # "[+] GitHub: https://github.com/user" (maigret and sherlock console format, no colour)
-_FOUND_RE = re.compile(r"^\[\+\](?:\s*\[\d+ms\])?\s+(?P<site>[^:\[\]]{1,100}?):\s+(?P<url>https?://[^\s\x00-\x1f\x7f]{1,2000})\s*$")
+_FOUND_RE = re.compile(
+    r"^\[\+\](?:\s*\[\d+ms\])?\s+(?P<site>[^:\[\]]{1,100}?):\s+(?P<url>https?://[^\s\x00-\x1f\x7f]{1,2000})\s*$"
+)
 
 
 def account(module: str, url: str, site: str, username: str | None = None, **attrs: Any) -> Entity | None:

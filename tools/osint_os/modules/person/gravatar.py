@@ -4,6 +4,7 @@ The address is never sent: only its SHA-256 hash (``sha256(lower(trim(email)))``
 Gravatar alongside the legacy MD5) in ``GET https://gravatar.com/<hash>.json``. The legacy
 endpoint may redirect to ``en.gravatar.com``, so both hosts are declared.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -36,8 +37,9 @@ class Gravatar(Module):
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
         h = gravatar_hashes(entity.value)
-        f = await fetch_json(ctx, f"https://gravatar.com/{h['sha256']}.json", what="gravatar",
-                             max_bytes=1_000_000)
+        f = await fetch_json(
+            ctx, f"https://gravatar.com/{h['sha256']}.json", what="gravatar", max_bytes=1_000_000
+        )
         if f is None:
             yield mk("email", entity.value, n, gravatar={"profile": False, **h}) or entity
             return
@@ -49,10 +51,19 @@ class Gravatar(Module):
         p = entries[0]
         uname = s(p.get("preferredUsername"), 100)
         profile_url = s(p.get("profileUrl"), 300) or (f"https://gravatar.com/{uname}" if uname else None)
-        acc = account(n, profile_url or f"https://gravatar.com/{h['sha256']}", "Gravatar", uname, evidence=ev,
-                      display_name=s(p.get("displayName"), 200), about=s(p.get("aboutMe"), 1000),
-                      location=s(p.get("currentLocation"), 200), avatar_url=s(p.get("thumbnailUrl"), 300),
-                      job_title=s(p.get("job_title"), 200), company=s(p.get("company"), 200))
+        acc = account(
+            n,
+            profile_url or f"https://gravatar.com/{h['sha256']}",
+            "Gravatar",
+            uname,
+            evidence=ev,
+            display_name=s(p.get("displayName"), 200),
+            about=s(p.get("aboutMe"), 1000),
+            location=s(p.get("currentLocation"), 200),
+            avatar_url=s(p.get("thumbnailUrl"), 300),
+            job_title=s(p.get("job_title"), 200),
+            company=s(p.get("company"), 200),
+        )
         if acc is None:
             raise ModuleError("gravatar: profile URL invalid")
         yield mk("email", entity.value, n, gravatar={"profile": True, **h}) or entity
@@ -64,14 +75,20 @@ class Gravatar(Module):
             url = s(a.get("url"), 500)
             if not url:
                 continue
-            linked = account(n, url, s(a.get("shortname"), 50) or s(a.get("name"), 50) or "unknown",
-                             s(a.get("username"), 100), evidence=ev,
-                             verified=a.get("verified") if isinstance(a.get("verified"), bool) else None,
-                             claimed_by="gravatar-profile")
+            linked = account(
+                n,
+                url,
+                s(a.get("shortname"), 50) or s(a.get("name"), 50) or "unknown",
+                s(a.get("username"), 100),
+                evidence=ev,
+                verified=a.get("verified") if isinstance(a.get("verified"), bool) else None,
+                claimed_by="gravatar-profile",
+            )
             if linked and linked.id != acc.id:
                 yield linked
-                yield rel(entity, linked, "has_account", n, via="gravatar",
-                          verified=linked.attrs.get("verified"))
+                yield rel(
+                    entity, linked, "has_account", n, via="gravatar", verified=linked.attrs.get("verified")
+                )
         for u in as_list(p.get("urls"), 50):
             url = mk("url", as_dict(u).get("value"), n, evidence=ev, title=s(as_dict(u).get("title"), 200))
             if url:

@@ -1,4 +1,5 @@
 """Offline tests for media modules."""
+
 from __future__ import annotations
 
 import hashlib
@@ -29,8 +30,11 @@ async def test_hashes(tmp_path):
     p.write_bytes(data)
     ctx = FakeContext(FileHashes)
     r = await run_module(FileHashes, ctx, _file_entity(p, "image"))
-    assert r.values("hash") == {hashlib.md5(data).hexdigest(), hashlib.sha1(data).hexdigest(),
-                                hashlib.sha256(data).hexdigest()}
+    assert r.values("hash") == {
+        hashlib.md5(data).hexdigest(),
+        hashlib.sha1(data).hexdigest(),
+        hashlib.sha256(data).hexdigest(),
+    }
     assert r.get("image", "photo.jpg").attrs["size"] == len(data)
     assert len(r.rels("derived_from")) == 3
     assert not ctx.http.calls and not ctx.bin_calls
@@ -54,15 +58,28 @@ async def test_hashes_refuses_bad_paths(tmp_path):
 
 
 # ------------------------------------------------------------------ exif
-EXIF_JSON = [{
-    "SourceFile": "input.jpg", "ExifTool:ExifToolVersion": 13.55, "File:FileType": "JPEG",
-    "File:MIMEType": "image/jpeg", "EXIF:Make": "Canon", "EXIF:Model": "Canon EOS 80D",
-    "EXIF:Software": "Adobe Photoshop 25.0 (Windows)", "EXIF:DateTimeOriginal": "2023:06:01 12:00:00",
-    "EXIF:SerialNumber": "123456789012", "EXIF:Artist": "J. Doe <script>", "EXIF:GPSLatitudeRef": "S",
-    "EXIF:GPSLatitude": 33.856159, "EXIF:GPSLongitudeRef": "E", "EXIF:GPSLongitude": 151.215256,
-    "EXIF:GPSAltitude": 12.5, "Composite:GPSLatitude": -33.856159, "Composite:GPSLongitude": 151.215256,
-    "MakerNotes:Nested": {"a": [1, 2]},
-}]
+EXIF_JSON = [
+    {
+        "SourceFile": "input.jpg",
+        "ExifTool:ExifToolVersion": 13.55,
+        "File:FileType": "JPEG",
+        "File:MIMEType": "image/jpeg",
+        "EXIF:Make": "Canon",
+        "EXIF:Model": "Canon EOS 80D",
+        "EXIF:Software": "Adobe Photoshop 25.0 (Windows)",
+        "EXIF:DateTimeOriginal": "2023:06:01 12:00:00",
+        "EXIF:SerialNumber": "123456789012",
+        "EXIF:Artist": "J. Doe <script>",
+        "EXIF:GPSLatitudeRef": "S",
+        "EXIF:GPSLatitude": 33.856159,
+        "EXIF:GPSLongitudeRef": "E",
+        "EXIF:GPSLongitude": 151.215256,
+        "EXIF:GPSAltitude": 12.5,
+        "Composite:GPSLatitude": -33.856159,
+        "Composite:GPSLongitude": 151.215256,
+        "MakerNotes:Nested": {"a": [1, 2]},
+    }
+]
 
 
 async def test_exif(tmp_path):
@@ -84,8 +101,14 @@ async def test_exif(tmp_path):
 
 
 def test_extract_gps_variants():
-    assert extract_gps({"EXIF:GPSLatitude": 10.5, "EXIF:GPSLatitudeRef": "N", "EXIF:GPSLongitude": "20.25",
-                        "EXIF:GPSLongitudeRef": "W"}) == (10.5, -20.25)
+    assert extract_gps(
+        {
+            "EXIF:GPSLatitude": 10.5,
+            "EXIF:GPSLatitudeRef": "N",
+            "EXIF:GPSLongitude": "20.25",
+            "EXIF:GPSLongitudeRef": "W",
+        }
+    ) == (10.5, -20.25)
     assert extract_gps({"XMP:GPSLatitude": 1.0, "XMP:GPSLongitude": 2.0}) == (1.0, 2.0)
     assert extract_gps({"Composite:GPSLatitude": 91, "Composite:GPSLongitude": 0}) is None
     assert extract_gps({"Composite:GPSLatitude": "nan", "Composite:GPSLongitude": "inf"}) is None
@@ -96,13 +119,17 @@ def test_extract_gps_variants():
 async def test_exif_hostile_outputs(tmp_path):
     p = tmp_path / "x.weird-ext!!"
     p.write_bytes(b"data")
-    for out, match in ((b"", "no output"), (b"{not json", "not valid JSON"), (b'{"a":1}', "shape"),
-                       (b"[" * 100_000, "not valid JSON")):
+    for out, match in (
+        (b"", "no output"),
+        (b"{not json", "not valid JSON"),
+        (b'{"a":1}', "shape"),
+        (b"[" * 100_000, "not valid JSON"),
+    ):
         ctx = FakeContext(Exif)
         ctx.bins["exiftool"] = BinResult(1, out, b"")
         with pytest.raises(ModuleError, match=match):
             await run_module(Exif, ctx, _file_entity(p))
-        assert ctx.bin_calls[0]["argv"][-1] == "input"          # unsafe suffix dropped
+        assert ctx.bin_calls[0]["argv"][-1] == "input"  # unsafe suffix dropped
     ctx = FakeContext(Exif)
     ctx.bins["exiftool"] = BinResult(0, b'[{"SourceFile":"input","ExifTool:Error":"Unknown file type"}]', b"")
     r = await run_module(Exif, ctx, _file_entity(p))
@@ -117,7 +144,7 @@ async def test_reverse_image_links():
     links = r.get("url", ent.value).attrs["reverse_image_links"]
     assert set(links) == {"google_lens", "bing_visual_search", "yandex_images", "tineye"}
     q = parse_qs(urlsplit(links["tineye"]).query)
-    assert q["url"] == [ent.value]                       # fully encoded, round-trips
+    assert q["url"] == [ent.value]  # fully encoded, round-trips
     assert not ctx.http.calls
 
     local = Entity("image", "holiday.jpg")
@@ -148,31 +175,55 @@ def test_build_query_and_distance():
 
 async def test_overpass():
     ctx = FakeContext(Overpass, settings={"modules": {"media.overpass": {"radius_m": 5000}}})
-    body = {"version": 0.6, "elements": [
-        {"type": "way", "id": 5013364, "center": {"lat": 48.8582603, "lon": 2.2944991},
-         "tags": {"name": "Tour Eiffel", "tourism": "attraction", "wikidata": "Q243", "evil": "x" * 5000}},
-        {"type": "node", "id": 1, "lat": 48.8590, "lon": 2.2930, "tags": {"name": "Café", "amenity": "cafe"}},
-        {"type": "node", "id": 2, "lat": 48.86, "lon": 2.29, "tags": {"amenity": "bench"}},
-        {"type": "node", "id": "3", "lat": 48.86, "lon": 2.29, "tags": {"name": "bad id"}},
-        {"type": "node", "id": 4, "lat": 999, "lon": 2.29, "tags": {"name": "bad lat"}},
-        "junk"]}
+    body = {
+        "version": 0.6,
+        "elements": [
+            {
+                "type": "way",
+                "id": 5013364,
+                "center": {"lat": 48.8582603, "lon": 2.2944991},
+                "tags": {
+                    "name": "Tour Eiffel",
+                    "tourism": "attraction",
+                    "wikidata": "Q243",
+                    "evil": "x" * 5000,
+                },
+            },
+            {
+                "type": "node",
+                "id": 1,
+                "lat": 48.8590,
+                "lon": 2.2930,
+                "tags": {"name": "Café", "amenity": "cafe"},
+            },
+            {"type": "node", "id": 2, "lat": 48.86, "lon": 2.29, "tags": {"amenity": "bench"}},
+            {"type": "node", "id": "3", "lat": 48.86, "lon": 2.29, "tags": {"name": "bad id"}},
+            {"type": "node", "id": 4, "lat": 999, "lon": 2.29, "tags": {"name": "bad lat"}},
+            "junk",
+        ],
+    }
     ctx.http.add("https://overpass-api.de/api/interpreter", resp(body))
     ent = Entity("geo", "48.858370,2.294481")
     r = await run_module(Overpass, ctx, ent)
     names = {e.attrs["name"] for e in r.entities if e.type == "geo"}
     assert names == {"Tour Eiffel", "Café"}
-    assert "around:1000," in ctx.http.calls[0][2]["data"]           # radius clamped to 1000 m
+    assert "around:1000," in ctx.http.calls[0][2]["data"]  # radius clamped to 1000 m
     eiffel = next(e for e in r.entities if e.attrs.get("name") == "Tour Eiffel")
-    assert eiffel.attrs["osm_url"] == "https://www.openstreetmap.org/way/5013364" and "evil" not in eiffel.attrs["tags"]
+    assert (
+        eiffel.attrs["osm_url"] == "https://www.openstreetmap.org/way/5013364"
+        and "evil" not in eiffel.attrs["tags"]
+    )
     dists = [x.attrs["distance_m"] for x in r.relations]
     assert dists == sorted(dists) and dists[0] < 20
 
 
 async def test_overpass_errors():
     ent = Entity("geo", "0,0")
-    for route, match in ((resp("rate_limited", status=429), "rate limited"),
-                         (resp({"remark": "runtime error: timeout"}), "unexpected"),
-                         (resp("<html>"), "not valid JSON")):
+    for route, match in (
+        (resp("rate_limited", status=429), "rate limited"),
+        (resp({"remark": "runtime error: timeout"}), "unexpected"),
+        (resp("<html>"), "not valid JSON"),
+    ):
         ctx = FakeContext(Overpass)
         ctx.http.add("https://overpass-api.de/api/interpreter", route)
         with pytest.raises(ModuleError, match=match):
