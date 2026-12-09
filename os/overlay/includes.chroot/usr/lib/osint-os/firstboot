@@ -1,0 +1,131 @@
+#!/bin/bash
+# OSINT OS first-boot wizard (role 3). Autostarted by /etc/xdg/autostart/osint-firstboot.desktop.
+#   1. welcome + security notes
+#   2. change the default password (current password required, via passwd/PAM)
+#   3. choose the network mode (Direct / Tor / Tor-strict) via osint-net
+#   4. AI setup hint, "don't show again"
+# Passwords only travel through pipes (zenity stdout -> helper stdin), never argv/env.
+set -euo pipefail
+umask 077
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+readonly TITLE="OSINT OS - first boot"
+readonly CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/osint-os"
+readonly STAMP="${CONF_DIR}/firstboot.done"
+readonly RUN_MARKER="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/osint-os-firstboot.done"
+readonly OSINT_NET=/usr/lib/osint-os/osint-net
+readonly CHPASS=/usr/lib/osint-os/change-password
+readonly ASKPASS=/usr/lib/osint-os/askpass
+
+# Studio's autostart waits for this marker; always leave it behind, whatever happens.
+finish() { : >"$RUN_MARKER" 2>/dev/null || true; }
+trap finish EXIT
+
+[ -e "$STAMP" ] && exit 0
+command -v zenity >/dev/null || exit 0
+[ "$(id -u)" -ne 0 ] || exit 0
+
+z() { zenity --title="$TITLE" --width=560 "$@" 2>/dev/null; }
+
+# ---- 1. welcome ---------------------------------------------------------------------------
+z --info --no-markup --text="Welcome to OSINT OS.
+
+Security notes:
+ - Run this system in a VM with NAT networking (not bridged). Shared folders,
+   clipboard sharing and drag-and-drop with the host are disabled.
+ - Inbound connections are blocked. Outbound traffic to your LAN / the host
+   network is blocked by default (DNS and DHCP excepted).
+ - Investigations are PASSIVE by default. Direct or active collection must be
+   explicitly enabled per case, and only against targets you are authorised for.
+ - Collected data is untrusted: never open or run files from it outside a sandbox.
+ - This is a live system: nothing persists after shutdown unless you export it.
+
+Next: change the default password and choose a network mode." || true
+
+# ---- 2. change the default password -------------------------------------------------------
+change_password() {
+	local form cur new confirm out
+	while :; do
+		form="$(z --forms --text="Change the password of user '$(id -un)'.
+The default password is 'osint'. Use at least 12 characters." \
+			--add-password="Current password" \
+			--add-password="New password" \
+			--add-password="Confirm new password" \
+			--separator=$'\n')" || return 1
+		{ IFS= read -r cur; IFS= read -r new; IFS= read -r confirm; } <<<"$form" || true
+		form=""
+		if [ -z "$cur" ] || [ -z "$new" ]; then
+			z --error --text="Please fill in all fields." || true
+			continue
+		fi
+		if [ "$new" != "$confirm" ]; then
+			z --error --text="The new passwords do not match." || true
+			continue
+		fi
+		if [ "${#new}" -lt 12 ]; then
+			z --error --text="The new password must be at least 12 characters long." || true
+			continue
+		fi
+		if out="$(printf '%s\n%s\n' "$cur" "$new" | "$CHPASS" 2>&1)"; then
+			cur=""; new=""; confirm=""
+			z --info --text="Password changed." || true
+			return 0
+		fi
+		cur=""; new=""; confirm=""
+		z --error --no-markup --text="The password was NOT changed:
+
+${out}" || true
+	done
+}
+
+if z --question --text="Change the default password now? (strongly recommended)
+
+Anyone who knows the default password 'osint' can unlock this session and use sudo." \
+	--ok-label="Change password" --cancel-label="Later"; then
+	change_password || true
+fi
+
+# ---- 3. network mode ----------------------------------------------------------------------
+choice="$(z --list --radiolist --height=300 \
+	--text="Choose the network mode (you can change it later with 'osint net' or in Studio):" \
+	--column="" --column="Mode" --column="Description" \
+	TRUE  direct     "Direct - normal internet access (default)" \
+	FALSE tor        "Tor - the OSINT engine routes through Tor (SOCKS 127.0.0.1:9050)" \
+	FALSE tor-strict "Tor-strict - ONLY Tor may reach the network (leak protection)")" || choice=direct
+
+case "$choice" in
+	tor)        net_args=(tor on) ;;
+	tor-strict) net_args=(tor strict) ;;
+	*)          net_args=() ;;
+esac
+if [ "${#net_args[@]}" -gt 0 ]; then
+	if out="$(SUDO_ASKPASS="$ASKPASS" sudo -A "$OSINT_NET" "${net_args[@]}" 2>&1)"; then
+		z --info --no-markup --text="Network mode set: ${choice}
+${out}" || true
+	else
+		z --error --no-markup --text="Could not switch the network mode:
+${out}" || true
+	fi
+fi
+
+# ---- 4. AI agents + don't show again ------------------------------------------------------
+z --info --no-markup --text="AI assistants (optional):
+
+Run one of these in a terminal to connect an AI agent through the OSINT OS policy gateway:
+    osint ai setup claude
+    osint ai setup codex
+    osint ai setup grok
+    osint ai setup ollama      (local model, data stays on this machine)
+
+API keys are stored in the desktop keyring, never in plain files.
+Agents are limited to passive collection; active steps need your approval." || true
+
+if z --question --text="Show this wizard again at the next login?" \
+	--ok-label="Show again" --cancel-label="Don't show again"; then
+	:
+else
+	mkdir -p "$CONF_DIR"
+	chmod 0700 "$CONF_DIR"
+	date -u +%Y-%m-%dT%H:%M:%SZ >"$STAMP"
+fi

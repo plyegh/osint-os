@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=OSINT Studio (autostart)
+Comment=Open OSINT Studio after login, once the first-boot wizard has finished
+Exec=/usr/lib/osint-os/studio-autostart
+TryExec=/usr/local/bin/osint-studio
+Icon=/usr/share/osint-os/branding/icon-studio.svg
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

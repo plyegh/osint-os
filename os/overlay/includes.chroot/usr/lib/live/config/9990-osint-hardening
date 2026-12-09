@@ -1,0 +1,45 @@
+#!/bin/sh
+# OSINT OS live-config component (role 3). Runs at EVERY boot, after live-config's
+# 0040-sudo and 1080-policykit components, and undoes their passwordless-root defaults:
+#   * /etc/sudoers.d/live: "<user> ALL=(ALL:ALL) ALL" (password REQUIRED) + sudo Defaults
+#   * removes the passwordless polkit rule for the live user
+#   * removes the user from kali-trusted (kali-grant-root NOPASSWD group)
+# Verified by /usr/lib/osint-os/selftest/checks.d/50-auth.sh.
+
+LIVE_USERNAME="${LIVE_USERNAME:-osint}"
+case "$LIVE_USERNAME" in
+    *[!a-z0-9_-]*|"")
+        echo "9990-osint-hardening: refusing odd username '$LIVE_USERNAME'" >&2
+        LIVE_USERNAME=osint ;;
+esac
+
+printf ' osint-hardening'
+
+if getent passwd "$LIVE_USERNAME" >/dev/null && [ "$LIVE_USERNAME" != root ]; then
+    tmp="$(mktemp /etc/sudoers.d/.live.XXXXXX)"
+    cat > "$tmp" <<SUDOERS
+# Written by /usr/lib/live/config/9990-osint-hardening (OSINT OS). Password required.
+Defaults use_pty
+Defaults timestamp_timeout=5
+Defaults logfile=/var/log/sudo.log
+Defaults passwd_tries=3
+${LIVE_USERNAME} ALL=(ALL:ALL) ALL
+SUDOERS
+    chown root:root "$tmp"
+    chmod 0440 "$tmp"
+    if visudo -cqf "$tmp"; then
+        mv -f "$tmp" /etc/sudoers.d/live
+    else
+        # Never leave a NOPASSWD rule behind if our file is somehow invalid.
+        rm -f "$tmp" /etc/sudoers.d/live
+    fi
+    usermod -a -G sudo "$LIVE_USERNAME" 2>/dev/null || true
+    if getent group kali-trusted >/dev/null; then
+        gpasswd -d "$LIVE_USERNAME" kali-trusted >/dev/null 2>&1 || true
+    fi
+else
+    rm -f /etc/sudoers.d/live
+fi
+
+# live-config 1080-policykit: "live user may do anything without a prompt" -> remove.
+rm -f /usr/share/polkit-1/rules.d/sudo_on_live.rules /etc/polkit-1/rules.d/sudo_on_live.rules

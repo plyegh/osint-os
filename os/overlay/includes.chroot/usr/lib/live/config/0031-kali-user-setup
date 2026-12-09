@@ -1,0 +1,52 @@
+#!/bin/sh
+# OSINT OS replacement for Kali's live-config 0031-kali-user-setup (role 3).
+# Same file name, so it overrides kali-config/common's copy (the variant is copied last).
+#
+# Live user "osint", password "osint" (the first-boot wizard asks the user to change it).
+# The hash is SHA-512 crypt with a fixed salt so the image is reproducible:
+#   openssl passwd -6 -salt osintOSliveUser1 osint
+# (A fixed salt is harmless here: the password itself is public and must be changed.)
+
+OSINT_USER="osint"
+# shellcheck disable=SC2016 # literal crypt hash
+OSINT_HASH='$6$osintOSliveUser1$Ut1vsKOGv1ghddQe6MxsnSyQ2aLx8ImIg1a.ScnZAJGSDX/huM8lD8j0TZfDkT3i2GhoNt7nY.IH5FoXIQQIa0'
+
+configure_zsh() {
+    if echo "${LIVE_CONFIG_CMDLINE}" | grep -q 'nozsh'; then
+        return
+    fi
+    [ -x /usr/bin/zsh ] || return
+    chsh --shell /usr/bin/zsh "$OSINT_USER"
+}
+
+configure_usergroups() {
+    # Deliberately NOT added (unlike Kali): adm (log access), dialout, kaboxer,
+    # vboxsf (shared folders are off), wireshark (not shipped), kali-trusted
+    # (passwordless root via kali-grant-root).
+    if getent group kali-trusted >/dev/null; then
+        gpasswd -d "$OSINT_USER" kali-trusted >/dev/null 2>&1 || true
+    fi
+}
+
+configure_terminal() {
+    if dpkg -s kali-desktop-xfce 2>/dev/null | grep -q "ok installed" && [ -x /usr/bin/qterminal ]; then
+        update-alternatives --set x-terminal-emulator /usr/bin/qterminal >/dev/null 2>&1 || true
+    fi
+}
+
+# Avoid configuring multiple times in case persistence is enabled
+if [ -e /var/lib/live/config/kali-user-setup ]; then
+    exit 0
+fi
+
+if ! getent passwd "$OSINT_USER" >/dev/null; then
+    echo "WARNING: live user '$OSINT_USER' does not exist" >&2
+    exit 0
+fi
+
+usermod -p "$OSINT_HASH" "$OSINT_USER"
+configure_zsh
+configure_usergroups
+configure_terminal
+
+touch /var/lib/live/config/kali-user-setup
