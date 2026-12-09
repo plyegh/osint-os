@@ -1,0 +1,4 @@
+.venv/
+.render-*.log
+__pycache__/
+*.blend1
