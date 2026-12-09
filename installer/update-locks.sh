@@ -31,11 +31,16 @@ cd "$REPO"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-targets=(osint-os build maigret opensquat carbon14 metadetective gitcolombo)
+targets=(osint-os build ci maigret opensquat carbon14 metadetective gitcolombo)
 for t in "${targets[@]}"; do
-	if [ "$t" = osint-os ]; then in=tools/pyproject.toml; else in="installer/requirements/${t}.in"; fi
 	extra=()
-	[ -f "installer/requirements/${t}.overrides.txt" ] && extra=(--override "installer/requirements/${t}.overrides.txt")
+	case "$t" in
+		osint-os) in=tools/pyproject.toml ;;
+		# CI env = app deps + dev tools, so tests run against exactly the shipped versions
+		ci) in=tools/pyproject.toml; extra=(installer/requirements/ci.in) ;;
+		*) in="installer/requirements/${t}.in" ;;
+	esac
+	[ -f "installer/requirements/${t}.overrides.txt" ] && extra+=(--override "installer/requirements/${t}.overrides.txt")
 	if [ "$CHECK" -eq 1 ]; then
 		# Resolve against the versions already pinned: stale = the input no longer agrees with the lock.
 		cp "installer/locks/${t}.txt" "$tmp/${t}.txt"

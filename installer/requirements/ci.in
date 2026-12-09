@@ -1,0 +1,7 @@
+# CI-only tooling (never shipped in the image). Hash-locked in installer/locks/ci.txt.
+pytest
+pytest-asyncio
+ruff
+bandit
+pip-audit
+uv

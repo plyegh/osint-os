@@ -153,7 +153,17 @@ print(f"[stage-payload] {len(found)} dependency wheels verified against {len(pin
 PY
 
 # ---- 4. locks, tool pins, shims, catalog, licences ----------------------------------------
-cp "$REPO"/installer/locks/*.txt "$DEST/locks/"
+# locks: the app's and those of every installable tool (not the CI/build-only locks)
+cp "$REPO/installer/locks/osint-os.txt" "$DEST/locks/"
+while IFS= read -r t; do
+	cp "$REPO/installer/locks/${t}.txt" "$DEST/locks/"
+done < <("$WORK/venv/bin/python" -I -c '
+import json, re, sys
+for t in json.load(open(sys.argv[1], encoding="utf-8"))["tools"]:
+    if t.get("status") == "available" and t.get("kind") == "python":
+        if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", t["name"]):
+            sys.exit("bad tool name")
+        print(t["name"])' "$REPO/installer/tools.lock.json")
 cp "$REPO/installer/tools.lock.json" "$DEST/tools.lock.json"
 cp "$REPO"/installer/shims/*.py "$DEST/shims/"
 cp "$REPO/data/catalog/catalog.json" "$DEST/catalog/catalog.json"
