@@ -18,9 +18,13 @@ import secrets
 import subprocess  # nosec B404 - fixed argv
 import sys
 import tempfile
-import time
 import urllib.request
 from pathlib import Path
+
+
+def check(ok: object, what: str) -> None:
+    if not ok:
+        raise SystemExit(f"smoke check failed: {what}")
 
 
 def seed(cases_dir: Path) -> None:
@@ -44,7 +48,7 @@ def seed(cases_dir: Path) -> None:
             Entity("organization", "ACME Corp", sources=["infra.rdap"]),
             Entity("technology", "nginx 1.26", sources=["infra.httpfinger"]),
             Entity("url", "https://example.com/login", sources=["infra.wayback"]),
-            Entity("domain", "еxample.com", sources=["infra.crtsh"], attrs={"note": "look-alike"})]
+            Entity("domain", "\u0435xample.com", sources=["infra.crtsh"], attrs={"note": "look-alike"})]
     for e in ents:
         st.upsert_entity(e)
     rels = [("domain:mail.example.com", "domain:example.com", "subdomain_of"),
@@ -123,7 +127,7 @@ def main() -> int:
             page.on("pageerror", lambda e: problems.append(f"pageerror: {e}"))
             page.goto(f"http://127.0.0.1:{port}/auth#{code}")
             page.wait_for_url(f"http://127.0.0.1:{port}/")
-            assert "#" not in page.url
+            check("#" not in page.url, '"#" not in page.url')
             page.wait_for_selector(".case-card")
             page.keyboard.press("Control+j")         # AI tab: shows the pending approval queue
             page.wait_for_timeout(300)
@@ -153,20 +157,36 @@ def main() -> int:
             page.wait_for_selector(".data-table")
             page.click(".data-table .link-btn")
             page.screenshot(path=str(out / "06-evidence.png"))
+            page.click(".ev-detail >> text=Open…")
+            page.wait_for_selector(".dialog")
+            page.screenshot(path=str(out / "06b-external-link-dialog.png"))
+            page.keyboard.press("Escape")
             page.keyboard.press("Alt+4")
             page.wait_for_selector(".banner")
             page.screenshot(path=str(out / "07-timeline-audit.png"))
             page.keyboard.press("Alt+6")
             page.wait_for_selector(".status-row")
             page.screenshot(path=str(out / "08-settings-security.png"))
+            # end-to-end run over SSE with an offline module (geo links: no network)
+            page.keyboard.press("Alt+2")
+            page.fill(".omni-field input", "37.566500,126.978000")
+            page.wait_for_selector(".suggestion-panel .module-row", timeout=5000)
+            page.uncheck("text=Nearby OSM features (Overpass)")   # keep the smoke test offline
+            page.focus(".omni-field input")
+            page.keyboard.press("Control+Enter")
+            page.wait_for_selector(".toast", timeout=15000)
+            page.wait_for_timeout(1500)
+            page.screenshot(path=str(out / "10-run-finished.png"))
+            check("Run finished" in page.inner_text(".toasts"), "run finished toast")
+            page.keyboard.press("Alt+6")
             page.click("text=Appearance & language")
             page.select_option("#lang", "ko")
             page.keyboard.press("Alt+2")
             page.wait_for_timeout(1200)
             page.screenshot(path=str(out / "09-investigate-ko.png"))
             # security smoke: injected-looking data stays text, cookie invisible to JS
-            assert page.evaluate("document.cookie") == ""
-            assert page.evaluate("document.querySelectorAll('script').length") == 1
+            check(page.evaluate("document.cookie") == "", 'page.evaluate("document.cookie") == ""')
+            check(page.evaluate("document.querySelectorAll('script').length") == 1, "single bundled script")
             browser.close()
     finally:
         proc.terminate()

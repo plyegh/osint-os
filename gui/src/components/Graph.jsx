@@ -85,7 +85,7 @@ export function GraphView({ graph, selected, onSelect, onOpenInspector, onPivot,
     const cy = cyRef.current;
     if (!cy || cy.nodes().length === 0) return;
     const animate = !reduceMotion && cy.nodes().length <= 500;
-    cy.layout({ name: 'cose', animate, animationDuration: 400, randomize, fit, padding: 40,
+    cy.layout({ name: 'cose', animate, animationDuration: 400, randomize, fit, padding: 40, nodeDimensionsIncludeLabels: true,
       nodeRepulsion: () => 8000, idealEdgeLength: () => 80, numIter: 800 }).run();
     lastLayout.current = Date.now();
   };

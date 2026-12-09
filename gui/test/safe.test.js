@@ -4,11 +4,11 @@ import { parseSSEChunk } from '../src/lib/api.js';
 
 describe('visible()', () => {
   it('shows bidi overrides and controls as escapes', () => {
-    expect(visible('abc‮gpj.exe')).toBe('abc⟨U+202E⟩gpj.exe');
-    expect(visible('a\u0000b​c⁦')).toBe('a⟨U+0000⟩b⟨U+200B⟩c⟨U+2066⟩');
+    expect(visible('abc\u202Egpj.exe')).toBe('abc⟨U+202E⟩gpj.exe');
+    expect(visible('a\u0000b\u200Bc\u2066')).toBe('a⟨U+0000⟩b⟨U+200B⟩c⟨U+2066⟩');
     expect(visible('line1\nline2\ttab')).toBe('line1\nline2\ttab');
     expect(visible(null)).toBe('');
-    expect(hasInvisible('x‮y')).toBe(true);
+    expect(hasInvisible('x\u202Ey')).toBe(true);
     expect(hasInvisible('plain')).toBe(false);
   });
   it('keeps markup as literal text (rendering is text-only)', () => {
