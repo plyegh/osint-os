@@ -1,6 +1,6 @@
 # OSINT OS (role 11): AI policy gateway for the investigator's session.
 # Listens ONLY on the unix socket $XDG_RUNTIME_DIR/osint-os/gateway.sock (no network listener);
-# reachable by the investigator and by the AI user osint-ai (ACL for group osint-gw + SO_PEERCRED).
+# reachable by the investigator and by the AI user osint-ai (dir /run/osint-gw/<uid> group osint-gw + SO_PEERCRED; no ACL on /run/user).
 [Unit]
 Description=OSINT OS AI policy gateway (MCP / Studio tool calls)
 ConditionUser=osint

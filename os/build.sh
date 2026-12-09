@@ -66,9 +66,11 @@ if [ -d "${HERE}/overlay/includes.binary" ]; then
 fi
 # Payload: application source + pinned wheels, installed by hook 0500-osint-os-install
 if [ -n "${PAYLOAD_DIR:-}" ]; then
-  # Pre-staged payload (e.g. staged outside a network-restricted build chroot). The install hook
-  # re-verifies MANIFEST.sha256 and every wheel hash, so a tampered copy fails the build.
+  # Pre-staged payload (e.g. staged outside a network-restricted build chroot). It is verified
+  # against THIS repo before use: commit, byte-identical locks/files, a reproducible rebuild of the
+  # app wheel and every dependency wheel hash (installer/verify-payload.sh, review finding M-8).
   [ -s "${PAYLOAD_DIR}/MANIFEST.sha256" ] || die "PAYLOAD_DIR has no MANIFEST.sha256"
+  "${REPO}/installer/verify-payload.sh" "${PAYLOAD_DIR}" "${REPO}" || die "pre-staged payload does not match this repo"
   mkdir -p kali-config/variant-osint/includes.chroot/opt
   cp -rT "${PAYLOAD_DIR}" kali-config/variant-osint/includes.chroot/opt/osint-os-payload
 elif [ -x "${REPO}/installer/stage-payload.sh" ]; then

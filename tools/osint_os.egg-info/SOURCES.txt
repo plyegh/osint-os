@@ -38,6 +38,7 @@ osint_os/core/export.py
 osint_os/core/fsutil.py
 osint_os/core/module.py
 osint_os/core/net.py
+osint_os/core/netguard.py
 osint_os/core/ratelimit.py
 osint_os/core/report.py
 osint_os/core/runtime.py

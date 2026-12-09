@@ -101,20 +101,22 @@ def test_launcher_rejects_bad_argv() -> None:
 def test_ai_cli_configs() -> None:
     import tomllib
     t = OVL / "usr/lib/osint-os/ai/templates"
-    for f in (t / "osint-ai/codex-config.toml", OVL / "etc/skel/.codex/config.toml"):
+    for f in (t / "osint-ai/codex-config.toml",):
         cfg = tomllib.loads(f.read_text())
         assert cfg["approval_policy"] == "on-request" and cfg["sandbox_mode"] == "workspace-write"
         assert cfg["mcp_servers"]["osint"]["command"] == "/usr/local/bin/osint-mcp"
         assert cfg["sandbox_workspace_write"]["network_access"] is False
-    for f in (t / "osint-ai/claude.json", OVL / "etc/skel/.claude.json"):
+    for f in (t / "osint-ai/claude.json",):
         assert json.loads(f.read_text())["mcpServers"]["osint"]["type"] == "stdio"
-    for f in (t / "osint-ai/claude-settings.json", OVL / "etc/skel/.claude/settings.json",
-              t / "managed-settings.json"):
+    for f in (t / "osint-ai/claude-settings.json", t / "managed-settings.json"):
         perms = json.loads(f.read_text())["permissions"]
         assert "Bash(osint approvals*)" in perms["deny"] and "Bash(sudo*)" in perms["deny"]
         assert "Bash" not in perms.get("allow", [])
     assert json.loads((t / "managed-settings.json").read_text())["permissions"][
         "disableBypassPermissionsMode"] == "disable"
+    # M-5: agent CLIs must never be pre-configured for the investigator account
+    assert not (OVL / "etc/skel/.claude.json").exists()
+    assert not (OVL / "etc/skel/.codex/config.toml").exists()
 
 
 def test_user_unit_has_no_network_listener() -> None:

@@ -54,6 +54,6 @@ cd "$AI_HOME/work"
 exec /usr/bin/env -i \
 	HOME="$AI_HOME" USER=osint-ai LOGNAME=osint-ai SHELL=/bin/bash \
 	PATH="$path" TERM="$term" LANG=C.UTF-8 \
-	OSINT_GATEWAY_SOCK="/run/user/$uid/osint-os/gateway.sock" OSINT_MCP_CLIENT="$name" \
+	OSINT_GATEWAY_SOCK="/run/osint-gw/$uid/gateway.sock" OSINT_MCP_CLIENT="$name" \
 	DISABLE_AUTOUPDATER=1 DISABLE_TELEMETRY=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
 	"$bin"

@@ -2,7 +2,7 @@
 # OSINT OS (role 11): AI privilege separation (docs/contracts/ai-gateway.md).
 #  * system user osint-ai (no password, no login shell, home /var/lib/osint-ai 0700) that runs
 #    the pinned AI CLIs (Claude Code / Codex) — it cannot read the investigator's home or cases
-#  * group osint-gw (only member: osint-ai): osint-gatewayd grants it traverse/connect ACLs on
+#  * group osint-gw (only member: osint-ai): osint-gatewayd listens in /run/osint-gw/<uid> (tmpfiles.d, group osint-gw, no ACLs) on
 #    $XDG_RUNTIME_DIR/osint-os/gateway.sock at runtime
 #  * MCP + permission pre-config for osint-ai (NOT for the investigator: no /etc/skel agent
 #    configs, review M-5), Claude Code managed settings, launcher, sudoers
