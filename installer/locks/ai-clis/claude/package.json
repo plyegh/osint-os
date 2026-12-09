@@ -1,0 +1,9 @@
+{
+  "name": "osint-os-ai-cli-claude",
+  "private": true,
+  "description": "Pinned Claude Code CLI for OSINT OS (installed with npm ci --ignore-scripts; see osint_os/ai/setup.py)",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@anthropic-ai/claude-code": "2.1.337"
+  }
+}

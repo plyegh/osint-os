@@ -1,0 +1,23 @@
+# OSINT OS (role 11): AI policy gateway for the investigator's session.
+# Listens ONLY on the unix socket $XDG_RUNTIME_DIR/osint-os/gateway.sock (no network listener);
+# reachable by the investigator and by the AI user osint-ai (ACL for group osint-gw + SO_PEERCRED).
+[Unit]
+Description=OSINT OS AI policy gateway (MCP / Studio tool calls)
+ConditionUser=osint
+ConditionPathExists=/opt/osint-os/venv/bin/python3
+
+[Service]
+Type=exec
+ExecStart=/opt/osint-os/venv/bin/python3 -I -m osint_os.ai.gatewayd
+Restart=on-failure
+RestartSec=2
+UMask=0077
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+LimitCORE=0
+
+[Install]
+WantedBy=default.target

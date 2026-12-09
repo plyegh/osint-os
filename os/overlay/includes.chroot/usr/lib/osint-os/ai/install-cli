@@ -1,0 +1,67 @@
+#!/bin/sh
+# OSINT OS (role 11): install a pinned AI CLI from its lockfile. Run as root:
+#   sudo /usr/lib/osint-os/ai/install-cli claude|codex
+# (called by `osint ai setup claude|codex`; asks for the investigator's password — there is no
+# NOPASSWD rule for this). Also usable by role 9 at image build time.
+#
+# * exact versions + sha512 integrity from /usr/share/osint-os/ai-clis/<name>/package-lock.json
+#   (`npm ci` refuses any mismatch); public npm registry only; no `latest`, no curl|sh
+# * --ignore-scripts: no package code runs at install time. Claude Code's postinstall only
+#   copies the platform binary over a stub; the launcher execs the platform binary directly.
+# * installs into a fresh directory and swaps it in atomically; root-owned, not writable by
+#   osint or osint-ai
+set -eu
+
+LOCKS=/usr/share/osint-os/ai-clis
+ROOT=/opt/osint-os/ai-clis
+
+die() { echo "install-cli: $*" >&2; exit "${2:-1}"; }
+
+[ "$#" -eq 1 ] || die "usage: install-cli claude|codex" 64
+case "$1" in
+	claude | codex) name=$1 ;;
+	*) die "usage: install-cli claude|codex" 64 ;;
+esac
+[ "$(id -u)" -eq 0 ] || die "must run as root" 77
+npm=$(command -v npm) || die "npm is not installed (apt install npm)" 69
+for f in package.json package-lock.json; do
+	[ -f "$LOCKS/$name/$f" ] || die "lockfile $LOCKS/$name/$f missing" 66
+done
+
+umask 022
+install -d -o root -g root -m 0755 "$ROOT"
+tmp=$(mktemp -d "$ROOT/.install-$name.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT INT TERM
+cp "$LOCKS/$name/package.json" "$LOCKS/$name/package-lock.json" "$tmp/"
+(
+	cd "$tmp"
+	/usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME="$tmp/.home" \
+		npm_config_cache="$tmp/.cache" npm_config_userconfig="$tmp/.npmrc-user" \
+		npm_config_globalconfig="$tmp/.npmrc-global" npm_config_update_notifier=false \
+		"$npm" ci --ignore-scripts --omit=dev --no-audit --no-fund \
+		--registry=https://registry.npmjs.org/
+)
+rm -rf "$tmp/.home" "$tmp/.cache"
+
+case "$(uname -m)" in
+	x86_64) narch=x64 triple=x86_64-unknown-linux-musl ;;
+	aarch64 | arm64) narch=arm64 triple=aarch64-unknown-linux-musl ;;
+	*) die "unsupported architecture" 69 ;;
+esac
+if [ "$name" = claude ]; then
+	bin="$tmp/node_modules/@anthropic-ai/claude-code-linux-$narch/claude"
+else
+	bin="$tmp/node_modules/@openai/codex-linux-$narch/vendor/$triple/bin/codex"
+fi
+[ -x "$bin" ] || die "platform binary missing after install: $bin"
+
+chown -R root:root "$tmp"
+chmod -R u+rwX,go+rX,go-w "$tmp"
+chmod 0755 "$tmp"
+if [ -e "$ROOT/$name" ]; then
+	mv "$ROOT/$name" "$tmp.old"
+fi
+mv "$tmp" "$ROOT/$name"
+rm -rf "$tmp.old"
+trap - EXIT INT TERM
+echo "install-cli: $name installed in $ROOT/$name"

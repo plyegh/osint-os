@@ -1,0 +1,59 @@
+#!/bin/sh
+# OSINT OS (role 11): start a pinned AI CLI as the unprivileged user osint-ai.
+# Invoked only as:  sudo -u osint-ai /usr/lib/osint-os/ai/launch claude|codex
+# (sudoers.d/osint-ai allows exactly these two argv forms for user osint).
+#
+# * strict argv, must already run as osint-ai (via sudo, which sets a trusted SUDO_UID)
+# * environment rebuilt from scratch: HOME=/var/lib/osint-ai, fixed PATH, no DISPLAY, no
+#   keyring/DBus, no proxy variables, no API keys
+# * the CLI's MCP server (osint-mcp) talks to the investigator's osint-gatewayd socket
+# * the native binary is exec'd directly (npm postinstall scripts are never run)
+set -eu
+
+AI_HOME=/var/lib/osint-ai
+CLIS=/opt/osint-os/ai-clis
+
+die() { echo "osint-ai launch: $*" >&2; exit "${2:-64}"; }
+
+[ "$#" -eq 1 ] || die "usage: launch claude|codex"
+name=$1
+case "$name" in
+	claude | codex) ;;
+	*) die "usage: launch claude|codex" ;;
+esac
+[ "$(id -un)" = osint-ai ] || die "must run as osint-ai (sudo -u osint-ai)" 77
+uid=${SUDO_UID:-}
+case "$uid" in
+	'' | *[!0-9]*) die "SUDO_UID missing: start this through sudo" 77 ;;
+esac
+
+case "$(uname -m)" in
+	x86_64) narch=x64 triple=x86_64-unknown-linux-musl ;;
+	aarch64 | arm64) narch=arm64 triple=aarch64-unknown-linux-musl ;;
+	*) die "unsupported architecture $(uname -m)" 69 ;;
+esac
+
+path=/usr/local/bin:/usr/bin:/bin
+if [ "$name" = claude ]; then
+	bin=$CLIS/claude/node_modules/@anthropic-ai/claude-code-linux-$narch/claude
+else
+	vendor=$CLIS/codex/node_modules/@openai/codex-linux-$narch/vendor/$triple
+	bin=$vendor/bin/codex
+	path=$vendor/codex-path:$path
+fi
+[ -x "$bin" ] || die "$name is not installed: run 'osint ai setup $name'" 69
+
+term=${TERM:-xterm-256color}
+case "$term" in
+	*[!A-Za-z0-9._-]* | '') term=xterm-256color ;;
+esac
+
+umask 077
+mkdir -p "$AI_HOME/work"
+cd "$AI_HOME/work"
+exec /usr/bin/env -i \
+	HOME="$AI_HOME" USER=osint-ai LOGNAME=osint-ai SHELL=/bin/bash \
+	PATH="$path" TERM="$term" LANG=C.UTF-8 \
+	OSINT_GATEWAY_SOCK="/run/user/$uid/osint-os/gateway.sock" OSINT_MCP_CLIENT="$name" \
+	DISABLE_AUTOUPDATER=1 DISABLE_TELEMETRY=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
+	"$bin"

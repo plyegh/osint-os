@@ -1,0 +1,55 @@
+#!/bin/sh
+# OSINT OS (role 11): AI privilege separation (docs/contracts/ai-gateway.md).
+#  * system user osint-ai (no password, no login shell, home /var/lib/osint-ai 0700) that runs
+#    the pinned AI CLIs (Claude Code / Codex) — it cannot read the investigator's home or cases
+#  * group osint-gw (only member: osint-ai): osint-gatewayd grants it traverse/connect ACLs on
+#    $XDG_RUNTIME_DIR/osint-os/gateway.sock at runtime
+#  * MCP + permission pre-config for osint-ai, Claude Code managed settings, launcher, sudoers
+#  * osint-gatewayd enabled as a systemd *user* service for every user session (ConditionUser=osint)
+# Idempotent.
+set -e
+
+AI=osint-ai
+AI_HOME=/var/lib/osint-ai
+T=/usr/lib/osint-os/ai/templates
+
+getent group osint-gw >/dev/null || groupadd --system osint-gw
+if ! getent passwd "$AI" >/dev/null; then
+	useradd --system --user-group --home-dir "$AI_HOME" --no-create-home \
+		--shell /usr/sbin/nologin --comment "OSINT OS AI agents" "$AI"
+fi
+usermod --shell /usr/sbin/nologin "$AI"
+usermod --groups osint-gw "$AI"          # replaces all supplementary groups: osint-gw only
+passwd --lock "$AI" >/dev/null
+
+install -d -o "$AI" -g "$AI" -m 0700 "$AI_HOME" "$AI_HOME/work" "$AI_HOME/.claude" "$AI_HOME/.codex"
+install -o "$AI" -g "$AI" -m 0600 "$T/osint-ai/claude.json" "$AI_HOME/.claude.json"
+install -o "$AI" -g "$AI" -m 0600 "$T/osint-ai/claude-settings.json" "$AI_HOME/.claude/settings.json"
+install -o "$AI" -g "$AI" -m 0600 "$T/osint-ai/codex-config.toml" "$AI_HOME/.codex/config.toml"
+
+# Claude Code managed settings: highest precedence, cannot be changed by the agent (root-owned).
+install -d -o root -g root -m 0755 /etc/claude-code
+install -o root -g root -m 0644 "$T/managed-settings.json" /etc/claude-code/managed-settings.json
+
+# Launcher / installer / templates: root-owned, not writable by anyone else.
+chown -R root:root /usr/lib/osint-os/ai
+chmod 0755 /usr/lib/osint-os/ai /usr/lib/osint-os/ai/templates /usr/lib/osint-os/ai/templates/osint-ai
+chmod 0755 /usr/lib/osint-os/ai/launch /usr/lib/osint-os/ai/install-cli
+find "$T" -type f -exec chmod 0644 {} +
+install -d -o root -g root -m 0755 /opt/osint-os /opt/osint-os/ai-clis
+
+# Policy (world-readable, root-owned: only an admin may loosen it).
+chown root:root /etc/osint-os/policy.toml
+chmod 0644 /etc/osint-os/policy.toml
+
+# sudoers: osint may run exactly `launch claude|codex` as osint-ai.
+chown root:root /etc/sudoers.d/osint-ai
+chmod 0440 /etc/sudoers.d/osint-ai
+visudo -cqf /etc/sudoers.d/osint-ai
+
+# /etc/skel pre-config for the investigator (used if they run claude/codex directly).
+chmod 0700 /etc/skel/.claude /etc/skel/.codex
+chmod 0600 /etc/skel/.claude.json /etc/skel/.claude/settings.json /etc/skel/.codex/config.toml
+
+chmod 0644 /usr/lib/systemd/user/osint-gatewayd.service
+systemctl --global enable osint-gatewayd.service

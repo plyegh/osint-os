@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "osint": {
+      "type": "stdio",
+      "command": "/usr/local/bin/osint-mcp",
+      "args": [],
+      "env": {}
+    }
+  },
+  "autoUpdates": false
+}

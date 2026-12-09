@@ -1,0 +1,86 @@
+"""Minimal async client for the osint-gatewayd unix socket (stdlib only; used by osint-mcp,
+which runs as ``osint-ai`` and has no direct access to cases)."""
+from __future__ import annotations
+
+import asyncio
+import itertools
+import json
+import os
+import stat
+from pathlib import Path
+from typing import Any
+
+DEFAULT_SOCK = "/run/user/1000/osint-os/gateway.sock"
+MAX_RESPONSE = 4 * 1024 * 1024
+_ids = itertools.count(1)
+
+
+class GatewayUnavailable(RuntimeError):
+    pass
+
+
+class GatewayError(RuntimeError):
+    pass
+
+
+def socket_path() -> Path:
+    return Path(os.environ.get("OSINT_GATEWAY_SOCK", "").strip() or DEFAULT_SOCK)
+
+
+def check_socket(path: Path) -> None:
+    try:
+        st = os.stat(path)
+    except FileNotFoundError:
+        raise GatewayUnavailable(
+            f"OSINT gateway socket {path} not found: osint-gatewayd is not running "
+            "(start it as the investigator: systemctl --user start osint-gatewayd)") from None
+    except PermissionError:
+        raise GatewayUnavailable(f"no permission to reach {path} (not in group osint-gw?)") from None
+    if not stat.S_ISSOCK(st.st_mode):
+        raise GatewayUnavailable(f"{path} is not a socket")
+
+
+class GatewayClient:
+    def __init__(self, path: Path | None = None, *, client: str = "unknown", timeout: float = 1800.0) -> None:
+        self.path = path or socket_path()
+        self.client = client
+        self.timeout = timeout
+
+    async def request(self, method: str, params: dict[str, Any] | None = None) -> Any:
+        check_socket(self.path)
+        rid = next(_ids)
+        msg = {"jsonrpc": "2.0", "id": rid, "method": method, "params": params or {}}
+        try:
+            reader, writer = await asyncio.wait_for(
+                asyncio.open_unix_connection(str(self.path), limit=MAX_RESPONSE), 10.0)
+        except (OSError, TimeoutError) as e:
+            raise GatewayUnavailable(f"cannot connect to OSINT gateway at {self.path}: {e}") from None
+        try:
+            writer.write((json.dumps(msg, ensure_ascii=False) + "\n").encode())
+            await writer.drain()
+            line = await asyncio.wait_for(reader.readline(), self.timeout)
+        except (OSError, ValueError, TimeoutError) as e:
+            raise GatewayError(f"gateway request failed: {type(e).__name__}") from None
+        finally:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except OSError:
+                pass
+        if not line:
+            raise GatewayError("gateway closed the connection (rejected?)")
+        resp = json.loads(line)
+        if "error" in resp:
+            raise GatewayError(str(resp["error"].get("message", "error"))[:500])
+        return resp.get("result")
+
+    async def list_tools(self) -> list[dict[str, Any]]:
+        res = await self.request("tools/list")
+        return list(res.get("tools", [])) if isinstance(res, dict) else []
+
+    async def call_tool(self, name: str, arguments: dict[str, Any] | None) -> dict[str, Any]:
+        res = await self.request("tools/call", {"name": name, "arguments": arguments or {},
+                                                "client": self.client})
+        if not isinstance(res, dict):
+            raise GatewayError("malformed gateway response")
+        return res
