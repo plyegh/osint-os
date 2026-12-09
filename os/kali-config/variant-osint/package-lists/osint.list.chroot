@@ -1,0 +1,52 @@
+# ---- OSINT OS base (VM-first, minimal Kali; see docs/guidelines.md §10) ----
+kali-linux-core
+kali-desktop-live
+kali-desktop-xfce
+
+# ---- Hardening / security tooling (role 3, audited by role 10) ----
+nftables
+apparmor
+apparmor-utils
+apparmor-profiles
+apparmor-profiles-extra
+bubblewrap
+libpam-pwquality
+lynis
+debsecan
+libsecret-tools
+gnome-keyring
+mat2
+keepassxc
+
+# ---- Network privacy (off by default, toggled by `osint net`) ----
+tor
+torsocks
+torbrowser-launcher
+
+# ---- OSINT OS runtime (engine, Studio GUI shell, approvals) ----
+python3
+python3-venv
+python3-gi
+gir1.2-gtk-3.0
+gir1.2-webkit2-4.1
+zenity
+sqlite3
+jq
+firefox-esr
+
+# ---- Wrapped, Kali-signed OSINT tools (pinned by Kali archive signature) ----
+theharvester
+sherlock
+subfinder
+dnsx
+dnsrecon
+amass
+libimage-exiftool-perl
+yt-dlp
+gallery-dl
+gitxray
+gitleaks
+sn0int
+python3-shodan
+whois
+dnsutils

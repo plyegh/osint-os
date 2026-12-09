@@ -1,0 +1,26 @@
+# CLI (`osint`) — implemented by ⑤ in `tools/osint_os/cli.py` (argparse, no extra deps)
+
+```
+osint detect <input>                       # show detected entity types
+osint suggest <input> [--category C] [--limit N] [--json]
+osint catalog stats | search <q> | show <id>
+osint modules [--json]
+osint case new <name> [--desc D] [--scope example.com,203.0.113.0/24]
+osint case list | use <name> | show [<name>] | verify [<name>] | export [<name>] [-o F]
+osint run <input> [-m mod1,mod2] [--direct] [--active] [--case NAME] [--json]
+osint pivot <entity-id> [-m ...] [--direct] [--active]
+osint graph [--format json|dot]
+osint report [--format html|md|json] [-o FILE]
+osint approvals list | approve <id> | deny <id>   # approve/deny open a GUI confirmation dialog
+osint tools list | install <name> | verify       # external tools from /etc/osint-os/tools.lock.json (⑨)
+osint net status | tor on|off | lan allow|deny   # (③) needs sudo; prints firewall/Tor state
+osint doctor                                     # self-test of hardening + runtime (③/⑬)
+osint update [--check]                           # apt + catalog + vulnerability scan (⑨)
+osint ai setup claude|codex|grok|ollama          # (⑪) configure provider / install pinned CLI
+osint studio                                     # start the GUI
+```
+* Current case is stored in `~/.config/osint-os/current-case`.
+* `--json` emits one JSON object per line (RunEvent / item) for scripting.
+* Exit codes: 0 ok, 1 usage, 2 not found, 3 policy denied, 4 partial failure.
+* `--direct` raises level_max to `direct`; `--active` to `active` (requires case scope + the
+  entity in scope + an interactive TTY confirmation).

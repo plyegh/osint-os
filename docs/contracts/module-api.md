@@ -1,0 +1,32 @@
+# Module API
+
+Code: `tools/osint_os/core/module.py` (authoritative). Modules live in
+`tools/osint_os/modules/{infra,person,media}/` and are registered in
+`tools/osint_os/modules/__init__.py::REGISTRY` (a `dict[str, type[Module]]`, built by
+importing each category package's `MODULES` list).
+
+## Rules for module authors (⑥ ⑦ ⑧)
+1. **Levels** — `passive` (third-party sources only), `direct` (normal requests to the target,
+   no scanning), `active` (scan/brute force). The runtime refuses to start a module whose level
+   is above the run's `level_max`; `active` additionally needs the entity to be `in_scope`.
+2. **Network only through `ctx.http` / `ctx.dns`.** Declare every third-party host in `hosts`.
+   `direct` modules may also contact the target entity's own host. The client refuses private,
+   loopback, link-local and multicast addresses (SSRF guard), re-checks policy on every
+   redirect, caps body size, sets the OSINT OS User-Agent and enforces `rate_per_host`.
+3. **Subprocesses only through `ctx.run_bin`** (no shell, bubblewrap sandbox). Binaries must be
+   listed in `requires_bins`. Never let an untrusted value become an option (`--` separator, or
+   reject values starting with `-`).
+4. **No secrets in findings, logs or evidence.** Keys come from `ctx.secret(name)`.
+5. Yield findings as you go (streaming), keep each module < `timeout` seconds, raise
+   `ModuleError` for expected failures (it is shown to the user, not a traceback).
+6. **Excluded by policy (§6):** breach/leak-database lookups, face recognition, credential
+   stuffing, anything that logs in with someone else's account.
+7. Tests: every module ships `tests/` cases that run **offline** with a fake Context
+   (`osint_os.core.testing.FakeContext`) and recorded fixtures.
+
+## Runtime guarantees (⑤ implements)
+* Each module run is wrapped: start/finish/error events, wall-clock timeout, exception
+  isolation (one module failing never stops the run), audit log entry.
+* Concurrency: global semaphore (default 8) + per-host token bucket.
+* Results are merged into the case store as they stream.
+* Pivot = run modules whose `input_types` include the selected entity's type.

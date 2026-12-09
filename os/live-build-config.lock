@@ -1,0 +1,5 @@
+# Upstream Kali live-build-config pinned by commit (verified by os/build.sh before use)
+LBC_REPO=https://gitlab.com/kalilinux/build-scripts/live-build-config.git
+LBC_COMMIT=adb2e38941662f105b57134e0155ec468da294ad
+# Kali archive signing key fingerprints accepted for the build (2025 automatic signing key)
+KALI_KEY_FPR=827C8569F2518CC677FECA1AED65462EC8D5E4C5
