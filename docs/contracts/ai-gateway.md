@@ -35,3 +35,33 @@
 * Plain `httpx` calls (no vendor SDKs). Keys from libsecret (`secret-tool`), never env/plain files.
 * Anthropic Messages API, OpenAI Chat Completions, xAI (OpenAI-compatible base URL), Ollama
   (`http://127.0.0.1:11434`). Model ids are configuration, not code.
+
+## Privilege separation (v0.5, security-first) — owner ⑪, OS bits in os/overlay/includes.chroot/usr/lib/osint-os/ai/
+An AI CLI with a shell running as the investigator could edit the case DB or fake approvals.
+Therefore external agent CLIs run as a separate unprivileged user:
+* System user `osint-ai` (no sudo, no login shell by default, home `/var/lib/osint-ai`, cannot read
+  `/home/osint` which is 0700).
+* `osint-gatewayd` runs as `osint` (systemd **user** service), listens on a unix socket
+  `$XDG_RUNTIME_DIR/osint-os/gateway.sock` — directory ACL lets only `osint-ai` connect — and checks
+  `SO_PEERCRED` (uid ∈ {osint, osint-ai}). It owns PolicyGateway, cases and approvals.
+* `osint-mcp` (stdio, spawned by Claude Code / Codex as `osint-ai`) is a thin client forwarding
+  MCP tool calls to the socket. It has no direct case access.
+* `osint ai claude|codex` launches the pinned CLI as `osint-ai` via a single sudoers rule
+  (`osint ALL=(osint-ai) NOPASSWD: /usr/lib/osint-os/ai/launch *`) with a scrubbed environment.
+* Approvals can only be resolved by uid `osint` through Studio or `osint approvals` — never via the socket.
+
+## Studio ↔ AI interface (`osint_os.ai`) — implemented by ⑪, consumed by ⑫
+```python
+from osint_os.ai import providers, chat
+providers.list_providers() -> list[dict]   # [{"id":"anthropic|openai|xai|ollama","name","configured":bool,
+                                           #   "enabled":bool,"model":str,"local":bool}]
+providers.set_provider(id: str, *, model: str | None = None, enabled: bool | None = None) -> dict
+providers.store_key(id: str, key: str) -> None      # libsecret; never echoed back
+providers.delete_key(id: str) -> None
+session = chat.ChatSession(case_name: str, provider_id: str, actor: str = "ai:<provider>")
+async for ev in session.stream(messages: list[dict]):   # [{"role":"user"|"assistant","content":str}]
+    # ev: {"type":"delta","text"} | {"type":"tool_call","id","name","args"} |
+    #     {"type":"tool_result","id","name","result"} | {"type":"approval_required","approval":{...}} |
+    #     {"type":"error","message"} | {"type":"done"}
+```
+`ChatSession` refuses external providers when the case has `allow_external_llm=false`.
