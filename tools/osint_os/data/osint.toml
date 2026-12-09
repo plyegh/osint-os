@@ -22,7 +22,10 @@ timeout = 10.0
 proxy = ""                       # explicit proxy URL, e.g. socks5://127.0.0.1:9050
 tor_proxy = "socks5://127.0.0.1:9050"
 mode_file = "/run/osint-os/net-mode"   # written by `osint net tor on|off`: "direct" or "tor"
-use_env_proxy = true             # honour HTTPS_PROXY (developer machines)
+# Honour HTTPS_PROXY/ALL_PROXY. Off by default (review M-7): an inherited proxy variable must not
+# silently reroute collection. Developer machines behind a corporate proxy may set it to true in
+# ~/.config/osint-os/osint.toml; the static + DNS SSRF checks stay on (only the Tor proxy skips them).
+use_env_proxy = false
 
 [sandbox]
 max_stdout_bytes = 50000000

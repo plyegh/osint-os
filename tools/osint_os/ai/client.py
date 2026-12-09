@@ -10,7 +10,7 @@ import stat
 from pathlib import Path
 from typing import Any
 
-DEFAULT_SOCK = "/run/user/1000/osint-os/gateway.sock"
+DEFAULT_SOCK = "/run/osint-gw/1000/gateway.sock"   # tmpfiles.d rendezvous dir (ai-gateway.md)
 MAX_RESPONSE = 4 * 1024 * 1024
 _ids = itertools.count(1)
 

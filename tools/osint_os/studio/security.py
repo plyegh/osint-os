@@ -31,7 +31,8 @@ COOKIE_NAME = "osint_studio_session"
 CSRF_HEADER = "x-osint-studio"          # value "1"; required for cookie-authenticated mutations
 TOKEN_MIN_BYTES = 32                    # 256 bit
 CODE_TTL = 60.0                         # one-time bootstrap code lifetime (s)
-MAX_FAILED_EXCHANGES = 5
+MAX_FAILED_EXCHANGES = 5               # failed code exchanges allowed per window ...
+FAILED_WINDOW = 10.0                   # ... of this many seconds (then: wait, no permanent latch)
 
 CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
        "connect-src 'self'; font-src 'self'; object-src 'none'; frame-src 'none'; "
@@ -93,7 +94,7 @@ class Auth:
         self._lock = threading.Lock()
         self._codes: dict[bytes, float] = {}        # digest -> expiry
         self._session: bytes | None = None
-        self._failed = 0
+        self._failed: list[float] = []      # monotonic times of recent failed exchanges
 
     # bearer -------------------------------------------------------------------
     def check_bearer(self, header: str | None) -> bool:
@@ -117,14 +118,17 @@ class Auth:
         now = time.monotonic()
         d = _digest(code or "")
         with self._lock:
-            if self._failed >= MAX_FAILED_EXCHANGES:
+            # Sliding window, not a permanent latch (review L-1): any local process can send bad
+            # codes, so a latch would be a DoS of the bootstrap. 256-bit codes make guessing moot.
+            self._failed = [t for t in self._failed if now - t < FAILED_WINDOW]
+            if len(self._failed) >= MAX_FAILED_EXCHANGES:
                 return None
             match = None
             for k, exp in list(self._codes.items()):
                 if hmac.compare_digest(k, d):
                     match = (k, exp)
             if match is None or match[1] <= now:
-                self._failed += 1
+                self._failed.append(now)
                 if match is not None:
                     self._codes.pop(match[0], None)
                 return None

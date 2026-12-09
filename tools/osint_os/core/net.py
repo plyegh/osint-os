@@ -1,9 +1,11 @@
 """Policy-enforcing async HTTP client and DNS resolver handed to modules via Context.
 
 HTTP: allowlist (Module.hosts ∪ target host for level >= direct), SSRF guard (static + DNS +
-post-connect peer check), manual redirects (re-checked, max 5), TLS verification always on,
-no cookie persistence, bounded streaming + bounded decompression, per-host token bucket,
-global semaphore, fixed OSINT OS User-Agent.
+connect-time pinning: direct connections resolve once inside the network backend, refuse the
+connection unless every address is public and connect to the vetted IP before any byte is sent,
+see ``netguard``; plus a post-connect peer check), manual redirects (re-checked, max 5), TLS
+verification always on, no cookie persistence, bounded streaming + bounded decompression,
+per-host token bucket, global semaphore, fixed OSINT OS User-Agent.
 """
 from __future__ import annotations
 
@@ -21,9 +23,10 @@ import dns.reversename
 import httpx
 
 from ..config import Config
-from .egress import EgressPolicy, parse_ip_literal
+from .egress import EgressPolicy, check_connect_addr, parse_ip_literal
 from .entities import InvalidEntity, normalize
 from .module import EgressDenied, HttpResponse, ModuleError
+from .netguard import GuardedBackend, Resolver, guarded_transport, system_resolve
 from .ratelimit import HostRateLimiter
 
 _REDIRECTS = {301, 302, 303, 307, 308}
@@ -53,16 +56,24 @@ def _ssl_context() -> ssl.SSLContext:
 class SharedNet:
     """Per-run network state shared by every module's client."""
 
-    def __init__(self, config: Config, *, transport: httpx.AsyncBaseTransport | None = None) -> None:
+    def __init__(self, config: Config, *, transport: httpx.AsyncBaseTransport | None = None,
+                 resolve: Resolver = system_resolve) -> None:
         self.config = config
-        self.proxied = bool(config.proxy) and transport is None
+        use_proxy = bool(config.proxy) and transport is None
+        kind = (config.proxy_kind or "other") if use_proxy else ""
+        self.proxied = kind == "tor"            # Tor resolves names: no local DNS, no peer check
+        self.via_proxy = kind == "other"        # other proxy: keep DNS checks, peer unverifiable
         self.semaphore = asyncio.Semaphore(config.concurrency)
         self.limiter = HostRateLimiter(config.rate_per_host)
+        limits = httpx.Limits(max_connections=config.concurrency * 2, max_keepalive_connections=8)
+        if transport is None and not use_proxy:
+            # Direct: pin every connection to addresses vetted at connect time (anti-rebinding).
+            transport = guarded_transport(GuardedBackend(check_connect_addr, resolve=resolve),
+                                          verify=_ssl_context(), limits=limits)
         self.client = httpx.AsyncClient(
-            verify=_ssl_context(), proxy=(config.proxy or None) if transport is None else None,
+            verify=_ssl_context(), proxy=config.proxy if use_proxy else None,
             transport=transport, trust_env=False, follow_redirects=False, http2=False,
-            timeout=httpx.Timeout(config.timeout, connect=config.connect_timeout),
-            limits=httpx.Limits(max_connections=config.concurrency * 2, max_keepalive_connections=8))
+            timeout=httpx.Timeout(config.timeout, connect=config.connect_timeout), limits=limits)
         # httpx copies cookie jars passed to the constructor, so set the policy on its own jar
         self.client.cookies.jar.set_policy(_NoCookies())
         try:

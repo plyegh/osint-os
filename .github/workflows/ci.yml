@@ -102,7 +102,7 @@ jobs:
           if-no-files-found: ignore
 
   gui:
-    name: npm audit (GUI)
+    name: npm audit + bundle rebuild (GUI, AI CLI locks)
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -126,3 +126,39 @@ jobs:
           npm ci --ignore-scripts --no-fund
           npm audit --audit-level=high
           npm audit signatures
+      - name: committed Studio bundle == rebuild from the lockfile
+        if: steps.gui.outputs.present == 'true'
+        working-directory: gui
+        run: |
+          npx --no-install vite build
+          git -C .. status --porcelain --untracked-files=all -- tools/osint_os/studio/static
+          git -C .. diff --exit-code --stat -- tools/osint_os/studio/static
+          test -z "$(git -C .. status --porcelain --untracked-files=all -- tools/osint_os/studio/static)"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.gui.outputs.present != 'true'
+        with:
+          node-version: "22"
+      - name: npm audit (pinned AI CLI lockfiles)
+        run: |
+          for d in installer/locks/ai-clis/*/; do
+            echo "== $d"
+            (cd "$d" && npm audit --package-lock-only --audit-level=high)
+          done
+
+  payload:
+    name: payload reproducibility (stage + verify)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: stage the payload, then verify it against the checkout (rebuilds the app wheel)
+        run: |
+          installer/stage-payload.sh "$RUNNER_TEMP/payload"
+          installer/verify-payload.sh "$RUNNER_TEMP/payload" .

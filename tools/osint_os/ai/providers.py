@@ -6,12 +6,18 @@ Studio-facing API (docs/contracts/ai-gateway.md "Studio <-> AI interface"):
 * Keys live only in libsecret (``secret-tool``; the key is passed on **stdin**, never argv/env)
   under ``service=osint-os key=llm.<provider>``. They are never returned, logged or written.
 * Endpoints are fixed in code (a config file cannot redirect a key to another host). Ollama must
-  be a loopback URL. External providers honour the engine proxy (Tor mode); Ollama never does.
+  be a loopback URL. External providers honour the engine proxy (Tor mode, fail closed when the
+  engine config cannot be loaded); Ollama never does.
+* Ollama trust (review M-4): "local" means *our* listener. Every Ollama connection is checked
+  after the TCP handshake and before any byte is sent: the server side of the connection (from
+  ``/proc/net/tcp{,6}``) must be owned by the investigator's uid or the ``ollama`` system user.
+  Any other owner (e.g. ``osint-ai`` squatting port 11434) -> ``ProviderError`` (fail closed).
 * Model ids are configuration: ``~/.config/osint-os/ai.toml`` (0600), defaults below.
 """
 from __future__ import annotations
 
 import contextlib
+import ipaddress
 import json
 import logging
 import os
@@ -26,8 +32,10 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+import httpcore
 import httpx
 
+from ..core.netguard import GuardedBackend, guarded_transport, tcp_socket_uid
 from .untrusted import clean_text
 
 log = logging.getLogger(__name__)
@@ -37,6 +45,8 @@ ANTHROPIC_VERSION = "2026-10-21"
 OPENAI_BASE = "https://api.openai.com/v1"
 XAI_BASE = "https://api.x.ai/v1"
 OLLAMA_DEFAULT = "http://127.0.0.1:11434"
+OLLAMA_USER = "ollama"
+PROC = Path("/proc")
 
 PROVIDERS: dict[str, dict[str, Any]] = {
     "anthropic": {"name": "Anthropic Claude", "local": False, "model": "claude-opus-5-5"},
@@ -118,6 +128,47 @@ def check_ollama_url(url: str) -> str:
             or u.password or u.path not in ("", "/") or u.query or u.fragment:
         raise ValueError("ollama_url must be a loopback http URL such as http://127.0.0.1:11434")
     return url.rstrip("/")
+
+
+def ollama_allowed_uids() -> set[int]:
+    """The investigator (Ollama started by hand) and the ``ollama`` system user (packaged
+    service). Never ``osint-ai`` or any other account."""
+    import pwd
+    uids = {os.getuid()}
+    with contextlib.suppress(KeyError):
+        uids.add(pwd.getpwnam(OLLAMA_USER).pw_uid)
+    return uids
+
+
+def _loopback_only(host: str, ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> None:
+    if not ip.is_loopback:
+        raise ProviderError(f"ollama: {host!r} resolves to non-loopback {ip}")
+
+
+def check_ollama_owner(stream: httpcore.AsyncNetworkStream, *, proc: Path | None = None,
+                       allowed: set[int] | None = None) -> int:
+    """Raise ``ProviderError`` unless the server end of ``stream`` belongs to an allowed uid."""
+    server, client = stream.get_extra_info("server_addr"), stream.get_extra_info("client_addr")
+    if not (isinstance(server, tuple) and isinstance(client, tuple)):
+        raise ProviderError("ollama: cannot determine the connection endpoints; refusing")
+    uid = tcp_socket_uid((str(server[0]), int(server[1])), (str(client[0]), int(client[1])),
+                         proc=proc or PROC)
+    ok = allowed if allowed is not None else ollama_allowed_uids()
+    if uid is None:
+        raise ProviderError("ollama: cannot verify who owns the listener on "
+                            f"{server[0]}:{server[1]}; refusing to send case data")
+    if uid not in ok:
+        raise ProviderError(f"ollama: the listener on port {server[1]} belongs to uid {uid}, not to "
+                            f"you or the '{OLLAMA_USER}' service; refusing to send case data")
+    return uid
+
+
+def ollama_transport(*, proc: Path | None = None, allowed: set[int] | None = None,
+                     inner: httpcore.AsyncNetworkBackend | None = None) -> httpx.AsyncHTTPTransport:
+    def after(stream: httpcore.AsyncNetworkStream) -> None:
+        check_ollama_owner(stream, proc=proc, allowed=allowed)
+    return guarded_transport(GuardedBackend(_loopback_only, inner=inner, after_connect=after),
+                             verify=False)
 
 
 def load_config() -> dict[str, Any]:
@@ -488,6 +539,20 @@ class OllamaAdapter(Adapter):
             history.append({"role": "tool", "content": text, "tool_name": c.name})
 
 
+def engine_proxy() -> str | None:
+    """Proxy for external providers. Fail closed (review L-5b): if the engine config cannot be
+    loaded, or Tor mode is on without a proxy, refuse instead of connecting directly."""
+    from ..config import load_config as engine_config
+    try:
+        ec = engine_config()
+    except Exception as e:  # noqa: BLE001 - any failure must not fall back to a direct connection
+        raise ProviderError(f"engine configuration unavailable ({type(e).__name__}); "
+                            "refusing to contact an external provider") from None
+    if ec.net_mode == "tor" and not ec.proxy:
+        raise ProviderError("Tor mode is on but no proxy is configured; refusing a direct connection")
+    return ec.proxy or None
+
+
 ADAPTERS: dict[str, type[Adapter]] = {"anthropic": AnthropicAdapter, "openai": OpenAICompatAdapter,
                                       "xai": XaiAdapter, "ollama": OllamaAdapter}
 
@@ -501,8 +566,8 @@ def make_adapter(provider_id: str, *, model: str | None = None, key: str | None 
     base = None
     if provider_id == "ollama":
         base = cfg["ollama_url"]
-    else:
-        with contextlib.suppress(Exception):
-            from ..config import load_config as engine_config
-            proxy = engine_config().proxy or None
+        if transport is None:
+            transport = ollama_transport()
+    elif transport is None:
+        proxy = engine_proxy()
     return ADAPTERS[provider_id](model=model, key=key, transport=transport, proxy=proxy, base_url=base)

@@ -24,3 +24,7 @@ osint studio                                     # start the GUI
 * Exit codes: 0 ok, 1 usage, 2 not found, 3 policy denied, 4 partial failure.
 * `--direct` raises level_max to `direct`; `--active` to `active` (requires case scope + the
   entity in scope + an interactive TTY confirmation).
+* Root helpers (`net`, `tools install|verify`, `update`) run as `sudo -- /usr/lib/osint-os/<helper> …`
+  on a terminal, so sudo may prompt for the password (only read-only / protection-raising
+  `osint-net` forms are NOPASSWD); without a terminal `sudo -n` is used and a password-gated
+  action fails instead of hanging.

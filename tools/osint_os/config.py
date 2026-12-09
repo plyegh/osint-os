@@ -95,6 +95,22 @@ def _env_proxy() -> str:
     return ""
 
 
+def _proxy(n: Mapping[str, Any], mode: str) -> tuple[str, str]:
+    """Pick the proxy and its kind (see ``Config.proxy_kind``). Only the Tor proxy disables the
+    engine's DNS/peer SSRF checks; environment proxies are opt-in (``use_env_proxy``, default
+    false) because HTTPS_PROXY in a shell profile must never silently weaken the guard."""
+    explicit, tor = n["proxy"].strip(), n["tor_proxy"].strip()
+    if mode == "tor":
+        return (explicit or tor), "tor"
+    if explicit:
+        return explicit, ("tor" if explicit == tor else "other")
+    if n["use_env_proxy"]:
+        env = _env_proxy()
+        if env:
+            return env, "other"
+    return "", ""
+
+
 @dataclass(frozen=True, slots=True)
 class Config:
     user_agent: str
@@ -115,6 +131,10 @@ class Config:
     sandbox_extra_ro_binds: tuple[str, ...]
     evidence_max_bytes: int
     raw: Mapping[str, Any] = field(default_factory=dict)
+    # "" = direct; "tor" = the Tor SOCKS proxy (Tor resolves names; local DNS and peer checks
+    # are skipped so nothing leaks); "other" = any other proxy (explicit or opt-in env proxy):
+    # the engine keeps its static and DNS SSRF checks, only the peer check is impossible.
+    proxy_kind: str = ""
 
     def as_settings(self) -> Mapping[str, Any]:
         """Read-only view handed to modules (Context.settings). Contains no secrets."""
@@ -128,11 +148,7 @@ def load_config(paths: list[Path] | None = None) -> Config:
     raw = load_raw(paths)
     e, h, n, s = raw["engine"], raw["http"], raw["net"], raw["sandbox"]
     mode = _net_mode(n["mode_file"])
-    proxy = n["proxy"].strip()
-    if not proxy and mode == "tor":
-        proxy = n["tor_proxy"].strip()
-    if not proxy and n["use_env_proxy"]:
-        proxy = _env_proxy()
+    proxy, kind = _proxy(n, mode)
     return Config(
         user_agent=e["user_agent"].strip() or USER_AGENT,
         concurrency=max(1, min(int(e["concurrency"]), 64)),
@@ -152,4 +168,5 @@ def load_config(paths: list[Path] | None = None) -> Config:
         sandbox_extra_ro_binds=tuple(str(x) for x in s["extra_ro_binds"]),
         evidence_max_bytes=max(1024, int(raw["evidence"]["max_bytes"])),
         raw=raw,
+        proxy_kind=kind,
     )

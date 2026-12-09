@@ -13,6 +13,11 @@ importing each category package's `MODULES` list).
    `direct` modules may also contact the target entity's own host. The client refuses private,
    loopback, link-local and multicast addresses (SSRF guard), re-checks policy on every
    redirect, caps body size, sets the OSINT OS User-Agent and enforces `rate_per_host`.
+   Direct connections are pinned at connect time: the network backend resolves the name once,
+   refuses unless **every** address is public and connects to the vetted IP before any request
+   byte is sent (SNI/`Host` stay the name), so DNS rebinding cannot reach local services. Only
+   the Tor proxy (net mode `tor`) skips local DNS/peer checks; any other proxy is opt-in
+   (`net.proxy`, or `net.use_env_proxy = true`, default false) and keeps the static + DNS checks.
 3. **Subprocesses only through `ctx.run_bin`** (no shell, bubblewrap sandbox). Binaries must be
    listed in `requires_bins`. Never let an untrusted value become an option (`--` separator, or
    reject values starting with `-`).

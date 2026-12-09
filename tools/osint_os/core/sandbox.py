@@ -78,6 +78,11 @@ def build_bwrap_argv(bwrap: str, binary: str, args: list[str], *, workdir: str, 
                      limits: SandboxLimits) -> list[str]:
     argv = [bwrap, "--unshare-all"]
     if network:
+        # Known limitation (review L-10): --share-net shares the host network namespace, so a
+        # networked tool can reach host loopback listeners. The engine never trusts loopback
+        # services by port alone (Ollama owner check, gateway on a unix socket with
+        # SO_PEERCRED); a per-tool netns (pasta/slirp4netns) or an nftables cgroup rule is
+        # tracked for the OS layer. network=False tools get an empty netns (--unshare-all).
         argv.append("--share-net")
     argv += ["--die-with-parent", "--new-session", "--cap-drop", "ALL", "--clearenv",
              "--ro-bind", "/usr", "/usr"]

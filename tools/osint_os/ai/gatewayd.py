@@ -1,19 +1,28 @@
 """``osint-gatewayd``: the PolicyGateway behind a unix socket (systemd *user* service of the
 investigator ``osint``). Started as ``python3 -I -m osint_os.ai.gatewayd``.
 
-Socket: ``$XDG_RUNTIME_DIR/osint-os/gateway.sock`` — never a network listener.
+Socket: ``/run/osint-gw/<uid>/gateway.sock`` — never a network listener.
 
 Access control (defence in depth):
-1. File system. ``$XDG_RUNTIME_DIR`` (0700, owned by osint) gets one POSIX ACL entry
-   ``group:osint-gw:--x`` (traverse only, no listing); ``osint-os/`` is 0700 + ``group:osint-gw:--x``;
-   the socket is 0600 + ``group:osint-gw:rw-``. The image creates group ``osint-gw`` whose only
-   member is ``osint-ai`` (hook 0940-osint-ai). ACLs are written with ``setxattr`` directly, so the
-   ``acl`` package is not needed. If ``osint-gw`` does not exist, no ACL is added (owner only).
+1. File system (review M-1: the investigator's ``$XDG_RUNTIME_DIR`` is never touched, so session
+   sockets such as PipeWire's stay unreachable for ``osint-ai``). A dedicated rendezvous
+   directory is created at boot by tmpfiles.d::
+
+       d /run/osint-gw      0755 root root     -
+       d /run/osint-gw/1000 2710 1000 osint-gw -
+
+   i.e. owned by the investigator, group ``osint-gw`` (only member ``osint-ai``), traverse-only
+   for the group, setgid so the socket inherits group ``osint-gw``. The socket is ``0660``. The
+   daemon verifies the layout (root-owned parent that only root can write, directory owned by
+   us, not a symlink) and refuses anything else. Without ``/run/osint-gw/<uid>`` (developer
+   machines) it falls back to ``$XDG_RUNTIME_DIR/osint-os/gateway.sock``, owner only. Stale
+   ``group:osint-gw`` ACL entries left on ``$XDG_RUNTIME_DIR`` by v0.1 are removed at start-up.
 2. ``SO_PEERCRED``: the peer uid must be our own uid or ``osint-ai``; anything else is dropped.
 3. Protocol: newline-delimited JSON-RPC 2.0, methods ``ping``, ``tools/list``, ``tools/call``
    only. Approval resolution is NOT exposed (it needs uid ``osint`` via Studio / ``osint
-   approvals`` and a GUI/TTY confirmation). Requests from uid ``osint-ai`` always get the actor
-   ``mcp:<client>``.
+   approvals`` and a GUI/TTY confirmation). The audit actor is derived from ``SO_PEERCRED``
+   only (review M-5): uid ``osint-ai`` -> ``mcp:osint-ai``, the investigator's own uid ->
+   ``mcp:local``. Client-supplied ``actor`` / ``client`` values are ignored.
 4. Limits: request line size, connections, per-connection request rate, idle and call timeouts,
    plus the PolicyGateway's per-actor rate limit.
 """
@@ -27,7 +36,6 @@ import json
 import logging
 import os
 import pwd
-import re
 import signal
 import socket
 import stat
@@ -43,13 +51,17 @@ log = logging.getLogger("osint-gatewayd")
 
 AI_USER = "osint-ai"
 GW_GROUP = "osint-gw"
+GW_BASE = Path("/run/osint-gw")
+_RDV_PARENT_UID = 0          # /run/osint-gw must be root-owned (tests override)
+AI_ACTOR = "mcp:osint-ai"
+LOCAL_ACTOR = "mcp:local"
 MAX_LINE = 256 * 1024
 MAX_CONNECTIONS = 16
-IDLE_TIMEOUT = 600.0
+MAX_CONNECTIONS_AI = 4    # per-uid cap for osint-ai, so it cannot starve the investigator (L-2)
+IDLE_TIMEOUT = 120.0      # between requests (a call in flight is bounded by CALL_TIMEOUT)
 CALL_TIMEOUT = 1800.0
 CONN_RATE = 2.0           # requests / second / connection (token bucket)
 CONN_BURST = 10.0
-CLIENT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 
 # --------------------------------------------------------------------------- POSIX ACLs
 _ACL_XATTR = "system.posix_acl_access"
@@ -90,13 +102,51 @@ def grant_group(path: Path, gid: int, perms: int) -> None:
     os.setxattr(path, _ACL_XATTR, _acl_encode(entries), follow_symlinks=False)
 
 
+def revoke_group(path: Path, gid: int) -> bool:
+    """Remove a ``group:<gid>`` entry from the access ACL of ``path`` (if any). Returns True if
+    an entry was removed. Used to clean up the v0.1 ACL on ``$XDG_RUNTIME_DIR`` (M-1)."""
+    try:
+        entries = _acl_decode(os.getxattr(path, _ACL_XATTR, follow_symlinks=False))
+    except (OSError, ValueError):
+        return False
+    kept = [e for e in entries if not (e[0] == _GROUP and e[2] == gid)]
+    if len(kept) == len(entries):
+        return False
+    named = [e for e in kept if e[0] in (_USER, _GROUP)]
+    if not named:
+        # Minimal ACL again: drop the xattr and restore plain mode bits (group = GROUP_OBJ).
+        g = next((p for t, p, _ in kept if t == _GROUP_OBJ), 0)
+        os.removexattr(path, _ACL_XATTR, follow_symlinks=False)
+        st = os.lstat(path)
+        os.chmod(path, (st.st_mode & ~0o070 & 0o7777) | (g << 3))
+        return True
+    kept = [e for e in kept if e[0] != _MASK]
+    mask = 0
+    for tag, p, _ in kept:
+        if tag in (_USER, _GROUP, _GROUP_OBJ):
+            mask |= p
+    kept.append((_MASK, mask, _UNDEFINED_ID))
+    os.setxattr(path, _ACL_XATTR, _acl_encode(kept), follow_symlinks=False)
+    return True
+
+
 # --------------------------------------------------------------------------- socket path
+def runtime_dir() -> Path:
+    return Path(os.environ.get("XDG_RUNTIME_DIR", "").strip() or f"/run/user/{os.getuid()}")
+
+
+def rendezvous_dir(uid: int | None = None) -> Path:
+    return GW_BASE / str(os.getuid() if uid is None else uid)
+
+
 def default_socket_path() -> Path:
     env = os.environ.get("OSINT_GATEWAY_SOCK", "").strip()
     if env:
         return Path(env)
-    rt = os.environ.get("XDG_RUNTIME_DIR", "").strip() or f"/run/user/{os.getuid()}"
-    return Path(rt) / "osint-os" / "gateway.sock"
+    rdv = rendezvous_dir()
+    if rdv.is_dir():
+        return rdv / "gateway.sock"
+    return runtime_dir() / "osint-os" / "gateway.sock"     # dev fallback: owner only
 
 
 def _own_dir(path: Path, mode: int) -> None:
@@ -130,21 +180,45 @@ def ai_uid() -> int | None:
         return None
 
 
-def prepare_socket_dir(sock: Path, *, acl: bool = True) -> None:
-    d = sock.parent
-    _own_dir(d, 0o700)
-    gid = _gw_gid() if acl else None
+def _check_rendezvous(d: Path, gid: int | None) -> bool:
+    """Validate a tmpfiles-created rendezvous dir. Returns True if osint-ai may connect."""
+    parent = os.lstat(d.parent)
+    if not stat.S_ISDIR(parent.st_mode) or parent.st_uid != _RDV_PARENT_UID or parent.st_mode & 0o022:
+        raise PermissionError(f"{d.parent} must be a root-owned directory not writable by others")
+    st = os.lstat(d)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+        raise PermissionError(f"{d} is not a directory owned by us")
+    shared = gid is not None and st.st_gid == gid
+    # group: traverse only (no listing); others: nothing; setgid so the socket gets the group
+    os.chmod(d, 0o2710 if shared else 0o700)
+    if not shared:
+        log.warning("%s is not group %s: only uid %d can connect", d, GW_GROUP, os.getuid())
+    return shared
+
+
+def cleanup_legacy_acls(gid: int | None) -> None:
+    """Remove the v0.1 ``group:osint-gw`` ACL entries from the investigator's runtime dir."""
     if gid is None:
-        if acl:
-            log.warning("group %s missing: only uid %d can connect", GW_GROUP, os.getuid())
         return
-    try:
-        rt = d.parent
-        if os.lstat(rt).st_uid == os.getuid():
-            grant_group(rt, gid, 0o1)        # traverse only
-        grant_group(d, gid, 0o1)
-    except OSError as e:
-        log.error("cannot set ACLs for %s (%s): %s will not be able to connect", d, e, AI_USER)
+    rt = runtime_dir()
+    for p in (rt, rt / "osint-os"):
+        with contextlib.suppress(OSError):
+            if os.lstat(p).st_uid == os.getuid() and revoke_group(p, gid):
+                log.info("removed stale %s ACL from %s", GW_GROUP, p)
+
+
+def prepare_socket_dir(sock: Path, *, acl: bool = True) -> bool:
+    """Prepare the socket's directory. Returns True if group ``osint-gw`` may connect."""
+    d = sock.parent
+    gid = _gw_gid() if acl else None
+    if acl:
+        cleanup_legacy_acls(gid)
+    if d.is_symlink():
+        raise PermissionError(f"refusing symlink {d}")
+    if d.parent == GW_BASE:
+        return _check_rendezvous(d, gid) and acl
+    _own_dir(d, 0o700)
+    return False
 
 
 def peer_uid(sock: socket.socket) -> int:
@@ -189,10 +263,11 @@ class GatewayServer:
         self.idle_timeout = idle_timeout
         self.acl = acl
         self._conns = 0
+        self._ai_conns = 0
         self._server: asyncio.AbstractServer | None = None
 
     async def start(self) -> None:
-        prepare_socket_dir(self.path, acl=self.acl)
+        shared = prepare_socket_dir(self.path, acl=self.acl)
         with contextlib.suppress(FileNotFoundError):
             if not stat.S_ISSOCK(os.lstat(self.path).st_mode):
                 raise PermissionError(f"{self.path} exists and is not a socket")
@@ -203,12 +278,15 @@ class GatewayServer:
         finally:
             os.umask(old)
         os.chmod(self.path, 0o600)
-        gid = _gw_gid() if self.acl else None
-        if gid is not None:
-            try:
-                grant_group(self.path, gid, 0o6)
-            except OSError as e:
-                log.error("cannot set socket ACL: %s", e)
+        gid = _gw_gid()
+        if shared and gid is not None:
+            if os.lstat(self.path).st_gid == gid:          # inherited from the setgid directory
+                os.chmod(self.path, 0o660)  # nosec B103 - group osint-gw only, dir 2710
+            else:                                           # no setgid: ACL on our own socket only
+                try:
+                    grant_group(self.path, gid, 0o6)
+                except OSError as e:
+                    log.error("cannot grant %s access to the socket: %s", GW_GROUP, e)
         log.info("listening on %s (allowed uids %s)", self.path, sorted(self.uids))
 
     async def close(self) -> None:
@@ -225,14 +303,11 @@ class GatewayServer:
             await self._server.serve_forever()
 
     # ------------------------------------------------------------------ connection
-    def _actor(self, uid: int, params: dict[str, Any]) -> str:
-        client = str(params.get("client") or "unknown").lower()
-        if not CLIENT_RE.fullmatch(client):
-            client = "unknown"
-        if uid == self.ai_uid and uid != os.getuid():
-            return f"mcp:{client}"                    # osint-ai can never claim another actor kind
-        want = str(params.get("actor") or f"mcp:{client}")
-        return want if want.startswith(("mcp:", "ai:")) else f"mcp:{client}"
+    def _actor(self, uid: int) -> str:
+        """Audit actor from SO_PEERCRED only (M-5); never from request parameters."""
+        if self.ai_uid is not None and uid == self.ai_uid:
+            return AI_ACTOR
+        return LOCAL_ACTOR
 
     async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         sock = writer.get_extra_info("socket")
@@ -240,7 +315,9 @@ class GatewayServer:
             uid = peer_uid(sock)
         except OSError:
             uid = -1
-        if uid not in self.uids or self._conns >= MAX_CONNECTIONS:
+        is_ai = self.ai_uid is not None and uid == self.ai_uid
+        if uid not in self.uids or self._conns >= MAX_CONNECTIONS or \
+                (is_ai and self._ai_conns >= MAX_CONNECTIONS_AI):
             log.warning("rejected connection from uid %s", uid)
             self.gateway.log.write(actor=f"uid:{uid}", tool="-", result="denied: peer credentials"
                                    if uid not in self.uids else "denied: too many connections")
@@ -249,6 +326,7 @@ class GatewayServer:
                 await writer.wait_closed()
             return
         self._conns += 1
+        self._ai_conns += is_ai
         bucket = _Bucket(CONN_RATE, CONN_BURST)
         try:
             while True:
@@ -271,6 +349,7 @@ class GatewayServer:
             pass
         finally:
             self._conns -= 1
+            self._ai_conns -= is_ai
             writer.close()
             with contextlib.suppress(Exception):
                 await writer.wait_closed()
@@ -297,7 +376,7 @@ class GatewayServer:
             name, args = params.get("name"), params.get("arguments", {})
             if not isinstance(name, str):
                 return _resp(rid, error=(-32602, "name required"))
-            actor = self._actor(uid, params)
+            actor = self._actor(uid)      # params "actor"/"client" are deliberately ignored
             try:
                 res = await asyncio.wait_for(self.gateway.call(actor, name, args), self.call_timeout)
             except TimeoutError:
@@ -326,7 +405,7 @@ async def _amain(sock: Path) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="osint-gatewayd", description="OSINT OS AI policy gateway")
-    ap.add_argument("--socket", help="socket path (default $XDG_RUNTIME_DIR/osint-os/gateway.sock)")
+    ap.add_argument("--socket", help="socket path (default /run/osint-gw/<uid>/gateway.sock)")
     ap.add_argument("-v", "--verbose", action="store_true")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO,

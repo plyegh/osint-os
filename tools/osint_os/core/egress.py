@@ -62,11 +62,12 @@ class EgressPolicy:
     target: str | None = None                   # target host (only for level >= direct)
     target_port: int | None = None
     allowed_ports: frozenset[int] = field(default_factory=lambda: frozenset({80, 443}))
-    proxied: bool = False
+    proxied: bool = False                       # Tor SOCKS proxy: no local DNS, no peer check
+    via_proxy: bool = False                     # other (opt-in) proxy: DNS check, peer unverifiable
 
     @classmethod
     def for_module(cls, module: type[Module], entity: Entity | None, *, allowed_ports: tuple[int, ...]
-                   = (80, 443), proxied: bool = False) -> EgressPolicy:
+                   = (80, 443), proxied: bool = False, via_proxy: bool = False) -> EgressPolicy:
         tgt, tport = None, None
         if LEVEL_ORDER[module.level] >= LEVEL_ORDER["direct"]:
             tgt = target_host(entity)
@@ -74,7 +75,7 @@ class EgressPolicy:
                 tport = httpx.URL(entity.value).port
         return cls(module=module.name, hosts=frozenset(h.lower().rstrip(".") for h in module.hosts),
                    target=tgt, target_port=tport, allowed_ports=frozenset(allowed_ports),
-                   proxied=proxied)
+                   proxied=proxied, via_proxy=via_proxy)
 
     def host_allowed(self, host: str) -> bool:
         host = host.lower().rstrip(".")
@@ -119,7 +120,9 @@ class EgressPolicy:
         return u
 
     async def check_resolved(self, host: str, port: int) -> None:
-        """DNS check before connecting (skipped behind a proxy to avoid DNS leaks)."""
+        """Early DNS check (skipped behind the Tor proxy to avoid DNS leaks). Direct connections
+        are additionally pinned to vetted addresses at connect time (``netguard``); behind a
+        non-Tor proxy this check is the only resolution-based guard."""
         if self.proxied or parse_ip_literal(host) is not None:
             return
         loop = asyncio.get_running_loop()
@@ -135,8 +138,9 @@ class EgressPolicy:
                 raise EgressDenied(f"{self.module}: {host!r} resolves to non-public {ip} (SSRF guard)")
 
     def check_peer(self, addr: object) -> None:
-        """Verify the actual connected peer (defeats DNS rebinding). Fails closed."""
-        if self.proxied:
+        """Verify the actual connected peer (belt and braces after the connect-time check in
+        ``netguard``). Fails closed. Behind a proxy the peer is the proxy itself."""
+        if self.proxied or self.via_proxy:
             return
         if not (isinstance(addr, tuple) and addr):
             raise EgressDenied(f"{self.module}: cannot verify peer address; aborting")
@@ -146,6 +150,13 @@ class EgressPolicy:
             raise EgressDenied(f"{self.module}: bad peer address") from e
         if not is_public_ip(ip):
             raise EgressDenied(f"{self.module}: connected peer {ip} is not public (DNS rebinding?)")
+
+
+def check_connect_addr(host: str, ip: IPAddress) -> None:
+    """Connect-time SSRF guard used by ``netguard.GuardedBackend`` for direct connections:
+    every address a name resolves to, and the connected peer, must be public."""
+    if not is_public_ip(ip):
+        raise EgressDenied(f"egress: {host!r} resolves to non-public {ip} (SSRF / DNS rebinding guard)")
 
 
 def _is_ip(host: str) -> bool:

@@ -14,6 +14,7 @@ Keys are read with ``getpass`` and stored in libsecret through stdin; never echo
 """
 from __future__ import annotations
 
+import asyncio
 import getpass
 import hashlib
 import json
@@ -114,11 +115,22 @@ def ask_key(provider_id: str, *, optional: bool) -> bool:
     return True
 
 
+async def _ollama_tags(url: str) -> httpx.Response:
+    async with httpx.AsyncClient(transport=P.ollama_transport(), timeout=5.0, trust_env=False,
+                                 follow_redirects=False) as c:
+        r = await c.get(url + "/api/tags")
+        await r.aread()
+        return r
+
+
 def check_ollama() -> bool:
     url = P.load_config()["ollama_url"]
     try:
-        r = httpx.get(url + "/api/tags", timeout=5.0, trust_env=False, follow_redirects=False)
+        r = asyncio.run(_ollama_tags(url))
         models = [m.get("name") for m in r.json().get("models", [])] if r.status_code == 200 else []
+    except P.ProviderError as e:
+        _say(f"Ollama at {url} is NOT trusted: {e}")
+        return False
     except (httpx.HTTPError, ValueError):
         _say(f"Ollama is not reachable at {url}. Install/start it, then `ollama pull "
              f"{P.PROVIDERS['ollama']['model']}`.")

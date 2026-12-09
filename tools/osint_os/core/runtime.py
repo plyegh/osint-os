@@ -166,7 +166,7 @@ class Runtime:
     def _context(self, cls: type[Module], entity: Entity, lvl: Level, shared: SharedNet,
                  sink: Callable[[str, str, Any], None]) -> RunContext:
         policy = EgressPolicy.for_module(cls, entity, allowed_ports=self.config.allowed_ports,
-                                         proxied=shared.proxied)
+                                         proxied=shared.proxied, via_proxy=shared.via_proxy)
         settings = dict(self.config.as_settings())
         settings["case"] = {k: v for k, v in self.case_settings.items() if k != "allow_external_llm"}
         limits = SandboxLimits(max_stdout=self.config.sandbox_max_stdout,
