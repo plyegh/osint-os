@@ -1,0 +1,4 @@
+metadetective==2.0.6 \
+    --hash=sha256:55a43be0bf290d2e174d9d23a5ff95d00869e8241aae0681c6b092efae77cf7e \
+    --hash=sha256:aa7efb077d26df06e2704901df1dde7bda3f5ff760bec86ebb0d209c9fb97f92
+    # via -r installer/requirements/metadetective.in

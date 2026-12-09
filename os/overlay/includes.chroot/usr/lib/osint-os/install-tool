@@ -1,0 +1,265 @@
+#!/bin/bash
+# install-tool - install / verify OSINT OS external tools pinned in /etc/osint-os/tools.lock.json
+# (role 9; docs/contracts/tools-lock.md). Root only; reached from `osint tools install|verify`
+# through `sudo -n`.
+#
+#   install-tool <name>                 install (or reinstall) an on-demand Python tool from PyPI
+#   install-tool --verify [<name>]      re-hash installed files against the recorded manifests
+#   install-tool --remove <name>        uninstall an on-demand tool
+#   install-tool --offline <dir> <name> build-time only (hook 0500): install from staged wheels
+#   install-tool --seal-app             build-time only (hook 0500): record the app venv manifest
+#
+# Every tool lives in its own venv /opt/osint-os/tools/<name>/, installed with
+# `pip --require-hashes --only-binary :all: --no-deps` from the hash-locked requirement file
+# /usr/share/osint-os/locks/<name>.txt (complete dependency closure, so --no-deps is safe).
+# No sdist is ever built, nothing is fetched that is not hash-pinned, no shell evaluation of
+# lock contents. A manifest of every installed file is kept OUTSIDE the tool tree in
+# /var/lib/osint-os/manifests/ so a modified tool is detected by --verify.
+set -Eeuo pipefail
+umask 022
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH LC_ALL=C
+# Do not let the caller's environment steer pip or Python (sudo resets most of it anyway).
+unset PYTHONPATH PYTHONHOME PYTHONSTARTUP PIP_INDEX_URL PIP_EXTRA_INDEX_URL PIP_FIND_LINKS \
+	PIP_TRUSTED_HOST PIP_REQUIRE_VIRTUALENV PIP_CERT PIP_CLIENT_CERT || true
+export PIP_CONFIG_FILE=/dev/null PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_INPUT=1 PIP_NO_CACHE_DIR=1
+
+readonly LOCK_JSON=/etc/osint-os/tools.lock.json
+readonly LOCK_DIR=/usr/share/osint-os/locks
+readonly SHIM_DIR=/usr/lib/osint-os/tool-shims
+readonly TOOLS_DIR=/opt/osint-os/tools
+readonly APP_VENV=/opt/osint-os/venv
+readonly MANIFEST_DIR=/var/lib/osint-os/manifests
+readonly BIN_DIR=/usr/local/bin
+readonly INDEX_URL=https://pypi.org/simple
+readonly WRAPPER_MARK="# osint-os install-tool wrapper"
+readonly NAME_RE='^[a-z0-9][a-z0-9._-]{0,63}$'
+
+die() { printf 'install-tool: %s\n' "$*" >&2; exit 2; }
+info() { printf 'install-tool: %s\n' "$*" >&2; }
+usage() {
+	printf 'usage: install-tool <name> | --verify [<name>] | --remove <name>\n' >&2
+	exit 1
+}
+
+[ "$(id -u)" -eq 0 ] || die "must run as root (use: osint tools install <name>)"
+[ -f "$LOCK_JSON" ] || die "$LOCK_JSON missing"
+
+valid_name() { [[ "$1" =~ $NAME_RE ]]; }
+
+# Print one field of a tool entry; lists are printed one item per line. Values are validated
+# here so that nothing unexpected reaches the shell.
+lock_field() { # <tool> <field>
+	python3 -I - "$LOCK_JSON" "$1" "$2" <<'PY'
+import json, re, sys
+path, name, field = sys.argv[1:4]
+with open(path, "rb") as f:
+    raw = f.read(5_000_000 + 1)
+if len(raw) > 5_000_000:
+    sys.exit("tools.lock.json too large")
+data = json.loads(raw)
+tools = [t for t in data.get("tools", []) if isinstance(t, dict) and t.get("name") == name]
+if len(tools) != 1:
+    sys.exit(f"tool {name!r} is not in tools.lock.json")
+v = tools[0].get(field)
+ok = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
+if isinstance(v, list):
+    for item in v:
+        if not isinstance(item, str) or not ok.fullmatch(item):
+            sys.exit(f"invalid {field} entry in tools.lock.json")
+        print(item)
+elif isinstance(v, bool):
+    print("true" if v else "false")
+elif v is None:
+    print("")
+else:
+    s = str(v)
+    if field == "requirements":
+        s = s.rsplit("/", 1)[-1]
+    if not ok.fullmatch(s):
+        sys.exit(f"invalid {field} in tools.lock.json")
+    print(s)
+PY
+}
+
+installed_tools() {
+	local d
+	for d in "$TOOLS_DIR"/*/; do
+		[ -d "$d" ] || continue
+		d="${d%/}"; d="${d##*/}"
+		valid_name "$d" && printf '%s\n' "$d"
+	done
+	return 0
+}
+
+# Manifest = sha256 of every regular file + the target of every symlink (the venv's
+# bin/python links to the system interpreter, which apt may legitimately update).
+write_manifest() { # <dir> <manifest>
+	local dir="$1" out="$2" tmp
+	mkdir -p "$MANIFEST_DIR"; chmod 0755 "$MANIFEST_DIR"
+	tmp="$(mktemp "${out}.XXXXXX")"
+	( cd "$dir" && find . -type f -print0 | sort -z | xargs -0r sha256sum -- ) > "$tmp"
+	( cd "$dir" && find . -type l -printf '%p -> %l\n' | sort ) > "$tmp.links"
+	chmod 0644 "$tmp" "$tmp.links"
+	mv -f "$tmp.links" "$out.links"
+	mv -f "$tmp" "$out"
+}
+
+verify_tree() { # <dir> <manifest> -> 0 ok
+	local dir="$1" man="$2" rc=0 extra
+	if [ ! -f "$man" ] || [ ! -f "$man.links" ]; then info "no manifest for $dir ($man)"; return 1; fi
+	[ -d "$dir" ] || { info "$dir missing"; return 1; }
+	( cd "$dir" && sha256sum --quiet --strict -c "$man" ) || rc=1
+	# files that are not in the manifest (dropped-in .pth files, modules, ...)
+	extra="$(cd "$dir" && comm -13 <(sed -E 's/^[0-9a-f]{64}  //' "$man" | sort) \
+		<(find . -type f | sort))"
+	if [ -n "$extra" ]; then
+		info "files not in manifest under $dir:"; printf '  %s\n' "$extra" >&2; rc=1
+	fi
+	if ! diff -q "$man.links" <(cd "$dir" && find . -type l -printf '%p -> %l\n' | sort) >/dev/null; then
+		info "symlinks under $dir differ from the manifest"; rc=1
+	fi
+	if [ -n "$(find "$dir" -perm /022 ! -type l -print -quit)" ]; then
+		info "group/world-writable files under $dir"; rc=1
+	fi
+	return "$rc"
+}
+
+do_verify() { # [name]
+	local rc=0 t names=()
+	if [ $# -eq 1 ]; then names=("$1"); else mapfile -t names < <(installed_tools); fi
+	if [ $# -eq 0 ] && [ -d "$APP_VENV" ]; then
+		if verify_tree "$APP_VENV" "$MANIFEST_DIR/osint-os-venv.sha256"; then
+			echo "ok       osint-os (app venv)"
+		else echo "MODIFIED osint-os (app venv)"; rc=4; fi
+	fi
+	for t in "${names[@]}"; do
+		[ -n "$t" ] || continue
+		if verify_tree "$TOOLS_DIR/$t" "$MANIFEST_DIR/tool-$t.sha256"; then
+			echo "ok       $t"
+		else echo "MODIFIED $t"; rc=4; fi
+	done
+	[ "${#names[@]}" -gt 0 ] || [ -d "$APP_VENV" ] || echo "no tools installed"
+	return "$rc"
+}
+
+link_entrypoints() { # <name>
+	local name="$1" ep eps target shim="$SHIM_DIR/$1.py" tmp
+	eps="$(lock_field "$name" entrypoints)"
+	while IFS= read -r ep; do
+		[ -n "$ep" ] || continue
+		target="$BIN_DIR/$ep"
+		if [ -e "$target" ] && ! grep -qxF "$WRAPPER_MARK" "$target" 2>/dev/null; then
+			die "$target exists and was not created by install-tool; refusing to overwrite"
+		fi
+		[ -x "$TOOLS_DIR/$name/bin/$ep" ] || die "entrypoint $ep not found in $name venv"
+		tmp="$(mktemp "${target}.XXXXXX")"
+		{
+			echo '#!/bin/sh'
+			echo "$WRAPPER_MARK"
+			if [ -f "$shim" ]; then
+				# security shim (see the file): runs the tool with a hardening patch applied
+				echo "exec $TOOLS_DIR/$name/bin/python -I $shim $ep \"\$@\""
+			else
+				echo "exec $TOOLS_DIR/$name/bin/python -I $TOOLS_DIR/$name/bin/$ep \"\$@\""
+			fi
+		} > "$tmp"
+		chmod 0755 "$tmp"
+		mv -f "$tmp" "$target"
+	done <<<"$eps"
+}
+
+unlink_entrypoints() { # <name>
+	local ep eps
+	eps="$(lock_field "$1" entrypoints)"
+	while IFS= read -r ep; do
+		[ -n "$ep" ] || continue
+		if [ -f "$BIN_DIR/$ep" ] && grep -qxF "$WRAPPER_MARK" "$BIN_DIR/$ep"; then rm -f "$BIN_DIR/$ep"; fi
+	done <<<"$eps"
+}
+
+do_install() { # <name> [offline-wheel-dir]
+	local name="$1" wheels="${2:-}" kind status req lock dest old=""
+	kind="$(lock_field "$name" kind)"
+	status="$(lock_field "$name" status)"
+	[ "$kind" = python ] || die "$name: kind '$kind' is not installable by this helper"
+	[ "$status" = available ] || die "$name: status '$status' (not installable in this release)"
+	req="$(lock_field "$name" requirements)"
+	lock="$LOCK_DIR/$req"
+	[ -f "$lock" ] || die "$name: hash lock $lock missing"
+	grep -q -- '--hash=sha256:' "$lock" || die "$name: $lock is not hash-locked"
+	[ -x "$APP_VENV/bin/python" ] || die "$APP_VENV missing (pip comes from the app venv)"
+
+	dest="$TOOLS_DIR/$name"
+	mkdir -p "$TOOLS_DIR"; chmod 0755 "$TOOLS_DIR"
+	if [ -e "$dest" ]; then
+		old="$TOOLS_DIR/.$name.old.$$"
+		mv "$dest" "$old"
+	fi
+	# on any failure: drop the half-built venv and put the previous install back
+	RESTORE_DEST="$dest" RESTORE_OLD="$old"
+	trap 'rm -rf "$RESTORE_DEST"; if [ -n "$RESTORE_OLD" ] && [ -e "$RESTORE_OLD" ]; then mv "$RESTORE_OLD" "$RESTORE_DEST"; info "previous install restored"; fi' EXIT
+
+	info "creating venv $dest"
+	python3 -m venv --without-pip "$dest"
+	local src=(--index-url "$INDEX_URL")
+	[ -n "$wheels" ] && src=(--no-index --find-links "$wheels")
+	info "installing $name (hash-locked, binary wheels only)"
+	"$APP_VENV/bin/python" -I -m pip --python "$dest/bin/python" install \
+		--require-hashes --only-binary :all: --no-deps --no-compile "${src[@]}" -r "$lock"
+	# pip check, except for dependency caps deliberately overridden for security reasons
+	# (tools.lock.json "overrides", e.g. maigret's soupsieve<3.0)
+	local ov chk
+	ov="$(lock_field "$name" overrides)"
+	chk="$("$APP_VENV/bin/python" -I -m pip --python "$dest/bin/python" check 2>&1 || true)"
+	chk="$(printf '%s\n' "$chk" | grep -v '^No broken requirements found' || true)"
+	if [ -n "$ov" ]; then
+		chk="$(printf '%s\n' "$chk" | grep -vE "has requirement ($(paste -sd'|' <<<"$ov"))[<>=!~,0-9a-zA-Z.]*, but you have " || true)"
+	fi
+	[ -z "$chk" ] || { printf '%s\n' "$chk" >&2; die "$name: pip check failed"; }
+	"$dest/bin/python" -I -m compileall -q -f --invalidation-mode checked-hash "$dest/lib" >/dev/null
+	chown -R root:root "$dest"
+	chmod -R u+rwX,go+rX,go-w "$dest"
+	write_manifest "$dest" "$MANIFEST_DIR/tool-$name.sha256"
+	link_entrypoints "$name"
+	trap - EXIT
+	[ -z "$old" ] || rm -rf "$old"
+	info "installed $name $(lock_field "$name" version) into $dest"
+}
+
+do_remove() { # <name>
+	local name="$1"
+	[ -d "$TOOLS_DIR/$name" ] || die "$name is not installed"
+	[ "$(lock_field "$name" preinstalled)" = false ] || die "$name is part of the image; not removable"
+	unlink_entrypoints "$name"
+	rm -rf "${TOOLS_DIR:?}/$name" "$MANIFEST_DIR/tool-$name.sha256" "$MANIFEST_DIR/tool-$name.sha256.links"
+	info "removed $name"
+}
+
+# ---- argument handling: whitelist of complete argv forms --------------------------------
+case "$#" in
+	1)
+		case "$1" in
+			--verify) do_verify; exit $? ;;
+			--seal-app)
+				# build-time only (hook 0500): record the app venv manifest
+				[ -z "${SUDO_UID:-}" ] || die "--seal-app is not available via sudo"
+				write_manifest "$APP_VENV" "$MANIFEST_DIR/osint-os-venv.sha256" ;;
+			-*) usage ;;
+			*) valid_name "$1" || die "invalid tool name"; do_install "$1" ;;
+		esac ;;
+	2)
+		case "$1" in
+			--verify) valid_name "$2" || die "invalid tool name"; do_verify "$2"; exit $? ;;
+			--remove) valid_name "$2" || die "invalid tool name"; do_remove "$2" ;;
+			*) usage ;;
+		esac ;;
+	3)
+		[ "$1" = --offline ] || usage
+		# build-time path only: refuse when reached through sudo from a user session
+		[ -z "${SUDO_UID:-}" ] || die "--offline is not available via sudo"
+		[ -d "$2" ] || die "wheel directory $2 missing"
+		valid_name "$3" || die "invalid tool name"
+		do_install "$3" "$2" ;;
+	*) usage ;;
+esac

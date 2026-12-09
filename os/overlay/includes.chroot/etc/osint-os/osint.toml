@@ -1,0 +1,19 @@
+# OSINT OS system-wide engine configuration (/etc/osint-os/osint.toml).
+#
+# Layers (later wins): package defaults (osint_os/data/osint.toml) -> this file ->
+# ~/.config/osint-os/osint.toml. Unknown keys are ignored; values with the wrong type fall back
+# to the default. Everything below is commented out: the package defaults are the safe ones.
+# Uncomment only what you need to change for every user of this machine.
+
+# [engine]
+# concurrency = 8
+# max_findings_per_module = 50000
+
+# [http]
+# rate_per_host = 1.0          # requests/second ceiling per host (modules may only go slower)
+# timeout = 30.0
+# max_body_bytes = 10000000
+
+# [net]
+# proxy = ""                   # e.g. "socks5://127.0.0.1:9050"; `osint net tor on` is preferred
+# use_env_proxy = true

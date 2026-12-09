@@ -1,0 +1,180 @@
+{
+  "schema": 1,
+  "generated": "2026-12-09",
+  "notes": "External tools that are not Kali packages (docs/contracts/tools-lock.md). Python tools: installed by /usr/lib/osint-os/install-tool from /usr/share/osint-os/locks/<name>.txt (pip --require-hashes --only-binary :all: --no-deps). status=planned entries are listed for transparency and are not installable.",
+  "tools": [
+    {
+      "name": "maigret",
+      "kind": "python",
+      "version": "0.6.7",
+      "source": "pypi",
+      "status": "available",
+      "requirements": "installer/locks/maigret.txt",
+      "overrides": [
+        "soupsieve"
+      ],
+      "wheel_sha256": "70ab6801f401b5de81e4b08e0d406e6762fc456e0be38597723d115e23897ff5",
+      "provenance": "PyPI trusted publishing attestation: GitHub soxoj/maigret python-publish.yml",
+      "entrypoints": [
+        "maigret"
+      ],
+      "preinstalled": true,
+      "license": "MIT",
+      "catalog_id": null,
+      "passive": "passive (third-party sites, not the target's infrastructure)",
+      "security_notes": [
+        "68 pinned wheels; soupsieve forced to 4.1.4 via installer/requirements/maigret.overrides.txt (maigret caps soupsieve<3.0, which has GHSA-6655-6qjp-jx7x and GHSA-mmhr-3c5m-f64f, High DoS on untrusted HTML)",
+        "0.6.x auto-updates its site database from raw.githubusercontent.com every 24 h: disabled image-wide by /etc/maigret/settings.json {\"no_autoupdate\": true} (written by hook 0500); the person.maigret module should also pass --no-autoupdate (request to role 7)",
+        "maigret also merges ./settings.json from the current directory: run it with a controlled cwd (engine sandbox does)",
+        "optional AI summary mode sends results to api.openai.com when an OpenAI key is configured: not used by OSINT OS",
+        "pulls jsonpickle (via pyvis, graph report only) and ipython: never load untrusted reports with them",
+        "web interface (maigret --web) binds a Flask server: not exposed by OSINT OS"
+      ],
+      "reviewed": {
+        "by": "⑨ (pending ⑩)",
+        "date": "2026-12-09",
+        "osv": "clean (pip-audit PyPI+OSV over the full lock, 2026-12-09)",
+        "notes": "module person.maigret flags were verified against 0.5.0; re-verify against 0.6.7 (role 7)"
+      }
+    },
+    {
+      "name": "opensquat",
+      "kind": "python",
+      "version": "2.3.1",
+      "source": "pypi",
+      "status": "available",
+      "requirements": "installer/locks/opensquat.txt",
+      "wheel_sha256": "24254491d869919ca04e5ffb57fe8aab1fdbcd1b1a9ac8f24399e33fee1c38f7",
+      "provenance": "no PyPI attestation (hash pinned only)",
+      "entrypoints": [
+        "opensquat"
+      ],
+      "preinstalled": false,
+      "license": "GPL-3.0",
+      "catalog_id": "opensquat",
+      "passive": "passive by default (NRD feed download); --dns/--ct/--phishing are third-party lookups",
+      "shim": "installer/shims/opensquat.py",
+      "security_notes": [
+        "unconditional update check to feeds.opensquat.com/latest_version.txt (phone-home) is patched out by the launcher shim",
+        "--portcheck (active port probing) is refused by the shim",
+        "API mode needs an opensquat.com key: keep it in libsecret, never on the command line"
+      ],
+      "reviewed": {
+        "by": "⑨ (pending ⑩)",
+        "date": "2026-12-09",
+        "osv": "clean (pip-audit PyPI+OSV over the full lock, 2026-12-09)",
+        "notes": "hidden-gems.json rank: tool"
+      }
+    },
+    {
+      "name": "carbon14",
+      "kind": "python",
+      "version": "1.0.0",
+      "source": "pypi",
+      "status": "available",
+      "requirements": "installer/locks/carbon14.txt",
+      "wheel_sha256": "e38d25d3aeb5a53e073e75a5cc2d26fe75422d90a5ab26705c4e1dab5604f286",
+      "provenance": "no PyPI attestation (hash pinned only)",
+      "entrypoints": [
+        "carbon14"
+      ],
+      "preinstalled": false,
+      "license": "GPL-3.0",
+      "catalog_id": "carbon14",
+      "passive": "direct (fetches the page and every embedded image)",
+      "security_notes": [
+        "contacts the target and every image host: run only under the direct gate / via proxy",
+        "lxml locked >= 6.2.1 (6.0.2 has GHSA-vfmq-68hx-4jfw)"
+      ],
+      "reviewed": {
+        "by": "⑨ (pending ⑩)",
+        "date": "2026-12-09",
+        "osv": "clean (pip-audit PyPI+OSV over the full lock, 2026-12-09)",
+        "notes": ""
+      }
+    },
+    {
+      "name": "metadetective",
+      "kind": "python",
+      "version": "2.0.6",
+      "source": "pypi",
+      "status": "available",
+      "requirements": "installer/locks/metadetective.txt",
+      "wheel_sha256": "aa7efb077d26df06e2704901df1dde7bda3f5ff760bec86ebb0d209c9fb97f92",
+      "provenance": "no PyPI attestation (hash pinned only)",
+      "entrypoints": [
+        "metadetective"
+      ],
+      "preinstalled": false,
+      "license": "AGPL-3.0",
+      "catalog_id": "metadetective",
+      "passive": "offline for local directories; --scraping mode is direct",
+      "shim": "installer/shims/metadetective.py",
+      "security_notes": [
+        "argv injection: upstream runs ['exiftool', file_path] without '--'; the launcher shim inserts '--' (file names starting with '-' can no longer become exiftool options)",
+        "needs exiftool (libimage-exiftool-perl, in the image)",
+        "AGPL-3.0: shipped as a separately installed program"
+      ],
+      "reviewed": {
+        "by": "⑨ (pending ⑩)",
+        "date": "2026-12-09",
+        "osv": "clean (pip-audit PyPI+OSV, 2026-12-09)",
+        "notes": ""
+      }
+    },
+    {
+      "name": "gitcolombo",
+      "kind": "python",
+      "version": "0.3.0",
+      "source": "pypi",
+      "status": "available",
+      "requirements": "installer/locks/gitcolombo.txt",
+      "wheel_sha256": "2ba1b8e00941cf5d9ad020ea6165ed460d2c2092d6b18bbbdd6823b43a33cbbc",
+      "provenance": "PyPI trusted publishing attestation: GitHub soxoj/gitcolombo python-publish.yml",
+      "entrypoints": [
+        "gitcolombo"
+      ],
+      "preinstalled": false,
+      "license": "MIT",
+      "catalog_id": "gitcolombo",
+      "passive": "passive (public git clones / API)",
+      "shim": "installer/shims/gitcolombo.py",
+      "security_notes": [
+        "option injection: upstream runs ['git','clone',url,target] without '--' (a URL like --upload-pack=... executes code); the launcher shim only accepts https:// URLs, adds '--', and clones with submodules, symlinks, hooks and non-https transports disabled",
+        "cloning untrusted repositories exercises git's own CVE surface: keep git patched (osint update)"
+      ],
+      "reviewed": {
+        "by": "⑨ (pending ⑩)",
+        "date": "2026-12-09",
+        "osv": "clean (pip-audit PyPI+OSV, 2026-12-09)",
+        "notes": ""
+      }
+    },
+    {
+      "name": "alterx",
+      "kind": "binary",
+      "version": null,
+      "source": "github-release",
+      "status": "planned",
+      "requirements": null,
+      "entrypoints": [
+        "alterx"
+      ],
+      "preinstalled": false,
+      "license": "MIT",
+      "catalog_id": null,
+      "passive": "offline generation",
+      "security_notes": [
+        "GitHub release assets were not reachable from the build sandbox: not pinned yet; when pinned, verify the asset against the published checksums file and record its SHA-256 here",
+        "ProjectDiscovery CLIs run an update check by default: wrapper must pass -duc",
+        "indirect go.opentelemetry.io/otel v1.33.0 has GO-2026-6975 (fixed 1.47.0)"
+      ],
+      "reviewed": {
+        "by": "⑨ (pending ⑩)",
+        "date": "2026-12-09",
+        "osv": "n/a (not shipped)",
+        "notes": "planned"
+      }
+    }
+  ]
+}
