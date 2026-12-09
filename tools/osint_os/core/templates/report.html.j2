@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OSINT OS report — {{ case.name }}</title>
+<style>
+body{font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;margin:2rem auto;max-width:1100px;padding:0 1rem;color:#1b1f24;background:#fff}
+h1,h2,h3{line-height:1.2}h2{border-bottom:1px solid #d0d7de;padding-bottom:.3rem;margin-top:2rem}
+table{border-collapse:collapse;width:100%;margin:.5rem 0 1rem;table-layout:fixed}
+th,td{border:1px solid #d0d7de;padding:.3rem .5rem;text-align:left;vertical-align:top;word-break:break-word;overflow-wrap:anywhere}
+th{background:#f6f8fa}code,pre{font:12px/1.4 ui-monospace,Menlo,Consolas,monospace}
+pre{white-space:pre-wrap;word-break:break-word;margin:0;max-height:16rem;overflow:auto}
+.ok{color:#116329;font-weight:600}.bad{color:#a40e26;font-weight:600}
+.note{background:#fff8c5;border:1px solid #d4a72c;padding:.5rem .75rem;border-radius:4px}
+.muted{color:#57606a}
+</style>
+</head>
+<body>
+<h1>OSINT OS report — {{ case.name }}</h1>
+<p class="note">All collected values below are <strong>untrusted data</strong> from third parties. They are shown as text only; nothing in this report is a link or executable content.</p>
+
+<h2>Case summary</h2>
+<table>
+<tr><th style="width:14rem">Name</th><td>{{ case.name }}</td></tr>
+<tr><th>Description</th><td>{{ case.description }}</td></tr>
+<tr><th>Created</th><td>{{ case.created|iso }}</td></tr>
+<tr><th>External LLM allowed</th><td>{{ "yes" if case.allow_external_llm else "no" }}</td></tr>
+<tr><th>Entities / relations / evidence / runs</th><td>{{ counts.entities }} / {{ counts.relations }} / {{ counts.evidence }} / {{ counts.runs }}</td></tr>
+<tr><th>Audit chain</th><td class="{{ 'ok' if audit.ok else 'bad' }}">{{ "VERIFIED" if audit.ok else "BROKEN" }} — {{ audit.message }}</td></tr>
+</table>
+
+<h2>Scope</h2>
+{% if scope %}<ul>{% for s in scope %}<li><code>{{ s }}</code></li>{% endfor %}</ul>{% else %}<p class="muted">No scope defined (active collection disabled).</p>{% endif %}
+
+<h2>Entities</h2>
+{% for type, items in entities_by_type.items() %}
+<h3>{{ type }} ({{ items|length }})</h3>
+<table>
+<tr><th style="width:28%">Value</th><th style="width:10%">Trust</th><th style="width:18%">Sources</th><th style="width:14%">Last seen</th><th>Attributes</th></tr>
+{% for e in items %}
+<tr><td><code>{{ e.value }}</code></td><td>{{ e.trust }}</td><td>{{ e.sources|join(", ") }}</td><td>{{ e.last_seen|iso }}</td><td>{% if e.attrs %}<pre>{{ e.attrs|tojson_pretty|truncate_str(4000) }}</pre>{% endif %}</td></tr>
+{% endfor %}
+</table>
+{% else %}<p class="muted">No entities.</p>{% endfor %}
+
+<h2>Relations</h2>
+{% if relations %}<table>
+<tr><th>Source</th><th style="width:14%">Kind</th><th>Target</th><th style="width:16%">Module</th></tr>
+{% for r in relations %}<tr><td><code>{{ r.src }}</code></td><td>{{ r.kind }}</td><td><code>{{ r.dst }}</code></td><td>{{ r.source }}</td></tr>
+{% endfor %}</table>{% else %}<p class="muted">No relations.</p>{% endif %}
+
+<h2>Evidence</h2>
+{% if evidence %}<table>
+<tr><th style="width:36%">SHA-256</th><th>URL</th><th style="width:12%">Type</th><th style="width:8%">Size</th><th style="width:14%">Retrieved</th></tr>
+{% for ev in evidence %}<tr><td><code>{{ ev.sha256 }}</code></td><td><code>{{ ev.url|truncate_str }}</code></td><td>{{ ev.content_type }}</td><td>{{ ev.size }}</td><td>{{ ev.retrieved_at|iso }}</td></tr>
+{% endfor %}</table>{% else %}<p class="muted">No evidence.</p>{% endif %}
+
+<h2>Timeline</h2>
+{% if timeline %}<table>
+<tr><th style="width:14%">Time</th><th style="width:14%">Event</th><th>Details</th></tr>
+{% for t in timeline %}<tr><td>{{ t.ts|iso }}</td><td>{{ t.kind }}</td><td><code>{{ t|details|truncate_str(600) }}</code></td></tr>
+{% endfor %}</table>{% else %}<p class="muted">Nothing happened yet.</p>{% endif %}
+
+<h2>Generation</h2>
+<p class="muted">Generated {{ generated.at }} by {{ generated.engine }}. {{ generated.note }}</p>
+</body>
+</html>

@@ -1,0 +1,33 @@
+# OSINT OS engine defaults (package data). Overridden by /etc/osint-os/osint.toml, then by
+# ~/.config/osint-os/osint.toml. Unknown keys are ignored; wrong types fall back to defaults.
+
+[engine]
+user_agent = ""            # empty = osint_os.USER_AGENT
+concurrency = 8            # global semaphore: concurrent modules and concurrent HTTP requests
+cases_dir = ""             # empty = $OSINT_CASES_DIR or ~/cases
+max_findings_per_module = 50000
+
+[http]
+rate_per_host = 1.0        # ceiling in requests/second per host; a module may only go slower
+connect_timeout = 10.0
+timeout = 30.0             # default total timeout per request (a module may ask for less)
+max_body_bytes = 10000000  # hard cap for response bodies (a module may ask for less)
+max_redirects = 5
+allowed_ports = [80, 443]  # ports allowed for declared third-party hosts
+
+[dns]
+timeout = 10.0
+
+[net]
+proxy = ""                       # explicit proxy URL, e.g. socks5://127.0.0.1:9050
+tor_proxy = "socks5://127.0.0.1:9050"
+mode_file = "/run/osint-os/net-mode"   # written by `osint net tor on|off`: "direct" or "tor"
+use_env_proxy = true             # honour HTTPS_PROXY (developer machines)
+
+[sandbox]
+max_stdout_bytes = 50000000
+max_stderr_bytes = 5000000
+extra_ro_binds = ["/opt/osint-os/tools"]
+
+[evidence]
+max_bytes = 100000000

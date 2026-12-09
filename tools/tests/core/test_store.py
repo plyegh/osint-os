@@ -1,0 +1,161 @@
+from __future__ import annotations
+
+import os
+import stat
+from pathlib import Path
+
+import pytest
+
+from osint_os.core.case import Case, validate_name
+from osint_os.core.entities import Entity, Evidence, Relation
+from osint_os.core.errors import CaseNotFound, InvalidCaseName
+from osint_os.core.store import merge_attrs
+
+
+def _mode(p: Path) -> int:
+    return stat.S_IMODE(p.stat().st_mode)
+
+
+@pytest.fixture
+def case(tmp_path: Path, cfg) -> Case:
+    c = Case.create(tmp_path / "cases", "demo", scope=["example.com"], config=cfg)
+    yield c
+    c.close()
+
+
+def test_merge_attrs_rule() -> None:
+    old = {"a": 1, "l": [1, 2], "keep": "x"}
+    new = {"a": 2, "l": [2, 3], "n": True}
+    assert merge_attrs(old, new) == {"a": 2, "l": [1, 2, 3], "keep": "x", "n": True}
+
+
+def test_entity_merge(case: Case) -> None:
+    s = case.store
+    s.upsert_entity(Entity("domain", "Example.COM.", attrs={"x": [1], "y": "old"}, sources=["m1"],
+                           tags=["t1"], first_seen=100, last_seen=200))
+    d = s.upsert_entity(Entity("domain", "example.com", attrs={"x": [2], "y": "new"}, sources=["m2"],
+                               tags=["t1", "t2"], first_seen=50, last_seen=150))
+    assert d["id"] == "domain:example.com"
+    assert d["attrs"] == {"x": [1, 2], "y": "new"}
+    assert d["sources"] == ["m1", "m2"] and d["tags"] == ["t1", "t2"]
+    assert (d["first_seen"], d["last_seen"]) == (50, 200)
+    assert s.get_entity("domain:example.com") == d
+    assert s.count("entities") == 1
+
+
+def test_trust_never_downgraded(case: Case) -> None:
+    case.store.upsert_entity(Entity("domain", "example.com", trust="analyst"))
+    d = case.store.upsert_entity(Entity("domain", "example.com"))
+    assert d["trust"] == "analyst"
+
+
+def test_relations_unique(case: Case) -> None:
+    s = case.store
+    a, b = Entity("domain", "example.com"), Entity("ip", "93.184.215.14")
+    s.upsert_entity(a)
+    s.upsert_entity(b)
+    s.upsert_relation(Relation(a.id, b.id, "resolves_to", source="m1", attrs={"k": [1]}))
+    s.upsert_relation(Relation(a.id, b.id, "resolves_to", source="m2", attrs={"k": [2]}))
+    rels = s.relations()
+    assert len(rels) == 1 and rels[0]["attrs"] == {"k": [1, 2]} and rels[0]["source"] == "m1"
+
+
+def test_relation_requires_entities(case: Case) -> None:
+    import sqlite3
+    with pytest.raises(sqlite3.IntegrityError):
+        case.store.upsert_relation(Relation("domain:a.com", "domain:b.com", "links_to"))
+
+
+def test_pragmas(case: Case) -> None:
+    conn = case.store._conn
+    assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+    assert conn.execute("PRAGMA secure_delete").fetchone()[0] == 1
+    assert conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0] >= 1
+
+
+def test_permissions(case: Case) -> None:
+    sha, _ = case.files.put(b"hello")
+    case.store.add_evidence(Evidence(sha256=sha, module="m", size=5))
+    assert _mode(case.path.parent) == 0o700
+    for d in (case.path, case.path / "evidence", case.path / "reports", case.path / "exports",
+              case.files.path_for(sha).parent):
+        assert _mode(d) == 0o700, d
+    for f in case.path.rglob("*"):
+        if f.is_file():
+            assert _mode(f) == 0o600, f
+
+
+def test_evidence_content_addressed_and_immutable(case: Case) -> None:
+    sha, size = case.files.put(b"abc")
+    p = case.files.path_for(sha)
+    assert p == case.path / "evidence" / sha[:2] / sha and size == 3
+    assert p.read_bytes() == b"abc"
+    inode = os.stat(p).st_ino
+    case.files.put(b"abc")
+    assert os.stat(p).st_ino == inode
+    assert case.files.verify(sha)
+    with pytest.raises(ValueError):
+        case.files.path_for("../../etc/passwd")
+    assert case.evidence_path(sha) == p
+
+
+def test_evidence_size_limit(case: Case) -> None:
+    case.files.max_bytes = 10
+    with pytest.raises(ValueError):
+        case.files.put(b"x" * 11)
+
+
+@pytest.mark.parametrize("name", ["", "A", "-x", ".hidden", "a/b", "..", "x" * 65, "a b", "ü"])
+def test_invalid_case_names(name: str) -> None:
+    with pytest.raises(InvalidCaseName):
+        validate_name(name)
+
+
+@pytest.mark.parametrize("name", ["a", "case-1", "op.x_2", "0" * 64])
+def test_valid_case_names(name: str) -> None:
+    assert validate_name(name) == name
+
+
+def test_open_missing_and_duplicate(tmp_path: Path, cfg, case: Case) -> None:
+    with pytest.raises(CaseNotFound):
+        Case.open(tmp_path / "cases", "nope", config=cfg)
+    with pytest.raises(FileExistsError):
+        Case.create(tmp_path / "cases", "demo", config=cfg)
+
+
+def test_settings_and_scope_validation(case: Case) -> None:
+    assert case.settings["scope"] == ["example.com"]
+    case.update_settings(scope="Example.org, 10.0.0.0/8 ,1.2.3.4", description="d", actor="gui")
+    assert case.settings["scope"] == ["example.org", "10.0.0.0/8", "1.2.3.4"]
+    with pytest.raises(ValueError):
+        case.update_settings(scope=["not a scope!"])
+    with pytest.raises(KeyError):
+        case.update_settings(evil=1)
+    with pytest.raises(TypeError):
+        case.update_settings(allow_external_llm="yes")
+    assert case.audit()[-1]["action"] == "case.update_settings"
+
+
+def test_notes(case: Case) -> None:
+    case.store.upsert_entity(Entity("domain", "example.com"))
+    case.add_note("domain:example.com", "looks interesting", "cli")
+    assert case.entity("domain:example.com")["notes"][0]["text"] == "looks interesting"
+    with pytest.raises(LookupError):
+        case.add_note("domain:nope.com", "x", "cli")
+
+
+def test_approvals(case: Case) -> None:
+    ap = case.create_approval(actor="mcp:claude", tool="run_active", args={"target": "example.com"},
+                              reason="need scan")
+    assert ap["status"] == "pending" and ap["id"].startswith("apr-")
+    assert case.approvals("pending")[0]["id"] == ap["id"]
+    with pytest.raises(PermissionError):
+        case.resolve_approval(ap["id"], True, "mcp:claude")
+    res = case.resolve_approval(ap["id"], True, "cli")
+    assert res["status"] == "approved" and res["resolved_by"] == "cli"
+    with pytest.raises(ValueError):
+        case.resolve_approval(ap["id"], False, "gui")
+    actions = [a["action"] for a in case.audit()]
+    assert actions.count("approval.resolve") == 2 and "approval.create" in actions
+    assert case.verify_audit()[0]

@@ -1,0 +1,269 @@
+"""Module runtime: selection + level/scope gating, concurrent isolated execution with timeouts,
+streaming merge into the case store, RunEvents and audit entries."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import shutil
+import time
+import uuid
+from collections.abc import AsyncIterator, Callable, Mapping
+from typing import Any
+
+import httpx
+
+from ..config import Config
+from .context import RunContext
+from .egress import EgressPolicy
+from .entities import LEVEL_ORDER, Entity, Evidence, InvalidEntity, Level, LogEvent, Relation
+from .evidence import EvidenceFiles
+from .module import EgressDenied, Module, ModuleError, RunEvent
+from .net import PolicyDnsResolver, PolicyHttpClient, SharedNet
+from .sandbox import SAFE_PATH, SandboxLimits
+from .scope import in_scope
+from .secrets_store import lookup_secret
+from .store import Store
+
+log = logging.getLogger(__name__)
+_DONE = "_done"
+
+
+def default_registry() -> Mapping[str, type[Module]]:
+    from ..modules import REGISTRY
+    return REGISTRY
+
+
+def missing_bins(cls: type[Module]) -> list[str]:
+    return [b for b in cls.requires_bins if shutil.which(b, path=SAFE_PATH + ":/opt/osint-os/bin") is None]
+
+
+def check_level(level_max: str) -> Level:
+    if level_max not in LEVEL_ORDER:
+        raise ValueError(f"unknown level {level_max!r} (passive|direct|active)")
+    return level_max  # type: ignore[return-value]
+
+
+def entity_from_id(entity_id: str) -> Entity | None:
+    type_, _, value = entity_id.partition(":")
+    if not value or value.startswith("sha256-"):
+        return None
+    try:
+        ent = Entity(type=type_, value=value)
+    except InvalidEntity:
+        return None
+    return ent if ent.id == entity_id else None
+
+
+class Runtime:
+    def __init__(self, *, case_name: str, store: Store, files: EvidenceFiles, config: Config,
+                 case_settings: Mapping[str, Any], registry: Mapping[str, type[Module]] | None = None,
+                 transport: httpx.AsyncBaseTransport | None = None,
+                 secret_lookup: Callable[[str], str | None] | None = None) -> None:
+        self.case_name = case_name
+        self.store = store
+        self.files = files
+        self.config = config
+        self.case_settings = dict(case_settings)
+        self.registry = registry if registry is not None else default_registry()
+        self.transport = transport
+        self.secret_lookup = secret_lookup or (lambda name: lookup_secret(name))
+
+    # ----------------------------------------------------------------- selection
+    def select(self, entity: Entity, modules: list[str] | None) -> list[type[Module]]:
+        if modules:
+            unknown = [m for m in modules if m not in self.registry]
+            if unknown:
+                raise LookupError(f"unknown module(s): {', '.join(unknown)}")
+            chosen = [self.registry[m] for m in dict.fromkeys(modules)]
+        else:
+            chosen = sorted(self.registry.values(), key=lambda m: m.name)
+        return [m for m in chosen if entity.type in m.input_types]
+
+    def _gate_active(self, entity: Entity, level_max: Level) -> None:
+        if level_max != "active":
+            return
+        scope = self.case_settings.get("scope") or []
+        if not scope:
+            raise PermissionError("level 'active' requires a non-empty case scope")
+        if not in_scope(entity, scope):
+            raise PermissionError(f"{entity.id} is outside the case scope; 'active' refused")
+
+    # ----------------------------------------------------------------- run
+    async def run(self, entity: Entity, *, input_text: str, modules: list[str] | None = None,
+                  level_max: str = "passive", actor: str = "cli", run_id: str | None = None,
+                  seed: bool = True) -> AsyncIterator[RunEvent]:
+        lvl = check_level(level_max)
+        self._gate_active(entity, lvl)
+        selected = self.select(entity, modules)
+        run_id = run_id or uuid.uuid4().hex
+        if seed:
+            entity.trust = "analyst" if actor in ("cli", "gui") else "untrusted"
+            if "input" not in entity.sources:
+                entity.sources.append("input")
+            self.store.upsert_entity(entity)
+        names = [m.name for m in selected]
+        self.store.start_run(run_id, actor, input_text, entity.id, lvl, names)
+        self.store.audit_append(actor, "run.start", {"run_id": run_id, "input": input_text[:1000],
+                                                     "entity": entity.id, "level_max": lvl,
+                                                     "modules": names})
+        stats: dict[str, Any] = {"modules": len(selected), "errors": 0, "entities": 0,
+                                 "relations": 0, "evidence": 0}
+        status = "cancelled"
+        queue: asyncio.Queue[tuple[str, str, Any]] = asyncio.Queue()
+        shared = SharedNet(self.config, transport=self.transport)
+        tasks: list[asyncio.Task[None]] = []
+        try:
+            yield self._ev("started", run_id, data={"entity": entity.to_dict(), "level_max": lvl,
+                                                    "modules": names, "input": input_text})
+            runnable = []
+            for cls in selected:
+                reason = self._unrunnable(cls, lvl)
+                if reason:
+                    ev = self._handle(run_id, actor, reason[0], cls.name, {"message": reason[1]}, stats)
+                    if ev is not None:
+                        yield ev
+                else:
+                    runnable.append(cls)
+            sem = asyncio.Semaphore(self.config.concurrency)
+
+            def sink(kind: str, module: str, data: Any) -> None:
+                queue.put_nowait((kind, module, data))
+
+            for cls in runnable:
+                ctx = self._context(cls, entity, lvl, shared, sink)
+                tasks.append(asyncio.create_task(self._run_module(cls, ctx, entity, sem, sink)))
+            pending = len(tasks)
+            while pending:
+                kind, module, data = await queue.get()
+                if kind == _DONE:
+                    pending -= 1
+                    continue
+                ev = self._handle(run_id, actor, kind, module, data, stats)
+                if ev is not None:
+                    yield ev
+            status = "partial" if stats["errors"] else "ok"
+            yield self._ev("finished", run_id, data={"status": status, **stats})
+        finally:
+            for t in tasks:
+                t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            await shared.aclose()
+            self.store.finish_run(run_id, status, stats)
+            self.store.audit_append(actor, "run.finish", {"run_id": run_id, "status": status, **stats},
+                                    "ok" if status == "ok" else status)
+
+    def _unrunnable(self, cls: type[Module], lvl: Level) -> tuple[str, str] | None:
+        if LEVEL_ORDER[cls.level] > LEVEL_ORDER[lvl]:
+            return "log", f"skipped {cls.name}: level {cls.level} above run level {lvl}"
+        missing = missing_bins(cls)
+        if missing:
+            return "module_error", f"unavailable: missing binaries {', '.join(missing)}"
+        no_keys = [s for s in cls.requires_secrets if not self.secret_lookup(s)]
+        if no_keys:
+            return "module_error", f"unavailable: missing API key(s) {', '.join(no_keys)} in keyring"
+        return None
+
+    def _context(self, cls: type[Module], entity: Entity, lvl: Level, shared: SharedNet,
+                 sink: Callable[[str, str, Any], None]) -> RunContext:
+        policy = EgressPolicy.for_module(cls, entity, allowed_ports=self.config.allowed_ports,
+                                         proxied=shared.proxied)
+        settings = dict(self.config.as_settings())
+        settings["case"] = {k: v for k, v in self.case_settings.items() if k != "allow_external_llm"}
+        limits = SandboxLimits(max_stdout=self.config.sandbox_max_stdout,
+                               max_stderr=self.config.sandbox_max_stderr,
+                               extra_ro_binds=self.config.sandbox_extra_ro_binds, proxy=self.config.proxy)
+        return RunContext(case_id=self.case_name, module=cls, level_max=lvl, settings=settings,
+                          http=PolicyHttpClient(shared, policy, cls.rate_per_host),
+                          dns=PolicyDnsResolver(shared, cls.name), store=self.store, files=self.files,
+                          scope=list(self.case_settings.get("scope") or []), sink=sink,
+                          sandbox_limits=limits, secret_lookup=self.secret_lookup)
+
+    async def _run_module(self, cls: type[Module], ctx: RunContext, entity: Entity,
+                          sem: asyncio.Semaphore, sink: Callable[[str, str, Any], None]) -> None:
+        name, started, count = cls.name, time.monotonic(), 0
+        try:
+            async with sem:
+                sink("module_started", name, {"level": cls.level, "timeout": cls.timeout})
+                try:
+                    async with asyncio.timeout(cls.timeout):
+                        agen = cls().run(ctx, entity)
+                        try:
+                            async for finding in agen:
+                                count += 1
+                                if count > self.config.max_findings_per_module:
+                                    raise ModuleError("too many findings; stopped")
+                                sink("finding", name, finding)
+                        finally:
+                            await agen.aclose()
+                except TimeoutError:
+                    sink("module_error", name, {"message": f"timed out after {cls.timeout:g}s",
+                                                "findings": count})
+                except EgressDenied as e:
+                    sink("module_error", name, {"message": f"egress denied: {e}", "findings": count})
+                except (ModuleError, PermissionError, FileNotFoundError) as e:
+                    sink("module_error", name, {"message": str(e)[:1000], "findings": count})
+                except Exception as e:  # noqa: BLE001 - isolation: one module never stops a run
+                    log.exception("module %s crashed", name)
+                    sink("module_error", name, {"message": f"{type(e).__name__}: {str(e)[:500]}",
+                                                "findings": count})
+                else:
+                    sink("module_finished", name, {"findings": count,
+                                                   "seconds": round(time.monotonic() - started, 3)})
+        finally:
+            sink(_DONE, name, None)
+
+    # ----------------------------------------------------------------- merge
+    @staticmethod
+    def _ev(kind: str, run_id: str, module: str = "", data: dict[str, Any] | None = None) -> RunEvent:
+        return RunEvent(kind=kind, run_id=run_id, module=module, data=data or {}, ts=time.time())
+
+    def _handle(self, run_id: str, actor: str, kind: str, module: str, data: Any,
+                stats: dict[str, Any]) -> RunEvent | None:
+        if kind in ("module_started", "module_finished", "module_error"):
+            if kind == "module_error":
+                stats["errors"] += 1
+            action = {"module_started": "module.start", "module_finished": "module.finish",
+                      "module_error": "module.error"}[kind]
+            self.store.audit_append(actor, action, {"run_id": run_id, "module": module, **data},
+                                    "error" if kind == "module_error" else "ok")
+            return self._ev(kind, run_id, module, dict(data))
+        if kind in ("log", "evidence"):
+            if kind == "evidence":
+                stats["evidence"] += 1
+            return self._ev(kind, run_id, module, dict(data))
+        if kind == "finding":
+            try:
+                return self._merge(run_id, module, data, stats)
+            except (InvalidEntity, ValueError, TypeError) as e:
+                return self._ev("log", run_id, module, {"level": "warning",
+                                                        "message": f"rejected finding: {e}"[:1000]})
+        return None
+
+    def _merge(self, run_id: str, module: str, f: Any, stats: dict[str, Any]) -> RunEvent | None:
+        if isinstance(f, Entity):
+            f.trust = "untrusted"
+            if module not in f.sources:
+                f.sources.append(module)
+            stats["entities"] += 1
+            return self._ev("entity", run_id, module, self.store.upsert_entity(f))
+        if isinstance(f, Relation):
+            for eid in (f.src, f.dst):
+                if self.store.get_entity(eid) is None:
+                    stub = entity_from_id(eid)
+                    if stub is None:
+                        raise ValueError(f"relation endpoint {eid!r} unknown")
+                    stub.sources.append(module)
+                    self.store.upsert_entity(stub)
+            f.source = f.source or module
+            stats["relations"] += 1
+            return self._ev("relation", run_id, module, self.store.upsert_relation(f))
+        if isinstance(f, Evidence):
+            if not self.files.path_for(f.sha256).is_file():
+                raise ValueError("evidence must be stored with ctx.save_evidence() first")
+            f.module = module
+            stats["evidence"] += 1
+            return self._ev("evidence", run_id, module, self.store.add_evidence(f))
+        if isinstance(f, LogEvent):
+            level = f.level if f.level in ("debug", "info", "warning", "error") else "info"
+            return self._ev("log", run_id, module, {"level": level, "message": str(f.message)[:4000]})
+        raise TypeError(f"unsupported finding type {type(f).__name__}")

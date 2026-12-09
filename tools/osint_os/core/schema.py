@@ -1,0 +1,96 @@
+"""Case database schema and forward-only migrations."""
+from __future__ import annotations
+
+import sqlite3
+import time
+
+MIGRATIONS: list[str] = [
+    # v1 — initial schema
+    """
+    CREATE TABLE entities (
+        id TEXT PRIMARY KEY, type TEXT NOT NULL, value TEXT NOT NULL,
+        attrs_json TEXT NOT NULL DEFAULT '{}', sources_json TEXT NOT NULL DEFAULT '[]',
+        tags_json TEXT NOT NULL DEFAULT '[]', first_seen REAL NOT NULL, last_seen REAL NOT NULL,
+        trust TEXT NOT NULL CHECK (trust IN ('untrusted', 'analyst'))
+    );
+    CREATE INDEX entities_type ON entities(type);
+    CREATE TABLE relations (
+        id TEXT PRIMARY KEY,
+        src TEXT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+        dst TEXT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL, source TEXT NOT NULL DEFAULT '',
+        attrs_json TEXT NOT NULL DEFAULT '{}', ts REAL NOT NULL,
+        UNIQUE (src, kind, dst)
+    );
+    CREATE INDEX relations_dst ON relations(dst);
+    CREATE TABLE evidence (
+        sha256 TEXT PRIMARY KEY, module TEXT NOT NULL, url TEXT NOT NULL DEFAULT '',
+        content_type TEXT NOT NULL DEFAULT 'application/octet-stream', size INTEGER NOT NULL,
+        retrieved_at REAL NOT NULL, note TEXT NOT NULL DEFAULT ''
+    );
+    CREATE TABLE evidence_links (
+        sha256 TEXT NOT NULL REFERENCES evidence(sha256) ON DELETE CASCADE,
+        entity_id TEXT NOT NULL, PRIMARY KEY (sha256, entity_id)
+    );
+    CREATE INDEX evidence_links_entity ON evidence_links(entity_id);
+    CREATE TABLE runs (
+        id TEXT PRIMARY KEY, actor TEXT NOT NULL, input TEXT NOT NULL, entity_id TEXT,
+        level_max TEXT NOT NULL, modules_json TEXT NOT NULL DEFAULT '[]', started REAL NOT NULL,
+        finished REAL, status TEXT NOT NULL DEFAULT 'running', stats_json TEXT NOT NULL DEFAULT '{}'
+    );
+    CREATE TABLE notes (
+        id INTEGER PRIMARY KEY, entity_id TEXT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+        ts REAL NOT NULL, actor TEXT NOT NULL, text TEXT NOT NULL
+    );
+    CREATE TABLE approvals (
+        id TEXT PRIMARY KEY, status TEXT NOT NULL CHECK (status IN ('pending','approved','denied')),
+        actor TEXT NOT NULL, tool TEXT NOT NULL, args_json TEXT NOT NULL, reason TEXT NOT NULL,
+        created REAL NOT NULL, resolved_by TEXT, resolved_at REAL
+    );
+    CREATE TABLE settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL);
+    CREATE TABLE audit (
+        seq INTEGER PRIMARY KEY, ts REAL NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL,
+        params_json TEXT NOT NULL, result TEXT NOT NULL, prev_hash TEXT NOT NULL,
+        hash TEXT NOT NULL UNIQUE
+    );
+    CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit
+        BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
+    CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit
+        BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
+    """,
+]
+
+
+def migrate(conn: sqlite3.Connection) -> int:
+    """Apply pending migrations; returns the schema version. Connection must be autocommit."""
+    conn.execute("CREATE TABLE IF NOT EXISTS schema_migrations "
+                 "(version INTEGER PRIMARY KEY, applied_at REAL NOT NULL)")
+    row = conn.execute("SELECT COALESCE(MAX(version), 0) FROM schema_migrations").fetchone()
+    current = int(row[0])
+    if current > len(MIGRATIONS):
+        raise RuntimeError(f"case database schema v{current} is newer than this engine")
+    for version in range(current + 1, len(MIGRATIONS) + 1):
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            for stmt in _split(MIGRATIONS[version - 1]):
+                conn.execute(stmt)
+            conn.execute("INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+                         (version, time.time()))
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+    return len(MIGRATIONS)
+
+
+def _split(script: str) -> list[str]:
+    """Split a trusted migration script into statements (triggers contain ';' inside BEGIN/END)."""
+    out, buf = [], ""
+    for line in script.strip().splitlines():
+        buf += line + "\n"
+        if sqlite3.complete_statement(buf):
+            out.append(buf.strip())
+            buf = ""
+    if buf.strip():
+        out.append(buf.strip())
+    return out

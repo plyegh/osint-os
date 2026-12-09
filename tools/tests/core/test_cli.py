@@ -1,0 +1,191 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from osint_os import __version__, cli
+from osint_os.core import system_cmds
+
+from . import dummies
+
+
+@pytest.fixture(autouse=True)
+def dummy_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("osint_os.core.runtime.default_registry",
+                        lambda: {"test.good": dummies.GoodModule, "test.active": dummies.ActiveModule})
+    monkeypatch.setattr("osint_os.api.default_registry",
+                        lambda: {"test.good": dummies.GoodModule, "test.active": dummies.ActiveModule})
+    monkeypatch.setattr("osint_os.config._env_proxy", lambda: "")
+
+
+def run(capsys, *argv: str) -> tuple[int, str, str]:
+    rc = cli.main(list(argv))
+    cap = capsys.readouterr()
+    return rc, cap.out, cap.err
+
+
+def test_version(capsys) -> None:
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--version"])
+    assert e.value.code == 0 and __version__ in capsys.readouterr().out
+
+
+def test_usage_errors_exit_1(capsys) -> None:
+    with pytest.raises(SystemExit) as e:
+        cli.main(["bogus"])
+    assert e.value.code == 1
+    with pytest.raises(SystemExit) as e:
+        cli.main(["case", "new"])
+    assert e.value.code == 1
+
+
+def test_detect(capsys) -> None:
+    rc, out, _ = run(capsys, "detect", "--json", "example.com")
+    assert rc == 0 and json.loads(out.splitlines()[0]) == {"type": "domain", "value": "example.com"}
+
+
+def test_case_lifecycle_and_run(capsys, isolated_env: Path) -> None:
+    assert run(capsys, "case", "new", "demo", "--scope", "example.com")[0] == 0
+    assert run(capsys, "case", "new", "Bad Name")[0] == 1
+    rc, out, _ = run(capsys, "case", "list", "--json")
+    assert rc == 0 and json.loads(out)["name"] == "demo"
+    assert run(capsys, "case", "use", "nope")[0] == 2
+    rc, out, _ = run(capsys, "run", "example.com", "--json")
+    events = [json.loads(line) for line in out.splitlines()]
+    assert rc == 0 and events[0]["kind"] == "started" and events[-1]["kind"] == "finished"
+    rc, out, _ = run(capsys, "run", "example.com", "-m", "nope")
+    assert rc == 2
+    rc, out, _ = run(capsys, "pivot", "domain:example.com", "-m", "test.good")
+    assert rc == 0 and "done: ok" in out
+    assert run(capsys, "pivot", "domain:missing.example")[0] == 2
+    rc, out, _ = run(capsys, "case", "verify")
+    assert rc == 0 and "audit: OK" in out
+    rc, out, _ = run(capsys, "graph", "--format", "dot")
+    assert rc == 0 and out.startswith("digraph") and '"ip:93.184.215.14"' in out
+    rc, out, _ = run(capsys, "report", "--format", "html")
+    assert rc == 0 and Path(out.strip()).is_file()
+    rc, out, _ = run(capsys, "case", "export", "-o", str(isolated_env / "out.tar.zst"))
+    assert rc == 0 and Path(out.strip()).is_file()
+    assert (isolated_env / "home/.config/osint-os/current-case").read_text().strip() == "demo"
+
+
+def test_no_case_selected(capsys) -> None:
+    assert run(capsys, "run", "example.com")[0] == 2
+
+
+def test_active_needs_tty(capsys) -> None:
+    run(capsys, "case", "new", "act", "--scope", "example.com")
+    rc, _, err = run(capsys, "run", "example.com", "--active")
+    assert rc == 3 and "interactive" in err
+
+
+def test_active_needs_scope(capsys) -> None:
+    run(capsys, "case", "new", "noscope")
+    rc, _, err = run(capsys, "run", "example.com", "--active")
+    assert rc == 3 and "scope" in err
+
+
+def test_active_with_tty_confirmation(capsys, monkeypatch) -> None:
+    run(capsys, "case", "new", "act2", "--scope", "example.com")
+    monkeypatch.setattr("osint_os.core.confirm.has_tty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda prompt="": "act2")
+    rc, out, _ = run(capsys, "run", "example.com", "--active", "-m", "test.active")
+    assert rc == 0 and "done: ok" in out
+
+
+def _approval(name: str = "apc") -> str:
+    from osint_os import api
+    run_capsys = api.create_case(name, scope=["example.com"])
+    ap = run_capsys.create_approval(actor="mcp:claude", tool="run_active", args={"t": "example.com"})
+    run_capsys.close()
+    return ap["id"]
+
+
+def test_approvals_refused_without_human(capsys) -> None:
+    aid = _approval()
+    rc, _, err = run(capsys, "approvals", "approve", aid)
+    assert rc == 3 and "human" in err
+    from osint_os import api
+    with api.open_case("apc") as c:
+        assert c.get_approval(aid)["status"] == "pending"
+        assert c.audit()[-1]["result"].startswith("denied")
+
+
+def test_approvals_tty_challenge(capsys, monkeypatch) -> None:
+    aid = _approval()
+    monkeypatch.setattr("osint_os.core.confirm.has_tty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda prompt="": "wrong!")
+    assert run(capsys, "approvals", "approve", aid)[0] == 3
+    monkeypatch.setattr("builtins.input", lambda prompt="": aid[-6:])
+    rc, out, _ = run(capsys, "approvals", "deny", aid)
+    assert rc == 0 and "denied" in out
+    assert run(capsys, "approvals", "approve", aid)[0] == 3     # already resolved
+
+
+def test_approvals_dialog(capsys, monkeypatch) -> None:
+    aid = _approval()
+    monkeypatch.setenv("DISPLAY", ":0")
+    calls = []
+    monkeypatch.setattr("osint_os.core.confirm.shutil.which", lambda n: "/usr/bin/zenity")
+
+    class P:
+        returncode = 0
+
+    def fake_run(argv, **kw):
+        calls.append(argv)
+        return P()
+    monkeypatch.setattr("osint_os.core.confirm.subprocess.run", fake_run)
+    rc, out, _ = run(capsys, "approvals", "approve", aid)
+    assert rc == 0 and "approved" in out
+    assert calls[0][:3] == ["/usr/bin/zenity", "--question", "--no-markup"]
+    assert any(aid in a for a in calls[0])
+    rc, out, _ = run(capsys, "approvals", "list", "--case", "apc", "--json")
+    assert json.loads(out)["status"] == "approved"
+
+
+def test_net_and_update_delegate(capsys, monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(system_cmds, "LIBEXEC", tmp_path / "missing")
+    assert run(capsys, "net", "status")[0] == 2
+    assert run(capsys, "net", "tor", "maybe")[0] == 1
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    for n in ("osint-net", "osint-update", "install-tool"):
+        (lib / n).write_text("")
+    monkeypatch.setattr(system_cmds, "LIBEXEC", lib)
+    seen = []
+    monkeypatch.setattr(system_cmds, "_run", lambda argv: seen.append(argv) or 0)
+    assert run(capsys, "net", "tor", "on")[0] == 0
+    assert run(capsys, "update", "--check")[0] == 0
+    assert seen[0][1:] == ["-n", str(lib / "osint-net"), "tor", "on"]
+    assert seen[1][1:] == ["-n", str(lib / "osint-update"), "--check"]
+
+
+def test_tools(capsys, monkeypatch, tmp_path: Path) -> None:
+    lock = tmp_path / "tools.lock.json"
+    lock.write_text(json.dumps({"schema": 1, "tools": [{"name": "maigret", "version": "0.5.0",
+                                                         "kind": "python"}]}))
+    monkeypatch.setattr(system_cmds, "TOOLS_LOCK", lock)
+    monkeypatch.setattr(system_cmds, "LIBEXEC", tmp_path)
+    (tmp_path / "install-tool").write_text("")
+    seen = []
+    monkeypatch.setattr(system_cmds, "_run", lambda argv: seen.append(argv) or 0)
+    rc, out, _ = run(capsys, "tools", "list", "--json")
+    assert rc == 0 and json.loads(out)["name"] == "maigret"
+    assert run(capsys, "tools", "install", "evil;rm")[0] == 2
+    assert run(capsys, "tools", "install", "maigret")[0] == 0 and seen[-1][-1] == "maigret"
+
+
+def test_doctor_builtin(capsys, monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(system_cmds, "LIBEXEC", tmp_path)
+    rc, out, _ = run(capsys, "doctor", "--json")
+    checks = {json.loads(line)["check"] for line in out.splitlines()}
+    assert {"python", "sandbox", "cases_dir", "catalog"} <= checks and rc in (0, 4)
+
+
+def test_terminal_escapes_stripped(capsys) -> None:
+    rc, out, _ = run(capsys, "detect", "evil\x1b]0;pwned\x07name")
+    assert "\x1b" not in out and "\x07" not in out
+
+
