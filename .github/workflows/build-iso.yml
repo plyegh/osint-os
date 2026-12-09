@@ -1,0 +1,159 @@
+# OSINT OS release build (role 9).
+#
+#   tag v*            -> build, SBOM, vulnerability gate, provenance attestation, DRAFT release
+#   workflow_dispatch -> build, SBOM, gate, attestation (artifacts only, no release)
+#
+# The ISO is built inside the official Kali rolling container, pinned by its multi-arch index
+# digest (Docker Hub kalilinux/kali-rolling, pushed 2026-12-06). live-build needs --privileged
+# (loop devices, mounts, chroot). All third-party actions are pinned by commit SHA.
+# Verify a release: see SECURITY.md (sha256sum -c SHA256SUMS + gh attestation verify).
+name: build-iso
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: build-iso-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # docker.io/kalilinux/kali-rolling, index digest of the 2026-12-06 push (amd64:
+  # sha256:ae9244481465ba9e9659cabbf9320419bfbe3ed6c4fe46581853ce2a792fc885). Bump via PR.
+  KALI_IMAGE: docker.io/kalilinux/kali-rolling@sha256:007d88a0c53beea522372fcb259cf07e2134e1fbeb10ac5dcfdaf2b56a3ee8cd
+
+jobs:
+  build:
+    name: build ISO + SBOM + scan gate
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 240
+    outputs:
+      name: ${{ steps.meta.outputs.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Tag matches VERSION
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          [ "v$(cat VERSION)" = "$TAG" ] || { echo "tag $TAG does not match VERSION $(cat VERSION)"; exit 1; }
+      - name: Free disk space for live-build
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Build inside pinned Kali container
+        run: |
+          docker pull "$KALI_IMAGE"
+          docker run --rm --privileged \
+            -v "$GITHUB_WORKSPACE:/src" -w /src \
+            -e SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" \
+            "$KALI_IMAGE" bash installer/ci/build-in-container.sh
+          sudo chown -R "$(id -u):$(id -g)" out
+      - name: Metadata
+        id: meta
+        run: |
+          iso="$(ls out/osint-os-*.iso)"
+          echo "name=$(basename "$iso" .iso)" >> "$GITHUB_OUTPUT"
+          ls -l out
+          cat out/*.scan-summary.txt || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: |
+            out/*.iso
+            out/*.packages
+            out/*.spdx.json
+            out/*.cdx.json
+            out/*.grype.json
+            out/*.scan-summary.txt
+            out/*.gate.txt
+            out/*.debsecan.txt
+            out/*.payload-BUILDINFO
+            out/SHA256SUMS
+            out/SHA512SUMS
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: build-log
+          path: out/*.build.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  attest:
+    name: provenance attestation
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write       # Sigstore OIDC for the attestation
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: out
+      - name: Verify checksums before attesting
+        working-directory: out
+        run: sha256sum --strict -c SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: out/SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            out/SHA256SUMS
+            out/SHA512SUMS
+
+  release:
+    name: draft GitHub release
+    needs: [build, attest]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: out
+      - name: Verify checksums and asset sizes (< 2 GiB each)
+        working-directory: out
+        run: |
+          sha256sum --strict -c SHA256SUMS
+          sha512sum --strict -c SHA512SUMS
+          limit=$((2 * 1024 * 1024 * 1024))
+          for f in *; do
+            size="$(stat -c %s "$f")"
+            echo "$f $size"
+            [ "$size" -lt "$limit" ] || { echo "::error::$f is >= 2 GiB"; exit 1; }
+          done
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          cat > notes.md <<EOF
+          OSINT OS ${TAG} (draft; review the scan summary before publishing).
+
+          Verify before booting:
+
+              sha256sum -c SHA256SUMS --ignore-missing
+              gh attestation verify osint-os-*.iso --repo ${REPO}
+
+          SBOM: *.spdx.json / *.cdx.json. Vulnerability scan: *.grype.json, *.scan-summary.txt,
+          *.debsecan.txt. See SECURITY.md.
+          EOF
+          gh release create "$TAG" --repo "$REPO" --draft --verify-tag \
+            --title "OSINT OS $TAG" --notes-file notes.md out/*

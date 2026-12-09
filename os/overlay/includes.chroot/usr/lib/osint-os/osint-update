@@ -1,0 +1,165 @@
+#!/bin/bash
+# osint-update - OSINT OS system update + vulnerability summary (role 9). Root only; reached
+# from `osint update [--check]` through `sudo -n`.
+#
+#   osint-update --check        refresh APT indices, list pending upgrades, vulnerability summary
+#   osint-update                as --check, then apt full-upgrade after confirmation
+#   osint-update --yes          no confirmation prompt (unattended)
+#   add --no-osv to skip the OSV query for the Python environments
+#
+# What it never does: download or run code outside APT (whose archive signatures are
+# verified), refresh the tool catalog online (the catalog ships with OSINT OS releases), or
+# upgrade pinned Python tools (they change only with a release; see /etc/osint-os/tools.lock.json).
+#
+# Network: the configured APT mirror; security-tracker.debian.org (debsecan data);
+# api.osv.dev (only package names + versions of the hash-locked Python environments).
+set -euo pipefail
+umask 022
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH LC_ALL=C DEBIAN_FRONTEND=noninteractive
+
+readonly LOCK_DIR=/usr/share/osint-os/locks
+readonly TOOLS_DIR=/opt/osint-os/tools
+readonly APP_VENV=/opt/osint-os/venv
+readonly INSTALL_TOOL=/usr/lib/osint-os/install-tool
+readonly CATALOG=/usr/share/osint-os/catalog/catalog.json
+
+die() { printf 'osint-update: %s\n' "$*" >&2; exit 2; }
+say() { printf '\n== %s\n' "$*"; }
+usage() { printf 'usage: osint-update [--check] [--yes] [--no-osv]\n' >&2; exit 1; }
+
+CHECK=0 YES=0 OSV=1
+for arg in "$@"; do
+	case "$arg" in
+		--check) CHECK=1 ;;
+		--yes) YES=1 ;;
+		--no-osv) OSV=0 ;;
+		*) usage ;;
+	esac
+done
+[ "$(id -u)" -eq 0 ] || die "must run as root (use: osint update)"
+
+summary=()
+note() { summary+=("$*"); }
+
+# ---- 1. APT ---------------------------------------------------------------------------------
+say "APT: refreshing package indices (signatures verified by apt)"
+if apt-get update -q; then
+	mapfile -t pending < <(apt-get -s -q full-upgrade | awk '/^Inst /{print $2}')
+	note "APT: ${#pending[@]} package(s) can be upgraded"
+	if [ "${#pending[@]}" -gt 0 ]; then
+		printf '%s\n' "${pending[@]}" | head -n 40 | sed 's/^/  /'
+		[ "${#pending[@]}" -le 40 ] || echo "  ... ($(( ${#pending[@]} - 40 )) more)"
+	fi
+else
+	note "APT: index refresh FAILED (network or mirror problem; in tor-strict mode root has no egress)"
+	pending=()
+fi
+
+if [ "$CHECK" -eq 0 ] && [ "${#pending[@]}" -gt 0 ]; then
+	go=0
+	if [ "$YES" -eq 1 ]; then
+		go=1
+	elif [ -t 0 ]; then
+		read -r -p "Apply ${#pending[@]} upgrade(s) with apt full-upgrade? [y/N] " answer
+		case "$answer" in y|Y|yes|YES) go=1 ;; esac
+	else
+		echo "no terminal for confirmation; re-run with --yes to upgrade"
+	fi
+	if [ "$go" -eq 1 ]; then
+		say "APT: full-upgrade"
+		apt-get -y -q -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef full-upgrade
+		apt-get -y -q autoremove --purge
+		note "APT: upgrade applied"
+	else
+		note "APT: upgrade skipped"
+	fi
+fi
+
+# ---- 2. catalog ------------------------------------------------------------------------------
+if [ -f "$CATALOG" ]; then
+	note "catalog: shipped with this release (no online refresh; updates arrive with new OSINT OS releases)"
+fi
+
+# ---- 3. Debian/Kali package vulnerabilities ----------------------------------------------------
+say "debsecan: packages with a fixed version available (Debian security tracker, suite sid)"
+if command -v debsecan >/dev/null; then
+	if out="$(debsecan --suite sid --only-fixed --format summary 2>/dev/null)"; then
+		total="$(printf '%s\n' "$out" | grep -c . || true)"
+		high="$(printf '%s\n' "$out" | grep -c 'high urgency' || true)"
+		printf '%s\n' "$out" | grep 'high urgency' | head -n 20 | sed 's/^/  /' || true
+		note "debsecan: ${total} fixable CVE entr(y/ies), ${high} high urgency (Kali-only packages are not covered by the Debian tracker)"
+	else
+		note "debsecan: could not fetch tracker data"
+	fi
+else
+	note "debsecan: not installed"
+fi
+
+# ---- 4. Python environments (hash-locked) ------------------------------------------------------
+locks=()
+[ -f "$LOCK_DIR/osint-os.txt" ] && [ -d "$APP_VENV" ] && locks+=("$LOCK_DIR/osint-os.txt")
+for d in "$TOOLS_DIR"/*/; do
+	[ -d "$d" ] || continue
+	t="${d%/}"; t="${t##*/}"
+	[ -f "$LOCK_DIR/$t.txt" ] && locks+=("$LOCK_DIR/$t.txt")
+done
+say "Python environments: ${#locks[@]} hash-locked environment(s)"
+if [ "${#locks[@]}" -gt 0 ]; then
+	if command -v pip-audit >/dev/null; then
+		for l in "${locks[@]}"; do
+			if pip-audit -r "$l" --require-hashes --disable-pip --progress-spinner off >/dev/null 2>&1; then
+				note "pip-audit $(basename "$l" .txt): clean"
+			else
+				note "pip-audit $(basename "$l" .txt): FINDINGS (run: pip-audit -r $l --require-hashes --disable-pip)"
+			fi
+		done
+	elif [ "$OSV" -eq 1 ]; then
+		echo "querying api.osv.dev with the pinned package names/versions (disable with --no-osv)"
+		if res="$(python3 -I - "${locks[@]}" <<'PY'
+import json, re, sys, urllib.request
+pins = {}
+for lock in sys.argv[1:]:
+    env = lock.rsplit("/", 1)[-1][:-4]
+    for line in open(lock, encoding="utf-8"):
+        m = re.match(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s\\]+)", line)
+        if m:
+            pins.setdefault((m.group(1).lower(), m.group(2)), set()).add(env)
+keys = sorted(pins)
+queries = [{"package": {"name": n, "ecosystem": "PyPI"}, "version": v} for n, v in keys]
+req = urllib.request.Request("https://api.osv.dev/v1/querybatch",
+                             data=json.dumps({"queries": queries}).encode(),
+                             headers={"Content-Type": "application/json", "User-Agent": "osint-os-update"})
+try:
+    with urllib.request.urlopen(req, timeout=60) as r:  # nosec B310 - fixed https URL
+        body = json.loads(r.read(20_000_000))
+except (OSError, ValueError) as e:
+    sys.exit(f"OSV query failed: {type(e).__name__}")
+hits = 0
+for (n, v), res in zip(keys, body.get("results", [])):
+    for vuln in res.get("vulns") or []:
+        hits += 1
+        print(f"  {vuln.get('id')}: {n}=={v} (in {', '.join(sorted(pins[(n, v)]))})")
+print(f"OSV: {hits} advisory match(es) over {len(keys)} pinned packages")
+PY
+		)"; then
+			printf '%s\n' "$res" | sed '$d'
+			note "$(printf '%s\n' "$res" | tail -n 1)"
+		else
+			note "OSV: query failed (offline?)"
+		fi
+	else
+		note "Python: vulnerability query skipped (--no-osv)"
+	fi
+fi
+if [ -x "$INSTALL_TOOL" ]; then
+	if "$INSTALL_TOOL" --verify >/dev/null 2>&1; then
+		note "integrity: app venv and installed tools match their manifests"
+	else
+		note "integrity: MISMATCH - run: osint tools verify"
+	fi
+fi
+
+say "summary"
+printf '  - %s\n' "${summary[@]}"
+echo "Pinned Python tools change only with OSINT OS releases; see SECURITY.md for advisories."

@@ -1,0 +1,118 @@
+#!/bin/bash
+# OSINT OS (role 9): install the OSINT OS application and preinstalled external tools from the
+# payload staged by installer/stage-payload.sh (/opt/osint-os-payload). Runs inside the chroot,
+# needs no network (pip --no-index), fails closed on any hash mismatch, removes the payload.
+#
+# Result (docs/contracts/image-layout.md):
+#   /opt/osint-os/venv/                 app venv (Kali python3), hash-locked wheels + osint_os
+#   /opt/osint-os/tools/<name>/         preinstalled external tools (tools.lock.json)
+#   /usr/local/bin/osint, osint-mcp     wrappers (overlay files, modes fixed here)
+#   /usr/share/osint-os/catalog/        catalog.json + NOTICE.md
+#   /usr/share/osint-os/locks/          hash locks for on-demand installs
+#   /usr/share/osint-os/LICENSES/       licences
+#   /usr/lib/osint-os/tool-shims/       launcher shims for external tools
+#   /etc/osint-os/tools.lock.json       external tool pins
+#   /var/lib/osint-os/manifests/        sha256 manifests (`osint tools verify`)
+set -euo pipefail
+umask 022
+export LC_ALL=C PIP_CONFIG_FILE=/dev/null PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_INPUT=1 \
+	PIP_NO_CACHE_DIR=1 PYTHONDONTWRITEBYTECODE=1
+unset PIP_INDEX_URL PIP_EXTRA_INDEX_URL PIP_FIND_LINKS PYTHONPATH || true
+
+readonly PAYLOAD=/opt/osint-os-payload
+readonly APP=/opt/osint-os
+readonly VENV="$APP/venv"
+readonly SHARE=/usr/share/osint-os
+readonly LIBEXEC=/usr/lib/osint-os
+
+fail() { echo "E: [osint-os-install] $*" >&2; exit 1; }
+info() { echo "I: [osint-os-install] $*" >&2; }
+
+[ -d "$PAYLOAD" ] || fail "$PAYLOAD missing (installer/stage-payload.sh did not run)"
+command -v python3 >/dev/null || fail "python3 not installed"
+python3 -c 'import ensurepip, venv' 2>/dev/null || fail "python3-venv not installed"
+
+# ---- 1. payload integrity: every file listed, every listed file matches ------------------------
+info "verifying payload manifest"
+cd "$PAYLOAD"
+[ -s MANIFEST.sha256 ] || fail "MANIFEST.sha256 missing"
+sha256sum --quiet --strict -c MANIFEST.sha256 || fail "payload hash mismatch"
+unlisted="$(comm -13 <(sed -E 's/^[0-9a-f]{64}  //' MANIFEST.sha256 | sort) \
+	<(find . -type f ! -name MANIFEST.sha256 | sort))"
+[ -z "$unlisted" ] || fail "files not in payload manifest: $unlisted"
+[ -z "$(find . ! -type f ! -type d -print -quit)" ] || fail "unexpected non-regular files in payload"
+# BUILDINFO is data, never sourced: read and validate each field.
+bi() { sed -n "s/^$1=//p" BUILDINFO | head -n 1; }
+app_wheel="$(bi app_wheel)"; app_version="$(bi app_version)"; preinstalled_tools="$(bi preinstalled_tools)"
+[[ "$app_wheel" =~ ^osint_os-[0-9A-Za-z.+]+-py3-none-any\.whl$ ]] || fail "bad app_wheel in BUILDINFO"
+[[ "$app_version" =~ ^[0-9A-Za-z.+]+$ ]] || fail "bad app_version in BUILDINFO"
+[[ "$preinstalled_tools" =~ ^([a-z0-9][a-z0-9._-]{0,63}( |$))*$ ]] || fail "bad preinstalled_tools in BUILDINFO"
+grep -q "sha256:$(sha256sum "wheels/$app_wheel" | cut -d' ' -f1)\$" osint-os.req \
+	|| fail "osint_os wheel does not match osint-os.req"
+
+# ---- 2. app venv --------------------------------------------------------------------------------
+info "creating $VENV with $(python3 --version)"
+rm -rf "$VENV"
+mkdir -p "$APP"
+python3 -m venv "$VENV"
+PIP=("$VENV/bin/python" -I -m pip)
+info "installing dependencies (hash-locked, offline)"
+"${PIP[@]}" install --no-index --find-links "$PAYLOAD/wheels" --require-hashes --only-binary :all: \
+	--no-deps --no-compile -r "$PAYLOAD/locks/osint-os.txt"
+info "installing osint_os $app_version (hash-pinned wheel)"
+"${PIP[@]}" install --no-index --find-links "$PAYLOAD/wheels" --require-hashes --only-binary :all: \
+	--no-deps --no-compile -r "$PAYLOAD/osint-os.req"
+"${PIP[@]}" check || fail "pip check failed in app venv"
+"$VENV/bin/python" -I -m compileall -q -f --invalidation-mode checked-hash "$VENV/lib" >/dev/null \
+	|| fail "compileall failed"
+
+# ---- 3. data, configs, helpers --------------------------------------------------------------------
+install -d -m 0755 -o root -g root "$SHARE" "$SHARE/catalog" "$SHARE/locks" "$SHARE/LICENSES" \
+	"$LIBEXEC" "$LIBEXEC/tool-shims" /etc/osint-os /var/lib/osint-os /var/lib/osint-os/manifests \
+	"$APP/tools"
+install -m 0644 -o root -g root "$PAYLOAD/catalog/catalog.json" "$PAYLOAD/catalog/NOTICE.md" "$SHARE/catalog/"
+install -m 0644 -o root -g root "$PAYLOAD"/locks/*.txt "$SHARE/locks/"
+install -m 0644 -o root -g root "$PAYLOAD"/LICENSES/* "$SHARE/LICENSES/"
+install -m 0644 -o root -g root "$PAYLOAD"/shims/*.py "$LIBEXEC/tool-shims/"
+install -m 0644 -o root -g root "$PAYLOAD/tools.lock.json" /etc/osint-os/tools.lock.json
+install -m 0644 -o root -g root "$PAYLOAD/BUILDINFO" "$SHARE/BUILDINFO"
+# overlay files (live-build copies includes.chroot without modes)
+for f in "$LIBEXEC/install-tool" "$LIBEXEC/osint-update" /usr/local/bin/osint /usr/local/bin/osint-mcp; do
+	[ -f "$f" ] || fail "$f missing from overlay"
+	chown root:root "$f"; chmod 0755 "$f"
+done
+[ -f /etc/osint-os/osint.toml ] || fail "/etc/osint-os/osint.toml missing from overlay"
+chown root:root /etc/osint-os/osint.toml; chmod 0644 /etc/osint-os/osint.toml
+
+# maigret >= 0.6 auto-updates its site DB from GitHub every 24 h: off image-wide.
+install -d -m 0755 -o root -g root /etc/maigret
+printf '{\n  "no_autoupdate": true\n}\n' > /etc/maigret/settings.json
+chmod 0644 /etc/maigret/settings.json
+
+# ---- 4. preinstalled external tools ----------------------------------------------------------------
+for t in $preinstalled_tools; do
+	info "installing preinstalled tool $t"
+	env -u SUDO_UID "$LIBEXEC/install-tool" --offline "$PAYLOAD/wheels" "$t"
+done
+
+# ---- 5. ownership, modes, manifest ---------------------------------------------------------------
+chown -R root:root "$APP"
+chmod -R u+rwX,go+rX,go-w "$APP"
+ww="$(find "$APP" "$SHARE" "$LIBEXEC" /etc/osint-os /var/lib/osint-os ! -type l -perm /022 -print -quit)"
+[ -z "$ww" ] || fail "group/world-writable path: $ww"
+env -u SUDO_UID "$LIBEXEC/install-tool" --seal-app
+
+# ---- 6. remove payload, assert ----------------------------------------------------------------
+cd /
+rm -rf "$PAYLOAD"
+[ ! -e "$PAYLOAD" ] || fail "payload not removed"
+
+"$VENV/bin/python" -I -c 'import osint_os, osint_os.cli; print(osint_os.__version__)' >/dev/null \
+	|| fail "app venv cannot import osint_os"
+ver="$(/usr/local/bin/osint --version)" || fail "osint --version failed"
+[ "$ver" = "osint-os $app_version" ] || fail "unexpected version string: $ver"
+for t in $preinstalled_tools; do
+	/usr/local/bin/"$t" --help >/dev/null 2>&1 || fail "preinstalled tool $t does not start"
+done
+"$LIBEXEC/install-tool" --verify >/dev/null || fail "integrity manifests do not verify"
+info "installed ${ver}; preinstalled tools: ${preinstalled_tools:-none}"

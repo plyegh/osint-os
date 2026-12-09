@@ -1,0 +1,4 @@
+#!/bin/sh
+# OSINT OS (role 9): MCP stdio server wrapper (docs/contracts/ai-gateway.md). Isolated mode as in
+# /usr/local/bin/osint; the policy gate lives in osint_os.ai (role 11).
+exec /opt/osint-os/venv/bin/python -I -c 'import sys; sys.argv[0] = "osint-mcp"; from osint_os.ai.mcp_server import main; sys.exit(main())' "$@"

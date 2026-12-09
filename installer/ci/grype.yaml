@@ -1,0 +1,9 @@
+# grype configuration for the release gate (installer/ci/build-in-container.sh) and the daily
+# re-scan. Every ignore entry MUST mirror an approved exception in docs/security/exceptions.md
+# (reason + expiry + human approval, docs/guidelines.md 7.5). Keep this list empty by default.
+check-for-app-update: false
+ignore: []
+#  - vulnerability: CVE-YYYY-NNNNN
+#    package:
+#      name: example
+#    reason: "docs/security/exceptions.md#cve-yyyy-nnnnn, expires YYYY-MM-DD"

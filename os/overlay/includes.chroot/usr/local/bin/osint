@@ -1,0 +1,5 @@
+#!/bin/sh
+# OSINT OS (role 9): `osint` CLI wrapper. Runs the app venv's interpreter in isolated mode (-I:
+# no PYTHONPATH/PYTHON* variables, no user site-packages, no current directory on sys.path), so
+# a file dropped in a case directory can never shadow an osint_os module.
+exec /opt/osint-os/venv/bin/python -I -c 'import sys; sys.argv[0] = "osint"; from osint_os.cli import main; sys.exit(main())' "$@"

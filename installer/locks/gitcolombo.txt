@@ -1,0 +1,4 @@
+gitcolombo==0.3.0 \
+    --hash=sha256:2ba1b8e00941cf5d9ad020ea6165ed460d2c2092d6b18bbbdd6823b43a33cbbc \
+    --hash=sha256:d57b37950e6597bac98dee10678d69100721354d241b93ca8fb1fbf573bb34ae
+    # via -r installer/requirements/gitcolombo.in
