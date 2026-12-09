@@ -3,8 +3,9 @@
 case access of its own, never listens on a network socket, and fails closed when the gateway
 is unreachable.
 
-Env: ``OSINT_GATEWAY_SOCK`` (default /run/user/1000/osint-os/gateway.sock),
-``OSINT_MCP_CLIENT`` (``claude`` / ``codex``; only a label — the gateway decides the actor).
+Env: ``OSINT_GATEWAY_SOCK`` (default /run/osint-gw/1000/gateway.sock),
+``OSINT_MCP_CLIENT`` (``claude`` / ``codex``; only a label — the gateway derives the actor from
+the peer uid and ignores it).
 """
 from __future__ import annotations
 
