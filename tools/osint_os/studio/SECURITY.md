@@ -1,0 +1,64 @@
+# OSINT Studio — security design (role ⑫)
+
+Scope: `tools/osint_os/studio/` (backend `server.py`, `security.py`, `streams.py`, `system.py`,
+shell `shell.py`), `gui/` (frontend), `/usr/local/bin/osint-studio` (launcher).
+Contract: `docs/contracts/studio-api.md`. UX rules: `docs/design/ux.md` §6.2, §8.3.
+
+## Threat model (what we defend against)
+
+| Threat | Defence |
+|---|---|
+| Other local users / processes talking to the backend | 127.0.0.1 only, random port, 256-bit token required on every `/api` request; the token exists only in the shell's memory and a pipe |
+| Web pages in Firefox attacking the backend (CSRF, DNS rebinding) | exact `Host: 127.0.0.1:<port>` check (421 otherwise), `Origin` must equal the backend origin, `Sec-Fetch-Site` must be same-origin/none, no CORS headers at all, SameSite=Strict cookie, custom `X-OSINT-Studio: 1` header required for cookie-authenticated mutations (forces a pre-flight that is never answered) |
+| Malicious collected data (XSS, spoofing) | everything rendered as React text nodes (no `innerHTML` / `dangerouslySetInnerHTML`), strict CSP (`script-src 'self'`, `style-src 'self'`, no inline anything, `object-src 'none'`, `form-action 'none'`, `frame-ancestors 'none'`, `base-uri 'none'`), control/bidi characters shown as `⟨U+202E⟩`, IDN shown with punycode + mixed-script warning, URLs never live links, evidence only ever served as `application/octet-stream` + `Content-Disposition: attachment` |
+| Prompt-injected AI asking to do risky things | the AI cannot resolve approvals (backend resolves only as actor `gui` from the human path); approval cards per ux.md §6.2: Deny is default and focused, Esc = Deny, Approve only by a *trusted* click (`event.isTrusted`, so script `click()` never approves), 1.5 s arm delay on the client **and** on the server (confirm nonce must be ≥ 1.5 s old, single use, 15 min TTL), out-of-scope targets cannot be approved, ACTIVE needs an in-scope target + the "I am authorised" tick + a native zenity confirmation (outside the web content; refuses if no dialog can be shown) |
+| A compromised web renderer | WebKit web-process sandbox (bubblewrap), ephemeral context (no disk cache/cookies/local storage), no plugins/WebGL/WebAudio/WebRTC/media/clipboard access/devtools, permission requests auto-denied, context menu disabled, navigation restricted to the backend origin, new windows never created, external URLs only after a **native** GTK confirmation → `xdg-open` |
+| Secrets leaking | API keys are write-only (`POST /api/ai/keys/{p}` → libsecret via ⑪; never returned, provider listings are field-whitelisted), token never in argv/env/URL/disk, uvicorn access log disabled (no query strings such as `?q=<target>` in logs), `Cache-Control: no-store`, `Referrer-Policy: no-referrer` |
+| Resource exhaustion | 1 MiB request body limit (Content-Length and streamed), chunked bodies refused, pydantic models with length limits and `extra="forbid"`, max 4 concurrent runs, SSE per-subscriber bounded queues (slow consumers are dropped and resume via `Last-Event-ID` from a 5 000-event ring), heartbeat every 15 s, `limit_concurrency=64` |
+| Path traversal | evidence: `^[0-9a-f]{64}$` before touching the disk, resolved path must stay inside `<case>/evidence`, symlinks refused; reports: name regex + resolved-path check; case names validated by the engine |
+
+## Token / session design
+
+```
+osint-studio (bash) ──exec──> shell.py (system python3 + gi)
+   token = secrets.token_hex(32)                      # 256 bit, memory only
+   pipe(r, w); spawn venv python -I -m osint_os.studio.server --port 0 --token-fd r
+   write(w, token); close(w)                          # never argv / env / file
+backend: read token from fd, close fd; keep only sha256(token); bind 127.0.0.1:0; print port
+shell:  POST /api/session/bootstrap  (Authorization: Bearer token)   -> one-time code
+        (plain http.client to 127.0.0.1 — never via a proxy)
+        WebView.load_uri("http://127.0.0.1:<port>/auth#<code>")
+page:   /auth (static, own JS file): read fragment, history.replaceState('/auth') at once,
+        POST /auth/exchange {code} (Origin checked) -> Set-Cookie osint_studio_session=<random>;
+        HttpOnly; SameSite=Strict; Path=/   then location.replace('/')
+```
+
+* The **long-lived token never reaches the page**, the URL bar, history or disk. The fragment
+  is never sent to the server or logged; the one-time code is 256 bit, single use, valid 60 s,
+  and the exchange endpoint locks after 5 failures. Its only consumer is the first page load.
+* Exactly **one browser session** at a time: a new exchange revokes the previous cookie.
+* The WebKit context is **ephemeral**: the cookie lives in memory and dies with the window.
+* Bearer auth stays valid for programmatic clients holding the token (tests, the shell);
+  cookie auth additionally needs `X-OSINT-Studio: 1` on non-GET requests.
+* Why not inject `Authorization` via WebKit? Header injection on every request needs a
+  WebKit web-process extension (C/GObject, runs inside the renderer). The cookie design gives
+  the same property (credential not readable by page JS) without code in the renderer.
+
+## Things that are deliberately *not* possible
+
+* No shortcut approves anything; no "approve all"; Approve is never auto-focused.
+* No endpoint executes arbitrary commands. Subprocesses: `osint-net` (fixed argv forms, sudo:
+  protection-raising NOPASSWD, weakening ones ask for the password via zenity `SUDO_ASKPASS`),
+  self-test `run-all --json`, `xdg-open <validated http(s) URL>` (shell only), zenity.
+* No external fonts, CDNs or network access from the page (`connect-src 'self'`, WebKit
+  proxy mode "no proxy", navigation policy).
+
+## Residual risks / follow-ups
+
+* The page itself is trusted: an XSS in our own bundle could click Approve for DIRECT
+  approvals (synthetic clicks are ignored, but a full renderer compromise could forge input).
+  ACTIVE approvals additionally require the native zenity dialog (not reachable from the page).
+* `/api/system/net` relies on role ③'s sudoers split; the GUI cannot weaken the firewall
+  without the user typing the password into the system dialog.
+* The shell was written against WebKit2GTK 4.1 / GTK 3 APIs and unit-tested without a
+  display; the GTK part must be smoke-tested in the built ISO by ⑬ (`verify/`).

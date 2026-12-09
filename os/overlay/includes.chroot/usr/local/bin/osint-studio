@@ -1,0 +1,36 @@
+#!/bin/bash
+# osint-studio - start OSINT Studio (role 12).
+#
+# The GUI shell runs under the *system* python3 (Debian python3-gi + gir1.2-webkit2-4.1);
+# it starts the backend from the app venv itself (token via an inherited pipe, never argv/env).
+# The shell file ships inside the osint_os package; we only ask the venv where it is (no code
+# from the package runs under the venv here) and execute it with an isolated system python.
+set -euo pipefail
+umask 077
+PATH=/usr/local/bin:/usr/bin:/bin
+export PATH
+
+readonly VENV_PY=/opt/osint-os/venv/bin/python
+readonly SYS_PY=/usr/bin/python3
+
+die() {
+	printf 'osint-studio: %s\n' "$*" >&2
+	if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v zenity >/dev/null 2>&1; then
+		zenity --error --no-markup --title="OSINT Studio" --text="$*" 2>/dev/null || true
+	fi
+	exit 1
+}
+
+[ -x "$VENV_PY" ] || die "OSINT OS app environment missing ($VENV_PY)"
+[ -x "$SYS_PY" ] || die "python3 missing"
+[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || die "no graphical session (DISPLAY/WAYLAND_DISPLAY unset)"
+
+shell_py="$("$VENV_PY" -I -c 'import importlib.util as u; print(u.find_spec("osint_os.studio.shell").origin)')" \
+	|| die "cannot locate the Studio shell"
+case "$shell_py" in
+	/opt/osint-os/venv/*/osint_os/studio/shell.py) ;;
+	*) die "unexpected shell location: $shell_py" ;;
+esac
+[ -f "$shell_py" ] || die "Studio shell not found"
+
+exec "$SYS_PY" -I "$shell_py" "$@"

@@ -1,0 +1,412 @@
+#!/usr/bin/python3
+"""OSINT Studio desktop shell (role ⑫). Runs under the *system* python3 (Debian python3-gi +
+gir1.2-webkit2-4.1) via /usr/local/bin/osint-studio. Stdlib + gi only — never imports
+osint_os, so it can be executed directly from the installed package directory.
+
+Flow (see SECURITY.md):
+1. random 256-bit token → inherited pipe fd → backend ``osint_os.studio.server`` (venv python)
+2. backend prints its port → shell asks ``POST /api/session/bootstrap`` (Bearer token) for a
+   one-time code → WebView loads ``/auth#<code>`` → page exchanges it for an HttpOnly,
+   SameSite=Strict cookie. The long-lived token never reaches the page, the URL or disk.
+3. Ephemeral WebKit context (nothing persisted), sandboxed web process, no plugins/WebGL/
+   media/devtools, navigation only to the backend origin, external links → native GTK
+   confirmation → xdg-open (Firefox), downloads → save dialog, backend killed on exit.
+"""
+from __future__ import annotations
+
+import contextlib
+import http.client
+import json
+import os
+import re
+import secrets
+import select
+import signal
+import subprocess  # nosec B404 - fixed argv lists only, no shell
+import sys
+import time
+import urllib.parse
+from pathlib import Path
+
+APP_ID = "org.osintos.Studio"
+TITLE = "OSINT Studio"
+VENV_PYTHON = "/opt/osint-os/venv/bin/python"
+ICON = "/usr/share/osint-os/branding/icon-studio.svg"
+XDG_OPEN = "/usr/bin/xdg-open"
+PORT_TIMEOUT = 30.0
+MAX_URL = 8192
+_ENV_KEEP = ("HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "PATH", "DISPLAY",
+             "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
+             "XDG_CACHE_HOME", "DBUS_SESSION_BUS_ADDRESS", "OSINT_CASES_DIR", "TZ")
+_CTRL = re.compile(r"[\x00-\x20\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]")
+_SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]")
+_CASE_PATH = re.compile(r"^/api/cases/([a-z0-9][a-z0-9._-]{0,63})/")
+
+
+def debug_enabled() -> bool:
+    return os.environ.get("OSINT_STUDIO_DEBUG") == "1"
+
+
+# --------------------------------------------------------------------------- pure helpers
+def make_token() -> str:
+    return secrets.token_hex(32)          # 256 bit
+
+
+def backend_env() -> dict[str, str]:
+    env = {k: os.environ[k] for k in _ENV_KEEP if k in os.environ}
+    env.setdefault("PATH", "/usr/local/bin:/usr/bin:/bin")
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    return env
+
+
+def backend_python() -> str:
+    override = os.environ.get("OSINT_STUDIO_PYTHON")
+    if override and debug_enabled():      # dev only; never honoured in normal use
+        return override
+    return VENV_PYTHON
+
+
+def _pdeathsig() -> None:                 # runs in the child before exec
+    with contextlib.suppress(Exception):
+        import ctypes
+        libc = ctypes.CDLL("libc.so.6", use_errno=True)
+        libc.prctl(1, signal.SIGTERM)     # PR_SET_PDEATHSIG: backend dies with the shell
+
+
+def spawn_backend(token: str, python: str | None = None) -> tuple[subprocess.Popen[bytes], int]:
+    """Start the backend with the token on an inherited pipe; return (process, port)."""
+    r, w = os.pipe()
+    try:
+        proc = subprocess.Popen(  # nosec B603 - fixed argv, no shell
+            [python or backend_python(), "-I", "-m", "osint_os.studio.server", "--port", "0",
+             "--token-fd", str(r)],
+            pass_fds=(r,), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, env=backend_env(),
+            close_fds=True, preexec_fn=_pdeathsig)
+    finally:
+        os.close(r)
+    try:
+        os.write(w, (token + "\n").encode("ascii"))
+    finally:
+        os.close(w)
+    try:
+        port = read_port(proc, PORT_TIMEOUT)
+    except Exception:
+        stop_backend(proc)
+        raise
+    return proc, port
+
+
+def read_port(proc: subprocess.Popen[bytes], timeout: float) -> int:
+    if proc.stdout is None:
+        raise RuntimeError("backend stdout not captured")
+    deadline = time.monotonic() + timeout
+    buf = b""
+    while b"\n" not in buf:
+        left = deadline - time.monotonic()
+        if left <= 0 or proc.poll() is not None:
+            raise RuntimeError("backend did not start")
+        ready, _, _ = select.select([proc.stdout], [], [], left)
+        if ready:
+            chunk = os.read(proc.stdout.fileno(), 64)
+            if not chunk:
+                raise RuntimeError("backend exited")
+            buf += chunk
+            if len(buf) > 64:
+                raise RuntimeError("unexpected backend output")
+    line = buf.split(b"\n", 1)[0].strip()
+    if not line.isdigit() or not 0 < int(line) < 65536:
+        raise RuntimeError("backend printed an invalid port")
+    return int(line)
+
+
+def stop_backend(proc: subprocess.Popen[bytes]) -> None:
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(3)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(3)
+
+
+def bootstrap_code(port: int, token: str) -> str:
+    """One-time code for /auth#<code>. Plain http.client: never goes through a proxy."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        conn.request("POST", "/api/session/bootstrap", body=b"",
+                     headers={"Authorization": f"Bearer {token}", "Host": f"127.0.0.1:{port}",
+                              "Content-Length": "0"})
+        resp = conn.getresponse()
+        data = resp.read(4096)
+        if resp.status != 200:
+            raise RuntimeError(f"bootstrap failed: HTTP {resp.status}")
+        code = json.loads(data)["code"]
+    finally:
+        conn.close()
+    if not isinstance(code, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,200}", code):
+        raise RuntimeError("bad bootstrap code")
+    return code
+
+
+def origin_of(port: int) -> str:
+    return f"http://127.0.0.1:{port}"
+
+
+def nav_decision(uri: str, origin: str) -> str:
+    """'allow' (backend origin), 'external' (http/https elsewhere → confirm + Firefox), 'deny'."""
+    if not uri or len(uri) > MAX_URL:
+        return "deny"
+    if uri == "about:blank":
+        return "allow"
+    try:
+        u = urllib.parse.urlsplit(uri)
+    except ValueError:
+        return "deny"
+    if u.scheme == "http" and f"{u.scheme}://{u.netloc}" == origin and not u.username:
+        return "allow"
+    if external_ok(uri):
+        return "external"
+    return "deny"
+
+
+def external_ok(uri: str) -> bool:
+    if not uri or len(uri) > MAX_URL or _CTRL.search(uri):
+        return False
+    try:
+        u = urllib.parse.urlsplit(uri)
+    except ValueError:
+        return False
+    if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password:
+        return False
+    host = u.hostname
+    # never hand loopback/backend URLs to the browser (would leak nothing, but makes no sense)
+    return host not in ("127.0.0.1", "localhost", "::1")
+
+
+def display_url(uri: str) -> str:
+    """Text for the native confirmation: visible escapes + punycode host."""
+    u = urllib.parse.urlsplit(uri)
+    host = u.hostname or ""
+    try:
+        ascii_host = host.encode("idna").decode("ascii")
+    except UnicodeError:
+        ascii_host = host
+    shown = _CTRL.sub(lambda m: f"⟨U+{ord(m.group()):04X}⟩", uri)
+    extra = f"\nPunycode host: {ascii_host}" if ascii_host != host else ""
+    return f"{shown}\n\nHost: {host}{extra}"
+
+
+def safe_filename(name: str, fallback: str = "download.bin") -> str:
+    base = os.path.basename(str(name or "")).strip().lstrip(".")
+    base = _SAFE_NAME.sub("_", base)[:120]
+    return base or fallback
+
+
+def download_dir(uri: str, home: Path | None = None) -> Path:
+    """~/cases/<case>/exports for case downloads (if it exists), else ~/Downloads, else ~."""
+    home = home or Path.home()
+    cases = Path(os.environ.get("OSINT_CASES_DIR") or home / "cases")
+    m = _CASE_PATH.match(urllib.parse.urlsplit(uri).path)
+    if m:
+        d = cases / m.group(1) / "exports"
+        if d.is_dir() and not d.is_symlink():
+            return d
+    d = home / "Downloads"
+    return d if d.is_dir() else home
+
+
+# --------------------------------------------------------------------------- GTK / WebKit
+def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + WebKitGTK
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("WebKit2", "4.1")
+    from gi.repository import Gio, GLib, Gtk, WebKit2
+
+    debug = debug_enabled()
+    state: dict[str, object] = {}
+
+    def set_props(obj: object, **props: object) -> None:
+        for k, v in props.items():
+            name = k.replace("_", "-")
+            if obj.find_property(name) is not None:   # type: ignore[attr-defined]
+                obj.set_property(name, v)              # type: ignore[attr-defined]
+
+    def confirm(parent: Gtk.Window, title: str, text: str, ok: str) -> bool:
+        dlg = Gtk.MessageDialog(transient_for=parent, modal=True, message_type=Gtk.MessageType.WARNING,
+                                buttons=Gtk.ButtonsType.NONE, text=title)
+        dlg.format_secondary_text(text)                # plain text, no markup
+        dlg.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        dlg.add_button(ok, Gtk.ResponseType.ACCEPT)
+        dlg.set_default_response(Gtk.ResponseType.CANCEL)
+        res = dlg.run()
+        dlg.destroy()
+        return res == Gtk.ResponseType.ACCEPT
+
+    def fatal(parent: Gtk.Window | None, text: str) -> None:
+        dlg = Gtk.MessageDialog(transient_for=parent, modal=True, message_type=Gtk.MessageType.ERROR,
+                                buttons=Gtk.ButtonsType.CLOSE, text=TITLE)
+        dlg.format_secondary_text(text)
+        dlg.run()
+        dlg.destroy()
+
+    def open_external(win: Gtk.Window, uri: str) -> None:
+        if not external_ok(uri):
+            return
+        if confirm(win, "Open in Firefox?", display_url(uri) +
+                   "\n\nThe site will see your connection according to the current network mode.",
+                   "Open in Firefox"):
+            with contextlib.suppress(OSError):
+                subprocess.Popen([XDG_OPEN, uri], stdin=subprocess.DEVNULL,  # nosec B603
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 start_new_session=True)
+
+    def on_activate(app: Gtk.Application) -> None:
+        if "win" in state:
+            state["win"].present()                     # type: ignore[attr-defined]
+            return
+        token = make_token()
+        try:
+            proc, port = spawn_backend(token)
+            code = bootstrap_code(port, token)
+        except Exception as e:  # noqa: BLE001
+            fatal(None, f"Could not start the Studio backend: {e}")
+            app.quit()
+            return
+        state["proc"] = proc
+        origin = origin_of(port)
+
+        ctx = WebKit2.WebContext.new_ephemeral()
+        with contextlib.suppress(Exception):
+            ctx.set_sandbox_enabled(True)              # bubblewrap sandbox for the web process
+        ctx.set_cache_model(WebKit2.CacheModel.DOCUMENT_VIEWER)
+        with contextlib.suppress(Exception):
+            ctx.set_spell_checking_enabled(False)
+        wdm = ctx.get_website_data_manager()
+        with contextlib.suppress(Exception):
+            wdm.set_network_proxy_settings(WebKit2.NetworkProxyMode.NO_PROXY, None)
+        with contextlib.suppress(Exception):
+            wdm.set_itp_enabled(True)
+
+        view = WebKit2.WebView(web_context=ctx)
+        set_props(view.get_settings(),
+                  enable_javascript=True, javascript_can_open_windows_automatically=False,
+                  javascript_can_access_clipboard=False, enable_plugins=False, enable_java=False,
+                  enable_webgl=False, enable_webaudio=False, enable_media_stream=False,
+                  enable_mediasource=False, enable_encrypted_media=False, enable_media_capabilities=False,
+                  enable_webrtc=False, enable_developer_extras=debug,
+                  enable_write_console_messages_to_stdout=debug, allow_file_access_from_file_urls=False,
+                  allow_universal_access_from_file_urls=False, allow_top_navigation_to_data_urls=False,
+                  allow_modal_dialogs=False, enable_html5_local_storage=False, enable_html5_database=False,
+                  enable_offline_web_application_cache=False, enable_page_cache=False,
+                  enable_dns_prefetching=False, enable_hyperlink_auditing=False,
+                  enable_back_forward_navigation_gestures=False, enable_fullscreen=False,
+                  enable_xss_auditor=True, auto_load_images=True, media_playback_requires_user_gesture=True,
+                  user_agent=f"OSINT-Studio/1 (WebKitGTK) {view.get_settings().get_user_agent()}")
+
+        win = Gtk.ApplicationWindow(application=app, title=TITLE)
+        win.set_default_size(1280, 800)
+        win.set_size_request(1024, 640)
+        with contextlib.suppress(GLib.Error):
+            win.set_icon_from_file(ICON)
+        win.add(view)
+        state["win"] = win
+
+        pdt = WebKit2.PolicyDecisionType
+
+        def decide(_v: WebKit2.WebView, decision: WebKit2.PolicyDecision, kind: object) -> bool:
+            if kind in (pdt.NAVIGATION_ACTION, pdt.NEW_WINDOW_ACTION):
+                uri = decision.get_navigation_action().get_request().get_uri()
+                verdict = nav_decision(uri, origin)
+                if verdict == "allow" and kind == pdt.NAVIGATION_ACTION:
+                    decision.use()
+                    return True
+                decision.ignore()
+                if verdict == "external":
+                    GLib.idle_add(lambda: (open_external(win, uri), False)[1])
+                return True
+            if kind == pdt.RESPONSE:
+                resp = decision.get_response()
+                uri = resp.get_uri()
+                if nav_decision(uri, origin) != "allow":
+                    decision.ignore()
+                    return True
+                headers = resp.get_http_headers()
+                cd = (headers.get_one("Content-Disposition") or "") if headers else ""
+                if cd.lower().startswith("attachment") or not decision.is_mime_type_supported():
+                    decision.download()
+                else:
+                    decision.use()
+                return True
+            return False
+
+        def on_download(_ctx: WebKit2.WebContext, download: WebKit2.Download) -> None:
+            uri = download.get_request().get_uri()
+            if nav_decision(uri, origin) != "allow":
+                download.cancel()
+                return
+            download.set_allow_overwrite(False)
+
+            def decide_destination(dl: WebKit2.Download, suggested: str) -> bool:
+                chooser = Gtk.FileChooserNative.new("Save copy", win, Gtk.FileChooserAction.SAVE,
+                                                    "Save", "Cancel")
+                chooser.set_do_overwrite_confirmation(True)
+                chooser.set_current_folder(str(download_dir(uri)))
+                chooser.set_current_name(safe_filename(suggested))
+                if chooser.run() == Gtk.ResponseType.ACCEPT:
+                    dl.set_destination(chooser.get_uri())
+                else:
+                    dl.cancel()
+                chooser.destroy()
+                return True
+
+            download.connect("decide-destination", decide_destination)
+
+        def deny_permission(_v: WebKit2.WebView, request: WebKit2.PermissionRequest) -> bool:
+            request.deny()
+            return True
+
+        def on_crash(_v: WebKit2.WebView, _reason: object) -> None:
+            view.load_uri(f"{origin}/")                # cookie survives in the ephemeral session
+
+        view.connect("decide-policy", decide)
+        view.connect("permission-request", deny_permission)
+        view.connect("create", lambda *_: None)        # never open extra web views
+        view.connect("authenticate", lambda _v, req: (req.cancel(), True)[1])
+        view.connect("web-process-terminated", on_crash)
+        if not debug:
+            view.connect("context-menu", lambda *_: True)
+        ctx.connect("download-started", on_download)
+
+        def watch_backend() -> bool:
+            if proc.poll() is not None:
+                fatal(win, "The Studio backend stopped. Please restart OSINT Studio.")
+                app.quit()
+                return False
+            return True
+
+        GLib.timeout_add_seconds(2, watch_backend)
+        win.connect("destroy", lambda *_: app.quit())
+        view.load_uri(f"{origin}/auth#{code}")
+        del token, code
+        win.show_all()
+
+    app = Gtk.Application(application_id=APP_ID, flags=Gio.ApplicationFlags.FLAGS_NONE)
+    app.connect("activate", on_activate)
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, lambda *_: (app.quit(), False)[1])
+    try:
+        return app.run(argv[:1])
+    finally:
+        proc = state.get("proc")
+        if proc is not None:
+            stop_backend(proc)                         # type: ignore[arg-type]
+
+
+def main() -> int:  # pragma: no cover
+    os.umask(0o077)
+    return run_gui(sys.argv)
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())
