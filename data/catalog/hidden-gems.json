@@ -1,0 +1,678 @@
+{
+ "generated": "2026-12-09",
+ "source": {
+  "repo": "cipher387/osint_stuff_tool_collection",
+  "commit": "bc0d81924d678b4fb5347e5fed86947098d866e1"
+ },
+ "method": "GitHub-hosted catalog items enriched via GitHub search (stars, pushed_at, archived, licence); filter: not archived/fork, pushed >= 2025-06-09, OSI licence, not leak-db/face-recognition/credentials/dead, installable reproducibly (Kali pkg, PyPI wheel, or release binary); then manual review of README/pyproject, PyPI latest version + wheel SHA-256, OSV for the version and its direct deps (Go: full go.mod), static grep of the wheel for shell=True/eval/exec/pickle/yaml.load/subprocess/verify=False/phone-home.",
+ "scoring": "total = 2*usefulness(0-5, infra>person>media weighting applied when rating) + maintenance(0-3) + 1.5*security(0-3) + footprint(0-2)",
+ "excluded_well_known": [
+  "Maigret",
+  "theHarvester",
+  "subfinder",
+  "sherlock",
+  "amass",
+  "dnsx",
+  "exiftool",
+  "gitxray",
+  "gitleaks",
+  "sn0int",
+  "yt-dlp",
+  "gallery-dl",
+  "BBOT",
+  "SpiderFoot"
+ ],
+ "also_recommended_kali": [
+  {
+   "name": "dnstwist",
+   "repo": "elceef/dnstwist",
+   "package": "dnstwist",
+   "version": "0~20250130-1",
+   "note": "typosquat/lookalike domains; not hidden (5.8k stars); LSH page fetch uses verify=False - keep --lsh off; DNS resolution of permutations is direct"
+  },
+  {
+   "name": "waymore",
+   "repo": "xnl-h4ck3r/waymore",
+   "package": "waymore",
+   "version": "6.1-1",
+   "note": "archived URL discovery (Wayback, Common Crawl, URLScan, OTX); passive"
+  },
+  {
+   "name": "getallurls (gau)",
+   "repo": "lc/gau",
+   "package": "getallurls",
+   "version": "1.0.7-0kali1",
+   "note": "passive archived URLs"
+  },
+  {
+   "name": "pyWhat",
+   "repo": "bee-san/pyWhat",
+   "package": "python3-pywhat",
+   "version": "1.1.0-0kali1",
+   "note": "offline identification of IOCs/wallets/keys in text"
+  }
+ ],
+ "rejected": [
+  {
+   "name": "chepy",
+   "repo": "securisec/chepy",
+   "reason": "python_requires <3.13 (Kali has 3.13), pins pyOpenSSL~=23.2 and pulls jsonpickle (unsafe deserialisation primitive)"
+  },
+  {
+   "name": "mailcat",
+   "repo": "sharsil/mailcat",
+   "reason": "checks address existence by probing providers' signup/SMTP endpoints (account enumeration against third parties)"
+  },
+  {
+   "name": "warcit",
+   "repo": "webrecorder/warcit",
+   "reason": "PyPI 0.4.0 from 2020, depends on unmaintained cchardet; use warcio directly"
+  },
+  {
+   "name": "telegram-phone-number-checker, telegram-tracker, tosint, TgWitness",
+   "repo": "bellingcat/telegram-phone-number-checker",
+   "reason": "need a logged-in Telegram account / bot tokens (credential use); tosint operates on third-party bot tokens"
+  },
+  {
+   "name": "GoMapEnum, onedrive_user_enum, Oh365UserFinder, geeMailUserFinder",
+   "repo": "nodauf/GoMapEnum",
+   "reason": "user enumeration / password spraying against third-party services"
+  },
+  {
+   "name": "geowifi, haklistgen, xnLinkFinder",
+   "repo": "GONZOsint/geowifi",
+   "reason": "no licence file (not redistributable)"
+  },
+  {
+   "name": "waybackpy",
+   "repo": "akamhy/waybackpy",
+   "reason": "last push 2024-02 (>18 months); Kali-packaged 3.0.6 is still usable as a library"
+  },
+  {
+   "name": "metabigor",
+   "repo": "j3ssie/metabigor",
+   "reason": "pulls chromedp (headless Chrome) and x/net v0.57.0 with 7 advisories"
+  },
+  {
+   "name": "anubis-netsec",
+   "repo": "jonluca/Anubis",
+   "reason": "overlaps subfinder; plain-http hackertarget call; pulls python-nmap/shodan/censys"
+  }
+ ],
+ "gems": [
+  {
+   "name": "overpy",
+   "repo": "DinoTools/python-overpy",
+   "what": "Small, dependency-free Python client for the OpenStreetMap Overpass API (query nodes/ways/relations around coordinates or inside a bbox).",
+   "why": "Backbone for geolocation verification (\"which bus stops / churches / pylons are within 300 m of this point\"); the catalog files it under 'old but still working' - it is actually maintained and Kali-packaged.",
+   "input_types": [
+    "geo"
+   ],
+   "license": "MIT",
+   "pushed_at": "2026-11-02",
+   "stars": 266,
+   "install": {
+    "route": "kali",
+    "package": "python3-overpy",
+    "version": "0.7-1",
+    "pypi_fallback": {
+     "package": "overpy",
+     "version": "0.7",
+     "wheel_sha256": "cc888c9dcdf9076e667b435909f57e028845c4a1133b6a6f3528284a304516c3"
+    }
+   },
+   "osv": "clean (0.7)",
+   "passive": "passive (third-party Overpass API, not the target)",
+   "security_notes": [
+    "zero runtime deps, no subprocess",
+    "Overpass QL is built from user input - module must build queries from validated floats only, never raw strings",
+    "respect overpass-api.de usage policy (rate-limit, UA)"
+   ],
+   "recommendation": "module",
+   "integration": {
+    "module": "media.overpass",
+    "planned": true
+   },
+   "scores": {
+    "usefulness": 4,
+    "maintenance": 3,
+    "security": 3,
+    "footprint": 2,
+    "total": 17.5
+   },
+   "rank": 1
+  },
+  {
+   "name": "robofinder",
+   "repo": "Spix0r/robofinder",
+   "what": "Pulls every archived version of a site's robots.txt from the Wayback Machine CDX API and lists all paths ever disallowed.",
+   "why": "Historical robots.txt is a classic 'forgotten paths' pivot (old admin panels, staging dirs) that few toolkits automate; it never touches the target.",
+   "input_types": [
+    "domain",
+    "url"
+   ],
+   "license": "MIT",
+   "pushed_at": "2026-06-13",
+   "stars": 282,
+   "install": {
+    "route": "pypi",
+    "package": "robofinder",
+    "version": "0.2.2",
+    "wheel_sha256": "8623021d2fcfee0aa87712d58794df01f6d50c08c4e8d9508a971bacbd0adc81",
+    "deps": "requests, validators (lock requests>=2.34.2; repo requirements.txt pins 2.32.3 which has CVE-2024-47081 - do not use it)"
+   },
+   "osv": "clean (0.2.2; latest requests/validators clean)",
+   "passive": "passive (web.archive.org only)",
+   "security_notes": [
+    "~420 LOC, no subprocess/eval/pickle",
+    "robots URL is interpolated into the CDX query string without URL-encoding (low risk; native module should encode)",
+    "repo requirements.txt pins requests==2.32.3 (CVE-2024-47081); PyPI metadata is unpinned, lock with hashes"
+   ],
+   "recommendation": "module",
+   "integration": {
+    "module": "infra.robots_history",
+    "planned": true
+   },
+   "scores": {
+    "usefulness": 4,
+    "maintenance": 2,
+    "security": 3,
+    "footprint": 2,
+    "total": 16.5
+   },
+   "rank": 2
+  },
+  {
+   "name": "favihunter",
+   "repo": "eremit4/favihunter",
+   "what": "Fetches a site's favicon, computes the Shodan-style mmh3 hash plus MD5/SHA256 and emits ready-made pivot queries for Shodan, FOFA, ZoomEye, Censys, Criminal IP, Netlas, etc.",
+   "why": "Favicon-hash pivoting finds origin servers behind CDNs and sibling infrastructure; one request, no API keys needed to build the queries.",
+   "input_types": [
+    "url",
+    "domain"
+   ],
+   "license": "MIT",
+   "pushed_at": "2026-08-14",
+   "stars": 257,
+   "install": {
+    "route": "pypi",
+    "package": "favihunter",
+    "version": "1.4.0",
+    "wheel_sha256": "60afb7f1dbccaca34668b5a71224d9468607e3f713006381aff2d556aa31b492",
+    "deps": "mmh3==5.2.1, favicon==0.7.0, PyYAML==6.0.3, colorama==0.4.6, requests~=2.34.2, packaging>=26.2 (all OSV-clean)"
+   },
+   "osv": "clean (self and pinned deps)",
+   "passive": "direct (one GET of the favicon/HTML of the target), rest is local",
+   "security_notes": [
+    "no subprocess/eval/pickle seen",
+    "depends on 'favicon' 0.7.0 (2019-era, unmaintained but OSV-clean)",
+    "native module needs only mmh3 (C ext, wheels available) + engine httpx"
+   ],
+   "recommendation": "module",
+   "integration": {
+    "module": "infra.favicon_hash",
+    "planned": true
+   },
+   "scores": {
+    "usefulness": 4,
+    "maintenance": 2,
+    "security": 3,
+    "footprint": 2,
+    "total": 16.5
+   },
+   "rank": 3
+  },
+  {
+   "name": "ExifRead",
+   "repo": "ianare/exif-py",
+   "what": "Pure-Python EXIF/IFD reader for JPEG, TIFF, HEIC, WebP, PNG (no native code, no deps).",
+   "why": "Lets the media module read GPS/camera/timestamp EXIF in-process without spawning exiftool for every file - smaller attack surface (no Perl) and Kali-packaged.",
+   "input_types": [
+    "image",
+    "file"
+   ],
+   "license": "BSD-3-Clause",
+   "pushed_at": "2026-06-10",
+   "stars": 978,
+   "install": {
+    "route": "kali",
+    "package": "python3-exif",
+    "version": "3.0.0-1",
+    "pypi_fallback": {
+     "package": "ExifRead",
+     "version": "3.5.1",
+     "wheel_sha256": "e5426ce2857423ad401e575ea9d159dc97449dc041fb6e61b35109caea72c311"
+    }
+   },
+   "osv": "clean (3.0.0 and 3.5.1)",
+   "passive": "offline (local files)",
+   "security_notes": [
+    "parses untrusted binaries: run in the engine's sandboxed worker with file-size and time limits",
+    "Kali ships 3.0.0; PyPI 3.5.1 adds HEIC/WebP fixes - consider the pinned wheel if HEIC matters"
+   ],
+   "recommendation": "module",
+   "integration": {
+    "module": "media.exif",
+    "planned": true
+   },
+   "scores": {
+    "usefulness": 4,
+    "maintenance": 2,
+    "security": 3,
+    "footprint": 2,
+    "total": 16.5
+   },
+   "rank": 4
+  },
+  {
+   "name": "hashtray",
+   "repo": "balestek/hashtray",
+   "what": "Gravatar OSINT: email -> public Gravatar profile (names, linked accounts, avatars); and reverse: Gravatar hash/username -> recover the email by hashing name permutations against common providers.",
+   "why": "Gravatar is a quiet but high-yield person pivot (email <-> display name <-> linked accounts) and the reverse-hash trick is rarely implemented elsewhere.",
+   "input_types": [
+    "email",
+    "username"
+   ],
+   "license": "GPL-3.0",
+   "pushed_at": "2026-01-11",
+   "stars": 87,
+   "install": {
+    "route": "pypi",
+    "package": "hashtray",
+    "version": "0.1.1",
+    "wheel_sha256": "df4cca28597b49bb5b060915fc4ca49d33e7c116e2104951d28df4eb5626f908",
+    "deps": "httpx, rich, scrapling[fetchers], tldextract, tqdm, unidecode"
+   },
+   "osv": "clean (0.1.1)",
+   "passive": "passive (gravatar.com public JSON; permutation hashing is local)",
+   "security_notes": [
+    "0.1.1 depends on scrapling[fetchers] (stealth browser/anti-bot stack: Playwright/Camoufox) - large footprint and ToS-evasion tooling; do NOT ship the package",
+    "the useful logic is ~100 lines: md5/sha256(email) -> https://gravatar.com/<hash>.json; reimplement natively with httpx"
+   ],
+   "recommendation": "module",
+   "integration": {
+    "module": "person.gravatar",
+    "planned": true
+   },
+   "scores": {
+    "usefulness": 4,
+    "maintenance": 1,
+    "security": 2,
+    "footprint": 1,
+    "total": 13.0
+   },
+   "rank": 5
+  },
+  {
+   "name": "openSquat",
+   "repo": "atenreiro/opensquat",
+   "what": "Matches keywords/brands against the daily newly-registered-domains feed using typosquat, homoglyph and confusable detection; optional DNS validation, crt.sh, VirusTotal and phishing-feed checks.",
+   "why": "Brand/phishing monitoring from a free NRD feed - a capability subfinder/amass do not cover; keyword-driven, so it fits 'organization'/'keyword' pivots.",
+   "input_types": [
+    "keyword",
+    "organization",
+    "domain"
+   ],
+   "license": "GPL-3.0",
+   "pushed_at": "2026-10-27",
+   "stars": 993,
+   "install": {
+    "route": "pypi",
+    "package": "opensquat",
+    "version": "2.3.1",
+    "wheel_sha256": "24254491d869919ca04e5ffb57fe8aab1fdbcd1b1a9ac8f24399e33fee1c38f7",
+    "deps": "confusable_homoglyphs, homoglyphs, colorama, requests>=2.33, beautifulsoup4, dnspython>=2.6.1, urllib3>=2.6.3 (latest all OSV-clean)"
+   },
+   "osv": "clean",
+   "passive": "passive by default (feed download from feeds.opensquat.com); --port-check and DNS validation are direct, must stay off by default",
+   "security_notes": [
+    "unconditional update check to feeds.opensquat.com/latest_version.txt at the end of every run (phone-home: leaks usage + IP) - run through the engine's proxy/Tor profile or patch out in a wrapper",
+    "optional API mode needs an opensquat.com API key (keep in libsecret)",
+    "port_check module is active; wrapper must not expose it"
+   ],
+   "recommendation": "tool",
+   "integration": {
+    "tool": "opensquat",
+    "planned": true
+   },
+   "scores": {
+    "usefulness": 4,
+    "maintenance": 3,
+    "security": 2,
+    "footprint": 2,
+    "total": 16.0
+   },
+   "rank": 6
+  },
+  {
+   "name": "Carbon14",
+   "repo": "Lazza/Carbon14",
+   "what": "Estimates when a web page was really published by collecting Last-Modified headers of every image it embeds (by Andrea Lazzarotto).",
+   "why": "Cheap, clever dating technique for fact-checking and disinformation work; nothing comparable is packaged anywhere.",
+   "input_types": [
+    "url"
+   ],
+   "license": "GPL-3.0",
+   "pushed_at": "2026-10-26",
+   "stars": 131,
+   "install": {
+    "route": "pypi",
+    "package": "Carbon14",
+    "version": "1.0.0",
+    "wheel_sha256": "e38d25d3aeb5a53e073e75a5cc2d26fe75422d90a5ab26705c4e1dab5604f286",
+    "deps": "colorama, cssselect, lxml (lock >=6.2.1; lxml 6.0.2 has GHSA-vfmq-68hx-4jfw), pytz, requests, tzlocal"
+   },
+   "osv": "clean (self); lock lxml>=6.2.1",
+   "passive": "direct (fetches the page and its images)",
+   "security_notes": [
+    "~200 LOC, no subprocess/eval",
+    "contacts the target and every image host: run only under the direct gate / via proxy"
+   ],
+   "recommendation": "tool",
+   "integration": {
+    "tool": "carbon14",
+    "planned": true
+   },
+   "scores": {
+    "usefulness": 3,
+    "maintenance": 2,
+    "security": 3,
+    "footprint": 2,
+    "total": 14.5
+   },
+   "rank": 7
+  },
+  {
+   "name": "hachoir",
+   "repo": "vstinner/hachoir",
+   "what": "Pure-Python binary parser and metadata extractor (hachoir-metadata) for 100+ formats: video, audio, archives, Office, executables.",
+   "why": "Covers containers that EXIF tools ignore (MKV/AVI/ASF/WAV/RIFF, ZIP/CAB, EXE, OLE) - useful for media provenance and document triage; maintained by a CPython core dev.",
+   "input_types": [
+    "file",
+    "image"
+   ],
+   "license": "GPL-2.0",
+   "pushed_at": "2026-11-16",
+   "stars": 673,
+   "install": {
+    "route": "kali",
+    "package": "hachoir",
+    "version": "3.1.0+dfsg-6",
+    "pypi_fallback": {
+     "package": "hachoir",
+     "version": "3.4.0",
+     "wheel_sha256": "042708fd1364ba6629d8516430a2c424b4b115e449e331dd431e5e4bd87d1001"
+    }
+   },
+   "osv": "clean (3.1.0 and 3.4.0)",
+   "passive": "offline (local files)",
+   "security_notes": [
+    "large parser surface (60k LOC) over untrusted input: sandbox + timeouts",
+    "dynamic __import__ only for its own parser registry"
+   ],
+   "recommendation": "tool",
+   "integration": {
+    "tool": "hachoir",
+    "planned": true
+   },
+   "scores": {
+    "usefulness": 3,
+    "maintenance": 3,
+    "security": 2,
+    "footprint": 2,
+    "total": 14.0
+   },
+   "rank": 8
+  },
+  {
+   "name": "alterx",
+   "repo": "projectdiscovery/alterx",
+   "what": "Pattern-based subdomain permutation generator (DSL like {{word}}-{{sub}}.{{suffix}}) that turns known subdomains into high-probability candidates.",
+   "why": "Pairs with dnsx (already wrapped) to find subdomains no passive source has indexed; generation itself is offline.",
+   "input_types": [
+    "domain"
+   ],
+   "license": "MIT",
+   "pushed_at": "2026-12-07",
+   "stars": 1033,
+   "install": {
+    "route": "github-release",
+    "version": "to be pinned by ⑨ (release page not reachable from the scouting sandbox)",
+    "notes": "go.mod requires go 1.26.10; verify asset against the published checksums file and record SHA-256 in tools.lock"
+   },
+   "osv": "direct deps clean; indirect go.opentelemetry.io/otel v1.33.0 has GO-2026-6975 (baggage-parsing memory amplification, fixed 1.47.0) - not reachable from the CLI path, but ask upstream/rebuild",
+   "passive": "offline generation; resolving candidates (dnsx) is direct DNS and belongs behind --active",
+   "security_notes": [
+    "ProjectDiscovery CLIs run an update check by default - set -duc/-disable-update-check in the wrapper",
+    "otel indirect dep advisory (see OSV)"
+   ],
+   "recommendation": "tool",
+   "integration": {
+    "tool": "alterx",
+    "planned": true
+   },
+   "scores": {
+    "usefulness": 3,
+    "maintenance": 3,
+    "security": 2,
+    "footprint": 2,
+    "total": 14.0
+   },
+   "rank": 9
+  },
+  {
+   "name": "MetaDetective",
+   "repo": "franckferman/MetaDetective",
+   "what": "Bulk metadata triage of a directory (authors, software, GPS, e-mails, hostnames, creation dates) with de-duplicated summaries; optional scraping of a site's public documents.",
+   "why": "Turns exiftool output for hundreds of downloaded documents into an investigator-friendly summary (who wrote what, with which software) - FOCA-style without Windows.",
+   "input_types": [
+    "file",
+    "url"
+   ],
+   "license": "AGPL-3.0",
+   "pushed_at": "2026-10-27",
+   "stars": 514,
+   "install": {
+    "route": "pypi",
+    "package": "MetaDetective",
+    "version": "2.0.6",
+    "wheel_sha256": "aa7efb077d26df06e2704901df1dde7bda3f5ff760bec86ebb0d209c9fb97f92",
+    "deps": "none (needs exiftool, already shipped)"
+   },
+   "osv": "clean",
+   "passive": "offline for local dirs; --scraping mode is direct",
+   "security_notes": [
+    "runs subprocess.run(['exiftool', file_path]) without '--': a crafted filename starting with '-' becomes an exiftool option; wrapper must pass absolute paths or patch in '--'",
+    "AGPL-3.0: fine as a separately installed program"
+   ],
+   "recommendation": "tool",
+   "integration": {
+    "tool": "metadetective",
+    "planned": true
+   },
+   "scores": {
+    "usefulness": 3,
+    "maintenance": 3,
+    "security": 2,
+    "footprint": 2,
+    "total": 14.0
+   },
+   "rank": 10
+  },
+  {
+   "name": "gitcolombo",
+   "repo": "soxoj/gitcolombo",
+   "what": "Clones a user's/org's repositories and extracts every author/committer name-email pair and their relations from git history.",
+   "why": "Zero-dependency complement to gitxray: works on any git host and on local clones, good for linking pseudonyms to e-mails.",
+   "input_types": [
+    "username",
+    "url",
+    "email"
+   ],
+   "license": "MIT",
+   "pushed_at": "2026-08-30",
+   "stars": 103,
+   "install": {
+    "route": "pypi",
+    "package": "gitcolombo",
+    "version": "0.3.0",
+    "wheel_sha256": "2ba1b8e00941cf5d9ad020ea6165ed460d2c2092d6b18bbbdd6823b43a33cbbc",
+    "deps": "none (needs git)"
+   },
+   "osv": "clean",
+   "passive": "passive (public git clones/API)",
+   "security_notes": [
+    "git_clone() runs ['git','clone',url,target] without '--': an attacker-supplied 'url' beginning with '-' is option injection (e.g. --upload-pack); wrapper must only pass validated https:// URLs",
+    "cloning untrusted repos exercises git's own CVE surface (keep git patched; clone with --no-recurse-submodules, -c core.symlinks=false)"
+   ],
+   "recommendation": "tool",
+   "integration": {
+    "tool": "gitcolombo",
+    "planned": true
+   },
+   "scores": {
+    "usefulness": 3,
+    "maintenance": 2,
+    "security": 1,
+    "footprint": 2,
+    "total": 11.5
+   },
+   "rank": 11
+  },
+  {
+   "name": "youtube-comment-downloader",
+   "repo": "egbertbouman/youtube-comment-downloader",
+   "what": "Downloads all YouTube comments of a video as JSON without an API key.",
+   "why": "Light and reliable, but yt-dlp (already wrapped) can do the same with --write-comments.",
+   "input_types": [
+    "url"
+   ],
+   "license": "MIT",
+   "pushed_at": "2026-10-15",
+   "stars": 1282,
+   "install": {
+    "route": "pypi",
+    "package": "youtube-comment-downloader",
+    "version": "0.1.84",
+    "wheel_sha256": "b3e3897758fc810c99c098781802005666fe110dfe9e78473968ce1fabb1761f",
+    "deps": "dateparser, requests"
+   },
+   "osv": "clean",
+   "passive": "passive (YouTube, not the subject)",
+   "security_notes": [
+    "scrapes YouTube's internal API (ToS grey zone, breaks on site changes)"
+   ],
+   "recommendation": "link",
+   "integration": null,
+   "scores": {
+    "usefulness": 2,
+    "maintenance": 3,
+    "security": 3,
+    "footprint": 2,
+    "total": 13.5
+   },
+   "rank": 12
+  },
+  {
+   "name": "chat-downloader",
+   "repo": "xenova/chat-downloader",
+   "what": "Retrieves live-stream chat replays from YouTube, Twitch, Reddit and Facebook as JSON.",
+   "why": "Unique for live-stream evidence, but the PyPI release is from 2023 while the repo moved on.",
+   "input_types": [
+    "url"
+   ],
+   "license": "MIT",
+   "pushed_at": "2025-11-05",
+   "stars": 1202,
+   "install": {
+    "route": "pypi",
+    "package": "chat-downloader",
+    "version": "0.2.8",
+    "wheel_sha256": "2d9bbddc0a85371ba44814c3686ee6e5f70c0531d1f5ecc236eae5a5bbb90465"
+   },
+   "osv": "clean",
+   "passive": "passive",
+   "security_notes": [
+    "PyPI 0.2.8 (2023-09) lags the repo; a VCS pin would violate tools.lock rules - revisit when a new release ships"
+   ],
+   "recommendation": "link",
+   "integration": null,
+   "scores": {
+    "usefulness": 3,
+    "maintenance": 1,
+    "security": 2,
+    "footprint": 2,
+    "total": 12.0
+   },
+   "rank": 13
+  },
+  {
+   "name": "marple",
+   "repo": "soxoj/marple",
+   "what": "Collects search-engine results whose URLs contain a username/name and scores them.",
+   "why": "Neat username-in-URL heuristic, but relies on scraping Google/DDG result pages.",
+   "input_types": [
+    "username",
+    "person"
+   ],
+   "license": "MIT",
+   "pushed_at": "2026-11-25",
+   "stars": 335,
+   "install": {
+    "route": "none",
+    "notes": "NOT on PyPI under its own name: PyPI 'marple' is an unrelated 2018 package (PyQt/pandas/pytest deps) - dependency-confusion trap, never 'pip install marple'"
+   },
+   "osv": "n/a",
+   "passive": "passive but ToS-hostile search scraping",
+   "security_notes": [
+    "PyPI name collision with an unrelated package (supply-chain confusion)"
+   ],
+   "recommendation": "link",
+   "integration": null,
+   "scores": {
+    "usefulness": 2,
+    "maintenance": 3,
+    "security": 1,
+    "footprint": 2,
+    "total": 10.5
+   },
+   "rank": 14
+  },
+  {
+   "name": "udon / gogetcrawl / xurlfind3r",
+   "repo": "dhn/udon",
+   "also": [
+    "karust/gogetcrawl",
+    "hueristiq/xurlfind3r"
+   ],
+   "what": "Go CLIs: Google-Analytics-ID -> domains (udon); Common Crawl/Wayback URL + file download (gogetcrawl); passive URL discovery from many archives (xurlfind3r).",
+   "why": "Good ideas, but overlap waymore/gau (Kali-packaged) and their pinned Go deps carry unfixed advisories.",
+   "input_types": [
+    "domain",
+    "url"
+   ],
+   "license": "BSD-3-Clause / MIT / MIT",
+   "pushed_at": "2026-01-12 / 2026-10-22 / 2026-12-07",
+   "stars": 181,
+   "install": {
+    "route": "none"
+   },
+   "osv": "udon: fasthttp v1.43.0 GO-2026-4950, x/net v0.38.0 (18 advisories), klauspost/compress GO-2026-6865, brotli GO-2026-6888; gogetcrawl: fasthttp v1.47.0, brotli, compress; xurlfind3r: x/net v0.47.0 (16), x/text, x/sys",
+   "passive": "passive",
+   "security_notes": [
+    "decompression/HTML-parsing advisories are reachable when parsing untrusted archive responses",
+    "GA UA-IDs are deprecated (GA4), limiting udon's future value"
+   ],
+   "recommendation": "link",
+   "integration": null,
+   "scores": {
+    "usefulness": 2,
+    "maintenance": 2,
+    "security": 0,
+    "footprint": 2,
+    "total": 8.0
+   },
+   "rank": 15
+  }
+ ]
+}

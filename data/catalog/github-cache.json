@@ -1,0 +1,7354 @@
+{
+ "kali": {
+  "0xsha/cloudbrute": {
+   "package": "cloudbrute",
+   "version": "1.0.7-0kali2"
+  },
+  "akamhy/waybackpy": {
+   "package": "waybackpy",
+   "version": "3.0.6-0kali3"
+  },
+  "aydinnyunus/exiflooter": {
+   "package": "exiflooter",
+   "version": "1.0.0+git20260116.b8cc568-0kali1"
+  },
+  "bee-san/pywhat": {
+   "package": "python3-pywhat",
+   "version": "1.1.0-0kali1"
+  },
+  "bhavsec/reconspider": {
+   "package": "reconspider",
+   "version": "1.0.7-0kali2"
+  },
+  "dinotools/python-overpy": {
+   "package": "python3-overpy",
+   "version": "0.7-1"
+  },
+  "elceef/dnstwist": {
+   "package": "dnstwist",
+   "version": "0~20250130-1"
+  },
+  "hakluke/hakrawler": {
+   "package": "hakrawler",
+   "version": "2.1-0kali1"
+  },
+  "ianare/exif-py": {
+   "package": "python3-exif",
+   "version": "3.0.0-1"
+  },
+  "instaloader/instaloader": {
+   "package": "instaloader",
+   "version": "4.15.1+ds-1"
+  },
+  "jarun/ddgr": {
+   "package": "ddgr",
+   "version": "2.2-1"
+  },
+  "joke2k/faker": {
+   "package": "faker",
+   "version": "40.54.0-1"
+  },
+  "khast3x/h8mail": {
+   "package": "h8mail",
+   "version": "2.5.6-0kali1"
+  },
+  "lc/gau": {
+   "package": "getallurls",
+   "version": "1.0.7-0kali1"
+  },
+  "nvbn/thefuck": {
+   "package": "thefuck",
+   "version": "3.32-0.5"
+  },
+  "owasp/amass": {
+   "package": "amass",
+   "version": "5.1.3-0kali1"
+  },
+  "quodlibet/mutagen": {
+   "package": "python3-mutagen",
+   "version": "1.48.1-1"
+  },
+  "saeeddhqan/maryam": {
+   "package": "maryam",
+   "version": "2.5.3-0kali2"
+  },
+  "securing/dumpsterdiver": {
+   "package": "dumpsterdiver",
+   "version": "0~git20210628.058087e-0kali1"
+  },
+  "spiderlabs/hosthunter": {
+   "package": "hosthunter",
+   "version": "1.6-0kali4"
+  },
+  "vstinner/hachoir": {
+   "package": "hachoir",
+   "version": "3.1.0+dfsg-6"
+  },
+  "wkentaro/gdown": {
+   "package": "gdown",
+   "version": "6.4.2+dfsg-1"
+  },
+  "xnl-h4ck3r/waymore": {
+   "package": "waymore",
+   "version": "6.1-1"
+  }
+ },
+ "missing": {
+  "4383/emailharvester": {
+   "checked_at": "2026-12-09T07:44:01+00:00",
+   "reason": "not in search results"
+  },
+  "8c/skypehunt": {
+   "checked_at": "2026-12-09T07:44:01+00:00",
+   "reason": "not in search results"
+  },
+  "achyuthjoism/tweeds": {
+   "checked_at": "2026-12-09T07:44:01+00:00",
+   "reason": "not in search results"
+  },
+  "andrewctf/velocity": {
+   "checked_at": "2026-12-09T07:44:04+00:00",
+   "reason": "not in search results"
+  },
+  "andylvua/bibaandboba": {
+   "checked_at": "2026-12-09T07:44:07+00:00",
+   "reason": "not in search results"
+  },
+  "ankitdobhal/ashok": {
+   "checked_at": "2026-12-09T07:44:07+00:00",
+   "reason": "not in search results"
+  },
+  "araekiel/orion": {
+   "checked_at": "2026-12-09T07:44:07+00:00",
+   "reason": "not in search results"
+  },
+  "astraadev/discord-all-tools-in-one": {
+   "checked_at": "2026-12-09T07:44:07+00:00",
+   "reason": "not in search results"
+  },
+  "azizkpln/moriarty-project": {
+   "checked_at": "2026-12-09T07:44:10+00:00",
+   "reason": "not in search results"
+  },
+  "balgogan/dorkscanner": {
+   "checked_at": "2026-12-09T07:44:10+00:00",
+   "reason": "not in search results"
+  },
+  "blinking-idiot/aliens_eye": {
+   "checked_at": "2026-12-09T07:44:17+00:00",
+   "reason": "not in search results"
+  },
+  "bydog3r/gvngsearch": {
+   "checked_at": "2026-12-09T07:44:17+00:00",
+   "reason": "not in search results"
+  },
+  "channyein1337/jsleak": {
+   "checked_at": "2026-12-09T07:44:17+00:00",
+   "reason": "not in search results"
+  },
+  "d3ext/aort": {
+   "checked_at": "2026-12-09T07:44:23+00:00",
+   "reason": "not in search results"
+  },
+  "d8rkmind/profounder": {
+   "checked_at": "2026-12-09T07:44:23+00:00",
+   "reason": "not in search results"
+  },
+  "d8rkmind/pyosint": {
+   "checked_at": "2026-12-09T07:44:26+00:00",
+   "reason": "not in search results"
+  },
+  "datacoon/metawarc": {
+   "checked_at": "2026-12-09T07:44:26+00:00",
+   "reason": "not in search results"
+  },
+  "davemolk/searcher": {
+   "checked_at": "2026-12-09T07:44:26+00:00",
+   "reason": "not in search results"
+  },
+  "dmw94/bazzellpy": {
+   "checked_at": "2026-12-09T07:44:32+00:00",
+   "reason": "not in search results"
+  },
+  "footsiefat/zspotify": {
+   "checked_at": "2026-12-09T07:44:39+00:00",
+   "reason": "not in search results"
+  },
+  "hamza07-w/raymond": {
+   "checked_at": "2026-12-09T07:44:48+00:00",
+   "reason": "not in search results"
+  },
+  "hashpals/search-that-hash": {
+   "checked_at": "2026-12-09T07:44:52+00:00",
+   "reason": "not in search results"
+  },
+  "hktalent/scan4all": {
+   "checked_at": "2026-12-09T07:44:52+00:00",
+   "reason": "not in search results"
+  },
+  "huhmit/slashtags": {
+   "checked_at": "2026-12-09T07:44:52+00:00",
+   "reason": "not in search results"
+  },
+  "imtiazsec/favhash": {
+   "checked_at": "2026-12-09T07:44:55+00:00",
+   "reason": "not in search results"
+  },
+  "intel/cve-bin-tool": {
+   "checked_at": "2026-12-09T07:44:55+00:00",
+   "reason": "not in search results"
+  },
+  "jakewnuk/sicknerd": {
+   "checked_at": "2026-12-09T07:44:58+00:00",
+   "reason": "not in search results"
+  },
+  "knassar702/startpage-parser": {
+   "checked_at": "2026-12-09T07:45:04+00:00",
+   "reason": "not in search results"
+  },
+  "krdsploit/credit-osint": {
+   "checked_at": "2026-12-09T07:45:07+00:00",
+   "reason": "not in search results"
+  },
+  "linkedin/datahub": {
+   "checked_at": "2026-12-09T07:45:11+00:00",
+   "reason": "not in search results"
+  },
+  "m8r0wn/crosslinked": {
+   "checked_at": "2026-12-09T07:45:14+00:00",
+   "reason": "not in search results"
+  },
+  "malwarize/webpalm": {
+   "checked_at": "2026-12-09T07:45:14+00:00",
+   "reason": "not in search results"
+  },
+  "matiash26/steam-osint-tool": {
+   "checked_at": "2026-12-09T07:45:14+00:00",
+   "reason": "not in search results"
+  },
+  "mr-null666/nazar": {
+   "checked_at": "2026-12-09T07:45:20+00:00",
+   "reason": "not in search results"
+  },
+  "narkopolo/fb_friend_list_scraper": {
+   "checked_at": "2026-12-09T07:45:23+00:00",
+   "reason": "not in search results"
+  },
+  "nerrorsec/ndorker": {
+   "checked_at": "2026-12-09T07:45:23+00:00",
+   "reason": "not in search results"
+  },
+  "owasp/amass": {
+   "checked_at": "2026-12-09T07:45:27+00:00",
+   "reason": "not in search results"
+  },
+  "p1ngul1n0/blackbird": {
+   "checked_at": "2026-12-09T07:45:30+00:00",
+   "reason": "not in search results"
+  },
+  "pawlaczyk/sarenka": {
+   "checked_at": "2026-12-09T07:45:30+00:00",
+   "reason": "not in search results"
+  },
+  "projectdiscovery/cvemap": {
+   "checked_at": "2026-12-09T07:45:30+00:00",
+   "reason": "not in search results"
+  },
+  "pyhackertarget/hackertarget": {
+   "checked_at": "2026-12-09T07:45:33+00:00",
+   "reason": "not in search results"
+  },
+  "rdwei/osinttube": {
+   "checked_at": "2026-12-09T07:45:33+00:00",
+   "reason": "not in search results"
+  },
+  "rly0nheart/reddit-post-scraping-tool": {
+   "checked_at": "2026-12-09T07:45:33+00:00",
+   "reason": "not in search results"
+  },
+  "rly0nheart/rug": {
+   "checked_at": "2026-12-09T07:45:33+00:00",
+   "reason": "not in search results"
+  },
+  "rly0nheart/searchcode-sdk": {
+   "checked_at": "2026-12-09T07:45:36+00:00",
+   "reason": "not in search results"
+  },
+  "rlyonheart/0xdork": {
+   "checked_at": "2026-12-09T07:45:36+00:00",
+   "reason": "not in search results"
+  },
+  "rlyonheart/occli": {
+   "checked_at": "2026-12-09T07:45:36+00:00",
+   "reason": "not in search results"
+  },
+  "rlyonheart/thedevilseye": {
+   "checked_at": "2026-12-09T07:45:36+00:00",
+   "reason": "not in search results"
+  },
+  "rlyonheart/thelordseye": {
+   "checked_at": "2026-12-09T07:45:36+00:00",
+   "reason": "not in search results"
+  },
+  "rlyonheart/thorndyke": {
+   "checked_at": "2026-12-09T07:45:36+00:00",
+   "reason": "not in search results"
+  },
+  "rog3rsm1th/profil3r": {
+   "checked_at": "2026-12-09T07:45:36+00:00",
+   "reason": "not in search results"
+  },
+  "sauermar/tiktok-scraper": {
+   "checked_at": "2026-12-09T07:45:39+00:00",
+   "reason": "not in search results"
+  },
+  "the-h3x/h3x-cctv": {
+   "checked_at": "2026-12-09T07:45:52+00:00",
+   "reason": "not in search results"
+  },
+  "therealdalunacrobate/daprofiler": {
+   "checked_at": "2026-12-09T07:45:55+00:00",
+   "reason": "not in search results"
+  },
+  "unnohwn/telegram-scraper": {
+   "checked_at": "2026-12-09T07:45:58+00:00",
+   "reason": "not in search results"
+  },
+  "xamfra/xgs": {
+   "checked_at": "2026-12-09T07:46:05+00:00",
+   "reason": "not in search results"
+  },
+  "yakitrak/obsidian-cli": {
+   "checked_at": "2026-12-09T07:46:05+00:00",
+   "reason": "not in search results"
+  },
+  "zold1/sqli-dorks-generator": {
+   "checked_at": "2026-12-09T07:46:08+00:00",
+   "reason": "not in search results"
+  }
+ },
+ "pypi": {
+  "370rokas/anonscraper": {
+   "name": null
+  },
+  "a2ashraf/channelgpt": {
+   "name": null
+  },
+  "aaarghhh/a_ton_of_privacy": {
+   "name": null
+  },
+  "ademking/repolist": {
+   "name": null
+  },
+  "ageitgey/face_recognition": {
+   "name": "face-recognition",
+   "requires_python": null,
+   "version": "1.3.0"
+  },
+  "ajuelosemmanuel/duolingosint": {
+   "name": null
+  },
+  "akamhy/waybackpy": {
+   "name": "waybackpy",
+   "requires_python": ">=3.6",
+   "version": "3.0.6"
+  },
+  "alephdata/cronodump": {
+   "name": "cronodump",
+   "requires_python": ">=3.7",
+   "version": "1.1.0"
+  },
+  "alex14324/turbolist3r": {
+   "name": null
+  },
+  "alexandreborges/malwoverview": {
+   "name": "malwoverview",
+   "requires_python": ">=3.10",
+   "version": "8.2.0"
+  },
+  "alfablend/rostral.io": {
+   "name": null
+  },
+  "altilunium/wistalk": {
+   "name": null
+  },
+  "anmolksachan/thetimemachine": {
+   "name": null
+  },
+  "anon-exploiter/sitebroker": {
+   "name": null
+  },
+  "archiveteam/grab-site": {
+   "name": null
+  },
+  "atenreiro/opensquat": {
+   "name": "opensquat",
+   "requires_python": ">=3.10",
+   "version": "2.3.1"
+  },
+  "balestek/hashtray": {
+   "name": "hashtray",
+   "requires_python": ">=3.10",
+   "version": "0.1.1"
+  },
+  "banaxou/dark-sherlock": {
+   "name": "dark-sherlock",
+   "requires_python": ">=3.8",
+   "version": "1.1.0"
+  },
+  "bbbbbrie/pastebin-bisque": {
+   "name": "pastebin-bisque",
+   "requires_python": ">=3.7",
+   "version": "1.0.0"
+  },
+  "bee-san/pywhat": {
+   "name": "pywhat",
+   "requires_python": ">=3.6,<4.0",
+   "version": "5.1.0"
+  },
+  "bellingcat/instagram-location-search": {
+   "name": null
+  },
+  "bellingcat/telegram-phone-number-checker": {
+   "name": "telegram-phone-number-checker",
+   "requires_python": "<4.0,>=3.9",
+   "version": "1.2.2"
+  },
+  "bellingcat/wayback-google-analytics": {
+   "name": null
+  },
+  "bhavsec/reconspider": {
+   "name": "ReconSpider",
+   "requires_python": null,
+   "version": "1.0.5"
+  },
+  "blacklanternsecurity/bbot": {
+   "name": "bbot",
+   "requires_python": "<3.16,>=3.11",
+   "version": "3.1.0"
+  },
+  "blacknon/pydork": {
+   "name": "pydork",
+   "requires_python": null,
+   "version": "1.1.7"
+  },
+  "c0mpl3xdev/e4gl30s1nt": {
+   "name": null
+  },
+  "c3n7ral051nt4g3ncy/masto": {
+   "name": "masto",
+   "requires_python": ">=3.6",
+   "version": "2.0.6"
+  },
+  "c3n7ral051nt4g3ncy/prot1ntelligence": {
+   "name": null
+  },
+  "c3n7ral051nt4g3ncy/webosint": {
+   "name": null
+  },
+  "champmq/thescrapper": {
+   "name": null
+  },
+  "chfoo/warcat": {
+   "name": "Warcat",
+   "requires_python": null,
+   "version": "2.2.5"
+  },
+  "chiasmod0n/chiasmodon": {
+   "name": "chiasmodon",
+   "requires_python": null,
+   "version": "3.0.3"
+  },
+  "chigwell/telegram-mcp": {
+   "name": null
+  },
+  "chm0dx/gitsome": {
+   "name": null
+  },
+  "chubin/cheat.sh": {
+   "name": null
+  },
+  "cillian-collins/dirscraper": {
+   "name": null
+  },
+  "cipher387/python-osint-automation-examples": {
+   "name": null
+  },
+  "cyb3r-g0d/spy": {
+   "name": null
+  },
+  "david-lor/thispersondoesnotexistapi": {
+   "name": null
+  },
+  "dedsecinside/torbot": {
+   "name": null
+  },
+  "deepfates/memery": {
+   "name": null
+  },
+  "devanshbatham/favfreak": {
+   "name": null
+  },
+  "dievus/geemailuserfinder": {
+   "name": null
+  },
+  "dievus/msdnsscan": {
+   "name": null
+  },
+  "dievus/msdorkdump": {
+   "name": null
+  },
+  "dievus/oh365userfinder": {
+   "name": null
+  },
+  "digitalmethodsinitiative/4cat": {
+   "name": null
+  },
+  "dineshkarthik/telegram_media_downloader": {
+   "name": null
+  },
+  "dinotools/python-overpy": {
+   "name": null
+  },
+  "dmdhrumilmistry/pyhtools": {
+   "name": "pyhtools",
+   "requires_python": ">=3.8,<4.0",
+   "version": "2.3.4"
+  },
+  "drego85/tosint": {
+   "name": null
+  },
+  "duk3r4/kd6-3.7": {
+   "name": null
+  },
+  "egbertbouman/youtube-comment-downloader": {
+   "name": "youtube-comment-downloader",
+   "requires_python": null,
+   "version": "0.1.84"
+  },
+  "elceef/dnstwist": {
+   "name": "dnstwist",
+   "requires_python": null,
+   "version": "20250130"
+  },
+  "emmadickson/unwarcit": {
+   "name": null
+  },
+  "emtunc/slackpirate": {
+   "name": null
+  },
+  "enemy-submarine/pidrila": {
+   "name": null
+  },
+  "eremit4/favihunter": {
+   "name": "favihunter",
+   "requires_python": "<4.0,>=3.10",
+   "version": "1.4.0"
+  },
+  "estebanpdl/telegram-tracker": {
+   "name": null
+  },
+  "ferreiraklet/aline": {
+   "name": null
+  },
+  "franckferman/metadetective": {
+   "name": "MetaDetective",
+   "requires_python": ">=3.9",
+   "version": "2.0.6"
+  },
+  "fundacio-i2cat/infohound": {
+   "name": null
+  },
+  "galihap76/collector": {
+   "name": null
+  },
+  "geiserx/buscapaginasblancas": {
+   "name": null
+  },
+  "geiserx/wayback-archive": {
+   "name": "wayback-archive",
+   "requires_python": ">=3.10",
+   "version": "1.6.0"
+  },
+  "generalmills/pytrends": {
+   "name": null
+  },
+  "gerbenjavado/linkfinder": {
+   "name": null
+  },
+  "gobutsu/minesight": {
+   "name": "MineSight",
+   "requires_python": ">=3.6",
+   "version": "1.0.13"
+  },
+  "gonzosint/geowifi": {
+   "name": null
+  },
+  "gr33nm0nk2802/mailmeta": {
+   "name": null
+  },
+  "gwen001/github-search": {
+   "name": null
+  },
+  "h3x0crypt/hostspider": {
+   "name": null
+  },
+  "haax9/waybackpdf": {
+   "name": null
+  },
+  "hamodywe/telegram-scraper-telegraphite": {
+   "name": null
+  },
+  "himatric/semid": {
+   "name": null
+  },
+  "hippiiee/osgint": {
+   "name": null
+  },
+  "hitesh22rana/ghoulbond": {
+   "name": null
+  },
+  "howtofind-bot/yaseeker": {
+   "name": null
+  },
+  "ianare/exif-py": {
+   "name": null
+  },
+  "instaloader/instaloader": {
+   "name": null
+  },
+  "iperov/deepfacelive": {
+   "name": null
+  },
+  "ironship/telegramosintpolo": {
+   "name": null
+  },
+  "ivre/ivre": {
+   "name": "ivre",
+   "requires_python": ">=3.7, <4",
+   "version": "0.9.20"
+  },
+  "jakecreps/ruby": {
+   "name": null
+  },
+  "jarun/ddgr": {
+   "name": "ddgr",
+   "requires_python": ">=3.8",
+   "version": "2.2"
+  },
+  "jarun/googler": {
+   "name": null
+  },
+  "jdepoix/youtube-transcript-api": {
+   "name": "youtube-transcript-api",
+   "requires_python": "<3.16,>=3.8",
+   "version": "1.2.6"
+  },
+  "joelgmsec/leaksearch": {
+   "name": null
+  },
+  "joke2k/faker": {
+   "name": "Faker",
+   "requires_python": ">=3.10",
+   "version": "40.69.0"
+  },
+  "jonluca/anubis": {
+   "name": null
+  },
+  "jordanpotti/cloudscraper": {
+   "name": null
+  },
+  "josue87/emailfinder": {
+   "name": "emailfinder",
+   "requires_python": null,
+   "version": "0.3.0b0"
+  },
+  "josue87/metafinder": {
+   "name": "metafinder",
+   "requires_python": null,
+   "version": "1.2"
+  },
+  "jsvine/waybackpack": {
+   "name": "waybackpack",
+   "requires_python": null,
+   "version": "0.6.4"
+  },
+  "justanotherarchivist/snscrape": {
+   "name": "snscrape",
+   "requires_python": "~=3.8",
+   "version": "0.7.0.20230622"
+  },
+  "jvanasco/metadata_parser": {
+   "name": "metadata-parser",
+   "requires_python": ">=3.10",
+   "version": "2.1.0"
+  },
+  "k4m4/onioff": {
+   "name": null
+  },
+  "keraattin/emailanalyzer": {
+   "name": null
+  },
+  "khast3x/h8mail": {
+   "name": "h8mail",
+   "requires_python": null,
+   "version": "2.5.6"
+  },
+  "kostas-pa/lfitester": {
+   "name": null
+  },
+  "kr0ff/pasta": {
+   "name": null
+  },
+  "krypteria/seekolver": {
+   "name": null
+  },
+  "ksharinarayanan/sourcewolf": {
+   "name": null
+  },
+  "l4rm4nd/xingdumper": {
+   "name": null
+  },
+  "laramies/metagoofil": {
+   "name": null
+  },
+  "lazza/carbon14": {
+   "name": "Carbon14",
+   "requires_python": ">=3.9",
+   "version": "1.0.0"
+  },
+  "letox4/osinthunter": {
+   "name": null
+  },
+  "lexxrt/firefly": {
+   "name": null
+  },
+  "lijiejie/subdomainsbrute": {
+   "name": null
+  },
+  "lorenzoromani1983/wayback-keyword-search": {
+   "name": null
+  },
+  "loseys/goblyn": {
+   "name": null
+  },
+  "lucksi/darkus": {
+   "name": null
+  },
+  "lucksi/mr.holmes": {
+   "name": null
+  },
+  "m4ll0k/secretfinder": {
+   "name": null
+  },
+  "m8sec/pymeta": {
+   "name": null
+  },
+  "markowanga/stweet": {
+   "name": null
+  },
+  "matamorphosis/scrummage": {
+   "name": null
+  },
+  "mathis2001/cert4recon": {
+   "name": null
+  },
+  "mathis2001/webhackurls": {
+   "name": null
+  },
+  "mayankpandey01/brokenlinkhijacker": {
+   "name": null
+  },
+  "megadose/holehe": {
+   "name": "holehe",
+   "requires_python": null,
+   "version": "1.61"
+  },
+  "megadose/onionsearch": {
+   "name": "onionsearch",
+   "requires_python": null,
+   "version": "1.3"
+  },
+  "metachris/pdfx": {
+   "name": "pdfx",
+   "requires_python": null,
+   "version": "1.4.1"
+  },
+  "mikf/gallery-dl": {
+   "name": null
+  },
+  "miniglome/archive.org-downloader": {
+   "name": null
+  },
+  "miserlou/soundscrape": {
+   "name": "soundscrape",
+   "requires_python": null,
+   "version": "0.31.0"
+  },
+  "mnismt/compressedcrack": {
+   "name": "compressedcrack",
+   "requires_python": ">=3.6",
+   "version": "1.0.3"
+  },
+  "mr-robert0/logsensor": {
+   "name": null
+  },
+  "mrh0wl/cloudmare": {
+   "name": null
+  },
+  "mrwnwttk/youtube_stream_capture": {
+   "name": null
+  },
+  "mxrch/ghunt": {
+   "name": "ghunt",
+   "requires_python": ">=3.10",
+   "version": "2.3.4"
+  },
+  "mylk/reddit-user-extractor": {
+   "name": null
+  },
+  "n0rz3/phunter": {
+   "name": null
+  },
+  "n0rz3/zehef": {
+   "name": null
+  },
+  "n0ta1dan/crab": {
+   "name": null
+  },
+  "nekmo/dirhunt": {
+   "name": "dirhunt",
+   "requires_python": null,
+   "version": "1.0.0"
+  },
+  "nixintel/o365chk": {
+   "name": null
+  },
+  "nlitsme/youtube_tool": {
+   "name": "youtube-tool",
+   "requires_python": ">=3.8",
+   "version": "1.0.11"
+  },
+  "novitae/sterraxcyl": {
+   "name": "sterraxcyl",
+   "requires_python": null,
+   "version": "2.0"
+  },
+  "novitae/tenai": {
+   "name": "tenai",
+   "requires_python": null,
+   "version": "1.1.3"
+  },
+  "nvbn/thefuck": {
+   "name": "thefuck",
+   "requires_python": null,
+   "version": "3.32"
+  },
+  "nyxgeek/onedrive_user_enum": {
+   "name": null
+  },
+  "opsdisk/yagooglesearch": {
+   "name": "yagooglesearch",
+   "requires_python": ">=3.6",
+   "version": "1.10.0"
+  },
+  "osint-technologies/dpulse": {
+   "name": "dpulse",
+   "requires_python": "<4.0,>=3.10",
+   "version": "1.2"
+  },
+  "ostrolucky/bulk-bing-image-downloader": {
+   "name": null
+  },
+  "p0dalirius/robotstester": {
+   "name": null
+  },
+  "phishdestroy/tgwitness": {
+   "name": null
+  },
+  "pielco11/telescan": {
+   "name": null
+  },
+  "prose-intelligence-ltd/telepathy-community": {
+   "name": null
+  },
+  "punk-security/dnsreaper": {
+   "name": null
+  },
+  "quodlibet/mutagen": {
+   "name": "mutagen",
+   "requires_python": "<4,>=3.10",
+   "version": "1.48.1"
+  },
+  "r0075h3ll/oralyzer": {
+   "name": "oralyzer",
+   "requires_python": ">=3.8",
+   "version": "2.0.0"
+  },
+  "riz4d/wagpscraper": {
+   "name": null
+  },
+  "robolyst/streetview": {
+   "name": "streetview",
+   "requires_python": ">=3.10",
+   "version": "0.1.0"
+  },
+  "s0md3v/striker": {
+   "name": null
+  },
+  "s0md3v/zen": {
+   "name": null
+  },
+  "saeeddhqan/maryam": {
+   "name": "maryam",
+   "requires_python": null,
+   "version": "2.5.3.post1"
+  },
+  "schooldropout1337/nuclei-templates": {
+   "name": null
+  },
+  "scottmartinanderson/clearfront": {
+   "name": "clearfront",
+   "requires_python": ">=3.10",
+   "version": "2.7.3"
+  },
+  "scrapehero-code/amazon-scraper": {
+   "name": null
+  },
+  "searxng/searxng": {
+   "name": null
+  },
+  "securing/dumpsterdiver": {
+   "name": null
+  },
+  "securisec/chepy": {
+   "name": "chepy",
+   "requires_python": "<3.13",
+   "version": "7.6.0"
+  },
+  "sharsil/mailcat": {
+   "name": null
+  },
+  "sircryptic/autoexif": {
+   "name": "autoexif",
+   "requires_python": ">=3.11",
+   "version": "1.0.2"
+  },
+  "six2dez/dorks_hunter": {
+   "name": null
+  },
+  "snooppr/snoop": {
+   "name": null
+  },
+  "sociallinks-io/telegram-similar-channels": {
+   "name": null
+  },
+  "sockysec/telerecon": {
+   "name": null
+  },
+  "soimort/you-get": {
+   "name": null
+  },
+  "soxoj/1c-database-converter": {
+   "name": null
+  },
+  "soxoj/gitcolombo": {
+   "name": "gitcolombo",
+   "requires_python": "<4.0,>=3.10",
+   "version": "0.3.0"
+  },
+  "soxoj/mailto_analyzer": {
+   "name": null
+  },
+  "soxoj/marple": {
+   "name": null
+  },
+  "soxoj/telegram-bot-dumper": {
+   "name": null
+  },
+  "specstreamai/open-web-authority": {
+   "name": null
+  },
+  "spider863644/phonenumber-osint": {
+   "name": null
+  },
+  "spiderlabs/hosthunter": {
+   "name": null
+  },
+  "spix0r/robofinder": {
+   "name": "robofinder",
+   "requires_python": ">=3.8",
+   "version": "0.2.2"
+  },
+  "spotdl/spotify-downloader": {
+   "name": null
+  },
+  "spyboy-productions/cloakquest3r": {
+   "name": null
+  },
+  "spyse-com/cli": {
+   "name": null
+  },
+  "stuub/squatsquasher": {
+   "name": null
+  },
+  "t3l3machus/psudohash": {
+   "name": null
+  },
+  "tasos-py/search-engines-scraper": {
+   "name": null
+  },
+  "te-k/harpoon": {
+   "name": "harpoon",
+   "requires_python": ">=3.5",
+   "version": "0.1.7"
+  },
+  "termuxhackers-id/sigit": {
+   "name": null
+  },
+  "theahmadov/slash": {
+   "name": null
+  },
+  "theeyeofcyber/magnifier": {
+   "name": null
+  },
+  "thenurhabib/tenssens": {
+   "name": null
+  },
+  "thewhiteh4t/nexfil": {
+   "name": "nexfil",
+   "requires_python": ">=3.10",
+   "version": "1.0.6"
+  },
+  "timhutton/twitter-archive-parser": {
+   "name": null
+  },
+  "tsale/teletracker": {
+   "name": null
+  },
+  "v4d1/dome": {
+   "name": null
+  },
+  "vichhka-git/opentor": {
+   "name": null
+  },
+  "viralmaniar/passhunt": {
+   "name": null
+  },
+  "vstinner/hachoir": {
+   "name": "hachoir",
+   "requires_python": null,
+   "version": "3.4.0"
+  },
+  "webrecorder/har2warc": {
+   "name": "har2warc",
+   "requires_python": null,
+   "version": "1.0.4"
+  },
+  "webrecorder/warcit": {
+   "name": "warcit",
+   "requires_python": null,
+   "version": "0.4.0"
+  },
+  "wildsiphon/mailfoguess": {
+   "name": null
+  },
+  "wkentaro/gdown": {
+   "name": "gdown",
+   "requires_python": ">=3.10",
+   "version": "6.5.2"
+  },
+  "xadhrit/terra": {
+   "name": null
+  },
+  "xenova/chat-downloader": {
+   "name": "chat-downloader",
+   "requires_python": ">=3.6",
+   "version": "0.2.8"
+  },
+  "xnl-h4ck3r/waymore": {
+   "name": "waymore",
+   "requires_python": ">=3.9",
+   "version": "8.9"
+  },
+  "xnl-h4ck3r/xnlinkfinder": {
+   "name": null
+  },
+  "z0m31en7/uscrapper": {
+   "name": null
+  },
+  "z0m31en7/whatmail": {
+   "name": null
+  },
+  "zarcolio/sitedorks": {
+   "name": null
+  },
+  "zqtay/telegram-message-analyzer": {
+   "name": null
+  }
+ },
+ "repos": {
+  "0xcyberpj/tweet-machine": {
+   "archived": false,
+   "description": "This tool can retrieve : 1.Deleted tweets and replies ,Even if The account is suspended 2 .Old bios and Timestamp of The tweets",
+   "fetched_at": "2026-12-09T07:44:01+00:00",
+   "fork": false,
+   "full_name": "0xcyberpj/tweet-machine",
+   "language": "Shell",
+   "license": null,
+   "pushed_at": "2024-02-21T07:54:27Z",
+   "stars": 276,
+   "topics": [
+    "ctf",
+    "osint",
+    "osint-tool",
+    "socmint"
+   ]
+  },
+  "0xsha/cloudbrute": {
+   "archived": false,
+   "description": "Awesome cloud enumerator",
+   "fetched_at": "2026-12-09T07:44:01+00:00",
+   "fork": false,
+   "full_name": "0xsha/CloudBrute",
+   "language": "Go",
+   "license": "MIT",
+   "pushed_at": "2025-03-09T17:48:52Z",
+   "stars": 1154,
+   "topics": [
+    "amazon",
+    "bugbounty",
+    "cloud",
+    "cloud-security",
+    "cloud-storage",
+    "digitalocean",
+    "google",
+    "hacking",
+    "infosec",
+    "linode",
+    "pentest-tool",
+    "pentesting",
+    "redteam",
+    "s3-bucket",
+    "vultr"
+   ]
+  },
+  "370rokas/anonscraper": {
+   "archived": false,
+   "description": "Scrapes uploaded files to AnonFile by provided query using Google Dorking",
+   "fetched_at": "2026-12-09T07:44:01+00:00",
+   "fork": false,
+   "full_name": "370rokas/anonscraper",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2021-12-29T22:53:49Z",
+   "stars": 25,
+   "topics": [
+    "anonfile",
+    "anonfiles",
+    "google-dorking",
+    "python3",
+    "requests"
+   ]
+  },
+  "a2ashraf/channelgpt": {
+   "archived": false,
+   "description": "Search information across a youtube Channel",
+   "fetched_at": "2026-12-09T07:44:01+00:00",
+   "fork": false,
+   "full_name": "a2ashraf/ChannelGPT",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2024-12-10T19:48:23Z",
+   "stars": 15,
+   "topics": []
+  },
+  "aaarghhh/a_ton_of_privacy": {
+   "archived": false,
+   "description": "ATOP formally A ton of Privacy, a swissarmyknife for investigations on TON blockchain.",
+   "fetched_at": "2026-12-09T07:44:01+00:00",
+   "fork": false,
+   "full_name": "aaarghhh/a_TON_of_privacy",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2024-07-29T16:16:18Z",
+   "stars": 29,
+   "topics": [
+    "blockcain",
+    "investigations",
+    "osint-tool",
+    "ton"
+   ]
+  },
+  "ademking/repolist": {
+   "archived": false,
+   "description": "Generate wordlists from Github repositories",
+   "fetched_at": "2026-12-09T07:44:01+00:00",
+   "fork": false,
+   "full_name": "Ademking/repolist",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2023-11-25T01:41:56Z",
+   "stars": 109,
+   "topics": [
+    "cybersecurity",
+    "hacking",
+    "pentesting",
+    "python",
+    "wordlist",
+    "wordlist-attack"
+   ]
+  },
+  "adi0x90/attifyos": {
+   "archived": false,
+   "description": "Attify OS - Distro for pentesting IoT devices",
+   "fetched_at": "2026-12-09T07:44:01+00:00",
+   "fork": false,
+   "full_name": "adi0x90/attifyos",
+   "language": null,
+   "license": null,
+   "pushed_at": "2021-08-26T13:31:13Z",
+   "stars": 1036,
+   "topics": [
+    "embedded",
+    "exploitation",
+    "hacking",
+    "hardware",
+    "internet-of-things",
+    "iot",
+    "iot-pentesting",
+    "security"
+   ]
+  },
+  "ageitgey/face_recognition": {
+   "archived": false,
+   "description": "The world's simplest facial recognition api for Python and the command line",
+   "fetched_at": "2026-12-09T07:44:04+00:00",
+   "fork": false,
+   "full_name": "ageitgey/face_recognition",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-06-25T11:12:50Z",
+   "stars": 56928,
+   "topics": [
+    "face-detection",
+    "face-recognition",
+    "machine-learning",
+    "python"
+   ]
+  },
+  "ajuelosemmanuel/duolingosint": {
+   "archived": false,
+   "description": "Gather information about a Duolingo user",
+   "fetched_at": "2026-12-09T07:44:04+00:00",
+   "fork": false,
+   "full_name": "ajuelosemmanuel/duolingOSINT",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2023-08-15T09:06:34Z",
+   "stars": 88,
+   "topics": [
+    "duolingo",
+    "duolingo-api",
+    "information-gathering",
+    "open-source-intelligence",
+    "osint",
+    "osint-tools",
+    "python",
+    "socmint"
+   ]
+  },
+  "akamhy/waybackpy": {
+   "archived": false,
+   "description": "Wayback Machine API interface & a command-line tool",
+   "fetched_at": "2026-12-09T07:44:04+00:00",
+   "fork": false,
+   "full_name": "akamhy/waybackpy",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2024-02-26T00:15:49Z",
+   "stars": 620,
+   "topics": [
+    "archive-webpage",
+    "archive-webpages",
+    "cdx-api",
+    "internet-archive",
+    "internet-archiving",
+    "osint",
+    "savepagenow",
+    "wayback-machine",
+    "wayback-machine-api",
+    "wayback-machine-python",
+    "web-archiving",
+    "webarchiving"
+   ]
+  },
+  "alephdata/cronodump": {
+   "archived": false,
+   "description": "A Cronos database converter",
+   "fetched_at": "2026-12-09T07:44:04+00:00",
+   "fork": false,
+   "full_name": "alephdata/cronodump",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2023-10-02T21:12:21Z",
+   "stars": 89,
+   "topics": [
+    "cronos",
+    "cronospro",
+    "database"
+   ]
+  },
+  "alex14324/turbolist3r": {
+   "archived": false,
+   "description": "",
+   "fetched_at": "2026-12-09T07:44:04+00:00",
+   "fork": false,
+   "full_name": "alex14324/Turbolist3r",
+   "language": "Python",
+   "license": "GPL-2.0",
+   "pushed_at": "2020-01-04T20:11:58Z",
+   "stars": 56,
+   "topics": []
+  },
+  "alexandreborges/malwoverview": {
+   "archived": false,
+   "description": "Malwoverview is a first response tool for threat hunting across VirusTotal, Hybrid Analysis, URLHaus, Polyswarm, Malshare, Alien Vault, Malpedia, Malware Bazaar, ThreatFox, Triage, IPInfo, Shodan, AbuseIPDB, GreyNoise, URLScan.io, Whois/RDAP, NIST, and VulnCheck. Supports LLM enrichment, IOC extraction, YARA scanning, and Android analysis.",
+   "fetched_at": "2026-12-09T07:44:04+00:00",
+   "fork": false,
+   "full_name": "alexandreborges/malwoverview",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2026-09-22T14:31:51Z",
+   "stars": 4159,
+   "topics": [
+    "alienvault",
+    "cve",
+    "cve-search",
+    "cybersecurity",
+    "malpedia",
+    "malshare",
+    "malware",
+    "malware-analysis",
+    "malwarebazaar",
+    "threat-hunting",
+    "threatfox",
+    "threathunting",
+    "threatintelligence",
+    "triage",
+    "urlhaus",
+    "virustotal",
+    "vulnerability"
+   ]
+  },
+  "alfablend/rostral.io": {
+   "archived": false,
+   "description": "All you need in one feed — AI-powered monitoring for anything",
+   "fetched_at": "2026-12-09T07:44:04+00:00",
+   "fork": false,
+   "full_name": "alfablend/rostral.io",
+   "language": "Python",
+   "license": "Apache-2.0",
+   "pushed_at": "2026-06-08T07:38:54Z",
+   "stars": 5,
+   "topics": [
+    "ai",
+    "automation",
+    "cdn",
+    "deep-dive",
+    "docs",
+    "etl",
+    "feed",
+    "flask",
+    "gpt4all",
+    "monitoring",
+    "open-source",
+    "osint",
+    "parsing",
+    "pdf",
+    "pipelines",
+    "python",
+    "rss",
+    "scraper",
+    "self-hosted",
+    "yaml"
+   ]
+  },
+  "altilunium/wistalk": {
+   "archived": false,
+   "description": "Wistalk : Analyze Wikipedia User's Activity",
+   "fetched_at": "2026-12-09T07:44:04+00:00",
+   "fork": false,
+   "full_name": "altilunium/wistalk",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2025-06-23T10:26:17Z",
+   "stars": 28,
+   "topics": [
+    "wikipedia"
+   ]
+  },
+  "anmolksachan/thetimemachine": {
+   "archived": false,
+   "description": "Weaponizing WaybackUrls for Recon, BugBounties , OSINT, Sensitive Endpoints and what not",
+   "fetched_at": "2026-12-09T07:44:07+00:00",
+   "fork": false,
+   "full_name": "anmolksachan/TheTimeMachine",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2026-10-13T17:38:31Z",
+   "stars": 561,
+   "topics": [
+    "automate",
+    "bugbounty",
+    "fuzzer",
+    "fuzzing",
+    "jira",
+    "lfi",
+    "openredirect",
+    "osint",
+    "parameter",
+    "scanner",
+    "xss"
+   ]
+  },
+  "anon-exploiter/sitebroker": {
+   "archived": true,
+   "description": "A cross-platform python based utility for information gathering and penetration testing automation!",
+   "fetched_at": "2026-12-09T07:44:07+00:00",
+   "fork": false,
+   "full_name": "Anon-Exploiter/SiteBroker",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2024-05-19T12:23:29Z",
+   "stars": 434,
+   "topics": [
+    "cross-platform-python",
+    "docker-image",
+    "information-gathering",
+    "penetration-automation",
+    "penetration-testing",
+    "python",
+    "wapt",
+    "web-application-security"
+   ]
+  },
+  "archiveteam/grab-site": {
+   "archived": false,
+   "description": "The archivist's web crawler: WARC output, dashboard for all crawls, dynamic ignore patterns",
+   "fetched_at": "2026-12-09T07:44:07+00:00",
+   "fork": false,
+   "full_name": "ArchiveTeam/grab-site",
+   "language": "Python",
+   "license": "NOASSERTION",
+   "pushed_at": "2026-11-29T05:13:36Z",
+   "stars": 1619,
+   "topics": [
+    "archiving",
+    "crawl",
+    "crawler",
+    "spider",
+    "warc"
+   ]
+  },
+  "atenreiro/opensquat": {
+   "archived": false,
+   "description": "openSquat is an open-source tool that detects look-alike domains impersonating your brand, by scanning newly registered domains daily.",
+   "fetched_at": "2026-12-09T07:44:07+00:00",
+   "fork": false,
+   "full_name": "atenreiro/opensquat",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2026-10-27T03:20:44Z",
+   "stars": 993,
+   "topics": [
+    "blue-team",
+    "cybersecurity",
+    "cybersquatting",
+    "domain-name",
+    "domain-squatting",
+    "homograph-attack",
+    "infosec",
+    "malware",
+    "osint",
+    "phishing",
+    "phishing-detection",
+    "phishing-domains",
+    "python",
+    "scanner",
+    "security-tools",
+    "threat-hunting",
+    "threat-intelligence",
+    "typosquatting"
+   ]
+  },
+  "aydinnyunus/exiflooter": {
+   "archived": false,
+   "description": "ExifLooter finds geolocation on all image urls and directories also integrates with OpenStreetMap",
+   "fetched_at": "2026-12-09T07:44:07+00:00",
+   "fork": false,
+   "full_name": "aydinnyunus/exifLooter",
+   "language": "Go",
+   "license": "Apache-2.0",
+   "pushed_at": "2026-01-16T16:34:17Z",
+   "stars": 503,
+   "topics": [
+    "bug-bounty",
+    "bugbounty",
+    "cyber-security",
+    "exif",
+    "exif-metadata",
+    "exiftool",
+    "golang",
+    "hack",
+    "hacking",
+    "image",
+    "metadata",
+    "metadata-extraction",
+    "osint",
+    "redteam",
+    "security"
+   ]
+  },
+  "badchars/darknet-mcp-server": {
+   "archived": false,
+   "description": "66-tool MCP server for dark web intelligence — breach data, ransomware tracking, Tor .onion access, malware analysis, blockchain intel, exploit search, stealer logs",
+   "fetched_at": "2026-12-09T07:44:10+00:00",
+   "fork": false,
+   "full_name": "badchars/darknet-mcp-server",
+   "language": "TypeScript",
+   "license": "MIT",
+   "pushed_at": "2026-09-22T21:54:34Z",
+   "stars": 562,
+   "topics": [
+    "ai-agent",
+    "breach",
+    "claude",
+    "cybersecurity",
+    "dark-web",
+    "darknet",
+    "exploit",
+    "malware",
+    "mcp",
+    "model-context-protocol",
+    "osint",
+    "ransomware",
+    "security",
+    "stealer-logs",
+    "threat-intelligence",
+    "tor"
+   ]
+  },
+  "bafomet666/osint-san": {
+   "archived": false,
+   "description": "OSINT-SAN Framework дает возможность быстро находить информацию и деанонимизировать пользователей сети интернет.",
+   "fetched_at": "2026-12-09T07:44:10+00:00",
+   "fork": false,
+   "full_name": "Bafomet666/OSINT-SAN",
+   "language": null,
+   "license": null,
+   "pushed_at": "2026-03-19T14:17:16Z",
+   "stars": 626,
+   "topics": [
+    "api",
+    "censys",
+    "cybersecurity",
+    "darkweb-data",
+    "ethical-hacking",
+    "framework",
+    "geolocation",
+    "hacker",
+    "hackers",
+    "osint",
+    "osint-framework",
+    "osint-san",
+    "osint-tool",
+    "osintsan",
+    "python-osint",
+    "shodan",
+    "social-media",
+    "telegram",
+    "termux",
+    "zoomeye"
+   ]
+  },
+  "balestek/hashtray": {
+   "archived": false,
+   "description": "hashtray is an OSINT (Open Source Intelligence) tool designed to find a Gravatar account associated with an email address and to locate an email address using a Gravatar account username or hash.",
+   "fetched_at": "2026-12-09T07:44:10+00:00",
+   "fork": false,
+   "full_name": "balestek/hashtray",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2026-01-11T12:48:59Z",
+   "stars": 87,
+   "topics": [
+    "gravatar",
+    "hash",
+    "information-gathering",
+    "investigation",
+    "md5",
+    "md5-hash",
+    "open-source-intelligence",
+    "osint",
+    "osint-gravatar",
+    "osint-python",
+    "osint-tool",
+    "osint-tools",
+    "pip",
+    "pipenv",
+    "pipx",
+    "python"
+   ]
+  },
+  "banaxou/dark-sherlock": {
+   "archived": false,
+   "description": "csint tool username | dark sherlock 1.1",
+   "fetched_at": "2026-12-09T07:44:10+00:00",
+   "fork": false,
+   "full_name": "banaxou/dark-sherlock",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-12-09T02:21:28Z",
+   "stars": 55,
+   "topics": [
+    "csint",
+    "cti",
+    "darkweb-tool",
+    "sherlock",
+    "username",
+    "username-search-tools",
+    "usernamesearch"
+   ]
+  },
+  "bbbbbrie/pastebin-bisque": {
+   "archived": false,
+   "description": "Download all of a given user's public Pastebin pastes",
+   "fetched_at": "2026-12-09T07:44:10+00:00",
+   "fork": false,
+   "full_name": "bbbbbrie/pastebin-bisque",
+   "language": "Python",
+   "license": "NOASSERTION",
+   "pushed_at": "2025-04-16T00:19:53Z",
+   "stars": 34,
+   "topics": [
+    "osint",
+    "osint-python",
+    "pastebin",
+    "scraping",
+    "web-scraping"
+   ]
+  },
+  "bee-san/pywhat": {
+   "archived": false,
+   "description": "🐸 Identify anything. pyWhat easily lets you identify emails, IP addresses, and more. Feed it a .pcap file or some text and it'll tell you what it is! 🧙 ♀️",
+   "fetched_at": "2026-12-09T07:44:10+00:00",
+   "fork": false,
+   "full_name": "bee-san/pyWhat",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-12-05T10:45:13Z",
+   "stars": 7364,
+   "topics": [
+    "cyber",
+    "cybersecurity",
+    "hacking",
+    "hacktoberfest",
+    "malware",
+    "malware-analysis",
+    "malware-research",
+    "pcap",
+    "python",
+    "re",
+    "security",
+    "tryhackme"
+   ]
+  },
+  "bellingcat/instagram-location-search": {
+   "archived": false,
+   "description": "Finds Instagram location IDs near a specified latitude and longitude.",
+   "fetched_at": "2026-12-09T07:44:13+00:00",
+   "fork": false,
+   "full_name": "bellingcat/instagram-location-search",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2024-04-09T12:12:09Z",
+   "stars": 749,
+   "topics": [
+    "command-line",
+    "instagram",
+    "location",
+    "open-source-research",
+    "python"
+   ]
+  },
+  "bellingcat/telegram-phone-number-checker": {
+   "archived": false,
+   "description": "Check if phone numbers are connected to Telegram accounts.",
+   "fetched_at": "2026-12-09T07:44:13+00:00",
+   "fork": false,
+   "full_name": "bellingcat/telegram-phone-number-checker",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-08-17T11:54:14Z",
+   "stars": 1948,
+   "topics": [
+    "command-line",
+    "open-source-research",
+    "phone-number",
+    "python",
+    "telegram"
+   ]
+  },
+  "bellingcat/wayback-google-analytics": {
+   "archived": false,
+   "description": "A lightweight tool for scraping current and historic Google Analytics data",
+   "fetched_at": "2026-12-09T07:44:13+00:00",
+   "fork": false,
+   "full_name": "bellingcat/wayback-google-analytics",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2024-08-21T10:15:47Z",
+   "stars": 243,
+   "topics": [
+    "command-line",
+    "google-analytics",
+    "open-source-research",
+    "python",
+    "scraper",
+    "wayback-machine"
+   ]
+  },
+  "bhavsec/reconspider": {
+   "archived": false,
+   "description": "🔎 Most Advanced Open Source Intelligence (OSINT) Framework for scanning IP Address, Emails, Websites, Organizations.",
+   "fetched_at": "2026-12-09T07:44:13+00:00",
+   "fork": false,
+   "full_name": "bhavsec/reconspider",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2023-09-26T10:12:16Z",
+   "stars": 2880,
+   "topics": [
+    "automated",
+    "cybersecurity",
+    "framework",
+    "hacking",
+    "information-gathering",
+    "osint",
+    "pentest",
+    "pentesting",
+    "python",
+    "recon",
+    "reconnaissance",
+    "scanner",
+    "security"
+   ]
+  },
+  "bishopfox/jsluice": {
+   "archived": false,
+   "description": "Extract URLs, paths, secrets, and other interesting bits from JavaScript",
+   "fetched_at": "2026-12-09T07:44:13+00:00",
+   "fork": false,
+   "full_name": "BishopFox/jsluice",
+   "language": "Go",
+   "license": "MIT",
+   "pushed_at": "2024-05-22T02:26:53Z",
+   "stars": 1989,
+   "topics": [
+    "javascript",
+    "security"
+   ]
+  },
+  "blacklanternsecurity/bbot": {
+   "archived": false,
+   "description": "The recursive internet scanner for hackers. 🧡",
+   "fetched_at": "2026-12-09T07:44:13+00:00",
+   "fork": false,
+   "full_name": "blacklanternsecurity/bbot",
+   "language": "Python",
+   "license": "AGPL-3.0",
+   "pushed_at": "2026-12-09T00:20:46Z",
+   "stars": 11528,
+   "topics": [
+    "asm",
+    "attack-surface-management",
+    "automation",
+    "bugbounty",
+    "cli",
+    "easm",
+    "hacking",
+    "neo4j",
+    "osint",
+    "osint-framework",
+    "pentesting",
+    "python",
+    "recon",
+    "recursion",
+    "scanner",
+    "subdomain-enumeration",
+    "subdomain-scanner",
+    "subdomains",
+    "threat-intelligence",
+    "threatintel"
+   ]
+  },
+  "blacknon/pydork": {
+   "archived": false,
+   "description": "Scraping and listing text and image searches on Google, Bing, DuckDuckGo, Baidu, Yahoo japan.",
+   "fetched_at": "2026-12-09T07:44:13+00:00",
+   "fork": false,
+   "full_name": "blacknon/pydork",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-05-03T22:37:50Z",
+   "stars": 89,
+   "topics": [
+    "dork",
+    "dorker",
+    "dorks",
+    "osint",
+    "python",
+    "python-library",
+    "scraping"
+   ]
+  },
+  "c0mpl3xdev/e4gl30s1nt": {
+   "archived": false,
+   "description": "E4GL30S1NT - Simple Information Gathering Tool",
+   "fetched_at": "2026-12-09T07:44:17+00:00",
+   "fork": false,
+   "full_name": "C0MPL3XDEV/E4GL30S1NT",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2026-07-05T10:20:50Z",
+   "stars": 725,
+   "topics": [
+    "dorker",
+    "information-gathering",
+    "osint",
+    "osint-python",
+    "python",
+    "reversedns",
+    "reverseip",
+    "social-media",
+    "tempmail",
+    "termux",
+    "termux-hacking",
+    "toolkit",
+    "whois"
+   ]
+  },
+  "c3n7ral051nt4g3ncy/masto": {
+   "archived": false,
+   "description": "Masto is an OSINT tool written in python to gather intelligence on Mastodon users and instances.",
+   "fetched_at": "2026-12-09T07:44:17+00:00",
+   "fork": false,
+   "full_name": "C3n7ral051nt4g3ncy/Masto",
+   "language": "Python",
+   "license": "NOASSERTION",
+   "pushed_at": "2025-04-21T07:24:49Z",
+   "stars": 276,
+   "topics": [
+    "mastodon",
+    "mastodon-api",
+    "mastodon-social-network",
+    "open-source",
+    "open-source-community",
+    "open-source-intelligence",
+    "osint",
+    "osint-tool",
+    "python",
+    "python-script",
+    "python3",
+    "social",
+    "social-media",
+    "social-network"
+   ]
+  },
+  "c3n7ral051nt4g3ncy/prot1ntelligence": {
+   "archived": false,
+   "description": "Protintelligence is a Python script for the OSINT and Cyber Community. This tool helps you to find intelligence on Protonmail users.",
+   "fetched_at": "2026-12-09T07:44:17+00:00",
+   "fork": false,
+   "full_name": "C3n7ral051nt4g3ncy/Prot1ntelligence",
+   "language": "Python",
+   "license": "NOASSERTION",
+   "pushed_at": "2026-11-03T12:54:10Z",
+   "stars": 196,
+   "topics": [
+    "cybersecurity",
+    "hacking",
+    "infosec",
+    "osint",
+    "osint-python",
+    "osint-tool",
+    "pentesting",
+    "proton",
+    "protonmail",
+    "python",
+    "python-script",
+    "python3",
+    "script"
+   ]
+  },
+  "c3n7ral051nt4g3ncy/webosint": {
+   "archived": false,
+   "description": "W3b0s1nt (WebOSINT) is a Python tool/script for passive Domain Intelligence gathering.",
+   "fetched_at": "2026-12-09T07:44:17+00:00",
+   "fork": false,
+   "full_name": "C3n7ral051nt4g3ncy/WebOSINT",
+   "language": "Python",
+   "license": "NOASSERTION",
+   "pushed_at": "2026-11-03T12:18:15Z",
+   "stars": 519,
+   "topics": [
+    "domain",
+    "domainintelligence",
+    "hackertarget",
+    "hackertarget-api",
+    "information-gathering",
+    "osint",
+    "osint-python",
+    "osint-tool",
+    "python",
+    "python3",
+    "reconnaissance",
+    "w3b0s1nt",
+    "webosint",
+    "whois",
+    "whois-lookup",
+    "whoisxml",
+    "whoisxmlapi"
+   ]
+  },
+  "champmq/thescrapper": {
+   "archived": false,
+   "description": "Scrape emails, phone numbers and social media accounts from a website.",
+   "fetched_at": "2026-12-09T07:44:17+00:00",
+   "fork": false,
+   "full_name": "champmq/TheScrapper",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2026-05-29T15:44:46Z",
+   "stars": 383,
+   "topics": [
+    "contact",
+    "contact-finder",
+    "osint",
+    "osint-tool",
+    "python",
+    "python3",
+    "scraping",
+    "scrapper",
+    "socialmedia",
+    "tool"
+   ]
+  },
+  "chfoo/warcat": {
+   "archived": false,
+   "description": "Tool and library for handling Web ARChive (WARC) files.",
+   "fetched_at": "2026-12-09T07:44:17+00:00",
+   "fork": false,
+   "full_name": "chfoo/warcat",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2024-10-11T09:28:20Z",
+   "stars": 168,
+   "topics": [
+    "python"
+   ]
+  },
+  "chiasmod0n/chiasmodon": {
+   "archived": false,
+   "description": "Chiasmodon is an OSINT tool designed to assist in the process of gathering information about a target domain. Its primary functionality revolves around searching for domain-related data, including domain emails, domain credentials, CIDRs , ASNs , and subdomains, the tool also allows users to search Google Play application ID.",
+   "fetched_at": "2026-12-09T07:44:20+00:00",
+   "fork": false,
+   "full_name": "chiasmod0n/chiasmodon",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2025-05-10T21:44:14Z",
+   "stars": 707,
+   "topics": [
+    "asn",
+    "attack-surface",
+    "bugbounty",
+    "bugbounty-tool",
+    "chiasmodon",
+    "cidr",
+    "credentials",
+    "email-enumeration",
+    "emails",
+    "information-gathering",
+    "intelligence",
+    "intelligence-analysis",
+    "osint",
+    "reconnaissance",
+    "reconnaissance-framework",
+    "subdomain-enumeration",
+    "subdomains"
+   ]
+  },
+  "chigwell/telegram-mcp": {
+   "archived": false,
+   "description": "Telegram MCP server powered by Telethon to let MCP clients read chats, manage groups, and send/modify messages, media, contacts, and settings.",
+   "fetched_at": "2026-12-09T07:44:20+00:00",
+   "fork": false,
+   "full_name": "chigwell/telegram-mcp",
+   "language": "Python",
+   "license": "Apache-2.0",
+   "pushed_at": "2026-12-09T06:05:46Z",
+   "stars": 2202,
+   "topics": [
+    "admin",
+    "api",
+    "chat-management",
+    "contacts",
+    "groups",
+    "mcp",
+    "media",
+    "messaging",
+    "search",
+    "telegram",
+    "telegram-api",
+    "telegram-client",
+    "telethon"
+   ]
+  },
+  "chm0dx/gitsome": {
+   "archived": false,
+   "description": "OSINT tool to extract email addresses and other useful info from various GitHub sources.",
+   "fetched_at": "2026-12-09T07:44:20+00:00",
+   "fork": false,
+   "full_name": "chm0dx/gitSome",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2025-08-26T14:45:50Z",
+   "stars": 55,
+   "topics": [
+    "osint"
+   ]
+  },
+  "chubin/cheat.sh": {
+   "archived": false,
+   "description": "the only cheat sheet you need",
+   "fetched_at": "2026-12-09T07:44:20+00:00",
+   "fork": false,
+   "full_name": "chubin/cheat.sh",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-09-22T05:03:55Z",
+   "stars": 41903,
+   "topics": [
+    "cheatsheet",
+    "cli",
+    "command-line",
+    "curl",
+    "documentation",
+    "examples",
+    "hacktoberfest2021",
+    "help",
+    "terminal",
+    "tldr"
+   ]
+  },
+  "cillian-collins/dirscraper": {
+   "archived": false,
+   "description": "OSINT scanning tool which discovers and maps directories found in javascript files hosted on a website.",
+   "fetched_at": "2026-12-09T07:44:20+00:00",
+   "fork": false,
+   "full_name": "Cillian-Collins/dirscraper",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2019-02-24T12:22:47Z",
+   "stars": 226,
+   "topics": []
+  },
+  "cipher387/advanced-search-operators-list": {
+   "archived": false,
+   "description": "List of the links to the docs for different services, which explain using of advanced search operators",
+   "fetched_at": "2026-12-09T07:44:20+00:00",
+   "fork": false,
+   "full_name": "cipher387/Advanced-search-operators-list",
+   "language": null,
+   "license": null,
+   "pushed_at": "2026-10-20T11:56:54Z",
+   "stars": 2217,
+   "topics": []
+  },
+  "cipher387/api-s-for-osint": {
+   "archived": false,
+   "description": "List of API's for gathering information about phone numbers, addresses, domains etc",
+   "fetched_at": "2026-12-09T07:44:20+00:00",
+   "fork": false,
+   "full_name": "cipher387/API-s-for-OSINT",
+   "language": null,
+   "license": "CC0-1.0",
+   "pushed_at": "2026-12-05T20:08:34Z",
+   "stars": 2692,
+   "topics": [
+    "api",
+    "api-rest",
+    "awesome",
+    "awesome-list",
+    "cybersecurity",
+    "information-gathering",
+    "osint"
+   ]
+  },
+  "cipher387/awesome-grep": {
+   "archived": false,
+   "description": "List of GREP modifications and alternatives for a variety of purposes",
+   "fetched_at": "2026-12-09T07:44:20+00:00",
+   "fork": false,
+   "full_name": "cipher387/awesome-grep",
+   "language": null,
+   "license": null,
+   "pushed_at": "2026-10-20T11:55:43Z",
+   "stars": 149,
+   "topics": [
+    "awesome",
+    "awesome-list",
+    "grep",
+    "grep-search",
+    "linux"
+   ]
+  },
+  "cipher387/code-understanding-tools": {
+   "archived": false,
+   "description": "Tools for understanding other people's code",
+   "fetched_at": "2026-12-09T07:44:23+00:00",
+   "fork": false,
+   "full_name": "cipher387/code-understanding-tools",
+   "language": null,
+   "license": null,
+   "pushed_at": "2023-09-07T12:03:09Z",
+   "stars": 150,
+   "topics": [
+    "awesome",
+    "code-generation",
+    "tools"
+   ]
+  },
+  "cipher387/dorks-collections-list": {
+   "archived": false,
+   "description": "List of Github repositories and articles with list of dorks for different search engines",
+   "fetched_at": "2026-12-09T07:44:23+00:00",
+   "fork": false,
+   "full_name": "cipher387/Dorks-collections-list",
+   "language": null,
+   "license": null,
+   "pushed_at": "2025-04-11T03:29:15Z",
+   "stars": 2811,
+   "topics": [
+    "awesome",
+    "awesome-list",
+    "cybersecurity",
+    "hacking",
+    "osint",
+    "pentest"
+   ]
+  },
+  "cipher387/grep_for_osint": {
+   "archived": false,
+   "description": "GREP FOR OSINT is a set of very simple shell scripts that will help you quickly analyze a text or a folder with files for data useful for investigation (phone numbers, bank card numbers, URLs, emails and nicknames).",
+   "fetched_at": "2026-12-09T07:44:23+00:00",
+   "fork": false,
+   "full_name": "cipher387/grep_for_osint",
+   "language": "Shell",
+   "license": null,
+   "pushed_at": "2023-03-05T16:21:06Z",
+   "stars": 122,
+   "topics": [
+    "grep",
+    "osint",
+    "shell-script"
+   ]
+  },
+  "cipher387/maltego-transforms-list": {
+   "archived": false,
+   "description": "A list of tools that handle different data and make it usable in Maltego.",
+   "fetched_at": "2026-12-09T07:44:23+00:00",
+   "fork": false,
+   "full_name": "cipher387/maltego-transforms-list",
+   "language": null,
+   "license": null,
+   "pushed_at": "2026-10-20T11:59:27Z",
+   "stars": 280,
+   "topics": []
+  },
+  "cipher387/python-osint-automation-examples": {
+   "archived": false,
+   "description": "In this repository, I will collect quick and simple code examples that use Python to automate various #osint tasks.",
+   "fetched_at": "2026-12-09T07:44:23+00:00",
+   "fork": false,
+   "full_name": "cipher387/Python-osint-automation-examples",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2023-09-07T12:19:45Z",
+   "stars": 59,
+   "topics": []
+  },
+  "cyb3r-g0d/spy": {
+   "archived": false,
+   "description": "🕵️ ♂️ An OSINT python tool to scan social media accounts by username across social networks",
+   "fetched_at": "2026-12-09T07:44:23+00:00",
+   "fork": false,
+   "full_name": "CYB3R-G0D/SPY",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2021-07-14T08:04:35Z",
+   "stars": 127,
+   "topics": [
+    "information-extraction",
+    "information-gathering",
+    "osint-python",
+    "osint-tool",
+    "social-media",
+    "social-network",
+    "spy",
+    "username-checker"
+   ]
+  },
+  "david-lor/thispersondoesnotexistapi": {
+   "archived": true,
+   "description": "Unofficial \"API\" for the ThisPersonDoesNotExist webpage, that returns a random fictional person picture generated by AI",
+   "fetched_at": "2026-12-09T07:44:26+00:00",
+   "fork": false,
+   "full_name": "David-Lor/ThisPersonDoesNotExistAPI",
+   "language": "Python",
+   "license": "Apache-2.0",
+   "pushed_at": "2024-02-25T18:08:01Z",
+   "stars": 146,
+   "topics": [
+    "ai",
+    "human",
+    "people",
+    "person",
+    "python",
+    "python-requests",
+    "python3",
+    "requests",
+    "thispersondoesnotexist"
+   ]
+  },
+  "dedsecinside/torbot": {
+   "archived": false,
+   "description": "Dark Web OSINT Tool",
+   "fetched_at": "2026-12-09T07:44:26+00:00",
+   "fork": false,
+   "full_name": "DedSecInside/TorBot",
+   "language": "Python",
+   "license": "NOASSERTION",
+   "pushed_at": "2026-11-29T11:48:16Z",
+   "stars": 5307,
+   "topics": [
+    "algorithm",
+    "crawler",
+    "dark-web",
+    "dedsec-inside",
+    "deepweb",
+    "go",
+    "hacking",
+    "hacktoberfest",
+    "osint",
+    "projects",
+    "psnappz",
+    "python",
+    "python-web-crawler",
+    "python3",
+    "security",
+    "security-tools",
+    "spider",
+    "tor",
+    "tor-network",
+    "torbot"
+   ]
+  },
+  "deepfates/memery": {
+   "archived": false,
+   "description": "Search over large image datasets with natural language and computer vision",
+   "fetched_at": "2026-12-09T07:44:26+00:00",
+   "fork": false,
+   "full_name": "deepfates/memery",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-07-23T19:42:16Z",
+   "stars": 580,
+   "topics": [
+    "computer-vision",
+    "image-search",
+    "local-search",
+    "natural-language",
+    "python"
+   ]
+  },
+  "dessant/search-by-image": {
+   "archived": false,
+   "description": "Browser extension for reverse image search, available for Chrome, Edge and Safari",
+   "fetched_at": "2026-12-09T07:44:26+00:00",
+   "fork": false,
+   "full_name": "dessant/search-by-image",
+   "language": "JavaScript",
+   "license": "GPL-3.0",
+   "pushed_at": "2026-06-27T11:49:36Z",
+   "stars": 3857,
+   "topics": [
+    "browser-extension",
+    "chrome-extension",
+    "firefox-extension",
+    "google",
+    "image",
+    "image-search",
+    "reverse-image-search",
+    "safari-extension",
+    "search",
+    "yandex"
+   ]
+  },
+  "dev-lu/osint_toolkit": {
+   "archived": false,
+   "description": "Open source platform for cyber security analysts with many features for threat intelligence and detection engineering.",
+   "fetched_at": "2026-12-09T07:44:26+00:00",
+   "fork": false,
+   "full_name": "dev-lu/osint_toolkit",
+   "language": "JavaScript",
+   "license": "AGPL-3.0",
+   "pushed_at": "2026-04-28T18:34:43Z",
+   "stars": 958,
+   "topics": [
+    "cybersecurity",
+    "threat-detection",
+    "threat-hunting",
+    "threat-intelligence"
+   ]
+  },
+  "devanshbatham/favfreak": {
+   "archived": false,
+   "description": "Making Favicon.ico based Recon Great again !",
+   "fetched_at": "2026-12-09T07:44:26+00:00",
+   "fork": false,
+   "full_name": "devanshbatham/FavFreak",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2023-08-29T16:38:07Z",
+   "stars": 1322,
+   "topics": [
+    "bugbounty",
+    "bughunting",
+    "hacking",
+    "information-gathering",
+    "osint",
+    "recon",
+    "reconnaissance",
+    "web-security",
+    "webappsec"
+   ]
+  },
+  "devxprite/httpfy": {
+   "archived": false,
+   "description": "A fast and powerful http toolkit that take a list of domains to find active domains and other information such as status-code, title, response-time , server, content-type and many other",
+   "fetched_at": "2026-12-09T07:44:29+00:00",
+   "fork": false,
+   "full_name": "devxprite/httpfy",
+   "language": "JavaScript",
+   "license": "GPL-3.0",
+   "pushed_at": "2022-10-24T05:26:38Z",
+   "stars": 80,
+   "topics": [
+    "cybersecurity",
+    "hacking",
+    "http",
+    "infosec",
+    "kali-tools",
+    "nodejs",
+    "npm",
+    "open-source",
+    "osint",
+    "osint-tool",
+    "termux-tool"
+   ]
+  },
+  "devxprite/infoooze": {
+   "archived": false,
+   "description": "A OSINT tool which helps you to quickly find information effectively. All you need is to input and it will take take care of rest.",
+   "fetched_at": "2026-12-09T07:44:29+00:00",
+   "fork": false,
+   "full_name": "devxprite/infoooze",
+   "language": "JavaScript",
+   "license": "MIT",
+   "pushed_at": "2023-10-31T14:57:16Z",
+   "stars": 1167,
+   "topics": [
+    "contributions-welcome",
+    "cyber",
+    "cybersecurity",
+    "github",
+    "hacking",
+    "infoooze",
+    "information-gathering",
+    "infosec",
+    "kali-tools",
+    "nodejs",
+    "npm",
+    "npm-package",
+    "open-source",
+    "osint",
+    "osint-tool",
+    "recon",
+    "termux",
+    "termux-tool"
+   ]
+  },
+  "dhn/udon": {
+   "archived": false,
+   "description": "A simple tool that helps to find assets/domains based on the Google Analytics ID.",
+   "fetched_at": "2026-12-09T07:44:29+00:00",
+   "fork": false,
+   "full_name": "dhn/udon",
+   "language": "Go",
+   "license": "BSD-3-Clause",
+   "pushed_at": "2026-01-12T08:18:56Z",
+   "stars": 181,
+   "topics": [
+    "bugbounty",
+    "domain",
+    "osint",
+    "recon",
+    "reconnaissance",
+    "subdomain"
+   ]
+  },
+  "dievus/geemailuserfinder": {
+   "archived": false,
+   "description": "Python Gmail User Enumeration Tool",
+   "fetched_at": "2026-12-09T07:44:29+00:00",
+   "fork": false,
+   "full_name": "dievus/geeMailUserFinder",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2025-07-13T16:08:06Z",
+   "stars": 25,
+   "topics": []
+  },
+  "dievus/msdnsscan": {
+   "archived": false,
+   "description": "MayorSec DNS Enumeration Tool",
+   "fetched_at": "2026-12-09T07:44:29+00:00",
+   "fork": false,
+   "full_name": "dievus/msdnsscan",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2024-11-30T15:51:27Z",
+   "stars": 93,
+   "topics": []
+  },
+  "dievus/msdorkdump": {
+   "archived": false,
+   "description": "Google Dork File Finder",
+   "fetched_at": "2026-12-09T07:44:29+00:00",
+   "fork": false,
+   "full_name": "dievus/msdorkdump",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2026-07-13T15:42:59Z",
+   "stars": 205,
+   "topics": []
+  },
+  "dievus/oh365userfinder": {
+   "archived": false,
+   "description": "Python3 o365 User Enumeration Tool",
+   "fetched_at": "2026-12-09T07:44:29+00:00",
+   "fork": false,
+   "full_name": "dievus/Oh365UserFinder",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2026-01-28T18:18:40Z",
+   "stars": 583,
+   "topics": []
+  },
+  "digitalmethodsinitiative/4cat": {
+   "archived": false,
+   "description": "The 4CAT Capture and Analysis Toolkit provides modular data capture & analysis for a variety of social media platforms.",
+   "fetched_at": "2026-12-09T07:44:29+00:00",
+   "fork": false,
+   "full_name": "digitalmethodsinitiative/4cat",
+   "language": "Python",
+   "license": "NOASSERTION",
+   "pushed_at": "2026-12-02T15:17:19Z",
+   "stars": 439,
+   "topics": [
+    "digitalmethods",
+    "python",
+    "scraping",
+    "social-media",
+    "textanalysis"
+   ]
+  },
+  "dimaslg/osintbox": {
+   "archived": false,
+   "description": "Script to modify a Parrot OS distro with the most popular OSINT tools",
+   "fetched_at": "2026-12-09T07:44:29+00:00",
+   "fork": false,
+   "full_name": "Dimaslg/osintBOX",
+   "language": "HTML",
+   "license": "GPL-3.0",
+   "pushed_at": "2022-04-17T14:43:41Z",
+   "stars": 126,
+   "topics": [
+    "bookmarks",
+    "osint",
+    "osint-framework",
+    "osint-reconnaissance",
+    "osint-tools",
+    "parrot-os"
+   ]
+  },
+  "dineshkarthik/telegram_media_downloader": {
+   "archived": false,
+   "description": "Download media files from a telegram conversation/chat/channel up to 2GiB per file",
+   "fetched_at": "2026-12-09T07:44:32+00:00",
+   "fork": false,
+   "full_name": "Dineshkarthik/telegram_media_downloader",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-04-27T11:43:36Z",
+   "stars": 2775,
+   "topics": [
+    "archiving-media",
+    "media-downloader",
+    "pyrogram",
+    "python",
+    "python3",
+    "telegram",
+    "telegram-api",
+    "telegram-apps",
+    "telegram-desktop"
+   ]
+  },
+  "dinotools/python-overpy": {
+   "archived": false,
+   "description": "Python Wrapper to access the Overpass API",
+   "fetched_at": "2026-12-09T07:44:32+00:00",
+   "fork": false,
+   "full_name": "DinoTools/python-overpy",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-11-02T19:02:59Z",
+   "stars": 266,
+   "topics": [
+    "openstreetmap",
+    "overpass-api",
+    "python",
+    "python3",
+    "wrapper"
+   ]
+  },
+  "dmdhrumilmistry/pyhtools": {
+   "archived": false,
+   "description": "A Python Hacking Library consisting of network scanner, arp spoofer and detector, dns spoofer, code injector, packet sniffer, network jammer, email sender, downloader, wireless password harvester credential harvester, keylogger, download&execute, ransomware, data harvestors, etc.",
+   "fetched_at": "2026-12-09T07:44:32+00:00",
+   "fork": false,
+   "full_name": "dmdhrumilmistry/pyhtools",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-10-26T04:19:06Z",
+   "stars": 671,
+   "topics": [
+    "apihacking",
+    "dmdhrumilmistry",
+    "hacking",
+    "hacking-tool",
+    "hacking-tools",
+    "hackingwithpython",
+    "malware-development",
+    "penetration-testing",
+    "python",
+    "python3",
+    "ransomware",
+    "remoteaccess",
+    "telegram-hack",
+    "web-hac",
+    "web-security"
+   ]
+  },
+  "dmn001/youtube_channel_archiver": {
+   "archived": false,
+   "description": "Starting point for archiving entire YouTube channels using yt-dlp (originally youtube-dl)",
+   "fetched_at": "2026-12-09T07:44:32+00:00",
+   "fork": false,
+   "full_name": "dmn001/youtube_channel_archiver",
+   "language": "Shell",
+   "license": null,
+   "pushed_at": "2025-10-03T19:24:58Z",
+   "stars": 510,
+   "topics": []
+  },
+  "double2sky/offenosint": {
+   "archived": false,
+   "description": "Beta release",
+   "fetched_at": "2026-12-09T07:44:32+00:00",
+   "fork": false,
+   "full_name": "Double2Sky/OffenOsint",
+   "language": null,
+   "license": null,
+   "pushed_at": "2021-10-08T16:18:08Z",
+   "stars": 185,
+   "topics": []
+  },
+  "drawrowfly/tiktok-scraper": {
+   "archived": false,
+   "description": "TikTok Scraper. Download video posts, collect user/trend/hashtag/music feed metadata, sign URL and etc.",
+   "fetched_at": "2026-12-09T07:44:32+00:00",
+   "fork": false,
+   "full_name": "drawrowfly/tiktok-scraper",
+   "language": "TypeScript",
+   "license": null,
+   "pushed_at": "2023-05-19T05:56:45Z",
+   "stars": 5282,
+   "topics": []
+  },
+  "drego85/tosint": {
+   "archived": false,
+   "description": "Tosint is a Telegram OSINT tool that extracts actionable intelligence from bot tokens and chat IDs for security investigations.",
+   "fetched_at": "2026-12-09T07:44:32+00:00",
+   "fork": false,
+   "full_name": "drego85/tosint",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2026-11-30T10:46:31Z",
+   "stars": 885,
+   "topics": []
+  },
+  "drew-alleman/datasurgeon": {
+   "archived": false,
+   "description": "Quickly Extracts IP's, Email Addresses, Hashes, Files, Credit Cards, Social Security Numbers and a lot More From Text",
+   "fetched_at": "2026-12-09T07:44:36+00:00",
+   "fork": false,
+   "full_name": "Drew-Alleman/DataSurgeon",
+   "language": "Rust",
+   "license": "Apache-2.0",
+   "pushed_at": "2024-02-28T17:43:25Z",
+   "stars": 909,
+   "topics": [
+    "bug-bounty",
+    "ctf-tools",
+    "cybersecurity",
+    "email",
+    "file-search",
+    "hacking",
+    "incident-response",
+    "infosec",
+    "ip-address",
+    "osint",
+    "pentesting",
+    "recon",
+    "reconnaissance",
+    "regex",
+    "rust",
+    "rust-lang",
+    "search",
+    "search-tools",
+    "security-tools",
+    "windows"
+   ]
+  },
+  "duk3r4/kd6-3.7": {
+   "archived": false,
+   "description": "A tool for extracting additional data from a person's personal identifiers",
+   "fetched_at": "2026-12-09T07:44:36+00:00",
+   "fork": false,
+   "full_name": "duk3r4/KD6-3.7",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2023-11-14T13:20:23Z",
+   "stars": 45,
+   "topics": []
+  },
+  "dwisiswant0/go-dork": {
+   "archived": false,
+   "description": "The fastest dork scanner written in Go.",
+   "fetched_at": "2026-12-09T07:44:36+00:00",
+   "fork": false,
+   "full_name": "dwisiswant0/go-dork",
+   "language": "Go",
+   "license": "MIT",
+   "pushed_at": "2024-02-04T08:28:00Z",
+   "stars": 1312,
+   "topics": [
+    "bing-dorks",
+    "bugbounty",
+    "bugbounty-tool",
+    "crawler",
+    "dork-scanner",
+    "dorking",
+    "golang",
+    "google-dorking",
+    "google-dorks",
+    "infosec",
+    "security",
+    "shodan-dorks",
+    "vulnerability-scanners"
+   ]
+  },
+  "egbertbouman/youtube-comment-downloader": {
+   "archived": false,
+   "description": "Simple script for downloading Youtube comments without using the Youtube API",
+   "fetched_at": "2026-12-09T07:44:36+00:00",
+   "fork": false,
+   "full_name": "egbertbouman/youtube-comment-downloader",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-10-15T08:49:15Z",
+   "stars": 1282,
+   "topics": [
+    "data-science",
+    "data-scraper",
+    "python",
+    "youtube",
+    "youtube-comments"
+   ]
+  },
+  "elceef/dnstwist": {
+   "archived": false,
+   "description": "Domain name permutation engine for detecting homograph phishing attacks, typo squatting, and brand impersonation",
+   "fetched_at": "2026-12-09T07:44:36+00:00",
+   "fork": false,
+   "full_name": "elceef/dnstwist",
+   "language": "Python",
+   "license": "Apache-2.0",
+   "pushed_at": "2025-04-15T18:41:47Z",
+   "stars": 5806,
+   "topics": [
+    "dns",
+    "domains",
+    "fuzzing",
+    "homoglyph",
+    "homograph-attack",
+    "idn",
+    "osint",
+    "phishing",
+    "scanner",
+    "threat-hunting",
+    "threat-intelligence",
+    "typosquatting"
+   ]
+  },
+  "emmadickson/unwarcit": {
+   "archived": false,
+   "description": "",
+   "fetched_at": "2026-12-09T07:44:36+00:00",
+   "fork": false,
+   "full_name": "emmadickson/unwarcit",
+   "language": "Python",
+   "license": "Apache-2.0",
+   "pushed_at": "2022-01-07T17:20:07Z",
+   "stars": 14,
+   "topics": []
+  },
+  "emtunc/slackpirate": {
+   "archived": false,
+   "description": "Slack Enumeration and Extraction Tool - extract sensitive information from a Slack Workspace",
+   "fetched_at": "2026-12-09T07:44:36+00:00",
+   "fork": false,
+   "full_name": "emtunc/SlackPirate",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2025-01-31T01:48:04Z",
+   "stars": 776,
+   "topics": [
+    "blueteam",
+    "blueteaming",
+    "python",
+    "redteam",
+    "redteaming",
+    "slack",
+    "slack-api"
+   ]
+  },
+  "enemy-submarine/pidrila": {
+   "archived": false,
+   "description": "Python Interactive Deepweb-oriented Rapid Intelligent Link Analyzer",
+   "fetched_at": "2026-12-09T07:44:36+00:00",
+   "fork": false,
+   "full_name": "enemy-submarine/pidrila",
+   "language": "Python",
+   "license": "GPL-2.0",
+   "pushed_at": "2020-11-08T19:14:12Z",
+   "stars": 222,
+   "topics": [
+    "appsec",
+    "bug-bounty",
+    "dirbuster",
+    "hacking",
+    "netstalking",
+    "penetration-testing",
+    "pentest",
+    "pentesting",
+    "python",
+    "scanner",
+    "scanner-web",
+    "security"
+   ]
+  },
+  "eremit4/favihunter": {
+   "archived": false,
+   "description": "Discover and monitor internet assets using favicon hashes across search engines.",
+   "fetched_at": "2026-12-09T07:44:36+00:00",
+   "fork": false,
+   "full_name": "eremit4/favihunter",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-08-14T11:58:21Z",
+   "stars": 257,
+   "topics": [
+    "censys",
+    "criminalip",
+    "favicon",
+    "favicon-hash",
+    "fofa",
+    "fofa-search",
+    "getodin",
+    "odin",
+    "osint",
+    "osint-python",
+    "osint-tool",
+    "python3",
+    "shodan",
+    "silentpush",
+    "theat-intel",
+    "threat-hunting",
+    "threat-intelligence",
+    "validin",
+    "zoomeye"
+   ]
+  },
+  "estebanpdl/telegram-tracker": {
+   "archived": false,
+   "description": "Telegram Tracker collects public Telegram channels through Telegram's API and turns the collected files into a messages dataset and a channel network.",
+   "fetched_at": "2026-12-09T07:44:39+00:00",
+   "fork": false,
+   "full_name": "estebanpdl/telegram-tracker",
+   "language": "Python",
+   "license": "Apache-2.0",
+   "pushed_at": "2026-11-11T18:32:28Z",
+   "stars": 388,
+   "topics": [
+    "command-line-tool",
+    "data-collection",
+    "gephi",
+    "open-source",
+    "osint",
+    "osint-python",
+    "python",
+    "telegram-api"
+   ]
+  },
+  "everywall/ladder": {
+   "archived": false,
+   "description": "Selfhosted alternative to 12ft.io. and 1ft.io. Proxy to remove CORS headers and modify HTML",
+   "fetched_at": "2026-12-09T07:44:39+00:00",
+   "fork": false,
+   "full_name": "everywall/ladder",
+   "language": "Go",
+   "license": "GPL-3.0",
+   "pushed_at": "2026-11-20T22:13:47Z",
+   "stars": 9476,
+   "topics": [
+    "bypass",
+    "cors",
+    "cors-proxy",
+    "paywall",
+    "paywall-blocker",
+    "paywall-bypasser"
+   ]
+  },
+  "evilsocket/ditto": {
+   "archived": false,
+   "description": "A tool for IDN homograph attacks and detection.",
+   "fetched_at": "2026-12-09T07:44:39+00:00",
+   "fork": false,
+   "full_name": "evilsocket/ditto",
+   "language": "Go",
+   "license": "NOASSERTION",
+   "pushed_at": "2021-02-01T18:11:45Z",
+   "stars": 737,
+   "topics": []
+  },
+  "facundoolano/app-store-scraper": {
+   "archived": false,
+   "description": "scrape data from the itunes app store",
+   "fetched_at": "2026-12-09T07:44:39+00:00",
+   "fork": false,
+   "full_name": "facundoolano/app-store-scraper",
+   "language": "JavaScript",
+   "license": "MIT",
+   "pushed_at": "2025-07-27T18:09:47Z",
+   "stars": 1454,
+   "topics": []
+  },
+  "facundoolano/google-play-scraper": {
+   "archived": false,
+   "description": "Node.js scraper to get data from Google Play",
+   "fetched_at": "2026-12-09T07:44:39+00:00",
+   "fork": false,
+   "full_name": "facundoolano/google-play-scraper",
+   "language": "JavaScript",
+   "license": "MIT",
+   "pushed_at": "2026-12-05T15:19:41Z",
+   "stars": 3018,
+   "topics": [
+    "api",
+    "crawler",
+    "google-play",
+    "nodejs",
+    "scraper"
+   ]
+  },
+  "feross/thanks": {
+   "archived": false,
+   "description": "🙌 Give thanks to the open source maintainers you depend on! ✨",
+   "fetched_at": "2026-12-09T07:44:39+00:00",
+   "fork": false,
+   "full_name": "feross/thanks",
+   "language": "JavaScript",
+   "license": null,
+   "pushed_at": "2023-07-10T20:45:07Z",
+   "stars": 2757,
+   "topics": [
+    "community",
+    "funding",
+    "javascript",
+    "nodejs",
+    "npm",
+    "open-source",
+    "sustainability",
+    "thanks"
+   ]
+  },
+  "ferreiraklet/aline": {
+   "archived": false,
+   "description": "Aline dork Automator",
+   "fetched_at": "2026-12-09T07:44:39+00:00",
+   "fork": false,
+   "full_name": "ferreiraklet/Aline",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2022-01-25T14:57:21Z",
+   "stars": 33,
+   "topics": []
+  },
+  "franckferman/metadetective": {
+   "archived": false,
+   "description": "Unleash Metadata Intelligence with MetaDetective. Your Assistant Beyond Metagoofil.",
+   "fetched_at": "2026-12-09T07:44:39+00:00",
+   "fork": false,
+   "full_name": "franckferman/MetaDetective",
+   "language": "Python",
+   "license": "AGPL-3.0",
+   "pushed_at": "2026-10-27T15:44:22Z",
+   "stars": 514,
+   "topics": [
+    "cybersecurity",
+    "exif",
+    "exif-data-extraction",
+    "exif-metadata",
+    "metadata",
+    "metadata-information",
+    "metadata-parser",
+    "metagoofil",
+    "osint",
+    "osint-email",
+    "osint-reconnaissance",
+    "osint-tool",
+    "osint-tools",
+    "python",
+    "python3",
+    "scraping",
+    "scraping-python",
+    "scraping-web",
+    "security-tool",
+    "security-tools"
+   ]
+  },
+  "fundacio-i2cat/infohound": {
+   "archived": false,
+   "description": "InfoHound is an OSINT to extract a large amount of data given a web domain name.",
+   "fetched_at": "2026-12-09T07:44:42+00:00",
+   "fork": false,
+   "full_name": "Fundacio-i2CAT/InfoHound",
+   "language": "Python",
+   "license": "AGPL-3.0",
+   "pushed_at": "2025-10-08T18:40:43Z",
+   "stars": 163,
+   "topics": [
+    "cybersecurity",
+    "emails",
+    "enumeration-phase",
+    "infosec",
+    "osint",
+    "recon",
+    "security-tools",
+    "subdomain"
+   ]
+  },
+  "galihap76/collector": {
+   "archived": true,
+   "description": "Collector is a OSINT tool and information gathering. This tool can do information gathering phone numbers, github account, ip address and instagram account.",
+   "fetched_at": "2026-12-09T07:44:42+00:00",
+   "fork": false,
+   "full_name": "galihap76/collector",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2023-04-25T01:47:36Z",
+   "stars": 322,
+   "topics": [
+    "github-osint",
+    "information-gathering",
+    "instagram-osint",
+    "open-source-intelligence",
+    "osint",
+    "osint-ip",
+    "osint-phonenumbers",
+    "osint-python",
+    "osint-tool",
+    "python3",
+    "web-scraping"
+   ]
+  },
+  "garywill/bigsearch": {
+   "archived": false,
+   "description": "Browser extension. Definitly more than a GET/POST sender. Handily use search engines via a Flexible Tool! UI has Vimium-like feature 🌐🔍 (Pure-client. No 3rd-party server needed) 大术专搜 既专又广 手敲几下 纵横去往",
+   "fetched_at": "2026-12-09T07:44:42+00:00",
+   "fork": false,
+   "full_name": "garywill/BigSearch",
+   "language": "JavaScript",
+   "license": "AGPL-3.0",
+   "pushed_at": "2025-09-21T02:40:10Z",
+   "stars": 274,
+   "topics": [
+    "browser",
+    "browser-extension",
+    "chrome-addon",
+    "chrome-extension",
+    "cross-browser",
+    "firefox",
+    "firefox-addon",
+    "firefox-extension",
+    "firefox-webextension",
+    "librewolf",
+    "metasearch",
+    "metasearch-engine",
+    "multi-search",
+    "multiple-searching",
+    "search-engine",
+    "search-history",
+    "search-tool",
+    "vimium",
+    "web-search",
+    "webextension"
+   ]
+  },
+  "geiserx/buscapaginasblancas": {
+   "archived": true,
+   "description": "OSINT tool for extracting contact information from Spanish white pages (Paginas Blancas)",
+   "fetched_at": "2026-12-09T07:44:42+00:00",
+   "fork": false,
+   "full_name": "GeiserX/BuscaPaginasBlancas",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2026-04-25T02:00:17Z",
+   "stars": 4,
+   "topics": [
+    "automation",
+    "beautifulsoup",
+    "beautifulsoup4",
+    "data-extraction",
+    "flask",
+    "nationalities",
+    "osint",
+    "paginas-blancas",
+    "phone-directory",
+    "python",
+    "python3",
+    "scraper",
+    "search-tool",
+    "self-hosted",
+    "spain",
+    "spanish",
+    "surnames",
+    "web-scraping",
+    "webapp",
+    "white-pages"
+   ]
+  },
+  "geiserx/wayback-archive": {
+   "archived": false,
+   "description": "Rescue whole websites from the Wayback Machine.",
+   "fetched_at": "2026-12-09T07:44:42+00:00",
+   "fork": false,
+   "full_name": "GeiserX/Wayback-Archive",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2026-12-08T16:40:49Z",
+   "stars": 54,
+   "topics": [
+    "archive",
+    "archive-org",
+    "cdn",
+    "content-preservation",
+    "digital-preservation",
+    "google-fonts",
+    "internet-archive",
+    "minification",
+    "offline-browsing",
+    "recursive-download",
+    "site-mirror",
+    "static-site-generator",
+    "url-rewriting",
+    "wayback-machine",
+    "wayback-machine-downloader",
+    "web-archiving",
+    "web-crawler",
+    "web-scraping",
+    "website-backup",
+    "website-downloader"
+   ]
+  },
+  "generalmills/pytrends": {
+   "archived": true,
+   "description": "Pseudo API for Google Trends",
+   "fetched_at": "2026-12-09T07:44:42+00:00",
+   "fork": false,
+   "full_name": "GeneralMills/pytrends",
+   "language": "Python",
+   "license": "NOASSERTION",
+   "pushed_at": "2024-08-10T16:13:40Z",
+   "stars": 3729,
+   "topics": []
+  },
+  "gephi/gephi": {
+   "archived": false,
+   "description": "Gephi - The Open Graph Viz Platform",
+   "fetched_at": "2026-12-09T07:44:42+00:00",
+   "fork": false,
+   "full_name": "gephi/gephi",
+   "language": "Java",
+   "license": "GPL-3.0",
+   "pushed_at": "2026-12-06T19:36:25Z",
+   "stars": 6726,
+   "topics": [
+    "graph",
+    "graph-analytics",
+    "interactive",
+    "java",
+    "opengl",
+    "visualization"
+   ]
+  },
+  "gerbenjavado/linkfinder": {
+   "archived": false,
+   "description": "A python script that finds endpoints in JavaScript files",
+   "fetched_at": "2026-12-09T07:44:42+00:00",
+   "fork": false,
+   "full_name": "GerbenJavado/LinkFinder",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2024-04-13T09:53:27Z",
+   "stars": 4485,
+   "topics": [
+    "endpoints",
+    "infosec"
+   ]
+  },
+  "getomni-ai/zerox": {
+   "archived": false,
+   "description": "OCR & Document Extraction using vision models",
+   "fetched_at": "2026-12-09T07:44:42+00:00",
+   "fork": false,
+   "full_name": "getomni-ai/zerox",
+   "language": "TypeScript",
+   "license": "MIT",
+   "pushed_at": "2025-05-20T00:39:18Z",
+   "stars": 12247,
+   "topics": [
+    "ocr",
+    "pdf"
+   ]
+  },
+  "gildas-lormeau/singlefile": {
+   "archived": false,
+   "description": "Web Extension for saving a faithful copy of a complete web page in a single HTML file",
+   "fetched_at": "2026-12-09T07:44:45+00:00",
+   "fork": false,
+   "full_name": "gildas-lormeau/SingleFile",
+   "language": "JavaScript",
+   "license": "AGPL-3.0",
+   "pushed_at": "2026-12-08T23:21:53Z",
+   "stars": 23124,
+   "topics": [
+    "annotations",
+    "archive",
+    "archiver",
+    "auto-save",
+    "browser",
+    "chrome",
+    "chrome-extension",
+    "firefox",
+    "firefox-addon",
+    "offline-reading",
+    "osint",
+    "read-it-later",
+    "safari",
+    "safari-extension",
+    "self-extracting",
+    "self-extracting-zip",
+    "singlefile",
+    "web-clipper"
+   ]
+  },
+  "github/github-artifact-exporter": {
+   "archived": true,
+   "description": "A set of packages to make exporting artifacts from GitHub easier",
+   "fetched_at": "2026-12-09T07:44:45+00:00",
+   "fork": false,
+   "full_name": "github/github-artifact-exporter",
+   "language": "TypeScript",
+   "license": "MIT",
+   "pushed_at": "2023-01-09T19:49:25Z",
+   "stars": 280,
+   "topics": []
+  },
+  "gobutsu/minesight": {
+   "archived": false,
+   "description": "Minecraft OSINT tool",
+   "fetched_at": "2026-12-09T07:44:45+00:00",
+   "fork": false,
+   "full_name": "Gobutsu/MineSight",
+   "language": "Python",
+   "license": "AGPL-3.0",
+   "pushed_at": "2023-08-27T16:46:38Z",
+   "stars": 60,
+   "topics": []
+  },
+  "gonzosint/geowifi": {
+   "archived": false,
+   "description": "Search WiFi geolocation data by BSSID and SSID on different public databases.",
+   "fetched_at": "2026-12-09T07:44:45+00:00",
+   "fork": false,
+   "full_name": "GONZOsint/geowifi",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2026-09-09T07:06:19Z",
+   "stars": 1533,
+   "topics": [
+    "geolocation",
+    "osint",
+    "wifi"
+   ]
+  },
+  "gr33nm0nk2802/mailmeta": {
+   "archived": false,
+   "description": "An forensics tool to help aid in the investigation of spoofed emails based off the email headers.",
+   "fetched_at": "2026-12-09T07:44:45+00:00",
+   "fork": false,
+   "full_name": "gr33nm0nk2802/mailMeta",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2021-06-25T18:41:21Z",
+   "stars": 178,
+   "topics": [
+    "antiphishing",
+    "antispam",
+    "email-header",
+    "email-security",
+    "forensics",
+    "osint-python",
+    "spoofing"
+   ]
+  },
+  "greycatz/cloudunflare": {
+   "archived": false,
+   "description": "Reconnaissance Real IP address for Cloudflare Bypass",
+   "fetched_at": "2026-12-09T07:44:45+00:00",
+   "fork": false,
+   "full_name": "greycatz/CloudUnflare",
+   "language": "Shell",
+   "license": null,
+   "pushed_at": "2021-12-28T20:03:25Z",
+   "stars": 371,
+   "topics": []
+  },
+  "groupultra/telegram-search": {
+   "archived": false,
+   "description": "🔍 导出并模糊搜索 Telegram 聊天记录 | Export and fuzzy search your Telegram chat history",
+   "fetched_at": "2026-12-09T07:44:45+00:00",
+   "fork": false,
+   "full_name": "groupultra/telegram-search",
+   "language": "TypeScript",
+   "license": "AGPL-3.0",
+   "pushed_at": "2026-12-08T15:18:40Z",
+   "stars": 4163,
+   "topics": [
+    "ai",
+    "ai-agent",
+    "embedding",
+    "mcp",
+    "telegram",
+    "telegram-bot"
+   ]
+  },
+  "guidobartoli/sherloq": {
+   "archived": false,
+   "description": "An open-source digital image forensic toolset",
+   "fetched_at": "2026-12-09T07:44:45+00:00",
+   "fork": false,
+   "full_name": "GuidoBartoli/sherloq",
+   "language": "Perl",
+   "license": "GPL-3.0",
+   "pushed_at": "2026-07-16T11:39:56Z",
+   "stars": 3282,
+   "topics": [
+    "digital-image-forensics",
+    "forensic-image-analysis",
+    "gui",
+    "image-forensics",
+    "image-processing",
+    "toolkit"
+   ]
+  },
+  "gwen001/github-search": {
+   "archived": false,
+   "description": "A collection of tools to perform searches on GitHub.",
+   "fetched_at": "2026-12-09T07:44:45+00:00",
+   "fork": false,
+   "full_name": "gwen001/github-search",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2023-02-09T14:17:06Z",
+   "stars": 1520,
+   "topics": [
+    "bash",
+    "bugbounty",
+    "companies",
+    "employees",
+    "github",
+    "keys",
+    "pentesting",
+    "php",
+    "private",
+    "python",
+    "secrets",
+    "security-tools",
+    "shell"
+   ]
+  },
+  "h3x0crypt/hostspider": {
+   "archived": true,
+   "description": "Domain information gathering tool",
+   "fetched_at": "2026-12-09T07:44:48+00:00",
+   "fork": false,
+   "full_name": "h3x0crypt/HostSpider",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2021-10-20T14:42:34Z",
+   "stars": 77,
+   "topics": [
+    "cloudflare",
+    "dns",
+    "dns-lookup",
+    "mx-record",
+    "whois-lookup"
+   ]
+  },
+  "h4r5h1t/webcopilot": {
+   "archived": false,
+   "description": "An automation tool that enumerates subdomains then filters out xss, sqli, open redirect, lfi, ssrf and rce parameters and then scans for vulnerabilities.",
+   "fetched_at": "2026-12-09T07:44:48+00:00",
+   "fork": false,
+   "full_name": "h4r5h1t/webcopilot",
+   "language": "Shell",
+   "license": "MIT",
+   "pushed_at": "2024-07-18T14:44:09Z",
+   "stars": 1312,
+   "topics": [
+    "bug-bounty",
+    "bugbounty",
+    "enumeration",
+    "recon",
+    "reconnaissance"
+   ]
+  },
+  "haax9/waybackpdf": {
+   "archived": false,
+   "description": "OSINT tool to download archived PDF files from archive.org for a given website.",
+   "fetched_at": "2026-12-09T07:44:48+00:00",
+   "fork": false,
+   "full_name": "Haax9/WaybackPDF",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2020-06-20T13:49:27Z",
+   "stars": 60,
+   "topics": []
+  },
+  "hakluke/haklistgen": {
+   "archived": false,
+   "description": "Turns any junk text into a usable wordlist for brute-forcing.",
+   "fetched_at": "2026-12-09T07:44:48+00:00",
+   "fork": false,
+   "full_name": "hakluke/haklistgen",
+   "language": "Go",
+   "license": null,
+   "pushed_at": "2026-08-05T04:05:46Z",
+   "stars": 230,
+   "topics": []
+  },
+  "hakluke/hakrawler": {
+   "archived": false,
+   "description": "Simple, fast web crawler designed for easy, quick discovery of endpoints and assets within a web application",
+   "fetched_at": "2026-12-09T07:44:48+00:00",
+   "fork": false,
+   "full_name": "hakluke/hakrawler",
+   "language": "Go",
+   "license": "GPL-3.0",
+   "pushed_at": "2026-08-05T04:05:39Z",
+   "stars": 5176,
+   "topics": [
+    "bugbounty",
+    "crawling",
+    "hacking",
+    "osint",
+    "pentesting",
+    "recon",
+    "reconnaissance"
+   ]
+  },
+  "hamodywe/telegram-scraper-telegraphite": {
+   "archived": false,
+   "description": "A fast and reliable Telegram channel scraper that fetches posts and exports them to JSON.",
+   "fetched_at": "2026-12-09T07:44:48+00:00",
+   "fork": false,
+   "full_name": "hamodywe/telegram-scraper-TeleGraphite",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-08-11T18:11:15Z",
+   "stars": 291,
+   "topics": [
+    "chanels",
+    "telegram",
+    "telegram-channel-scraper",
+    "telegram-json",
+    "telegram-scrape-channels",
+    "telegram-scraper"
+   ]
+  },
+  "harleo/knockknock": {
+   "archived": false,
+   "description": "A simple reverse whois lookup tool which returns a list of domains owned by people or companies",
+   "fetched_at": "2026-12-09T07:44:48+00:00",
+   "fork": false,
+   "full_name": "harleo/knockknock",
+   "language": "Go",
+   "license": "MIT",
+   "pushed_at": "2023-05-05T01:46:21Z",
+   "stars": 193,
+   "topics": [
+    "bugbounty",
+    "domains",
+    "infosec",
+    "organization",
+    "osint",
+    "owned",
+    "pentesting",
+    "reconnaissance",
+    "reverse",
+    "whois"
+   ]
+  },
+  "harshnandwana/hussh": {
+   "archived": false,
+   "description": "a script that is fairly reliable for web OSINT",
+   "fetched_at": "2026-12-09T07:44:48+00:00",
+   "fork": false,
+   "full_name": "harshnandwana/hussh",
+   "language": "Shell",
+   "license": null,
+   "pushed_at": "2021-07-20T06:25:25Z",
+   "stars": 12,
+   "topics": [
+    "automation",
+    "bugbounty",
+    "pentesting",
+    "subdomain-scanner"
+   ]
+  },
+  "himatric/semid": {
+   "archived": true,
+   "description": "SEMID is a OSINT module with lots of discord functions.",
+   "fetched_at": "2026-12-09T07:44:52+00:00",
+   "fork": false,
+   "full_name": "Himatric/SEMID",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2023-12-24T13:35:53Z",
+   "stars": 54,
+   "topics": [
+    "chat",
+    "discord",
+    "doxbin",
+    "github",
+    "ip",
+    "osint",
+    "playstation",
+    "scraper",
+    "socials",
+    "tiktok",
+    "tiktok-scraper",
+    "twitter"
+   ]
+  },
+  "hippiiee/osgint": {
+   "archived": false,
+   "description": "OSINT tool to find informations about a github user (email2username, username2email, creation date ...)",
+   "fetched_at": "2026-12-09T07:44:52+00:00",
+   "fork": false,
+   "full_name": "hippiiee/osgint",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-09-13T22:10:24Z",
+   "stars": 586,
+   "topics": []
+  },
+  "hitesh22rana/ghoulbond": {
+   "archived": false,
+   "description": "Open Source System Utility , Scanner and OSINT tool.",
+   "fetched_at": "2026-12-09T07:44:52+00:00",
+   "fork": false,
+   "full_name": "hitesh22rana/ghoulbond",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2022-10-26T15:12:27Z",
+   "stars": 41,
+   "topics": [
+    "cybersecurity",
+    "docker-image",
+    "docker-support",
+    "open-source",
+    "osint",
+    "osint-python",
+    "osint-tool",
+    "python",
+    "python3",
+    "tool",
+    "utility"
+   ]
+  },
+  "howtofind-bot/yaseeker": {
+   "archived": false,
+   "description": "Yandex OSINT tool",
+   "fetched_at": "2026-12-09T07:44:52+00:00",
+   "fork": false,
+   "full_name": "HowToFind-bot/YaSeeker",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-07-14T11:12:40Z",
+   "stars": 229,
+   "topics": [
+    "osint",
+    "yandex",
+    "yandex-api"
+   ]
+  },
+  "httpcats/http.cat": {
+   "archived": false,
+   "description": ":cat: HTTP Cats API",
+   "fetched_at": "2026-12-09T07:44:52+00:00",
+   "fork": false,
+   "full_name": "httpcats/http.cat",
+   "language": "TypeScript",
+   "license": "MIT",
+   "pushed_at": "2026-12-05T17:13:57Z",
+   "stars": 3771,
+   "topics": [
+    "api",
+    "cats",
+    "codes",
+    "http",
+    "httpcats",
+    "httpstatuscats",
+    "status"
+   ]
+  },
+  "hueristiq/xurlfind3r": {
+   "archived": false,
+   "description": "A command-line tool for discovering URLs for a given domain in a simple, efficient way. It works by gathering information from a variety of passive sources, meaning it doesn't interact directly with the target but instead gathers data that is already publicly available.",
+   "fetched_at": "2026-12-09T07:44:52+00:00",
+   "fork": false,
+   "full_name": "hueristiq/xurlfind3r",
+   "language": "Go",
+   "license": "MIT",
+   "pushed_at": "2026-12-07T14:32:55Z",
+   "stars": 739,
+   "topics": [
+    "bug-bounty",
+    "bug-bounty-tools",
+    "contentdiscovery",
+    "ethical-hacking",
+    "ethical-hacking-tools",
+    "go",
+    "golang",
+    "osint",
+    "osint-tools",
+    "penetration-testing",
+    "penetration-testing-tools",
+    "reconnaissance",
+    "red-teaming",
+    "red-teaming-tools",
+    "web-security"
+   ]
+  },
+  "huronosint/osintdistro": {
+   "archived": false,
+   "description": "Distrubición Linux para Osint",
+   "fetched_at": "2026-12-09T07:44:52+00:00",
+   "fork": false,
+   "full_name": "HuronOsint/OsintDistro",
+   "language": null,
+   "license": null,
+   "pushed_at": "2018-09-09T21:26:12Z",
+   "stars": 59,
+   "topics": []
+  },
+  "husseinphp/web-archive": {
+   "archived": false,
+   "description": "",
+   "fetched_at": "2026-12-09T07:44:55+00:00",
+   "fork": false,
+   "full_name": "husseinphp/web-archive",
+   "language": "JavaScript",
+   "license": null,
+   "pushed_at": "2023-09-15T07:56:52Z",
+   "stars": 69,
+   "topics": []
+  },
+  "ianare/exif-py": {
+   "archived": false,
+   "description": "Easy to use Python module to extract Exif metadata from digital image files.",
+   "fetched_at": "2026-12-09T07:44:55+00:00",
+   "fork": false,
+   "full_name": "ianare/exif-py",
+   "language": "Python",
+   "license": "BSD-3-Clause",
+   "pushed_at": "2026-06-10T14:55:25Z",
+   "stars": 978,
+   "topics": [
+    "exif",
+    "heic",
+    "jpeg",
+    "metadata",
+    "python",
+    "tiff",
+    "webp",
+    "xmp"
+   ]
+  },
+  "ibit-to/google-unlocked": {
+   "archived": false,
+   "description": "Google Unlocked browser extension uncensor google search results",
+   "fetched_at": "2026-12-09T07:44:55+00:00",
+   "fork": false,
+   "full_name": "Ibit-to/google-unlocked",
+   "language": "JavaScript",
+   "license": null,
+   "pushed_at": "2023-12-02T03:29:26Z",
+   "stars": 2640,
+   "topics": [
+    "chrome-extension",
+    "javascript"
+   ]
+  },
+  "indiancyberops/drishti": {
+   "archived": false,
+   "description": "Drishti is an information collection tool (OSINT) which aims to carry out Basic Information.",
+   "fetched_at": "2026-12-09T07:44:55+00:00",
+   "fork": false,
+   "full_name": "indiancyberops/Drishti",
+   "language": "JavaScript",
+   "license": "MIT",
+   "pushed_at": "2022-02-03T19:11:07Z",
+   "stars": 51,
+   "topics": [
+    "nodejs",
+    "osint"
+   ]
+  },
+  "infokiller/web-search-navigator": {
+   "archived": false,
+   "description": "Web extension that adds keyboard shortcuts to Google, YouTube, Github, Amazon, and others (Chrome/Firefox/Edge/Safari)",
+   "fetched_at": "2026-12-09T07:44:55+00:00",
+   "fork": false,
+   "full_name": "infokiller/web-search-navigator",
+   "language": "JavaScript",
+   "license": "MIT",
+   "pushed_at": "2026-12-07T03:18:34Z",
+   "stars": 962,
+   "topics": [
+    "amazon-search",
+    "chrome-extension",
+    "chrome-extensions",
+    "colemak",
+    "edge-extension",
+    "firefox-addon",
+    "firefox-extension",
+    "github-search",
+    "google",
+    "google-scholar",
+    "google-search",
+    "keybindings",
+    "keyboard-navigation",
+    "keyboard-shortcuts",
+    "startpage",
+    "vim",
+    "youtube",
+    "youtube-search"
+   ]
+  },
+  "insin/control-panel-for-twitter": {
+   "archived": false,
+   "description": "Browser extension which gives you more control over your Twitter timeline and adds missing features and UI improvements - for desktop and mobile",
+   "fetched_at": "2026-12-09T07:44:55+00:00",
+   "fork": false,
+   "full_name": "insin/control-panel-for-twitter",
+   "language": "JavaScript",
+   "license": null,
+   "pushed_at": "2026-12-08T07:43:07Z",
+   "stars": 2719,
+   "topics": [
+    "chrome-extension",
+    "edge-extension",
+    "firefox-addon",
+    "legal-comedy",
+    "masterful-gambits",
+    "productivity",
+    "safari-extension",
+    "twitter",
+    "user-friendly",
+    "userscript"
+   ]
+  },
+  "instaloader/instaloader": {
+   "archived": false,
+   "description": "Download pictures (or videos) along with their captions and other metadata from Instagram.",
+   "fetched_at": "2026-12-09T07:44:55+00:00",
+   "fork": false,
+   "full_name": "instaloader/instaloader",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-12-01T22:39:44Z",
+   "stars": 14084,
+   "topics": [
+    "downloader",
+    "instagram",
+    "instagram-client",
+    "instagram-downloader",
+    "instagram-feed",
+    "instagram-metadata",
+    "instagram-photos",
+    "instagram-scraper",
+    "instagram-stories",
+    "instagram-user-photos",
+    "instaloader",
+    "osint",
+    "osint-python",
+    "pictures",
+    "videos"
+   ]
+  },
+  "iperov/deepfacelive": {
+   "archived": true,
+   "description": "Real-time face swap for PC streaming or video calls",
+   "fetched_at": "2026-12-09T07:44:58+00:00",
+   "fork": false,
+   "full_name": "iperov/DeepFaceLive",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2024-11-08T03:07:42Z",
+   "stars": 31017,
+   "topics": [
+    "deepfake",
+    "faceswap",
+    "machine-learning",
+    "real-time",
+    "streaming",
+    "videocall",
+    "webcam"
+   ]
+  },
+  "ironship/telegramosintpolo": {
+   "archived": false,
+   "description": "The app is used to download posts from Telegram feeds and save them to text files for later OSINT AI use",
+   "fetched_at": "2026-12-09T07:44:58+00:00",
+   "fork": false,
+   "full_name": "Ironship/TelegramOSINTPolo",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-11-01T11:57:52Z",
+   "stars": 58,
+   "topics": []
+  },
+  "iustin24/rextract": {
+   "archived": false,
+   "description": "CLI tool that extracts a regex pattern from a list of urls ( Rust )",
+   "fetched_at": "2026-12-09T07:44:58+00:00",
+   "fork": false,
+   "full_name": "iustin24/rextract",
+   "language": "Rust",
+   "license": null,
+   "pushed_at": "2022-09-14T14:52:08Z",
+   "stars": 62,
+   "topics": []
+  },
+  "ivanglinkin/fast-google-dorks-scan": {
+   "archived": false,
+   "description": "The OSINT project, the main idea of which is to collect all the possible Google dorks search combinations and to find the information about the specific web-site: common admin panels, the widespread file types and path traversal. The 100% automated.",
+   "fetched_at": "2026-12-09T07:44:58+00:00",
+   "fork": false,
+   "full_name": "IvanGlinkin/Fast-Google-Dorks-Scan",
+   "language": "Shell",
+   "license": null,
+   "pushed_at": "2025-07-10T12:59:07Z",
+   "stars": 1745,
+   "topics": []
+  },
+  "ivre/ivre": {
+   "archived": false,
+   "description": "Network recon framework. Build your own, self-hosted and fully-controlled alternatives to Shodan / ZoomEye / Censys and GreyNoise, run your Passive DNS service, build your taylor-made EASM tool, collect and analyse network intelligence from your sensors, and much more! Uses Nmap, Masscan, Zeek, p0f, ProjectDiscovery tools, etc.",
+   "fetched_at": "2026-12-09T07:44:58+00:00",
+   "fork": false,
+   "full_name": "ivre/ivre",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2026-11-20T01:18:43Z",
+   "stars": 4235,
+   "topics": [
+    "bro",
+    "easm",
+    "external-attack-surface-management",
+    "hacktoberfest",
+    "masscan",
+    "network",
+    "network-discovery",
+    "network-recon",
+    "network-reconnaissance",
+    "network-security",
+    "nmap",
+    "nmap-parser",
+    "nmap-results-analyse",
+    "nmap-scripts",
+    "osint",
+    "projectdiscovery",
+    "scan-ports",
+    "scans",
+    "security",
+    "zeek"
+   ]
+  },
+  "j3ssie/cdnstrip": {
+   "archived": false,
+   "description": "Striping CDN & WAF IPs from a list of IP Addresses",
+   "fetched_at": "2026-12-09T07:44:58+00:00",
+   "fork": false,
+   "full_name": "j3ssie/cdnstrip",
+   "language": "Go",
+   "license": "MIT",
+   "pushed_at": "2025-05-06T15:33:26Z",
+   "stars": 81,
+   "topics": []
+  },
+  "j3ssie/metabigor": {
+   "archived": false,
+   "description": "OSINT power without API key hassle",
+   "fetched_at": "2026-12-09T07:44:58+00:00",
+   "fork": false,
+   "full_name": "j3ssie/metabigor",
+   "language": "Go",
+   "license": "MIT",
+   "pushed_at": "2026-08-08T16:20:35Z",
+   "stars": 1883,
+   "topics": [
+    "asn",
+    "bug-bounty",
+    "bugbounty",
+    "bugbounty-tools",
+    "bugbountytips",
+    "infosec",
+    "ip-osint",
+    "ip-range",
+    "osint",
+    "pentesting",
+    "recon",
+    "reconnaissance",
+    "security",
+    "security-tools",
+    "subdomain",
+    "subdomains"
+   ]
+  },
+  "jakecreps/ruby": {
+   "archived": true,
+   "description": "A Rumble, BitChute, and YouTube scraper",
+   "fetched_at": "2026-12-09T07:44:58+00:00",
+   "fork": false,
+   "full_name": "jakecreps/ruby",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2022-06-13T21:23:33Z",
+   "stars": 44,
+   "topics": [
+    "bitchute",
+    "osint",
+    "python",
+    "rumble",
+    "scraper",
+    "smat",
+    "youtube"
+   ]
+  },
+  "jarun/ddgr": {
+   "archived": false,
+   "description": ":duck: DuckDuckGo from the terminal",
+   "fetched_at": "2026-12-09T07:44:58+00:00",
+   "fork": false,
+   "full_name": "jarun/ddgr",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2026-12-08T00:16:40Z",
+   "stars": 3584,
+   "topics": [
+    "cli",
+    "command-line",
+    "console",
+    "duckduckgo",
+    "duckduckgo-bang",
+    "privacy-aware",
+    "standalone",
+    "terminal",
+    "web-search"
+   ]
+  },
+  "jarun/googler": {
+   "archived": true,
+   "description": ":mag: Google from the terminal",
+   "fetched_at": "2026-12-09T07:44:58+00:00",
+   "fork": false,
+   "full_name": "jarun/googler",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2021-11-13T08:09:20Z",
+   "stars": 6206,
+   "topics": [
+    "cli",
+    "command-line",
+    "console",
+    "google",
+    "google-news",
+    "google-search",
+    "google-site-search",
+    "search",
+    "standalone",
+    "terminal",
+    "web-search"
+   ]
+  },
+  "jdepoix/youtube-transcript-api": {
+   "archived": false,
+   "description": "This is a python API which allows you to get the transcript/subtitles for a given YouTube video. It also works for automatically generated subtitles and it does not require an API key nor a headless browser, like other selenium based solutions do!",
+   "fetched_at": "2026-12-09T07:45:01+00:00",
+   "fork": false,
+   "full_name": "jdepoix/youtube-transcript-api",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-12-03T12:09:14Z",
+   "stars": 8697,
+   "topics": [
+    "asr",
+    "captions",
+    "cli",
+    "python",
+    "subtitle",
+    "subtitles",
+    "transcript",
+    "transcripts",
+    "translating-transcripts",
+    "youtube",
+    "youtube-api",
+    "youtube-asr",
+    "youtube-captions",
+    "youtube-subtitles",
+    "youtube-transcript",
+    "youtube-transcripts",
+    "youtube-video"
+   ]
+  },
+  "joelgmsec/leaksearch": {
+   "archived": false,
+   "description": "Search & Parse Password Leaks",
+   "fetched_at": "2026-12-09T07:45:01+00:00",
+   "fork": false,
+   "full_name": "JoelGMSec/LeakSearch",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2024-09-27T10:25:04Z",
+   "stars": 469,
+   "topics": [
+    "credentials",
+    "database",
+    "leak",
+    "parse",
+    "password",
+    "python3",
+    "search"
+   ]
+  },
+  "joke2k/faker": {
+   "archived": false,
+   "description": "Faker is a Python package that generates fake data for you.",
+   "fetched_at": "2026-12-09T07:45:01+00:00",
+   "fork": false,
+   "full_name": "joke2k/faker",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-12-02T18:34:51Z",
+   "stars": 19537,
+   "topics": [
+    "dataset",
+    "fake",
+    "fake-data",
+    "faker",
+    "faker-generator",
+    "python",
+    "test-data",
+    "test-data-generator",
+    "testing"
+   ]
+  },
+  "jonluca/anubis": {
+   "archived": false,
+   "description": "Subdomain enumeration tool",
+   "fetched_at": "2026-12-09T07:45:01+00:00",
+   "fork": false,
+   "full_name": "jonluca/anubis",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-10-26T03:49:19Z",
+   "stars": 1384,
+   "topics": [
+    "anubis",
+    "anubis-db",
+    "dnsdumpster",
+    "hackertarget",
+    "information-gathering",
+    "information-security",
+    "kali",
+    "netcraft",
+    "network",
+    "network-security",
+    "subdomain",
+    "subdomains"
+   ]
+  },
+  "jordanpotti/cloudscraper": {
+   "archived": false,
+   "description": "CloudScraper: Tool to enumerate targets in search of cloud resources. S3 Buckets, Azure Blobs, Digital Ocean Storage Space.",
+   "fetched_at": "2026-12-09T07:45:01+00:00",
+   "fork": false,
+   "full_name": "jordanpotti/CloudScraper",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2022-03-07T21:05:37Z",
+   "stars": 538,
+   "topics": [
+    "aws",
+    "azure",
+    "bugbounty",
+    "digitalocean",
+    "hacking",
+    "reconnaissance"
+   ]
+  },
+  "josue87/analyticsrelationships": {
+   "archived": false,
+   "description": "Get related domains / subdomains by looking at Google Analytics IDs",
+   "fetched_at": "2026-12-09T07:45:01+00:00",
+   "fork": false,
+   "full_name": "Josue87/AnalyticsRelationships",
+   "language": "Go",
+   "license": "GPL-3.0",
+   "pushed_at": "2022-06-03T14:00:13Z",
+   "stars": 249,
+   "topics": [
+    "bugbounty",
+    "osint",
+    "subdomains"
+   ]
+  },
+  "josue87/emailfinder": {
+   "archived": true,
+   "description": "Search emails from a domain through search engines",
+   "fetched_at": "2026-12-09T07:45:01+00:00",
+   "fork": false,
+   "full_name": "Josue87/EmailFinder",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2023-03-09T21:08:54Z",
+   "stars": 429,
+   "topics": [
+    "crawler",
+    "osint"
+   ]
+  },
+  "josue87/metafinder": {
+   "archived": true,
+   "description": "Search for documents in a domain through Search Engines (Google, Bing and Baidu). The objective is to extract metadata",
+   "fetched_at": "2026-12-09T07:45:01+00:00",
+   "fork": false,
+   "full_name": "Josue87/MetaFinder",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2024-01-19T23:22:13Z",
+   "stars": 222,
+   "topics": [
+    "crawler",
+    "metadata",
+    "osint"
+   ]
+  },
+  "jsvine/waybackpack": {
+   "archived": false,
+   "description": "Download the entire Wayback Machine archive for a given URL.",
+   "fetched_at": "2026-12-09T07:45:01+00:00",
+   "fork": false,
+   "full_name": "jsvine/waybackpack",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2025-04-21T02:54:24Z",
+   "stars": 3251,
+   "topics": []
+  },
+  "justanotherarchivist/snscrape": {
+   "archived": false,
+   "description": "A social networking service scraper in Python",
+   "fetched_at": "2026-12-09T07:45:04+00:00",
+   "fork": false,
+   "full_name": "JustAnotherArchivist/snscrape",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2023-11-15T00:21:52Z",
+   "stars": 5475,
+   "topics": [
+    "python",
+    "scraper",
+    "social-media",
+    "social-network"
+   ]
+  },
+  "jvanasco/metadata_parser": {
+   "archived": false,
+   "description": "python library for getting metadata",
+   "fetched_at": "2026-12-09T07:45:04+00:00",
+   "fork": false,
+   "full_name": "jvanasco/metadata_parser",
+   "language": "Python",
+   "license": "NOASSERTION",
+   "pushed_at": "2026-11-13T01:31:10Z",
+   "stars": 167,
+   "topics": []
+  },
+  "k4m4/onioff": {
+   "archived": false,
+   "description": "🌰 An onion url inspector for inspecting deep web links.",
+   "fetched_at": "2026-12-09T07:45:04+00:00",
+   "fork": false,
+   "full_name": "k4m4/onioff",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2022-08-04T13:05:58Z",
+   "stars": 726,
+   "topics": [
+    "deep-web",
+    "infosec",
+    "python",
+    "threading",
+    "tor"
+   ]
+  },
+  "karust/gogetcrawl": {
+   "archived": false,
+   "description": "Extract web archive data using Wayback Machine and Common Crawl",
+   "fetched_at": "2026-12-09T07:45:04+00:00",
+   "fork": false,
+   "full_name": "karust/gogetcrawl",
+   "language": "Go",
+   "license": "MIT",
+   "pushed_at": "2026-10-22T16:04:01Z",
+   "stars": 188,
+   "topics": [
+    "commoncrawl",
+    "concurrency",
+    "crawler",
+    "golang",
+    "wayback-machine",
+    "webarchive"
+   ]
+  },
+  "keraattin/emailanalyzer": {
+   "archived": false,
+   "description": "With EmailAnalyzer you can analyze your suspicious emails. You can extract headers, links, and hashes from the .eml file and you can generate reports.",
+   "fetched_at": "2026-12-09T07:45:04+00:00",
+   "fork": false,
+   "full_name": "keraattin/EmailAnalyzer",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2026-04-24T20:03:36Z",
+   "stars": 320,
+   "topics": [
+    "blueteaming",
+    "cybersecurity",
+    "dfir",
+    "email",
+    "forensics"
+   ]
+  },
+  "khast3x/h8mail": {
+   "archived": false,
+   "description": "Email OSINT & Password breach hunting tool, locally or using premium services. Supports chasing down related email",
+   "fetched_at": "2026-12-09T07:45:04+00:00",
+   "fork": false,
+   "full_name": "khast3x/h8mail",
+   "language": "Python",
+   "license": "NOASSERTION",
+   "pushed_at": "2023-08-15T10:50:34Z",
+   "stars": 5411,
+   "topics": [
+    "breach",
+    "breach-compilation",
+    "email",
+    "hacking",
+    "haveibeenpwned",
+    "hibp",
+    "kali",
+    "leak",
+    "osint",
+    "password",
+    "recon",
+    "theharvester"
+   ]
+  },
+  "koryschneider/wikit": {
+   "archived": false,
+   "description": "Wikipedia summaries from the command line",
+   "fetched_at": "2026-12-09T07:45:04+00:00",
+   "fork": false,
+   "full_name": "KorySchneider/wikit",
+   "language": "JavaScript",
+   "license": "MIT",
+   "pushed_at": "2026-04-02T06:21:31Z",
+   "stars": 292,
+   "topics": [
+    "cli",
+    "wiki",
+    "wikipedia",
+    "wikit"
+   ]
+  },
+  "kostas-pa/lfitester": {
+   "archived": false,
+   "description": "LFITester is a Python3 program that automates the detection and exploitation of Local File Inclusion (LFI) vulnerabilities on a server.",
+   "fetched_at": "2026-12-09T07:45:04+00:00",
+   "fork": false,
+   "full_name": "kostas-pa/LFITester",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2024-12-16T10:31:05Z",
+   "stars": 114,
+   "topics": [
+    "bugbounty",
+    "crawler",
+    "cybersecurity",
+    "enumeration",
+    "exploitation",
+    "fuzzing",
+    "hacking",
+    "lfi",
+    "lfi-detection",
+    "lfi-exploitation",
+    "lfi-vulnerability",
+    "penetration-testing",
+    "penetration-testing-tools",
+    "pentest-tool",
+    "pentesting",
+    "python",
+    "web-hacking",
+    "webhacking"
+   ]
+  },
+  "kr0ff/pasta": {
+   "archived": false,
+   "description": "A PasteBin scrapper that doesnt rely on the PasteBin scrape API",
+   "fetched_at": "2026-12-09T07:45:04+00:00",
+   "fork": false,
+   "full_name": "Kr0ff/Pasta",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2022-05-02T13:51:30Z",
+   "stars": 79,
+   "topics": [
+    "crawler",
+    "osint",
+    "python",
+    "scraper",
+    "scraping"
+   ]
+  },
+  "krypteria/seekolver": {
+   "archived": false,
+   "description": "Seekolver is a tool focused on attack-surface mapping. It performs searches for subdomains associated with root domains and root domains associated with organisations using open sources, additionally, it resolves these domains and subdomains in search of HTTP and HTTPS services and then filters the information obtained based on their response.",
+   "fetched_at": "2026-12-09T07:45:07+00:00",
+   "fork": false,
+   "full_name": "Krypteria/Seekolver",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2023-12-11T13:58:58Z",
+   "stars": 40,
+   "topics": [
+    "attack-surface",
+    "dns",
+    "domain-scanner",
+    "information-gathering",
+    "osint",
+    "osint-reconnaissance",
+    "python",
+    "subdomain-scanner"
+   ]
+  },
+  "ksharinarayanan/sourcewolf": {
+   "archived": false,
+   "description": "Amazingly fast response crawler to find juicy stuff in the source code! 😎🔥",
+   "fetched_at": "2026-12-09T07:45:07+00:00",
+   "fork": false,
+   "full_name": "ksharinarayanan/SourceWolf",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2023-09-18T08:55:47Z",
+   "stars": 157,
+   "topics": [
+    "automation",
+    "broken-link-hijacking",
+    "bugbounty",
+    "fuzzing",
+    "osint",
+    "reconnaissance",
+    "wordlist"
+   ]
+  },
+  "l4rm4nd/xingdumper": {
+   "archived": false,
+   "description": "Python 3 script to dump/scrape/extract company employees from XING API",
+   "fetched_at": "2026-12-09T07:45:07+00:00",
+   "fork": false,
+   "full_name": "l4rm4nd/XingDumper",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2026-10-29T15:53:28Z",
+   "stars": 41,
+   "topics": [
+    "crawling",
+    "employees",
+    "osint",
+    "profile",
+    "python",
+    "reconnaissance",
+    "spider",
+    "xing",
+    "xing-api"
+   ]
+  },
+  "laramies/metagoofil": {
+   "archived": false,
+   "description": "Metadata harvester",
+   "fetched_at": "2026-12-09T07:45:07+00:00",
+   "fork": false,
+   "full_name": "laramies/metagoofil",
+   "language": "Python",
+   "license": "GPL-2.0",
+   "pushed_at": "2024-03-21T03:45:48Z",
+   "stars": 1386,
+   "topics": []
+  },
+  "lazza/carbon14": {
+   "archived": false,
+   "description": "OSINT dating tool for web pages",
+   "fetched_at": "2026-12-09T07:45:07+00:00",
+   "fork": false,
+   "full_name": "Lazza/Carbon14",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2026-10-26T15:58:12Z",
+   "stars": 131,
+   "topics": []
+  },
+  "lc/gau": {
+   "archived": false,
+   "description": "Fetch known URLs from AlienVault's Open Threat Exchange, the Wayback Machine, and Common Crawl.",
+   "fetched_at": "2026-12-09T07:45:07+00:00",
+   "fork": false,
+   "full_name": "lc/gau",
+   "language": "Go",
+   "license": "MIT",
+   "pushed_at": "2026-10-12T18:36:10Z",
+   "stars": 5206,
+   "topics": [
+    "alienvault",
+    "gau",
+    "hacktoberfest",
+    "security",
+    "wayback-machine"
+   ]
+  },
+  "leebaird/discover": {
+   "archived": false,
+   "description": "Custom Bash and Python scripts used to automate various penetration testing tasks including recon, scanning, enumeration, and malicious payload creation using Metasploit. For use with Ubuntu. Limited support for Kali Linux.",
+   "fetched_at": "2026-12-09T07:45:07+00:00",
+   "fork": false,
+   "full_name": "leebaird/discover",
+   "language": "Shell",
+   "license": "MIT",
+   "pushed_at": "2026-12-08T20:36:34Z",
+   "stars": 3963,
+   "topics": [
+    "bash",
+    "enumeration",
+    "information-gathering",
+    "metasploit",
+    "nmap",
+    "osint",
+    "payload-generator",
+    "pentesting",
+    "recon",
+    "reconnaissance",
+    "red-team",
+    "scanning"
+   ]
+  },
+  "letox4/osinthunter": {
+   "archived": false,
+   "description": "🎯 The ultimate OSINT toolkit: investigation graph, confidence scoring, alias families, map, timeline and reports. 49 modules, 400+ sites, no API keys required.",
+   "fetched_at": "2026-12-09T07:45:07+00:00",
+   "fork": false,
+   "full_name": "letox4/OsintHunter",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-12-08T16:06:53Z",
+   "stars": 433,
+   "topics": [
+    "chile",
+    "cybersecurity",
+    "fastapi",
+    "investigation",
+    "osint",
+    "osint-framework",
+    "osint-tool",
+    "python",
+    "reconnaissance",
+    "username-search"
+   ]
+  },
+  "lettapp/ytcs": {
+   "archived": false,
+   "description": "Comments Search for YouTube.",
+   "fetched_at": "2026-12-09T07:45:07+00:00",
+   "fork": false,
+   "full_name": "lettapp/ytcs",
+   "language": "JavaScript",
+   "license": null,
+   "pushed_at": "2025-01-14T16:29:06Z",
+   "stars": 45,
+   "topics": [
+    "chrome-extension"
+   ]
+  },
+  "lexxrt/firefly": {
+   "archived": false,
+   "description": "📱ᴘʜᴏɴᴇ ɴᴜᴍʙᴇʀ ʟᴏᴏᴋᴜᴘ📱",
+   "fetched_at": "2026-12-09T07:45:07+00:00",
+   "fork": false,
+   "full_name": "Lexxrt/FireFly",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2024-05-25T06:45:31Z",
+   "stars": 246,
+   "topics": [
+    "firefly",
+    "hacking",
+    "information-gathering",
+    "kali",
+    "kali-linux",
+    "linux",
+    "osint",
+    "phone",
+    "phone-info",
+    "phone-number",
+    "python"
+   ]
+  },
+  "lijiejie/subdomainsbrute": {
+   "archived": false,
+   "description": "A fast sub domain brute tool for pentesters",
+   "fetched_at": "2026-12-09T07:45:11+00:00",
+   "fork": false,
+   "full_name": "lijiejie/subDomainsBrute",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2022-09-15T17:02:42Z",
+   "stars": 3618,
+   "topics": []
+  },
+  "longwater1234/go-sherlock": {
+   "archived": false,
+   "description": "Minified version of Project Sherlock written in GO. Lookup given username from 1000 social networks",
+   "fetched_at": "2026-12-09T07:45:11+00:00",
+   "fork": false,
+   "full_name": "Longwater1234/go-sherlock",
+   "language": "Go",
+   "license": "MIT",
+   "pushed_at": "2023-10-19T12:41:39Z",
+   "stars": 38,
+   "topics": [
+    "golang",
+    "osint",
+    "social",
+    "social-media",
+    "social-network-analysis",
+    "username"
+   ]
+  },
+  "lorenzoromani1983/wayback-keyword-search": {
+   "archived": false,
+   "description": "This tool downloads each page from the Wayback Machine for a specific domain and enables further keyword search on each saved page.",
+   "fetched_at": "2026-12-09T07:45:11+00:00",
+   "fork": false,
+   "full_name": "lorenzoromani1983/wayback-keyword-search",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2026-01-10T12:49:51Z",
+   "stars": 184,
+   "topics": []
+  },
+  "loseys/goblyn": {
+   "archived": false,
+   "description": "Goblyn is a Python tool focused to enumeration and capture of website files metadata.",
+   "fetched_at": "2026-12-09T07:45:11+00:00",
+   "fork": false,
+   "full_name": "loseys/Goblyn",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2021-09-11T22:19:46Z",
+   "stars": 77,
+   "topics": [
+    "blueteam",
+    "cybersecurity",
+    "data-collection",
+    "hacking",
+    "infogathering",
+    "information-gathering",
+    "metadata",
+    "metadata-extraction",
+    "metadata-extractor",
+    "metadata-tool",
+    "offensive-security",
+    "osint",
+    "pentesting",
+    "python",
+    "python3",
+    "redteam",
+    "security-tools",
+    "subdomain-enumeration"
+   ]
+  },
+  "lucksi/darkus": {
+   "archived": false,
+   "description": "A Onion websites searcher",
+   "fetched_at": "2026-12-09T07:45:11+00:00",
+   "fork": false,
+   "full_name": "Lucksi/Darkus",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2026-02-21T11:16:41Z",
+   "stars": 759,
+   "topics": [
+    "darkweb",
+    "deepweb",
+    "onion",
+    "tor"
+   ]
+  },
+  "lucksi/mr.holmes": {
+   "archived": false,
+   "description": "A Complete Osint Tool :mag:",
+   "fetched_at": "2026-12-09T07:45:11+00:00",
+   "fork": false,
+   "full_name": "Lucksi/Mr.Holmes",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2026-02-21T11:15:55Z",
+   "stars": 4483,
+   "topics": [
+    "geolocation",
+    "information-gathering",
+    "kali-linux",
+    "linux",
+    "macos",
+    "open-source-intelligence",
+    "osint",
+    "osint-framework",
+    "osint-python",
+    "osint-tool",
+    "osint-tools",
+    "python",
+    "python-script",
+    "spam",
+    "termux",
+    "termux-hacking",
+    "username-checker",
+    "windows"
+   ]
+  },
+  "lunnlew/stream-downloader": {
+   "archived": true,
+   "description": "Stream Downloader是一个用于从网络下载媒体资源(视频，音频，图片等)的工具。",
+   "fetched_at": "2026-12-09T07:45:11+00:00",
+   "fork": false,
+   "full_name": "lunnlew/stream-downloader",
+   "language": "JavaScript",
+   "license": null,
+   "pushed_at": "2021-10-06T13:48:06Z",
+   "stars": 25,
+   "topics": [
+    "media-download",
+    "stream-downloader",
+    "video-download"
+   ]
+  },
+  "m4ll0k/secretfinder": {
+   "archived": false,
+   "description": "SecretFinder - A python script for find sensitive data (apikeys, accesstoken,jwt,..) and search anything on javascript files",
+   "fetched_at": "2026-12-09T07:45:11+00:00",
+   "fork": false,
+   "full_name": "m4ll0k/SecretFinder",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2024-05-26T09:36:41Z",
+   "stars": 2567,
+   "topics": []
+  },
+  "m8sec/pymeta": {
+   "archived": false,
+   "description": "Utility to download and extract document metadata from an organization. This technique can be used to identify: domains, usernames, software/version numbers and naming conventions.",
+   "fetched_at": "2026-12-09T07:45:14+00:00",
+   "fork": false,
+   "full_name": "m8sec/pymeta",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2024-06-19T14:27:59Z",
+   "stars": 533,
+   "topics": [
+    "extract-metadata",
+    "information-disclosure",
+    "metadata",
+    "metadata-extraction",
+    "pentest",
+    "pentest-tool",
+    "python3"
+   ]
+  },
+  "markowanga/stweet": {
+   "archived": false,
+   "description": "Advanced python library to scrap Twitter (tweets, users) from unofficial API",
+   "fetched_at": "2026-12-09T07:45:14+00:00",
+   "fork": false,
+   "full_name": "markowanga/stweet",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2023-07-25T21:01:08Z",
+   "stars": 623,
+   "topics": [
+    "api",
+    "crawl",
+    "python",
+    "scrap",
+    "scrap-tweet",
+    "scrape",
+    "scraper",
+    "scrapper",
+    "search",
+    "searchrunner",
+    "tweet",
+    "tweets",
+    "twint",
+    "twitter",
+    "twitter-api",
+    "unofficial",
+    "user",
+    "users"
+   ]
+  },
+  "matamorphosis/scrummage": {
+   "archived": false,
+   "description": "A Holistic OSINT and Threat Hunting Platform",
+   "fetched_at": "2026-12-09T07:45:14+00:00",
+   "fork": false,
+   "full_name": "matamorphosis/Scrummage",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2025-01-02T03:15:11Z",
+   "stars": 548,
+   "topics": [
+    "cyber-security",
+    "dashboard",
+    "open-source-intelligence",
+    "osint",
+    "threat-hunting",
+    "threat-intelligence",
+    "web-application"
+   ]
+  },
+  "mathis2001/cert4recon": {
+   "archived": false,
+   "description": "Simple passive Python Recon tool for subdomains enumeration with crt.sh",
+   "fetched_at": "2026-12-09T07:45:14+00:00",
+   "fork": false,
+   "full_name": "mathis2001/Cert4Recon",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2022-06-14T09:25:25Z",
+   "stars": 27,
+   "topics": [
+    "bugbounty",
+    "crt-sh",
+    "information-gathering",
+    "osint",
+    "recon",
+    "subdomain-enumeration"
+   ]
+  },
+  "mathis2001/webhackurls": {
+   "archived": false,
+   "description": "Simple python OSINT tool for urls recon thanks to the waybackmachine.",
+   "fetched_at": "2026-12-09T07:45:14+00:00",
+   "fork": false,
+   "full_name": "mathis2001/WebHackUrls",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2023-06-19T08:02:05Z",
+   "stars": 49,
+   "topics": [
+    "bugbounty",
+    "osint",
+    "pentesting",
+    "recon",
+    "wayback-machine",
+    "webarchive"
+   ]
+  },
+  "mayankpandey01/brokenlinkhijacker": {
+   "archived": false,
+   "description": "A Fast Broken Link Hijacker Tool written in Python",
+   "fetched_at": "2026-12-09T07:45:14+00:00",
+   "fork": false,
+   "full_name": "MayankPandey01/BrokenLinkHijacker",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2024-04-06T06:19:47Z",
+   "stars": 103,
+   "topics": [
+    "blh",
+    "bug-bounty",
+    "python",
+    "reconnaissance",
+    "scanner",
+    "webhacking",
+    "webscraping"
+   ]
+  },
+  "mcasrom/nearme-osint": {
+   "archived": false,
+   "description": "NearMe OSINT - Motor de agregación geográfica OSINT",
+   "fetched_at": "2026-12-09T07:45:17+00:00",
+   "fork": false,
+   "full_name": "mcasrom/nearme-osint",
+   "language": "HTML",
+   "license": "AGPL-3.0",
+   "pushed_at": "2026-12-09T07:45:08Z",
+   "stars": 1,
+   "topics": []
+  },
+  "megadose/holehe": {
+   "archived": false,
+   "description": "holehe allows you to check if the mail is used on different sites like twitter, instagram and will retrieve information on sites with the forgotten password function.",
+   "fetched_at": "2026-12-09T07:45:17+00:00",
+   "fork": false,
+   "full_name": "megadose/holehe",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2024-09-10T20:24:32Z",
+   "stars": 15935,
+   "topics": [
+    "ebay",
+    "email",
+    "emails",
+    "information-gathering",
+    "instagram",
+    "open-source-intelligence",
+    "osint",
+    "osint-python",
+    "osint-tools",
+    "pypi",
+    "python",
+    "social-network",
+    "tellonym",
+    "trio",
+    "twitter"
+   ]
+  },
+  "megadose/onionsearch": {
+   "archived": false,
+   "description": "OnionSearch is a script that scrapes urls on different .onion search engines.",
+   "fetched_at": "2026-12-09T07:45:17+00:00",
+   "fork": false,
+   "full_name": "megadose/OnionSearch",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2024-08-08T11:31:59Z",
+   "stars": 1872,
+   "topics": [
+    "ahmia",
+    "deeplink",
+    "information-gathering",
+    "onion",
+    "open-source-intelligence",
+    "osint",
+    "osint-tools",
+    "phobos",
+    "pypi",
+    "python",
+    "scrapes-urls",
+    "search-engines"
+   ]
+  },
+  "metachris/pdfx": {
+   "archived": true,
+   "description": "Extract text, metadata and references (pdf, url, doi, arxiv) from PDF. Optionally download all referenced PDFs.",
+   "fetched_at": "2026-12-09T07:45:17+00:00",
+   "fork": false,
+   "full_name": "metachris/pdfx",
+   "language": "Python",
+   "license": "Apache-2.0",
+   "pushed_at": "2023-06-15T04:37:39Z",
+   "stars": 1075,
+   "topics": []
+  },
+  "mifi/lossless-cut": {
+   "archived": false,
+   "description": "The swiss army knife of lossless video/audio editing",
+   "fetched_at": "2026-12-09T07:45:17+00:00",
+   "fork": false,
+   "full_name": "mifi/lossless-cut",
+   "language": "TypeScript",
+   "license": "GPL-2.0",
+   "pushed_at": "2026-12-07T11:46:29Z",
+   "stars": 46869,
+   "topics": [
+    "codec",
+    "cut",
+    "editor",
+    "ffmpeg",
+    "lossless",
+    "losslesscut",
+    "player",
+    "video",
+    "video-editor",
+    "video-files"
+   ]
+  },
+  "mikf/gallery-dl": {
+   "archived": false,
+   "description": "Command-line program to download image galleries and collections from several image hosting sites",
+   "fetched_at": "2026-12-09T07:45:17+00:00",
+   "fork": false,
+   "full_name": "mikf/gallery-dl",
+   "language": "Python",
+   "license": "GPL-2.0",
+   "pushed_at": "2026-12-04T17:48:45Z",
+   "stars": 20815,
+   "topics": [
+    "danbooru",
+    "deviantart",
+    "downloader",
+    "gallery",
+    "kemono",
+    "mangadex",
+    "pixiv",
+    "tumblr",
+    "twitter"
+   ]
+  },
+  "miniglome/archive.org-downloader": {
+   "archived": false,
+   "description": "Python3 script to download archive.org books in PDF format",
+   "fetched_at": "2026-12-09T07:45:17+00:00",
+   "fork": false,
+   "full_name": "MiniGlome/Archive.org-Downloader",
+   "language": "Python",
+   "license": "NOASSERTION",
+   "pushed_at": "2026-09-27T18:08:03Z",
+   "stars": 1391,
+   "topics": []
+  },
+  "miserlou/soundscrape": {
+   "archived": false,
+   "description": "SoundCloud (and Bandcamp and Mixcloud) downloader in Python.",
+   "fetched_at": "2026-12-09T07:45:17+00:00",
+   "fork": false,
+   "full_name": "Miserlou/SoundScrape",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2024-06-23T16:29:11Z",
+   "stars": 1445,
+   "topics": []
+  },
+  "mishakorzik/userfinder": {
+   "archived": false,
+   "description": "OSINT tool for finding profiles by username",
+   "fetched_at": "2026-12-09T07:45:17+00:00",
+   "fork": false,
+   "full_name": "mishakorzik/UserFinder",
+   "language": "Shell",
+   "license": "GPL-3.0",
+   "pushed_at": "2025-11-16T16:14:28Z",
+   "stars": 1407,
+   "topics": [
+    "allhackingtools",
+    "hacking",
+    "hacking-tool",
+    "information",
+    "informationgathering",
+    "linux",
+    "social",
+    "termux",
+    "termux-hacking",
+    "termux-tool",
+    "userfinder",
+    "username"
+   ]
+  },
+  "mnismt/compressedcrack": {
+   "archived": false,
+   "description": "A Python Brute-Force Compressed Password Cracker",
+   "fetched_at": "2026-12-09T07:45:17+00:00",
+   "fork": false,
+   "full_name": "mnismt/CompressedCrack",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2025-12-12T03:37:49Z",
+   "stars": 306,
+   "topics": []
+  },
+  "mohan3d/slideshare-go": {
+   "archived": false,
+   "description": "API-less slideshare downloader in golang.",
+   "fetched_at": "2026-12-09T07:45:20+00:00",
+   "fork": false,
+   "full_name": "mohan3d/slideshare-go",
+   "language": "Go",
+   "license": "MIT",
+   "pushed_at": "2018-11-08T11:52:41Z",
+   "stars": 13,
+   "topics": [
+    "client-lib",
+    "downloader",
+    "golang",
+    "slideshare"
+   ]
+  },
+  "mr-robert0/logsensor": {
+   "archived": false,
+   "description": "A Powerful Sensor Tool to discover login panels, and POST Form SQLi Scanning",
+   "fetched_at": "2026-12-09T07:45:20+00:00",
+   "fork": false,
+   "full_name": "Mr-Robert0/Logsensor",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2023-07-05T08:39:04Z",
+   "stars": 530,
+   "topics": [
+    "bugbounty",
+    "login",
+    "login-automation",
+    "sql-injection",
+    "sql-injection-exploitation",
+    "sql-injection-post",
+    "sqli",
+    "sqlinjection"
+   ]
+  },
+  "mrh0wl/cloudmare": {
+   "archived": true,
+   "description": "Cloudflare, Sucuri, Incapsula real IP tracker.",
+   "fetched_at": "2026-12-09T07:45:20+00:00",
+   "fork": false,
+   "full_name": "mrh0wl/Cloudmare",
+   "language": "Python",
+   "license": "NOASSERTION",
+   "pushed_at": "2023-07-25T03:01:50Z",
+   "stars": 1783,
+   "topics": [
+    "bypass",
+    "cloud-proxy",
+    "cloudflare",
+    "cloudflare-python",
+    "cloudmare",
+    "cloudproxy",
+    "incapsula",
+    "incapsula-bypass",
+    "ip",
+    "protection",
+    "python",
+    "reverse-proxy",
+    "sucuri",
+    "sucuri-bypass"
+   ]
+  },
+  "mrwnwttk/youtube_stream_capture": {
+   "archived": true,
+   "description": "Capture YouTube livestreams from start to finish",
+   "fetched_at": "2026-12-09T07:45:20+00:00",
+   "fork": false,
+   "full_name": "mrwnwttk/youtube_stream_capture",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2021-10-01T17:08:17Z",
+   "stars": 294,
+   "topics": []
+  },
+  "musana/fuzzuli": {
+   "archived": false,
+   "description": "fuzzuli is a url fuzzing tool that aims to find critical backup files by creating a dynamic wordlist based on the domain.",
+   "fetched_at": "2026-12-09T07:45:20+00:00",
+   "fork": false,
+   "full_name": "musana/fuzzuli",
+   "language": "Go",
+   "license": "MIT",
+   "pushed_at": "2023-08-24T11:53:50Z",
+   "stars": 951,
+   "topics": []
+  },
+  "mxrch/ghunt": {
+   "archived": false,
+   "description": "🕵️ ♂️ Offensive Google framework.",
+   "fetched_at": "2026-12-09T07:45:20+00:00",
+   "fork": false,
+   "full_name": "mxrch/GHunt",
+   "language": "Python",
+   "license": "NOASSERTION",
+   "pushed_at": "2026-04-10T02:29:16Z",
+   "stars": 19989,
+   "topics": [
+    "google",
+    "hideandsec",
+    "osint"
+   ]
+  },
+  "mylk/reddit-user-extractor": {
+   "archived": false,
+   "description": "Extract Reddit user data",
+   "fetched_at": "2026-12-09T07:45:20+00:00",
+   "fork": false,
+   "full_name": "mylk/reddit-user-extractor",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2022-04-23T19:17:27Z",
+   "stars": 22,
+   "topics": [
+    "osint",
+    "reddit"
+   ]
+  },
+  "n0rz3/phunter": {
+   "archived": false,
+   "description": "Phunter is an osint tool allowing you to find various information via a phone number 🔎📞",
+   "fetched_at": "2026-12-09T07:45:20+00:00",
+   "fork": false,
+   "full_name": "N0rz3/Phunter",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2024-04-06T12:00:36Z",
+   "stars": 1265,
+   "topics": [
+    "osint",
+    "osint-tool",
+    "phone-number",
+    "python3",
+    "tool"
+   ]
+  },
+  "n0rz3/zehef": {
+   "archived": false,
+   "description": "Zehef is an osint tool to track emails",
+   "fetched_at": "2026-12-09T07:45:20+00:00",
+   "fork": false,
+   "full_name": "N0rz3/Zehef",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2024-11-13T15:26:30Z",
+   "stars": 1106,
+   "topics": [
+    "account-checker",
+    "breach-check",
+    "cybersecurity",
+    "email-osint",
+    "osint",
+    "osint-python",
+    "osint-tool",
+    "osint-tools"
+   ]
+  },
+  "n0ta1dan/crab": {
+   "archived": false,
+   "description": "Network/host scanner and information gatherer",
+   "fetched_at": "2026-12-09T07:45:23+00:00",
+   "fork": false,
+   "full_name": "N0tA1dan/Crab",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2023-10-21T09:15:17Z",
+   "stars": 27,
+   "topics": [
+    "crab",
+    "hack",
+    "hacking",
+    "ip",
+    "ipscanner",
+    "linux",
+    "minimal",
+    "network",
+    "osint",
+    "python",
+    "scanning",
+    "tool",
+    "wifi"
+   ]
+  },
+  "ndelphit/apkurlgrep": {
+   "archived": false,
+   "description": "Extract endpoints from APK files",
+   "fetched_at": "2026-12-09T07:45:23+00:00",
+   "fork": false,
+   "full_name": "ndelphit/apkurlgrep",
+   "language": "Go",
+   "license": "MIT",
+   "pushed_at": "2024-05-22T14:22:07Z",
+   "stars": 906,
+   "topics": [
+    "apk",
+    "endpoints",
+    "hacking",
+    "infosec",
+    "pentesting"
+   ]
+  },
+  "nekmo/dirhunt": {
+   "archived": false,
+   "description": "Find web directories without bruteforce",
+   "fetched_at": "2026-12-09T07:45:23+00:00",
+   "fork": false,
+   "full_name": "Nekmo/dirhunt",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2023-10-29T00:20:05Z",
+   "stars": 2015,
+   "topics": [
+    "crawler",
+    "dirscanner",
+    "pentesting",
+    "python",
+    "security",
+    "security-tools",
+    "websec",
+    "without-bruteforce"
+   ]
+  },
+  "ninoseki/mihari": {
+   "archived": false,
+   "description": "A query aggregator for OSINT based threat hunting",
+   "fetched_at": "2026-12-09T07:45:23+00:00",
+   "fork": false,
+   "full_name": "ninoseki/mihari",
+   "language": "Ruby",
+   "license": "MIT",
+   "pushed_at": "2026-10-03T02:41:23Z",
+   "stars": 951,
+   "topics": [
+    "osint",
+    "threat-hunting",
+    "threat-intelligence"
+   ]
+  },
+  "ninoseki/miteru": {
+   "archived": false,
+   "description": "A phishing kit collector for scavengers",
+   "fetched_at": "2026-12-09T07:45:23+00:00",
+   "fork": false,
+   "full_name": "ninoseki/miteru",
+   "language": "Ruby",
+   "license": "MIT",
+   "pushed_at": "2026-06-13T02:44:36Z",
+   "stars": 227,
+   "topics": [
+    "phishing"
+   ]
+  },
+  "nixintel/o365chk": {
+   "archived": false,
+   "description": "Simple Python tool to check if there is an Office 365 instance linked to a domain.",
+   "fetched_at": "2026-12-09T07:45:23+00:00",
+   "fork": false,
+   "full_name": "nixintel/o365chk",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2021-12-11T12:37:25Z",
+   "stars": 52,
+   "topics": [
+    "o365-tool",
+    "osint",
+    "recon"
+   ]
+  },
+  "nlitsme/youtube_tool": {
+   "archived": false,
+   "description": "Tool for extracting comments or subtitles from youtube video's",
+   "fetched_at": "2026-12-09T07:45:23+00:00",
+   "fork": false,
+   "full_name": "nlitsme/youtube_tool",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-11-13T14:18:15Z",
+   "stars": 154,
+   "topics": [
+    "comments",
+    "python",
+    "subtitles",
+    "tool",
+    "youtube"
+   ]
+  },
+  "nodauf/gomapenum": {
+   "archived": false,
+   "description": "User enumeration and password bruteforce on Azure, ADFS, OWA, O365, Teams and gather emails on Linkedin",
+   "fetched_at": "2026-12-09T07:45:23+00:00",
+   "fork": false,
+   "full_name": "nodauf/GoMapEnum",
+   "language": "Go",
+   "license": "GPL-3.0",
+   "pushed_at": "2025-09-24T11:37:21Z",
+   "stars": 497,
+   "topics": []
+  },
+  "novitae/sterraxcyl": {
+   "archived": true,
+   "description": "Instagram OSINT tool to export and analyse followers | following with their details",
+   "fetched_at": "2026-12-09T07:45:27+00:00",
+   "fork": false,
+   "full_name": "novitae/sterraxcyl",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2024-06-21T05:49:24Z",
+   "stars": 681,
+   "topics": [
+    "csv",
+    "excel",
+    "information-gathering",
+    "instagram",
+    "osint",
+    "python",
+    "socmint",
+    "sterra"
+   ]
+  },
+  "novitae/tenai": {
+   "archived": true,
+   "description": "🔮 Uncover some followers of a private instagram account",
+   "fetched_at": "2026-12-09T07:45:27+00:00",
+   "fork": false,
+   "full_name": "novitae/Tenai",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2022-08-04T12:30:05Z",
+   "stars": 160,
+   "topics": [
+    "followers",
+    "following",
+    "insta",
+    "instagram",
+    "mutuals",
+    "offensive-osint",
+    "osint",
+    "private",
+    "python",
+    "socmint"
+   ]
+  },
+  "nvbn/thefuck": {
+   "archived": false,
+   "description": "Magnificent app which corrects your previous console command.",
+   "fetched_at": "2026-12-09T07:45:27+00:00",
+   "fork": false,
+   "full_name": "nvbn/thefuck",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2024-07-19T14:56:13Z",
+   "stars": 98132,
+   "topics": [
+    "python",
+    "shell"
+   ]
+  },
+  "nyxgeek/onedrive_user_enum": {
+   "archived": false,
+   "description": "onedrive user enumeration - pentest tool to enumerate valid o365 users",
+   "fetched_at": "2026-12-09T07:45:27+00:00",
+   "fork": false,
+   "full_name": "nyxgeek/onedrive_user_enum",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2026-11-20T18:30:38Z",
+   "stars": 778,
+   "topics": [
+    "azure",
+    "enumeration",
+    "m365",
+    "o365",
+    "office365",
+    "onedrive",
+    "onedrive-users",
+    "osint",
+    "pentest",
+    "pentesting",
+    "user-enumeration"
+   ]
+  },
+  "opsdisk/yagooglesearch": {
+   "archived": true,
+   "description": "Yet another googlesearch - A Python library for executing intelligent, realistic-looking, and tunable Google searches.",
+   "fetched_at": "2026-12-09T07:45:27+00:00",
+   "fork": false,
+   "full_name": "opsdisk/yagooglesearch",
+   "language": "Python",
+   "license": "BSD-3-Clause",
+   "pushed_at": "2026-10-29T00:17:31Z",
+   "stars": 293,
+   "topics": [
+    "google",
+    "googlesearch",
+    "python",
+    "search"
+   ]
+  },
+  "osint-mindset/lingolens": {
+   "archived": false,
+   "description": "Search in Google Lens in lingo! Multi language search of image with export in HTML report",
+   "fetched_at": "2026-12-09T07:45:27+00:00",
+   "fork": false,
+   "full_name": "OSINT-mindset/lingolens",
+   "language": "HTML",
+   "license": "MIT",
+   "pushed_at": "2026-05-29T11:31:37Z",
+   "stars": 91,
+   "topics": [
+    "geoint",
+    "geolocation",
+    "geolocation-osint",
+    "google-lens",
+    "image-osint",
+    "imint",
+    "osint",
+    "osint-python",
+    "osint-tool",
+    "reverse-image-search",
+    "visual-search"
+   ]
+  },
+  "osint-technologies/dpulse": {
+   "archived": false,
+   "description": "DPULSE - Tool for complex approach to domain OSINT",
+   "fetched_at": "2026-12-09T07:45:27+00:00",
+   "fork": false,
+   "full_name": "OSINT-TECHNOLOGIES/dpulse",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-09-28T09:07:36Z",
+   "stars": 172,
+   "topics": [
+    "cybersecurity",
+    "cybersecurity-education",
+    "cybersecurity-tool",
+    "data-gathering",
+    "domain-analysis",
+    "google-dorking",
+    "information-gathering",
+    "information-security",
+    "infosectools",
+    "intelligence",
+    "intelligence-gathering",
+    "osint",
+    "osint-tool",
+    "osint-tools",
+    "pentest",
+    "pentest-tool",
+    "pentesting",
+    "web-scraping",
+    "webscraping",
+    "website-scraper"
+   ]
+  },
+  "ostrolucky/bulk-bing-image-downloader": {
+   "archived": false,
+   "description": "Download full sized images returned from bing image search",
+   "fetched_at": "2026-12-09T07:45:27+00:00",
+   "fork": false,
+   "full_name": "ostrolucky/Bulk-Bing-Image-downloader",
+   "language": "Python",
+   "license": "GPL-2.0",
+   "pushed_at": "2022-07-06T21:33:36Z",
+   "stars": 375,
+   "topics": [
+    "bing",
+    "download",
+    "images"
+   ]
+  },
+  "p0dalirius/robotstester": {
+   "archived": false,
+   "description": "This Python script can enumerate all URLs present in robots.txt files, and test whether they can be accessed or not.",
+   "fetched_at": "2026-12-09T07:45:30+00:00",
+   "fork": false,
+   "full_name": "p0dalirius/robotstester",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2025-02-11T07:43:16Z",
+   "stars": 48,
+   "topics": [
+    "bugbounty",
+    "crawler",
+    "pentesting",
+    "python",
+    "robots",
+    "tool"
+   ]
+  },
+  "paij0se/cligpt": {
+   "archived": false,
+   "description": "ChatGPT in your terminal",
+   "fetched_at": "2026-12-09T07:45:30+00:00",
+   "fork": false,
+   "full_name": "paij0se/cligpt",
+   "language": "Go",
+   "license": null,
+   "pushed_at": "2024-02-27T19:48:26Z",
+   "stars": 6,
+   "topics": []
+  },
+  "phishdestroy/tgwitness": {
+   "archived": false,
+   "description": "Telegram chat exporter & backup tool: export chat history to HTML, JSON, and PDF, preserve observed edits and deletion notices, and share cryptographically signed archives. Self-hosted OSINT & digital forensics workspace.",
+   "fetched_at": "2026-12-09T07:45:30+00:00",
+   "fork": false,
+   "full_name": "phishdestroy/TgWitness",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-12-07T07:12:12Z",
+   "stars": 258,
+   "topics": [
+    "chain-of-custody",
+    "chat-archive",
+    "chat-backup",
+    "chat-export",
+    "chat-exporter",
+    "data-export",
+    "deleted-messages",
+    "dfir-tools",
+    "digital-evidence",
+    "ediscovery",
+    "evidence-collection",
+    "evidence-preservation",
+    "intel-tdx",
+    "investigative-journalism",
+    "osint-telegram",
+    "rfc3161",
+    "tamper-evident",
+    "telegram",
+    "telegram-exporter",
+    "telegram-forensics"
+   ]
+  },
+  "pielco11/telescan": {
+   "archived": false,
+   "description": "",
+   "fetched_at": "2026-12-09T07:45:30+00:00",
+   "fork": false,
+   "full_name": "pielco11/telescan",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2025-01-31T12:14:38Z",
+   "stars": 248,
+   "topics": [
+    "osint",
+    "osint-python",
+    "osinttool",
+    "telegram",
+    "telegram-api"
+   ]
+  },
+  "projectdiscovery/alterx": {
+   "archived": false,
+   "description": "Fast and customizable subdomain wordlist generator using DSL",
+   "fetched_at": "2026-12-09T07:45:30+00:00",
+   "fork": false,
+   "full_name": "projectdiscovery/alterx",
+   "language": "Go",
+   "license": "MIT",
+   "pushed_at": "2026-12-07T14:49:09Z",
+   "stars": 1033,
+   "topics": []
+  },
+  "prose-intelligence-ltd/telepathy-community": {
+   "archived": false,
+   "description": "Public release of Telepathy, an OSINT toolkit for investigating Telegram chats.",
+   "fetched_at": "2026-12-09T07:45:30+00:00",
+   "fork": false,
+   "full_name": "prose-intelligence-ltd/Telepathy-Community",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-12-04T18:36:27Z",
+   "stars": 1275,
+   "topics": [
+    "owner-al"
+   ]
+  },
+  "punk-security/dnsreaper": {
+   "archived": false,
+   "description": "dnsReaper - subdomain takeover tool for attackers, bug bounty hunters and the blue team!",
+   "fetched_at": "2026-12-09T07:45:33+00:00",
+   "fork": false,
+   "full_name": "punk-security/dnsReaper",
+   "language": "Python",
+   "license": "AGPL-3.0",
+   "pushed_at": "2025-10-06T10:58:46Z",
+   "stars": 2231,
+   "topics": []
+  },
+  "qeeqbox/social-analyzer": {
+   "archived": false,
+   "description": "API, CLI, and Web App for analyzing and finding a person's profile in 1000 social media \\ websites",
+   "fetched_at": "2026-12-09T07:45:33+00:00",
+   "fork": false,
+   "full_name": "qeeqbox/social-analyzer",
+   "language": "JavaScript",
+   "license": "AGPL-3.0",
+   "pushed_at": "2026-11-08T03:26:43Z",
+   "stars": 24686,
+   "topics": [
+    "analysis",
+    "analyzer",
+    "cli",
+    "information-gathering",
+    "javascript",
+    "nodejs",
+    "nodejs-cli",
+    "osint",
+    "pentest",
+    "pentesting",
+    "person-profile",
+    "profile",
+    "python",
+    "reconnaissance",
+    "security-tools",
+    "social-analyzer",
+    "social-media",
+    "sosint",
+    "username"
+   ]
+  },
+  "quodlibet/mutagen": {
+   "archived": false,
+   "description": "Python module for handling audio metadata",
+   "fetched_at": "2026-12-09T07:45:33+00:00",
+   "fork": false,
+   "full_name": "quodlibet/mutagen",
+   "language": "Python",
+   "license": "GPL-2.0",
+   "pushed_at": "2026-11-03T08:45:53Z",
+   "stars": 1995,
+   "topics": [
+    "apev2",
+    "flac",
+    "id3",
+    "id3v1",
+    "id3v2",
+    "mp3",
+    "mp4",
+    "music",
+    "ogg",
+    "opus",
+    "python",
+    "tagging"
+   ]
+  },
+  "r0075h3ll/oralyzer": {
+   "archived": false,
+   "description": "Python tool that probes websites for open redirection via headers, JavaScript, and meta-tag refresh, pulls candidate URLs from the Wayback Machine, and checks CRLF injection and DOM XSS.",
+   "fetched_at": "2026-12-09T07:45:33+00:00",
+   "fork": false,
+   "full_name": "r0075h3ll/Oralyzer",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2026-09-28T13:15:52Z",
+   "stars": 833,
+   "topics": [
+    "crlf-injection",
+    "dom-xss",
+    "hacktoberfest",
+    "open-redirections",
+    "scanner"
+   ]
+  },
+  "riz4d/wagpscraper": {
+   "archived": false,
+   "description": "A Python Oriented tool to Scrap WhatsApp Group Link using Google Dork it Scraps Whatsapp Group Links From Google Results And Gives Working Links.",
+   "fetched_at": "2026-12-09T07:45:33+00:00",
+   "fork": false,
+   "full_name": "riz4d/WaGpScraper",
+   "language": "Python",
+   "license": "MPL-2.0",
+   "pushed_at": "2021-11-22T11:28:31Z",
+   "stars": 46,
+   "topics": [
+    "cli",
+    "google",
+    "python",
+    "remoded",
+    "scraper",
+    "whatsapp"
+   ]
+  },
+  "robolyst/streetview": {
+   "archived": false,
+   "description": "Python package for retrieving current and historical photos from Google Street View",
+   "fetched_at": "2026-12-09T07:45:36+00:00",
+   "fork": false,
+   "full_name": "robolyst/streetview",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2026-04-15T18:24:44Z",
+   "stars": 554,
+   "topics": [
+    "google-streetview",
+    "python"
+   ]
+  },
+  "rohsec/leakey": {
+   "archived": false,
+   "description": "LEAKEY is a bash script which checks and validates for leaked credentials. The idea behind LEAKEY is to make it highly customizable and easy to add checks for new services.",
+   "fetched_at": "2026-12-09T07:45:36+00:00",
+   "fork": false,
+   "full_name": "rohsec/LEAKEY",
+   "language": "Shell",
+   "license": null,
+   "pushed_at": "2023-12-05T07:46:36Z",
+   "stars": 380,
+   "topics": []
+  },
+  "s0md3v/striker": {
+   "archived": false,
+   "description": "Striker is an offensive information and vulnerability scanner.",
+   "fetched_at": "2026-12-09T07:45:36+00:00",
+   "fork": false,
+   "full_name": "s0md3v/Striker",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2023-06-04T20:15:11Z",
+   "stars": 2357,
+   "topics": [
+    "cloudflare",
+    "cms-detector",
+    "dnsdumpster",
+    "email",
+    "harvester",
+    "information-gathering",
+    "parameter",
+    "recon",
+    "theharvester"
+   ]
+  },
+  "s0md3v/zen": {
+   "archived": false,
+   "description": "Find emails of Github users",
+   "fetched_at": "2026-12-09T07:45:39+00:00",
+   "fork": false,
+   "full_name": "s0md3v/Zen",
+   "language": "Python",
+   "license": "Apache-2.0",
+   "pushed_at": "2019-05-05T15:49:59Z",
+   "stars": 601,
+   "topics": [
+    "github",
+    "github-recon",
+    "information-gathering",
+    "osint",
+    "recon"
+   ]
+  },
+  "s41r4j/phomber": {
+   "archived": false,
+   "description": "[PH0MBER]: An open source infomation grathering & reconnaissance framework!",
+   "fetched_at": "2026-12-09T07:45:39+00:00",
+   "fork": false,
+   "full_name": "s41r4j/phomber",
+   "language": "TypeScript",
+   "license": "MIT",
+   "pushed_at": "2026-11-20T10:41:42Z",
+   "stars": 641,
+   "topics": [
+    "cli",
+    "cybersecurity",
+    "hacker",
+    "hacking",
+    "information-gathering",
+    "information-security",
+    "linux",
+    "osint",
+    "phomber",
+    "phonenumbers",
+    "pypi",
+    "python3",
+    "pythonhacking",
+    "reconnaissance",
+    "reverse-ip-lookup",
+    "reverse-lookups",
+    "reverse-phone-lookup",
+    "scripting"
+   ]
+  },
+  "saeeddhqan/maryam": {
+   "archived": true,
+   "description": "Maryam: Open-source Intelligence(OSINT) Framework",
+   "fetched_at": "2026-12-09T07:45:39+00:00",
+   "fork": false,
+   "full_name": "saeeddhqan/Maryam",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2024-09-19T18:18:53Z",
+   "stars": 1236,
+   "topics": [
+    "maryam",
+    "osint",
+    "owasp",
+    "reconnaissance",
+    "search-engine",
+    "social-network"
+   ]
+  },
+  "schooldropout1337/nuclei-templates": {
+   "archived": false,
+   "description": "",
+   "fetched_at": "2026-12-09T07:45:39+00:00",
+   "fork": false,
+   "full_name": "schooldropout1337/nuclei-templates",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2026-03-14T16:08:21Z",
+   "stars": 195,
+   "topics": []
+  },
+  "scottmartinanderson/clearfront": {
+   "archived": false,
+   "description": "Clearfront OSINT: free, open-source AI OSINT agent that maps your digital footprint across 3,400+ public data sources. REPL, CLI, web console, MCP server.",
+   "fetched_at": "2026-12-09T07:45:39+00:00",
+   "fork": false,
+   "full_name": "scottmartinanderson/clearfront",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-08-26T03:08:32Z",
+   "stars": 13,
+   "topics": [
+    "agent-skills",
+    "ai-agent",
+    "claude-skill",
+    "claude-skills",
+    "cybersecurity",
+    "digital-footprint",
+    "mcp",
+    "mcp-server",
+    "open-source-intelligence",
+    "osint",
+    "osint-python",
+    "osint-tool",
+    "privacy",
+    "python",
+    "reconnaissance",
+    "security-tools"
+   ]
+  },
+  "scrapehero-code/amazon-scraper": {
+   "archived": false,
+   "description": "A simple web scraper to extract Product Data and Pricing from Amazon",
+   "fetched_at": "2026-12-09T07:45:39+00:00",
+   "fork": false,
+   "full_name": "scrapehero-code/amazon-scraper",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2023-06-13T01:38:51Z",
+   "stars": 448,
+   "topics": [
+    "amazon-scraper",
+    "page-scraper",
+    "scrape-products",
+    "web-crawling",
+    "web-scraping",
+    "web-scraping-tutorials"
+   ]
+  },
+  "searxng/searxng": {
+   "archived": false,
+   "description": "SearXNG is a free internet metasearch engine which aggregates results from various search services and databases. Users are neither tracked nor profiled.",
+   "fetched_at": "2026-12-09T07:45:39+00:00",
+   "fork": false,
+   "full_name": "searxng/searxng",
+   "language": "Python",
+   "license": "AGPL-3.0",
+   "pushed_at": "2026-12-06T16:16:56Z",
+   "stars": 40349,
+   "topics": [
+    "bing",
+    "brave",
+    "degoogle",
+    "duckduckgo",
+    "google",
+    "metasearch",
+    "privacy",
+    "python",
+    "qwant",
+    "search",
+    "search-engine",
+    "searx",
+    "searxng",
+    "startpage",
+    "yahoo"
+   ]
+  },
+  "securing/dumpsterdiver": {
+   "archived": true,
+   "description": "Tool to search secrets in various filetypes.",
+   "fetched_at": "2026-12-09T07:45:39+00:00",
+   "fork": false,
+   "full_name": "securing/DumpsterDiver",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2023-04-25T18:57:56Z",
+   "stars": 1040,
+   "topics": []
+  },
+  "securisec/chepy": {
+   "archived": false,
+   "description": "Chepy is a python lib/cli equivalent of the awesome CyberChef tool.",
+   "fetched_at": "2026-12-09T07:45:42+00:00",
+   "fork": false,
+   "full_name": "securisec/chepy",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2026-04-27T01:30:15Z",
+   "stars": 1062,
+   "topics": [
+    "cli",
+    "cyber",
+    "cyberchef",
+    "cybersecurity",
+    "data-format",
+    "python-library",
+    "python3"
+   ]
+  },
+  "sharokhataie/extractify": {
+   "archived": false,
+   "description": "A tool for extract Endpoints, URLs and Secrets from contents",
+   "fetched_at": "2026-12-09T07:45:42+00:00",
+   "fork": false,
+   "full_name": "SharokhAtaie/extractify",
+   "language": "Go",
+   "license": null,
+   "pushed_at": "2026-05-07T00:02:06Z",
+   "stars": 68,
+   "topics": [
+    "bugbounty",
+    "endpoints",
+    "extractor",
+    "info-gathering",
+    "parameters",
+    "secrets",
+    "urls"
+   ]
+  },
+  "sharsil/mailcat": {
+   "archived": false,
+   "description": "Find existing email addresses by nickname using API/SMTP checking methods without user notification. Please, don't hesitate to improve cat's job! 🐱🔎 📬",
+   "fetched_at": "2026-12-09T07:45:42+00:00",
+   "fork": false,
+   "full_name": "sharsil/mailcat",
+   "language": "Python",
+   "license": "Apache-2.0",
+   "pushed_at": "2026-09-05T21:33:28Z",
+   "stars": 975,
+   "topics": [
+    "cat",
+    "email",
+    "email-api",
+    "email-checker",
+    "email-enum",
+    "email-enumeration",
+    "email-validation",
+    "osint",
+    "osint-python",
+    "osint-reconnaissance",
+    "osint-resources",
+    "osint-tool",
+    "probiv",
+    "recon",
+    "reconnaissance",
+    "smtp",
+    "smtp-checker",
+    "tor",
+    "user-check",
+    "user-checker"
+   ]
+  },
+  "shubhamrooter/shodanspider": {
+   "archived": false,
+   "description": "ShodanSpider is an open-source tool for interacting with Shodan. It lets you search and extract data from Shodan without an API key, offering a simple command-line interface. Premium users can integrate their API key for more results. Ideal for penetration testers and cybersecurity researchers.",
+   "fetched_at": "2026-12-09T07:45:42+00:00",
+   "fork": false,
+   "full_name": "shubhamrooter/ShodanSpider",
+   "language": "Shell",
+   "license": "MIT",
+   "pushed_at": "2025-03-17T10:30:32Z",
+   "stars": 222,
+   "topics": []
+  },
+  "sircryptic/autoexif": {
+   "archived": true,
+   "description": "want to remove sensitive data from photos or even view it? use autoexif to easily help you do that no more remembering syntaxs with this user-friendly tool.",
+   "fetched_at": "2026-12-09T07:45:42+00:00",
+   "fork": false,
+   "full_name": "SirCryptic/autoexif",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2025-04-23T12:43:42Z",
+   "stars": 44,
+   "topics": [
+    "data",
+    "data-analysis",
+    "exif-data",
+    "exif-data-extraction",
+    "exif-interface",
+    "exif-metadata",
+    "exif-reader",
+    "exif-remover",
+    "exiftool",
+    "image",
+    "linux",
+    "meta",
+    "metadata",
+    "osint",
+    "osint-tool",
+    "viewer",
+    "windows"
+   ]
+  },
+  "six2dez/dorks_hunter": {
+   "archived": false,
+   "description": "Simple Google Dorks search tool",
+   "fetched_at": "2026-12-09T07:45:42+00:00",
+   "fork": false,
+   "full_name": "six2dez/dorks_hunter",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2026-07-14T07:59:31Z",
+   "stars": 350,
+   "topics": [
+    "bugbounty",
+    "dorks",
+    "google",
+    "hacking",
+    "offensive",
+    "osint",
+    "pentest",
+    "recon"
+   ]
+  },
+  "six2dez/reconftw": {
+   "archived": false,
+   "description": "reconFTW is a tool designed to perform automated recon on a target domain by running the best set of tools to perform scanning and finding out vulnerabilities",
+   "fetched_at": "2026-12-09T07:45:42+00:00",
+   "fork": false,
+   "full_name": "six2dez/reconftw",
+   "language": "Shell",
+   "license": "MIT",
+   "pushed_at": "2026-11-30T12:10:30Z",
+   "stars": 8451,
+   "topics": [
+    "bug-bounty",
+    "bugbounty",
+    "bugbounty-tool",
+    "dns",
+    "hacking",
+    "nuclei",
+    "osint",
+    "penetration-testing",
+    "pentest",
+    "pentest-tool",
+    "pentesting",
+    "recon",
+    "reconnaissance",
+    "scanner",
+    "security",
+    "security-tools",
+    "subdomain",
+    "subdomain-enumeration",
+    "vulnerabilities"
+   ]
+  },
+  "snooppr/snoop": {
+   "archived": false,
+   "description": "Snoop — инструмент разведки на основе открытых данных (OSINT world)",
+   "fetched_at": "2026-12-09T07:45:42+00:00",
+   "fork": false,
+   "full_name": "snooppr/snoop",
+   "language": "Python",
+   "license": "NOASSERTION",
+   "pushed_at": "2026-12-04T12:43:48Z",
+   "stars": 4087,
+   "topics": [
+    "blueteam",
+    "ctf",
+    "geo",
+    "geocoder",
+    "infosec",
+    "ip",
+    "nickname",
+    "osint",
+    "parser",
+    "pentest",
+    "police",
+    "redteam",
+    "scanner",
+    "scraping",
+    "security",
+    "termux",
+    "username",
+    "username-checker",
+    "username-search",
+    "web-scraping"
+   ]
+  },
+  "socai-io/jev-social": {
+   "archived": false,
+   "description": "Open-source, local-first social media research agent for Instagram, TikTok, and LinkedIn. Jev routes read-only steps; socai CLI captures cited browser evidence.",
+   "fetched_at": "2026-12-09T07:45:42+00:00",
+   "fork": false,
+   "full_name": "socai-io/jev-social",
+   "language": "JavaScript",
+   "license": "MIT",
+   "pushed_at": "2026-12-01T20:38:55Z",
+   "stars": 242,
+   "topics": [
+    "agent-skills",
+    "ai-agents",
+    "browser-agent",
+    "browser-automation",
+    "decision-model",
+    "deep-research",
+    "instagram",
+    "jev",
+    "linkedin",
+    "local-first",
+    "open-source",
+    "osint",
+    "research-agent",
+    "socai",
+    "social-listening",
+    "social-media",
+    "social-media-research",
+    "socmint",
+    "system-one",
+    "tiktok"
+   ]
+  },
+  "sociallinks-io/telegram-similar-channels": {
+   "archived": false,
+   "description": "Telegram similar channels search tool (CLI + Maltego)",
+   "fetched_at": "2026-12-09T07:45:45+00:00",
+   "fork": false,
+   "full_name": "SocialLinks-IO/telegram-similar-channels",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2024-04-10T10:58:01Z",
+   "stars": 204,
+   "topics": [
+    "channel-analysis",
+    "maltego",
+    "maltego-transformations",
+    "maltego-transforms",
+    "osint",
+    "osint-python",
+    "osint-tool",
+    "python",
+    "socmint",
+    "telegram",
+    "telegram-channels",
+    "telegram-investigation",
+    "telegram-osint",
+    "telegram-tools"
+   ]
+  },
+  "sockysec/telerecon": {
+   "archived": false,
+   "description": "A reconnaissance framework for researching and investigating Telegram.",
+   "fetched_at": "2026-12-09T07:45:45+00:00",
+   "fork": false,
+   "full_name": "sockysec/Telerecon",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2024-07-11T19:35:52Z",
+   "stars": 1339,
+   "topics": []
+  },
+  "soimort/you-get": {
+   "archived": false,
+   "description": ":arrow_double_down: Dumb downloader that scrapes the web",
+   "fetched_at": "2026-12-09T07:45:45+00:00",
+   "fork": false,
+   "full_name": "soimort/you-get",
+   "language": "Python",
+   "license": "NOASSERTION",
+   "pushed_at": "2026-11-15T17:47:42Z",
+   "stars": 56845,
+   "topics": []
+  },
+  "soxoj/1c-database-converter": {
+   "archived": false,
+   "description": "Converts binary files of 1C (1CD, cf, epf, efd, etc.) to grepable CSV",
+   "fetched_at": "2026-12-09T07:45:45+00:00",
+   "fork": false,
+   "full_name": "soxoj/1c-database-converter",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2024-02-12T18:43:56Z",
+   "stars": 17,
+   "topics": []
+  },
+  "soxoj/gitcolombo": {
+   "archived": false,
+   "description": "🧬 Extract and analyze contributors info from git repos",
+   "fetched_at": "2026-12-09T07:45:45+00:00",
+   "fork": false,
+   "full_name": "soxoj/gitcolombo",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-08-30T10:22:09Z",
+   "stars": 103,
+   "topics": [
+    "authors",
+    "code-analysis",
+    "committer",
+    "contributor-analysis",
+    "contributors",
+    "git-analysis",
+    "git-osint",
+    "git-stats",
+    "github-osint",
+    "osint",
+    "osint-python",
+    "osint-tool",
+    "repository-analysis"
+   ]
+  },
+  "soxoj/mailto_analyzer": {
+   "archived": false,
+   "description": "PoC analyzer of your email address exposure on various services",
+   "fetched_at": "2026-12-09T07:45:45+00:00",
+   "fork": false,
+   "full_name": "soxoj/mailto_analyzer",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2026-05-26T14:50:52Z",
+   "stars": 77,
+   "topics": []
+  },
+  "soxoj/marple": {
+   "archived": false,
+   "description": "📖 Collect links to profiles by username through search engines and analyze with various plugins",
+   "fetched_at": "2026-12-09T07:45:45+00:00",
+   "fork": false,
+   "full_name": "soxoj/marple",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-11-25T22:52:41Z",
+   "stars": 335,
+   "topics": [
+    "google-dorks",
+    "namecheck",
+    "namechecker",
+    "osint",
+    "osint-tool",
+    "search-engine-scraper",
+    "sherlock",
+    "sherlock-alternative",
+    "social-media-search",
+    "socmint",
+    "username",
+    "username-checker",
+    "username-search"
+   ]
+  },
+  "soxoj/telegram-bot-dumper": {
+   "archived": false,
+   "description": "Dump a Telegram bot. Browse it like Telegram Web. Forensic CLI tool with web interface",
+   "fetched_at": "2026-12-09T07:45:45+00:00",
+   "fork": false,
+   "full_name": "soxoj/telegram-bot-dumper",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-11-23T18:22:37Z",
+   "stars": 439,
+   "topics": [
+    "bot-osint",
+    "chat-history",
+    "cti",
+    "osint",
+    "osint-tool",
+    "pentesting",
+    "telegram",
+    "telegram-bot",
+    "telegram-bot-api",
+    "telegram-osint"
+   ]
+  },
+  "specstreamai/open-web-authority": {
+   "archived": false,
+   "description": "The 100,000 most linked commercial domains on the web, ranked by the link graph of a 223.9M domain index. CC BY 4.0, DOI 10.5281/zenodo.24798026. By SpecStream.",
+   "fetched_at": "2026-12-09T07:45:49+00:00",
+   "fork": false,
+   "full_name": "Specstreamai/open-web-authority",
+   "language": "Python",
+   "license": "NOASSERTION",
+   "pushed_at": "2026-12-04T07:09:09Z",
+   "stars": 0,
+   "topics": [
+    "backlinks",
+    "cc-by-4",
+    "csv",
+    "dataset",
+    "domain-authority",
+    "duckdb",
+    "link-graph",
+    "open-data",
+    "pagerank",
+    "parquet",
+    "seo",
+    "web-crawling",
+    "web-graph",
+    "zenodo"
+   ]
+  },
+  "spider863644/phonenumber-osint": {
+   "archived": false,
+   "description": "An OSINT tool for gathering information about phone numbers",
+   "fetched_at": "2026-12-09T07:45:49+00:00",
+   "fork": false,
+   "full_name": "spider863644/PhoneNumber-OSINT",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2025-10-21T17:24:04Z",
+   "stars": 928,
+   "topics": []
+  },
+  "spiderlabs/hosthunter": {
+   "archived": false,
+   "description": "HostHunter a recon tool for discovering hostnames using OSINT techniques.",
+   "fetched_at": "2026-12-09T07:45:49+00:00",
+   "fork": false,
+   "full_name": "SpiderLabs/HostHunter",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2023-03-30T14:14:12Z",
+   "stars": 1181,
+   "topics": [
+    "bugbounty",
+    "hacking",
+    "hacking-tool",
+    "hosthunter",
+    "hostnames",
+    "ip",
+    "network-security",
+    "open-source",
+    "osint",
+    "penetration-testing",
+    "pentest",
+    "pentest-tool",
+    "pentesting",
+    "recon",
+    "reconnaissance",
+    "scoping",
+    "security-tools",
+    "tool",
+    "virtual-hosts"
+   ]
+  },
+  "spix0r/robofinder": {
+   "archived": false,
+   "description": "Robofinder fetches historical robots.txt files from Archive.org to uncover old directories, hidden paths, and valuable OSINT data for reconnaissance.",
+   "fetched_at": "2026-12-09T07:45:49+00:00",
+   "fork": false,
+   "full_name": "Spix0r/robofinder",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-06-13T16:26:54Z",
+   "stars": 282,
+   "topics": [
+    "bugbounty",
+    "bugbounty-tool",
+    "osint",
+    "osint-python",
+    "osint-resources",
+    "osint-tool",
+    "osint-tools",
+    "recon",
+    "reconnaissance"
+   ]
+  },
+  "spotdl/spotify-downloader": {
+   "archived": false,
+   "description": "Download your Spotify playlists and songs along with album art and metadata (from YouTube if a match is found).",
+   "fetched_at": "2026-12-09T07:45:49+00:00",
+   "fork": false,
+   "full_name": "spotDL/spotify-downloader",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-12-06T14:25:50Z",
+   "stars": 27092,
+   "topics": [
+    "download-music",
+    "hacktoberfest",
+    "mp3",
+    "music",
+    "playlists",
+    "python",
+    "song",
+    "song-lyrics",
+    "spotdl",
+    "spotdl-cli",
+    "spotify",
+    "youtube-music"
+   ]
+  },
+  "spyboy-productions/cloakquest3r": {
+   "archived": false,
+   "description": "Open-source security research tool for identifying origin IP exposure of websites protected by Cloudflare and similar reverse proxy services.",
+   "fetched_at": "2026-12-09T07:45:49+00:00",
+   "fork": false,
+   "full_name": "spyboy-productions/CloakQuest3r",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-01-06T19:57:54Z",
+   "stars": 2303,
+   "topics": [
+    "bypass-cloudflare",
+    "bypass-hostname",
+    "bypass-waf",
+    "cloudflare",
+    "cloudflare-ip",
+    "dns-analysis",
+    "dns-history",
+    "dnssec",
+    "exploit",
+    "information-gathering",
+    "ip-history",
+    "osint-tool",
+    "pentesting-tools",
+    "ssl-certificate-analysis",
+    "ssl-certificates",
+    "subdomain-ip",
+    "subdomain-scanner"
+   ]
+  },
+  "spyse-com/cli": {
+   "archived": false,
+   "description": "The official command-line client for spyse.com",
+   "fetched_at": "2026-12-09T07:45:49+00:00",
+   "fork": false,
+   "full_name": "spyse-com/cli",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2021-10-17T00:54:03Z",
+   "stars": 54,
+   "topics": [
+    "cybersecurity",
+    "osint",
+    "reconnaissance",
+    "spyse",
+    "subdomains"
+   ]
+  },
+  "stuub/squatsquasher": {
+   "archived": false,
+   "description": "Discovering Typo Squatting on your domains!",
+   "fetched_at": "2026-12-09T07:45:49+00:00",
+   "fork": false,
+   "full_name": "Stuub/SquatSquasher",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2024-07-30T07:45:56Z",
+   "stars": 88,
+   "topics": [
+    "blue-team",
+    "cybersecurity",
+    "infosec",
+    "infosectools",
+    "osint",
+    "stuub"
+   ]
+  },
+  "swanandx/lemmeknow": {
+   "archived": false,
+   "description": "The fastest way to identify anything!",
+   "fetched_at": "2026-12-09T07:45:52+00:00",
+   "fork": false,
+   "full_name": "swanandx/lemmeknow",
+   "language": "Rust",
+   "license": "MIT",
+   "pushed_at": "2024-06-05T08:29:25Z",
+   "stars": 1134,
+   "topics": [
+    "cli",
+    "cryptography",
+    "cybersecurity",
+    "pywhat",
+    "regex",
+    "rust",
+    "rust-crate",
+    "rust-lang"
+   ]
+  },
+  "t3l3machus/psudohash": {
+   "archived": false,
+   "description": "Generates millions of keyword-based password mutations in seconds.",
+   "fetched_at": "2026-12-09T07:45:52+00:00",
+   "fork": false,
+   "full_name": "t3l3machus/psudohash",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2025-06-08T11:49:14Z",
+   "stars": 1481,
+   "topics": [
+    "brute-force-attacks",
+    "bruteforce",
+    "hacking",
+    "hacking-tool",
+    "hash-cracking",
+    "open-source",
+    "password-generator",
+    "penetration-testing",
+    "pentesting",
+    "security-tools"
+   ]
+  },
+  "tanaikech/goris": {
+   "archived": false,
+   "description": "This is a CLI tool to search for images with Google Reverse Image Search (goris).",
+   "fetched_at": "2026-12-09T07:45:52+00:00",
+   "fork": false,
+   "full_name": "tanaikech/goris",
+   "language": "Go",
+   "license": "MIT",
+   "pushed_at": "2026-07-07T01:45:08Z",
+   "stars": 127,
+   "topics": [
+    "cli",
+    "cli-app",
+    "cli-tool",
+    "golang",
+    "google-image-search",
+    "reverse-image-search"
+   ]
+  },
+  "tasos-py/search-engines-scraper": {
+   "archived": true,
+   "description": "Search google, bing, yahoo, and other search engines with python",
+   "fetched_at": "2026-12-09T07:45:52+00:00",
+   "fork": false,
+   "full_name": "tasos-py/Search-Engines-Scraper",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2025-04-02T16:39:54Z",
+   "stars": 681,
+   "topics": [
+    "bing",
+    "crawler",
+    "google",
+    "python",
+    "scraper",
+    "search-engine",
+    "yahoo"
+   ]
+  },
+  "tdh8316/investigo": {
+   "archived": false,
+   "description": "🔎 Find usernames and download their data across social media.",
+   "fetched_at": "2026-12-09T07:45:52+00:00",
+   "fork": false,
+   "full_name": "tdh8316/Investigo",
+   "language": "Go",
+   "license": "MIT",
+   "pushed_at": "2026-07-03T17:35:06Z",
+   "stars": 288,
+   "topics": [
+    "cli",
+    "go",
+    "golang",
+    "goroutine",
+    "information-gathering",
+    "osint",
+    "reconnaissance",
+    "sherlock",
+    "tools"
+   ]
+  },
+  "te-k/harpoon": {
+   "archived": false,
+   "description": "CLI tool for open source and threat intelligence",
+   "fetched_at": "2026-12-09T07:45:52+00:00",
+   "fork": false,
+   "full_name": "Te-k/harpoon",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2026-11-24T03:34:00Z",
+   "stars": 1304,
+   "topics": [
+    "osint",
+    "osint-framework",
+    "threat-intelligence",
+    "threatintel"
+   ]
+  },
+  "tejado/telegram-nearby-map": {
+   "archived": false,
+   "description": "Discover the location of nearby Telegram users 📡🌍",
+   "fetched_at": "2026-12-09T07:45:52+00:00",
+   "fork": false,
+   "full_name": "tejado/telegram-nearby-map",
+   "language": "JavaScript",
+   "license": "GPL-3.0",
+   "pushed_at": "2024-02-17T15:50:41Z",
+   "stars": 1196,
+   "topics": [
+    "discover",
+    "gps",
+    "locate",
+    "location",
+    "map",
+    "nearby",
+    "node",
+    "nodejs",
+    "openlayers",
+    "osm",
+    "privacy",
+    "tdlib",
+    "telegram",
+    "trilateration"
+   ]
+  },
+  "termuxhackers-id/sigit": {
+   "archived": false,
+   "description": "Simple Information Gathering Toolkit",
+   "fetched_at": "2026-12-09T07:45:52+00:00",
+   "fork": false,
+   "full_name": "termuxhackers-id/sigit",
+   "language": "Python",
+   "license": "Unlicense",
+   "pushed_at": "2026-10-04T16:15:00Z",
+   "stars": 1024,
+   "topics": [
+    "dns-checker",
+    "email-checker",
+    "email-finder",
+    "investigation",
+    "osint",
+    "osint-tool",
+    "osint-toolkit",
+    "reconnaissance",
+    "sigit",
+    "termux",
+    "user-finder",
+    "web-osint",
+    "web-reconnaissance",
+    "whois-lookup"
+   ]
+  },
+  "theahmadov/slash": {
+   "archived": false,
+   "description": "The Slash OSINT Tool",
+   "fetched_at": "2026-12-09T07:45:52+00:00",
+   "fork": false,
+   "full_name": "theahmadov/slash",
+   "language": "Python",
+   "license": "MPL-2.0",
+   "pushed_at": "2024-07-05T00:27:18Z",
+   "stars": 766,
+   "topics": [
+    "cyber-security",
+    "doxing",
+    "find-people",
+    "hack",
+    "hacking-tool",
+    "hacktoberfest",
+    "hideandsec",
+    "information-gathering",
+    "osint",
+    "programming",
+    "python",
+    "python3",
+    "scan",
+    "scraper",
+    "script",
+    "search",
+    "social-media",
+    "tools"
+   ]
+  },
+  "theeyeofcyber/magnifier": {
+   "archived": false,
+   "description": "Magnifier is a simple python script to Information Gathering",
+   "fetched_at": "2026-12-09T07:45:55+00:00",
+   "fork": false,
+   "full_name": "TheEyeOfCyber/Magnifier",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2022-07-12T23:55:21Z",
+   "stars": 44,
+   "topics": []
+  },
+  "thenurhabib/tenssens": {
+   "archived": false,
+   "description": "Tenssens framework focused on gathering information from free tools or resources. The intention is to help people find free OSINT resources.",
+   "fetched_at": "2026-12-09T07:45:55+00:00",
+   "fork": false,
+   "full_name": "thenurhabib/tenssens",
+   "language": "Python",
+   "license": "AGPL-3.0",
+   "pushed_at": "2022-01-13T21:33:29Z",
+   "stars": 71,
+   "topics": [
+    "automation",
+    "hacking",
+    "information-gathering",
+    "linux",
+    "open-source",
+    "osint",
+    "osint-python",
+    "osint-tool",
+    "python3",
+    "termux",
+    "tool"
+   ]
+  },
+  "thespeedx/sdorker": {
+   "archived": false,
+   "description": "SuperDorker gives you a huge list of websites for 0day attacks from Google Dorks",
+   "fetched_at": "2026-12-09T07:45:55+00:00",
+   "fork": false,
+   "full_name": "TheSpeedX/SDorker",
+   "language": "Shell",
+   "license": null,
+   "pushed_at": "2023-09-29T09:11:08Z",
+   "stars": 152,
+   "topics": [
+    "dorker",
+    "dorking",
+    "googledork",
+    "hack",
+    "hacking",
+    "hacking-tool",
+    "python2",
+    "termux",
+    "tool"
+   ]
+  },
+  "thewhiteh4t/nexfil": {
+   "archived": false,
+   "description": "OSINT tool for finding profiles by username",
+   "fetched_at": "2026-12-09T07:45:55+00:00",
+   "fork": false,
+   "full_name": "thewhiteh4t/nexfil",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2023-09-30T04:43:12Z",
+   "stars": 2656,
+   "topics": [
+    "cybersecurity",
+    "fast",
+    "open-source-intelligence",
+    "osint",
+    "python",
+    "username"
+   ]
+  },
+  "timhutton/twitter-archive-parser": {
+   "archived": false,
+   "description": "Python code to parse a Twitter archive and output in various ways",
+   "fetched_at": "2026-12-09T07:45:55+00:00",
+   "fork": false,
+   "full_name": "timhutton/twitter-archive-parser",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2022-11-29T00:41:20Z",
+   "stars": 2433,
+   "topics": []
+  },
+  "tldr-pages/tldr": {
+   "archived": false,
+   "description": "Collaborative cheatsheets for console commands 📚.",
+   "fetched_at": "2026-12-09T07:45:55+00:00",
+   "fork": false,
+   "full_name": "tldr-pages/tldr",
+   "language": "Markdown",
+   "license": "NOASSERTION",
+   "pushed_at": "2026-12-09T05:53:23Z",
+   "stars": 64393,
+   "topics": [
+    "android",
+    "bsd",
+    "cheatsheet",
+    "cheatsheets",
+    "cli",
+    "command-line",
+    "console",
+    "documentation",
+    "examples",
+    "hacktoberfest",
+    "help",
+    "linux",
+    "macos",
+    "man-page",
+    "manual",
+    "osx",
+    "shell",
+    "terminal",
+    "tldr",
+    "windows"
+   ]
+  },
+  "trickest/mkpath": {
+   "archived": false,
+   "description": "Make URL path combinations using a wordlist",
+   "fetched_at": "2026-12-09T07:45:55+00:00",
+   "fork": false,
+   "full_name": "trickest/mkpath",
+   "language": "Go",
+   "license": "MIT",
+   "pushed_at": "2023-09-25T15:19:57Z",
+   "stars": 175,
+   "topics": [
+    "bugbountytips",
+    "directory-bruteforce",
+    "enumeration",
+    "fuzzing",
+    "penetration-testing",
+    "penetration-testing-tools",
+    "pentesting",
+    "pentesting-tools",
+    "recon",
+    "reconnaissance",
+    "security",
+    "webappsecurity"
+   ]
+  },
+  "trickest/mksub": {
+   "archived": false,
+   "description": "Generate tens of thousands of subdomain combinations in a matter of seconds",
+   "fetched_at": "2026-12-09T07:45:55+00:00",
+   "fork": false,
+   "full_name": "trickest/mksub",
+   "language": "Go",
+   "license": "MIT",
+   "pushed_at": "2023-09-25T15:19:50Z",
+   "stars": 277,
+   "topics": [
+    "bugbounty",
+    "bugbountytips",
+    "enumeration",
+    "infosec",
+    "infosectools",
+    "penetration-testing",
+    "penetration-testing-tools",
+    "pentesting",
+    "pentesting-tools",
+    "recon",
+    "reconnaissance",
+    "security",
+    "security-tools",
+    "subdomain",
+    "subdomain-enumeration",
+    "subdomain-finder",
+    "subdomain-scanner"
+   ]
+  },
+  "tsale/teletracker": {
+   "archived": false,
+   "description": "TeleTracker is a simple set of Python scripts designed for anyone investigating Telegram channels. It helps you send messages quickly and gather useful channel information easily.",
+   "fetched_at": "2026-12-09T07:45:58+00:00",
+   "fork": false,
+   "full_name": "tsale/TeleTracker",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2024-06-15T18:21:07Z",
+   "stars": 542,
+   "topics": []
+  },
+  "twitchrecover/twitchrecover": {
+   "archived": false,
+   "description": "Twitch VOD tool which recovers all VODs including those that are sub only or deleted.",
+   "fetched_at": "2026-12-09T07:45:58+00:00",
+   "fork": false,
+   "full_name": "TwitchRecover/TwitchRecover",
+   "language": "Java",
+   "license": "GPL-3.0",
+   "pushed_at": "2024-07-12T17:50:12Z",
+   "stars": 1181,
+   "topics": [
+    "downloading-vods",
+    "recover",
+    "recover-files",
+    "recovering-data",
+    "recovery",
+    "stream",
+    "streamer",
+    "streamer-tool",
+    "streaming",
+    "twitch",
+    "twitch-api",
+    "twitch-servers",
+    "twitch-tv",
+    "twitchtv",
+    "vod-links",
+    "vods"
+   ]
+  },
+  "umair9747/vichiti": {
+   "archived": false,
+   "description": "An OSINT focused tool made with Nodejs!",
+   "fetched_at": "2026-12-09T07:45:58+00:00",
+   "fork": false,
+   "full_name": "umair9747/vichiti",
+   "language": "JavaScript",
+   "license": "MIT",
+   "pushed_at": "2022-10-04T17:44:57Z",
+   "stars": 100,
+   "topics": [
+    "cyber-security",
+    "cybersecurity",
+    "ethical-hacking",
+    "hacking",
+    "hacking-tool",
+    "hacking-tools",
+    "hacktoberfest",
+    "infosec",
+    "kali-linux",
+    "kali-tools",
+    "linux",
+    "nodejs",
+    "osint",
+    "osint-reconnaissance",
+    "osint-resources",
+    "osint-tool",
+    "reconnaissance",
+    "surveillance",
+    "tool"
+   ]
+  },
+  "v4d1/dome": {
+   "archived": false,
+   "description": "Dome - Subdomain Enumeration Tool. Fast and reliable python script that makes active and/or passive scan to obtain subdomains and search for open ports.",
+   "fetched_at": "2026-12-09T07:45:58+00:00",
+   "fork": false,
+   "full_name": "v4d1/Dome",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2024-02-07T09:12:17Z",
+   "stars": 544,
+   "topics": [
+    "bugbounty",
+    "enumeration",
+    "hacking-tool",
+    "osint",
+    "penetration-testing",
+    "pentesting",
+    "recon",
+    "reconnaissance",
+    "redteam",
+    "redteam-tools",
+    "subdomain",
+    "subdomain-brute",
+    "subdomain-enumeration",
+    "subdomain-finder",
+    "subdomain-scanner"
+   ]
+  },
+  "valadevs/nuclei-backupfile-finder": {
+   "archived": false,
+   "description": "this nuclei template finds back up files",
+   "fetched_at": "2026-12-09T07:45:58+00:00",
+   "fork": false,
+   "full_name": "valaDevs/nuclei-backupfile-finder",
+   "language": null,
+   "license": null,
+   "pushed_at": "2025-08-25T13:44:19Z",
+   "stars": 25,
+   "topics": []
+  },
+  "vdjagilev/nmap-formatter": {
+   "archived": false,
+   "description": "A tool that allows you to convert NMAP results to html, csv, json, markdown, graphviz (dot), sqlite, excel and d2-lang. Simply put it's nmap converter.",
+   "fetched_at": "2026-12-09T07:45:58+00:00",
+   "fork": false,
+   "full_name": "vdjagilev/nmap-formatter",
+   "language": "Go",
+   "license": "MIT",
+   "pushed_at": "2026-11-14T12:28:51Z",
+   "stars": 748,
+   "topics": [
+    "bounty",
+    "csv",
+    "d2lang",
+    "go",
+    "golang",
+    "graphviz",
+    "html",
+    "json",
+    "markdown",
+    "nmap",
+    "pentesting",
+    "port-scanner",
+    "port-scanning",
+    "scan",
+    "scanner",
+    "security",
+    "security-tools",
+    "sqlite",
+    "xml",
+    "xml-parsing"
+   ]
+  },
+  "vdrmota/social-media-and-contact-info-extractor": {
+   "archived": false,
+   "description": "Run this scraper for free: https://apify.com/vdrmota/contact-info-scraper",
+   "fetched_at": "2026-12-09T07:45:58+00:00",
+   "fork": false,
+   "full_name": "vdrmota/Social-Media-and-Contact-Info-Extractor",
+   "language": "JavaScript",
+   "license": "Apache-2.0",
+   "pushed_at": "2023-02-03T07:29:49Z",
+   "stars": 124,
+   "topics": []
+  },
+  "vichhka-git/opentor": {
+   "archived": false,
+   "description": "Tor/Dark Web access skill for AI agents (OpenCode & Claude Code). Search 12 dark web engines, spider .onion sites, extract IOCs. Orchestrator-conductor architecture — zero external LLM deps.",
+   "fetched_at": "2026-12-09T07:46:02+00:00",
+   "fork": false,
+   "full_name": "vichhka-git/OpenTor",
+   "language": "Python",
+   "license": "NOASSERTION",
+   "pushed_at": "2026-05-01T13:28:28Z",
+   "stars": 144,
+   "topics": []
+  },
+  "viralmaniar/passhunt": {
+   "archived": false,
+   "description": "Passhunt is a simple tool for searching of default credentials for network devices, web applications and more. Search through 523 vendors and their 2084 default passwords.",
+   "fetched_at": "2026-12-09T07:46:02+00:00",
+   "fork": false,
+   "full_name": "Viralmaniar/Passhunt",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2018-12-23T06:58:11Z",
+   "stars": 1311,
+   "topics": [
+    "cybersecurity",
+    "default-credentials",
+    "default-password",
+    "password",
+    "penetration-testing",
+    "pentest-tool",
+    "security",
+    "security-testing"
+   ]
+  },
+  "vstinner/hachoir": {
+   "archived": false,
+   "description": "Hachoir is a Python library to view and edit a binary stream field by field",
+   "fetched_at": "2026-12-09T07:46:02+00:00",
+   "fork": false,
+   "full_name": "vstinner/hachoir",
+   "language": "Python",
+   "license": "GPL-2.0",
+   "pushed_at": "2026-11-16T10:13:11Z",
+   "stars": 673,
+   "topics": []
+  },
+  "webrecorder/har2warc": {
+   "archived": false,
+   "description": "Convert HTTP Archive (HAR) -> Web Archive (WARC) format",
+   "fetched_at": "2026-12-09T07:46:02+00:00",
+   "fork": false,
+   "full_name": "webrecorder/har2warc",
+   "language": "Python",
+   "license": "Apache-2.0",
+   "pushed_at": "2018-10-21T05:01:44Z",
+   "stars": 56,
+   "topics": []
+  },
+  "webrecorder/warcit": {
+   "archived": false,
+   "description": "Convert Directories, Files and ZIP Files to Web Archives (WARC)",
+   "fetched_at": "2026-12-09T07:46:02+00:00",
+   "fork": false,
+   "full_name": "webrecorder/warcit",
+   "language": "Python",
+   "license": "Apache-2.0",
+   "pushed_at": "2026-08-28T19:43:52Z",
+   "stars": 103,
+   "topics": []
+  },
+  "wildsiphon/mailfoguess": {
+   "archived": false,
+   "description": "OSINT tool to guess and verify the email address of a person from information such as firstname, middlename, lastname, username...",
+   "fetched_at": "2026-12-09T07:46:02+00:00",
+   "fork": false,
+   "full_name": "WildSiphon/Mailfoguess",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2024-01-28T23:05:12Z",
+   "stars": 77,
+   "topics": [
+    "email",
+    "email-finder",
+    "email-generator",
+    "email-validation",
+    "email-verification",
+    "emails",
+    "find",
+    "guess",
+    "mail",
+    "osint",
+    "osint-python",
+    "osint-tool",
+    "username",
+    "usernames",
+    "verify",
+    "verify-email"
+   ]
+  },
+  "willin/github-trending": {
+   "archived": false,
+   "description": ":octocat: Github Daily Trending Archives",
+   "fetched_at": "2026-12-09T07:46:02+00:00",
+   "fork": false,
+   "full_name": "willin/github-trending",
+   "language": "JavaScript",
+   "license": "MIT",
+   "pushed_at": "2023-01-07T19:44:42Z",
+   "stars": 29,
+   "topics": [
+    "github",
+    "trending",
+    "trends"
+   ]
+  },
+  "wkentaro/gdown": {
+   "archived": false,
+   "description": "Google Drive public file downloader when curl/wget fails.",
+   "fetched_at": "2026-12-09T07:46:02+00:00",
+   "fork": false,
+   "full_name": "wkentaro/gdown",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-11-22T00:49:54Z",
+   "stars": 5529,
+   "topics": [
+    "curl",
+    "download",
+    "downloader",
+    "google-drive",
+    "python",
+    "wget"
+   ]
+  },
+  "wseagar/eight-dollars": {
+   "archived": false,
+   "description": "A browser extension that shows twitter blue vs real verified users",
+   "fetched_at": "2026-12-09T07:46:02+00:00",
+   "fork": false,
+   "full_name": "wseagar/eight-dollars",
+   "language": "JavaScript",
+   "license": "MIT",
+   "pushed_at": "2024-05-25T08:51:54Z",
+   "stars": 1181,
+   "topics": []
+  },
+  "xadhrit/terra": {
+   "archived": false,
+   "description": "OSINT Tool on Twitter and Instagram.",
+   "fetched_at": "2026-12-09T07:46:02+00:00",
+   "fork": false,
+   "full_name": "xadhrit/terra",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2025-10-14T08:11:57Z",
+   "stars": 472,
+   "topics": [
+    "information-gathering",
+    "instagram",
+    "instagram-api",
+    "instagram-downloader",
+    "osint",
+    "osint-python",
+    "osint-tool",
+    "programming",
+    "python",
+    "recon",
+    "social-media",
+    "social-network",
+    "twitter",
+    "twitter-api"
+   ]
+  },
+  "xenova/chat-downloader": {
+   "archived": false,
+   "description": "A simple tool used to retrieve chat messages from livestreams, videos, clips and past broadcasts. No authentication needed!",
+   "fetched_at": "2026-12-09T07:46:05+00:00",
+   "fork": false,
+   "full_name": "xenova/chat-downloader",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2025-11-05T21:22:30Z",
+   "stars": 1202,
+   "topics": [
+    "chat",
+    "livestream",
+    "python",
+    "twitch",
+    "youtube",
+    "zoom"
+   ]
+  },
+  "xnl-h4ck3r/waymore": {
+   "archived": false,
+   "description": "Find way more from the Wayback Machine, Common Crawl, Alien Vault OTX, URLScan, VirusTotal, GhostArchive & Intelligence X!",
+   "fetched_at": "2026-12-09T07:46:05+00:00",
+   "fork": false,
+   "full_name": "xnl-h4ck3r/waymore",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2026-06-11T10:45:51Z",
+   "stars": 2814,
+   "topics": []
+  },
+  "xnl-h4ck3r/xnlinkfinder": {
+   "archived": false,
+   "description": "A python tool used to discover endpoints, potential parameters, a target specific wordlist for a given target and secrets",
+   "fetched_at": "2026-12-09T07:46:05+00:00",
+   "fork": false,
+   "full_name": "xnl-h4ck3r/xnLinkFinder",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2026-03-08T20:09:32Z",
+   "stars": 1601,
+   "topics": []
+  },
+  "y2z/monolith": {
+   "archived": false,
+   "description": "⬛️ GUI/CLI tool and library for saving complete web pages as a single HTML file",
+   "fetched_at": "2026-12-09T07:46:05+00:00",
+   "fork": false,
+   "full_name": "Y2Z/monolith",
+   "language": "Rust",
+   "license": "0BSD",
+   "pushed_at": "2026-12-08T00:27:52Z",
+   "stars": 15649,
+   "topics": [
+    "come-and-take-it",
+    "e-hoarding",
+    "its-mine",
+    "make-the-internet-great-again",
+    "no-more-404",
+    "procrastination",
+    "save-the-internet",
+    "tab-rehab"
+   ]
+  },
+  "yakisova41/return-youtube-comment-username": {
+   "archived": false,
+   "description": "The extension that replaces a handle in comments with a username.",
+   "fetched_at": "2026-12-09T07:46:05+00:00",
+   "fork": false,
+   "full_name": "yakisova41/return-youtube-comment-username",
+   "language": "TypeScript",
+   "license": "MIT",
+   "pushed_at": "2026-07-07T11:03:26Z",
+   "stars": 81,
+   "topics": [
+    "chrome-extension",
+    "comment",
+    "firefox",
+    "greasemonkey",
+    "handle",
+    "tampermonkey",
+    "username",
+    "userscript",
+    "youtube"
+   ]
+  },
+  "z0m31en7/uscrapper": {
+   "archived": false,
+   "description": "Uscrapper Vanta: Dive deeper into the web with this powerful open-source tool. Extract valuable insights with ease and efficiency, from both surface and deep web sources. Empower your data mining and analysis with Vanta's advanced capabilities. Fast, reliable, and user-friendly, Uscrapper Vanta is the ultimate choice for researchers and analysts.",
+   "fetched_at": "2026-12-09T07:46:05+00:00",
+   "fork": false,
+   "full_name": "z0m31en7/Uscrapper",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2024-11-24T10:54:31Z",
+   "stars": 803,
+   "topics": [
+    "darkweb",
+    "darkweb-crawler",
+    "information-extraction",
+    "information-gathering",
+    "osint",
+    "osint-python",
+    "osint-tool",
+    "python",
+    "reconnaissance",
+    "selenium",
+    "selenium-webscraper",
+    "tor",
+    "web-scraping",
+    "webcra",
+    "webcrawler",
+    "webscraping",
+    "website-scraper",
+    "websites"
+   ]
+  },
+  "z0m31en7/whatmail": {
+   "archived": false,
+   "description": "WhatMail is a command-line tool that analyzes the header of an email and provides detailed information about various fields.",
+   "fetched_at": "2026-12-09T07:46:05+00:00",
+   "fork": false,
+   "full_name": "z0m31en7/WhatMail",
+   "language": "Python",
+   "license": "MIT",
+   "pushed_at": "2023-07-27T17:51:10Z",
+   "stars": 146,
+   "topics": [
+    "digital-forensics",
+    "email",
+    "email-header",
+    "email-header-analysis",
+    "email-header-forensics",
+    "investigation",
+    "osint",
+    "python"
+   ]
+  },
+  "zarcolio/sitedorks": {
+   "archived": false,
+   "description": "Search Google/Bing/Ecosia/DuckDuckGo/Yandex/Yahoo for a search term (dork) with a default set of websites, bug bounty programs or custom collection.",
+   "fetched_at": "2026-12-09T07:46:08+00:00",
+   "fork": false,
+   "full_name": "Zarcolio/sitedorks",
+   "language": "Python",
+   "license": "GPL-3.0",
+   "pushed_at": "2026-11-23T11:00:27Z",
+   "stars": 1079,
+   "topics": [
+    "baidu",
+    "bing",
+    "bugbounty",
+    "bugcrowd",
+    "duckduckgo",
+    "google",
+    "google-dorks",
+    "googledork",
+    "hackerone",
+    "hacking",
+    "infosec",
+    "intigriti",
+    "osint",
+    "python3",
+    "recon",
+    "reconnaissance",
+    "search",
+    "search-engines",
+    "yahoo",
+    "yandex"
+   ]
+  },
+  "zqtay/telegram-message-analyzer": {
+   "archived": false,
+   "description": "Process the exported Telegram chat history .html and generate a report message count by date, and most used words.",
+   "fetched_at": "2026-12-09T07:46:08+00:00",
+   "fork": false,
+   "full_name": "zqtay/Telegram-Message-Analyzer",
+   "language": "Python",
+   "license": null,
+   "pushed_at": "2021-09-01T13:51:05Z",
+   "stars": 63,
+   "topics": []
+  },
+  "zquestz/s": {
+   "archived": false,
+   "description": "Open a web search in your terminal.",
+   "fetched_at": "2026-12-09T07:46:08+00:00",
+   "fork": false,
+   "full_name": "zquestz/s",
+   "language": "Go",
+   "license": "MIT",
+   "pushed_at": "2026-10-31T22:31:00Z",
+   "stars": 2621,
+   "topics": [
+    "golang",
+    "search",
+    "terminal"
+   ]
+  }
+ },
+ "version": 1
+}

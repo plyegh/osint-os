@@ -1,0 +1,12 @@
+{
+ "_comment": "Catalog items (by GitHub repo, case-insensitive) that OSINT OS wraps or ships. planned=true until the owning role confirms the module/tool name. Hidden gems are applied from hidden-gems.json.",
+ "integrations": {
+  "OWASP/Amass": {"tool": "amass", "planned": true},
+  "mikf/gallery-dl": {"module": "media.gallery_dl", "planned": true},
+  "blacklanternsecurity/bbot": {"tool": "bbot", "planned": true},
+  "elceef/dnstwist": {"tool": "dnstwist", "planned": true},
+  "xnl-h4ck3r/waymore": {"tool": "waymore", "planned": true},
+  "lc/gau": {"tool": "getallurls", "planned": true},
+  "bee-san/pyWhat": {"tool": "pywhat", "planned": true}
+ }
+}
