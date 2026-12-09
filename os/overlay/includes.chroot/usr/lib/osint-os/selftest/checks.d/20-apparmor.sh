@@ -13,7 +13,16 @@ fi
 if systemctl is-active --quiet apparmor.service 2>/dev/null; then
 	pass apparmor.service "active"
 else
-	fail apparmor.service "apparmor.service is not active"
+	cond="$(systemctl show -p ConditionResult --value apparmor.service 2>/dev/null || true)"
+	fail apparmor.service "apparmor.service is not active (ConditionResult=${cond:-unknown})"
+fi
+
+# Kali's unit skips live/overlayfs boots; our drop-in resets that condition (HARDENING #20).
+D=/etc/systemd/system/apparmor.service.d/osint-live.conf
+if grep -qx 'ConditionPathExists=' "$D" 2>/dev/null && grep -qx 'ConditionSecurity=apparmor' "$D"; then
+	pass apparmor.live_dropin "live-boot condition reset ($D)"
+else
+	fail apparmor.live_dropin "$D missing or changed: profiles are not loaded on live boots"
 fi
 
 needs_root apparmor.profiles || exit 0

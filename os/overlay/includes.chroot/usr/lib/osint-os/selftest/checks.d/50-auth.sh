@@ -1,5 +1,6 @@
 #!/bin/bash
-# Live user / sudo / polkit: no passwordless root; password policy; umask.
+# Live user / sudo / polkit: no passwordless root, no root path with the public default
+# password (H-1); password policy; umask.
 # shellcheck source=SCRIPTDIR/../lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 U=osint
@@ -10,8 +11,29 @@ else
 	pass auth.user "$U exists (uid $(id -u "$U"))"
 fi
 
+# The only NOPASSWD rules allowed: exactly these lines, in files byte-identical to the shipped
+# ones (sha256 manifest written at build time by hook 0950-osint-integrity).
+EXPECT_NET='osint ALL=(root) NOPASSWD: OSINT_NET_SAFE'
+EXPECT_AI='osint ALL=(osint-ai) NOPASSWD: OSINT_AI_LAUNCH'
+MANIFEST=/usr/lib/osint-os/selftest/sudoers.sha256
+PENDING=/run/osint-os/initial-password-pending
+
+# 0 if the user's hash still verifies the public default password "osint".
+has_default_password() {
+	local h
+	h="$(getent shadow "$U" | cut -d: -f2)"
+	[[ "$h" == \$* ]] || return 1
+	OSINT_H="$h" perl -e 'exit(crypt("osint", $ENV{OSINT_H}) eq $ENV{OSINT_H} ? 0 : 1)'
+}
+in_sudo_group() { id -nG "$U" 2>/dev/null | tr ' ' '\n' | grep -qx sudo; }
+# 0 if osint has any general (ALL commands) sudo rule or is in group sudo.
+has_root_rule() {
+	[ -e /etc/sudoers.d/live ] && return 0
+	in_sudo_group && return 0
+	sudo -l -U "$U" 2>/dev/null | grep -Eq '^[[:space:]]*\((ALL|root)( : ALL)?\) (NOPASSWD: )?ALL$'
+}
+
 if needs_root auth.sudo_nopasswd; then
-	# Every active NOPASSWD rule must be the osint-net safe alias (files with '.'/'~' are ignored by sudo).
 	bad=()
 	for f in /etc/sudoers /etc/sudoers.d/*; do
 		[ -f "$f" ] || continue
@@ -19,12 +41,18 @@ if needs_root auth.sudo_nopasswd; then
 		case "$b" in *.*|*~) [ "$f" = /etc/sudoers ] || continue ;; esac
 		while IFS= read -r l; do
 			case "$l" in \#*|"") continue ;; esac
-			if [ "$f" = /etc/sudoers.d/osint-net ] && [[ "$l" =~ NOPASSWD:\ OSINT_NET_SAFE$ ]]; then continue; fi
+			if [ "$f" = /etc/sudoers.d/osint-net ] && [ "$l" = "$EXPECT_NET" ]; then continue; fi
+			if [ "$f" = /etc/sudoers.d/osint-ai ] && [ "$l" = "$EXPECT_AI" ]; then continue; fi
 			bad+=("${f}: ${l}")
-		done < <(grep -h 'NOPASSWD' "$f" 2>/dev/null | sed 's/^[[:space:]]*//')
+		done < <(grep -h 'NOPASSWD' "$f" 2>/dev/null | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
 	done
+	if [ ! -r "$MANIFEST" ]; then
+		bad+=("${MANIFEST} missing")
+	elif ! (cd / && sha256sum --quiet --strict -c "$MANIFEST" >/dev/null 2>&1); then
+		bad+=("sudoers.d/osint-net or osint-ai differs from the shipped file")
+	fi
 	if [ "${#bad[@]}" -eq 0 ]; then
-		pass auth.sudo_nopasswd "no NOPASSWD rules besides osint-net (status/strict/deny)"
+		pass auth.sudo_nopasswd "only the shipped osint-net (status/strict/deny) and osint-ai (launch) rules"
 	else
 		fail auth.sudo_nopasswd "${bad[*]}"
 	fi
@@ -33,26 +61,58 @@ if needs_root auth.sudo_nopasswd; then
 	else
 		pass auth.sudo_effective "$U needs a password for sudo"
 	fi
-	if grep -qx "$U ALL=(ALL:ALL) ALL" /etc/sudoers.d/live 2>/dev/null && grep -q 'use_pty' /etc/sudoers.d/live; then
-		pass auth.sudoers_live "password-protected sudo + use_pty"
+	if [ -e /etc/sudoers.d/live ]; then
+		if grep -qx "$U ALL=(ALL:ALL) ALL" /etc/sudoers.d/live && grep -qx 'Defaults use_pty' /etc/sudoers.d/live \
+			&& ! grep -q 'NOPASSWD' /etc/sudoers.d/live; then
+			pass auth.sudoers_live "password-protected sudo + use_pty (user-chosen password)"
+		else
+			fail auth.sudoers_live "/etc/sudoers.d/live is not the file written by set-initial-password"
+		fi
+	elif [ -e "$PENDING" ]; then
+		pass auth.sudoers_live "absent: no general sudo rule until the initial password is set"
 	else
-		warn auth.sudoers_live "/etc/sudoers.d/live not written by 9990-osint-hardening"
+		pass auth.sudoers_live "absent: no general sudo rule"
 	fi
-	for f in /etc/sudoers.d/osint-net /etc/sudoers.d/live; do
+	for f in /etc/sudoers.d/osint-net /etc/sudoers.d/osint-ai /etc/sudoers.d/live; do
 		[ -e "$f" ] || continue
 		m="$(stat -c '%a %U %G' "$f")"
 		if [ "$m" = "440 root root" ]; then pass "auth.perms.$(basename "$f")" "$m"; else fail "auth.perms.$(basename "$f")" "$m"; fi
 	done
 	if visudo -cq >/dev/null 2>&1; then pass auth.sudoers_syntax "visudo -c ok"; else fail auth.sudoers_syntax "visudo -c failed"; fi
-	h="$(getent shadow "$U" | cut -d: -f2)"
-	# shellcheck disable=SC2016 # literal crypt hash of the public default password
-	if [ -z "$h" ]; then
+
+	# H-1: the public default password must never lead to root.
+	if ! getent shadow "$U" >/dev/null; then
 		warn auth.default_password "no shadow entry for $U"
-	elif [ "$h" = '$6$osintOSliveUser1$Ut1vsKOGv1ghddQe6MxsnSyQ2aLx8ImIg1a.ScnZAJGSDX/huM8lD8j0TZfDkT3i2GhoNt7nY.IH5FoXIQQIa0' ]; then
-		warn auth.default_password "default live password still set (first-boot wizard asks to change it)"
+	elif has_default_password; then
+		if has_root_rule; then
+			fail auth.default_password "public default password 'osint' still set AND $U has a sudo rule / group sudo"
+		else
+			pass auth.default_password "public default login password, but no sudo/root path"
+		fi
 	else
 		pass auth.default_password "changed"
 	fi
+	if [ -e "$PENDING" ]; then
+		if in_sudo_group; then
+			fail auth.sudo_group "$U is in group sudo although the initial password is pending"
+		else
+			pass auth.sudo_group "$U not in group sudo (initial password pending)"
+		fi
+		warn auth.initial_password "not set yet: sudo is disabled until the user sets a password (menu: Set OSINT OS password)"
+	else
+		pass auth.initial_password "set (or not required)"
+	fi
+fi
+
+# One-shot initial-password helper: polkit action limited to the active session + exact helper path.
+P=/usr/share/polkit-1/actions/org.osintos.set-initial-password.policy
+H=/usr/lib/osint-os/set-initial-password
+if [ -f "$P" ] && grep -q '<allow_any>no</allow_any>' "$P" && grep -q '<allow_inactive>no</allow_inactive>' "$P" \
+	&& grep -q "<annotate key=\"org.freedesktop.policykit.exec.path\">${H}</annotate>" "$P" \
+	&& [ "$(stat -c '%a %U %G' "$H" 2>/dev/null)" = "755 root root" ]; then
+	pass auth.polkit_initial_password "pkexec ${H} (active session only, one-shot)"
+else
+	fail auth.polkit_initial_password "polkit action or helper missing / modified"
 fi
 
 if id -nG "$U" 2>/dev/null | tr ' ' '\n' | grep -qx kali-trusted; then

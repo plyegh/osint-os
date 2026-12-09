@@ -77,7 +77,10 @@ fi
 
 # --- 4. Configure ------------------------------------------------------------------------
 echo "$BUILD_MIRROR" > .mirror
-# Hardened kernel command line (verified at boot by osint-selftest)
+# Hardened kernel command line (verified at boot by osint-selftest). Single source of truth:
+# every live entry of both boot menus uses it via @APPEND_LIVE@ / @APPEND_LIVE_FAILSAFE@
+# (os/overlay/bootloaders/syslinux_common/live.cfg.in, Kali's grub.cfg); check_boot_entries
+# fails the build otherwise.
 HARDEN="slab_nomerge init_on_alloc=1 init_on_free=1 page_alloc.shuffle=1 randomize_kstack_offset=on vsyscall=none debugfs=off pti=on lockdown=integrity apparmor=1 security=apparmor"
 lb config -- --variant osint \
   --architectures "$ARCH" \
@@ -86,20 +89,63 @@ lb config -- --variant osint \
   --firmware-binary false --firmware-chroot false \
   --iso-application "OSINT OS" --iso-publisher "OSINT OS project" --iso-volume "OSINT_OS_${VERSION//[^0-9A-Za-z]/_}" \
   --bootappend-live "boot=live components quiet splash noeject hostname=osint username=osint ${HARDEN}" \
-  --bootappend-live-failsafe "boot=live components noeject memtest noapic noapm nodma nomce nolapic nomodeset nosmp nosplash vga=normal ${HARDEN}" \
+  --bootappend-live-failsafe "boot=live components noeject memtest noapic noapm nodma nomce nolapic nomodeset nosmp nosplash vga=normal hostname=osint username=osint ${HARDEN}" \
   --apt-source-archives false \
   --cache-packages true
 
 # --- 5. Build ----------------------------------------------------------------------------
-log "lb build (this takes a while)"
+# The stages of `lb build` (bootstrap, chroot, installer, binary, source) are run one by one so
+# that the image can be fixed between the installer and the binary stage: live-build's
+# installer_debian-installer writes "deb [trusted=yes] file:/run/live/medium ..." (an UNSIGNED
+# local pool) as the first line of the live system's sources.list after all chroot hooks ran.
+# Only live sessions would use it; the debian-installer (install menu entries) reads the pool
+# from the medium itself and apt-setup writes the target's sources.list from the mirror preseed.
+strip_unsigned_local_pool() {
+  local sl=chroot/etc/apt/sources.list
+  if [ -f "$sl" ] && grep -q 'file:/run/live/medium' "$sl"; then
+    sed -i '\#^[[:space:]]*deb[[:space:]].*file:/run/live/medium#d' "$sl"
+    log "removed the unsigned local pool (file:/run/live/medium) from the image's sources.list"
+  fi
+  rm -f chroot/var/lib/apt/lists/_run_live_medium_*
+  if grep -Eqs '^[[:space:]]*deb.*(trusted=yes|file:)' "$sl" chroot/etc/apt/sources.list.d/*.list; then
+    die "unsigned or local APT source left in the image: $(grep -Ehs '^[[:space:]]*deb.*(trusted=yes|file:)' "$sl" chroot/etc/apt/sources.list.d/*.list | head -1)"
+  fi
+}
+
+# Every live boot entry (ISOLINUX + GRUB) must carry the hardened command line and the osint
+# user/hostname: the bootloader templates use @APPEND_LIVE@, i.e. --bootappend-live above.
+check_boot_entries() {
+  local f line p bad=0
+  for f in binary/isolinux/live.cfg binary/boot/grub/grub.cfg; do
+    [ -f "$f" ] || die "boot menu $f missing"
+    while IFS= read -r line; do
+      for p in $HARDEN username=osint hostname=osint; do
+        case " $line " in *" $p "*) ;; *) log "boot entry in $f lacks '$p': $line"; bad=1 ;; esac
+      done
+      case "$line" in *username=kali*|*hostname=kali*) log "kali user/hostname in $f: $line"; bad=1 ;; esac
+    done < <(grep -E '^[[:space:]]*(append|linux)[[:space:]].*boot=live' "$f")
+  done
+  [ "$bad" -eq 0 ] || die "live boot entries without the hardened command line"
+}
+
+log "lb build stages (this takes a while)"
 SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$REPO" log -1 --format=%ct 2>/dev/null || date +%s)}"
 export SOURCE_DATE_EPOCH
-lb build 2>&1 | tee "$OUT/${NAME}.build.log"
-ISO="$(ls -1 ./*.iso 2>/dev/null | head -1)"
+{
+  lb bootstrap
+  lb chroot
+  lb installer
+  strip_unsigned_local_pool
+  lb binary
+  lb source
+} 2>&1 | tee "$OUT/${NAME}.build.log"
+check_boot_entries
+ISO="$(find . -maxdepth 1 -name '*.iso' -type f | sort | head -1)"
 [ -n "$ISO" ] || die "no ISO produced (see $OUT/${NAME}.build.log)"
 
 # --- 6. Outputs: ISO, package manifest (for CVE scanning), checksums ---------------------
 mv "$ISO" "$OUT/${NAME}.iso"
+# shellcheck disable=SC2016 # dpkg-query format string, not a shell expansion
 cp chroot.packages.live "$OUT/${NAME}.packages" 2>/dev/null || \
   chroot chroot dpkg-query -W -f '${Package}\t${Version}\n' > "$OUT/${NAME}.packages"
 ( cd "$OUT" && sha256sum "${NAME}.iso" > "${NAME}.iso.sha256" && sha512sum "${NAME}.iso" > "${NAME}.iso.sha512" )

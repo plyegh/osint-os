@@ -4,7 +4,8 @@
 #    the pinned AI CLIs (Claude Code / Codex) — it cannot read the investigator's home or cases
 #  * group osint-gw (only member: osint-ai): osint-gatewayd grants it traverse/connect ACLs on
 #    $XDG_RUNTIME_DIR/osint-os/gateway.sock at runtime
-#  * MCP + permission pre-config for osint-ai, Claude Code managed settings, launcher, sudoers
+#  * MCP + permission pre-config for osint-ai (NOT for the investigator: no /etc/skel agent
+#    configs, review M-5), Claude Code managed settings, launcher, sudoers
 #  * osint-gatewayd enabled as a systemd *user* service for every user session (ConditionUser=osint)
 # Idempotent.
 set -e
@@ -47,9 +48,12 @@ chown root:root /etc/sudoers.d/osint-ai
 chmod 0440 /etc/sudoers.d/osint-ai
 visudo -cqf /etc/sudoers.d/osint-ai
 
-# /etc/skel pre-config for the investigator (used if they run claude/codex directly).
-chmod 0700 /etc/skel/.claude /etc/skel/.codex
-chmod 0600 /etc/skel/.claude.json /etc/skel/.claude/settings.json /etc/skel/.codex/config.toml
+# No agent configuration for the investigator (security review M-5): an agent running as
+# "osint" would have advisory-only permissions. Agents run only as osint-ai via `osint ai`;
+# /etc/skel/.config/osint-os/ai-README.txt explains why.
+rm -rf /etc/skel/.claude /etc/skel/.claude.json /etc/skel/.codex
+chmod 0700 /etc/skel/.config/osint-os
+chmod 0644 /etc/skel/.config/osint-os/ai-README.txt
 
 chmod 0644 /usr/lib/systemd/user/osint-gatewayd.service
 systemctl --global enable osint-gatewayd.service

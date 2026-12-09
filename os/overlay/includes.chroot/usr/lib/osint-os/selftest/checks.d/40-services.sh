@@ -30,3 +30,18 @@ case "$st" in
 	enabled|enabled-runtime) warn service.tor "tor.service enabled at boot (expected: started on demand by osint-net)" ;;
 	*) pass service.tor "not started at boot (${st})" ;;
 esac
+
+# Inert daemons / generators that must not start at boot (HARDENING #35): rsync/saned SysV
+# links, Kali's ssh host-key generator (sshd is masked), exim4 (purged).
+for u in rsync.service saned.service saned.socket regenerate-ssh-host-keys.service exim4.service; do
+	id="service.${u}"
+	if systemctl is-active --quiet "$u" 2>/dev/null; then
+		fail "$id" "active"
+		continue
+	fi
+	st="$(unit_enabled_state "$u")"
+	case "$st" in
+		enabled|enabled-runtime|static-enabled) fail "$id" "enabled at boot (${st})" ;;
+		*) pass "$id" "not started at boot (${st})" ;;
+	esac
+done

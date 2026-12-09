@@ -1,0 +1,14 @@
+#!/bin/sh
+# OSINT OS (role 3): record sha256 sums of the shipped NOPASSWD sudoers files, so the boot
+# self-test (checks.d/50-auth.sh, auth.sudo_nopasswd) can require them to be byte-identical
+# to the files built into the image. Runs after 0900/0940 have fixed owners and modes.
+set -e
+
+M=/usr/lib/osint-os/selftest/sudoers.sha256
+for f in /etc/sudoers.d/osint-net /etc/sudoers.d/osint-ai; do
+	[ -f "$f" ] || { echo "E: $f missing" >&2; exit 1; }
+	visudo -cqf "$f"
+done
+sha256sum /etc/sudoers.d/osint-net /etc/sudoers.d/osint-ai >"$M"
+chown root:root "$M"
+chmod 0644 "$M"

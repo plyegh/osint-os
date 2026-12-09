@@ -1,14 +1,13 @@
-# OSINT OS (role 3): network toggles for members of group "sudo".
-# Only the exact argv forms below are allowed (the script re-validates them too).
-# NOPASSWD only for read-only or protection-RAISING actions, so a compromised user process
-# cannot silently weaken the firewall; weakening actions (tor on/off, lan allow) prompt for
-# the user's password like any other sudo command.
+# OSINT OS (role 3): network toggles for the live user "osint".
+# Only the exact argv forms below are allowed without a password (the script re-validates them
+# too), and only read-only or protection-RAISING actions, so a compromised user process cannot
+# silently weaken the firewall. The rule names the user directly (not group sudo): the live user
+# is NOT in group sudo until it has set its own password (security review H-1).
+# Weakening actions (tor on/off, lan allow) have no rule here: they need the general,
+# password-protected sudo rule (/etc/sudoers.d/live) that /usr/lib/osint-os/set-initial-password
+# writes once the user has chosen a private password.
 Cmnd_Alias OSINT_NET_SAFE = /usr/lib/osint-os/osint-net status, \
                             /usr/lib/osint-os/osint-net status --json, \
                             /usr/lib/osint-os/osint-net tor strict, \
                             /usr/lib/osint-os/osint-net lan deny
-Cmnd_Alias OSINT_NET_WEAKEN = /usr/lib/osint-os/osint-net tor on, \
-                              /usr/lib/osint-os/osint-net tor off, \
-                              /usr/lib/osint-os/osint-net lan allow
-%sudo ALL=(root) NOPASSWD: OSINT_NET_SAFE
-%sudo ALL=(root) OSINT_NET_WEAKEN
+osint ALL=(root) NOPASSWD: OSINT_NET_SAFE

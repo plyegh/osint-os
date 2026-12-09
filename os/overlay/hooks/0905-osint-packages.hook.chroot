@@ -1,0 +1,72 @@
+#!/bin/sh
+# OSINT OS (role 2/3): trim set-uid binaries and inert network daemons that Kali's metapackages
+# pull in (verify report rc1 F5/F7/F8, HARDENING #34-#36). Runs after all packages are installed.
+# Idempotent; fails the build if apt would remove anything beyond the expected packages.
+set -e
+export DEBIAN_FRONTEND=noninteractive
+
+# ---- exim4 (set-uid root MTA) --------------------------------------------------------------
+# Pulled only as Recommends (cron/debsecan: default-mta; exim4-base: bsd-mailx). No local mail
+# delivery is needed on a live OSINT image. bsd-mailx Depends on an MTA, so it goes too.
+PURGE="exim4-daemon-light exim4-base exim4-config bsd-mailx"
+present=""
+for p in $PURGE; do
+	if dpkg-query -W -f '${db:Status-Abbrev}' "$p" 2>/dev/null | grep -q '^ii'; then
+		present="$present $p"
+	fi
+done
+if [ -n "$present" ]; then
+	# shellcheck disable=SC2086 # word splitting of the package list is intended
+	plan="$(apt-get -s -o Debug::NoLocking=1 purge $present | sed -n 's/^\(Purg\|Remv\) \([^ ]*\).*/\2/p' | sort -u)"
+	for p in $plan; do
+		case " $PURGE " in *" $p "*) ;; *) echo "E: purging exim4 would also remove $p" >&2; exit 1 ;; esac
+	done
+	# shellcheck disable=SC2086
+	apt-get -y purge $present
+fi
+[ ! -e /usr/sbin/exim4 ] || { echo "E: /usr/sbin/exim4 still present" >&2; exit 1; }
+
+# ---- set-uid bits removed via dpkg-statoverride (survives package upgrades) -----------------
+#  mount.nfs (nfs-common, a Depends of kali-system-core): no NFS client use; rpcbind is masked.
+#  ntfs-3g   (Depends of udisks2): udisks mounts as root anyway; a set-uid FUSE driver with
+#            a history of LPE CVEs is not needed for user mounts.
+for f in /usr/sbin/mount.nfs /usr/bin/ntfs-3g; do
+	[ -e "$f" ] || continue
+	if ! dpkg-statoverride --list "$f" >/dev/null 2>&1; then
+		dpkg-statoverride --update --add root root 0755 "$f"
+	fi
+	[ ! -u "$f" ] || { echo "E: $f is still set-uid" >&2; exit 1; }
+done
+
+# ---- inert network daemons: no SysV start links, units disabled ----------------------------
+# rsync (live-tools/live-boot dependency: the client is needed, the daemon is not) and saned
+# (sane-utils): both would only listen when configured, but must not start at boot at all.
+for s in rsync saned; do
+	if [ -e "/etc/init.d/$s" ]; then
+		update-rc.d "$s" disable >/dev/null 2>&1 || true
+	fi
+	systemctl disable "$s.service" >/dev/null 2>&1 || true
+done
+systemctl disable saned.socket >/dev/null 2>&1 || true
+# sshd is masked (hook 0910), so Kali's host-key generator has nothing to serve.
+systemctl disable regenerate-ssh-host-keys.service >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/multi-user.target.wants/regenerate-ssh-host-keys.service
+for s in rsync saned; do
+	for l in /etc/rc2.d/S??"$s" /etc/rc3.d/S??"$s" /etc/rc4.d/S??"$s" /etc/rc5.d/S??"$s"; do
+		if [ -e "$l" ]; then echo "E: SysV start link $l left" >&2; exit 1; fi
+	done
+done
+
+# ---- power button: shut down (Kali's xfce4-power-manager default is 3 = "ask") ------------
+# With "ask" xfce4-power-manager holds logind's handle-power-key inhibitor and only shows a
+# dialog, so an ACPI power-button press (VM "shutdown") never powers off. 4 = shut down.
+X=/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-power-manager.xml
+if [ -f "$X" ]; then
+	if grep -q 'name="power-button-action"' "$X"; then
+		sed -i 's/\(name="power-button-action" type="uint" value="\)[0-9]*"/\14"/' "$X"
+	else
+		sed -i 's#^\([[:space:]]*<property name="xfce4-power-manager" type="empty">\)$#\1\n    <property name="power-button-action" type="uint" value="4"/>#' "$X"
+	fi
+	grep -q 'name="power-button-action" type="uint" value="4"' "$X" \
+		|| { echo "E: could not set the power-button action in $X" >&2; exit 1; }
+fi

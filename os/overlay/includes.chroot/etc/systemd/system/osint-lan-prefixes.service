@@ -1,0 +1,15 @@
+[Unit]
+Description=OSINT OS: sync on-link prefixes into the LAN-deny firewall sets
+Documentation=file:/usr/lib/osint-os/lan-prefixes
+After=nftables.service
+ConditionPathExists=/usr/lib/osint-os/lan-prefixes
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/osint-os/lan-prefixes
+# Root is required for nft; nothing else.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/run/osint-os

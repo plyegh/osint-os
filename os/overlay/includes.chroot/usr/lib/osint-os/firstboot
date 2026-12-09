@@ -1,9 +1,13 @@
 #!/bin/bash
 # OSINT OS first-boot wizard (role 3). Autostarted by /etc/xdg/autostart/osint-firstboot.desktop.
 #   1. welcome + security notes
-#   2. change the default password (current password required, via passwd/PAM)
+#   2. set the user's own password: while /run/osint-os/initial-password-pending exists the user
+#      has the PUBLIC password "osint" and NO sudo; the root helper set-initial-password (run via
+#      pkexec, polkit action org.osintos.set-initial-password) sets the new password and enables
+#      password-protected sudo, once. Otherwise: normal change via change-password (passwd/PAM).
 #   3. choose the network mode (Direct / Tor / Tor-strict) via osint-net
 #   4. AI setup hint, "don't show again"
+#   firstboot --password   only step 2 (menu entry "Set OSINT OS password").
 # Passwords only travel through pipes (zenity stdout -> helper stdin), never argv/env.
 set -euo pipefail
 umask 077
@@ -16,20 +20,36 @@ readonly STAMP="${CONF_DIR}/firstboot.done"
 readonly RUN_MARKER="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/osint-os-firstboot.done"
 readonly OSINT_NET=/usr/lib/osint-os/osint-net
 readonly CHPASS=/usr/lib/osint-os/change-password
+readonly SETPASS=/usr/lib/osint-os/set-initial-password
+readonly PENDING=/run/osint-os/initial-password-pending
 readonly ASKPASS=/usr/lib/osint-os/askpass
+
+MODE=wizard
+case "$#:${1:-}" in
+	0:) ;;
+	1:--password) MODE=password ;;
+	*) printf 'usage: firstboot [--password]\n' >&2; exit 1 ;;
+esac
 
 # Studio's autostart waits for this marker; always leave it behind, whatever happens.
 finish() { : >"$RUN_MARKER" 2>/dev/null || true; }
 trap finish EXIT
 
-[ -e "$STAMP" ] && exit 0
 command -v zenity >/dev/null || exit 0
 [ "$(id -u)" -ne 0 ] || exit 0
+
+pending() { [ -e "$PENDING" ]; }
+
+# "Don't show again" only silences the wizard once the user has its own password.
+if [ "$MODE" = wizard ] && [ -e "$STAMP" ]; then
+	pending || exit 0
+	MODE=password
+fi
 
 z() { zenity --title="$TITLE" --width=560 "$@" 2>/dev/null; }
 
 # ---- 1. welcome ---------------------------------------------------------------------------
-z --info --no-markup --text="Welcome to OSINT OS.
+[ "$MODE" = password ] || z --info --no-markup --text="Welcome to OSINT OS.
 
 Security notes:
  - Run this system in a VM with NAT networking (not bridged). Shared folders,
@@ -41,14 +61,52 @@ Security notes:
  - Collected data is untrusted: never open or run files from it outside a sandbox.
  - This is a live system: nothing persists after shutdown unless you export it.
 
-Next: change the default password and choose a network mode." || true
+Next: set your own password (this enables sudo) and choose a network mode." || true
 
-# ---- 2. change the default password -------------------------------------------------------
+# ---- 2. password --------------------------------------------------------------------------
+# Initial password: no current password needed (it is the public "osint"); the root helper
+# accepts exactly one transition per boot and then enables password-protected sudo.
+set_initial_password() {
+	local form new confirm out
+	while pending; do
+		form="$(z --forms --text="Choose the password of user '$(id -un)'.
+
+Until you do, this session has NO administrator (sudo) rights, and the screen
+lock still uses the public default password 'osint'.
+Use at least 12 characters with at least two of: lower case, upper case,
+digits, symbols." \
+			--add-password="New password" \
+			--add-password="Confirm new password" \
+			--separator=$'\n')" || return 1
+		{ IFS= read -r new; IFS= read -r confirm; } <<<"$form" || true
+		form=""
+		if [ -z "$new" ]; then
+			z --error --text="Please enter a password." || true
+			continue
+		fi
+		if [ "$new" != "$confirm" ]; then
+			new=""; confirm=""
+			z --error --text="The passwords do not match." || true
+			continue
+		fi
+		if out="$(printf '%s\n%s\n' "$new" "$confirm" | pkexec "$SETPASS" 2>&1)"; then
+			new=""; confirm=""
+			z --info --no-markup --text="Password set. sudo is now enabled and asks for this password." || true
+			return 0
+		fi
+		new=""; confirm=""
+		z --error --no-markup --text="The password was NOT set:
+
+${out}" || true
+	done
+	return 0
+}
+
 change_password() {
 	local form cur new confirm out
 	while :; do
 		form="$(z --forms --text="Change the password of user '$(id -un)'.
-The default password is 'osint'. Use at least 12 characters." \
+Use at least 12 characters." \
 			--add-password="Current password" \
 			--add-password="New password" \
 			--add-password="Confirm new password" \
@@ -79,12 +137,29 @@ ${out}" || true
 	done
 }
 
-if z --question --text="Change the default password now? (strongly recommended)
+later_notice() {
+	z --warning --no-markup --text="No password set: sudo (administrator rights) stays DISABLED for this
+session, and the screen lock keeps the public password 'osint'.
 
-Anyone who knows the default password 'osint' can unlock this session and use sudo." \
-	--ok-label="Change password" --cancel-label="Later"; then
+Set it later from the applications menu: \"Set OSINT OS password\"
+(or run: /usr/lib/osint-os/firstboot --password)." || true
+}
+
+if pending; then
+	if z --question --text="Set your own password now? (strongly recommended)
+
+The live user starts with the public password 'osint' and has no sudo rights.
+Setting a password enables sudo (it will ask for this password)." \
+		--ok-label="Set password" --cancel-label="Later"; then
+		set_initial_password || true
+	fi
+	pending && later_notice
+elif [ "$MODE" = password ]; then
 	change_password || true
+else
+	: # password already chosen this boot (or persistence): nothing to do
 fi
+[ "$MODE" = password ] && exit 0
 
 # ---- 3. network mode ----------------------------------------------------------------------
 choice="$(z --list --radiolist --height=300 \
@@ -94,6 +169,12 @@ choice="$(z --list --radiolist --height=300 \
 	FALSE tor        "Tor - the OSINT engine routes through Tor (SOCKS 127.0.0.1:9050)" \
 	FALSE tor-strict "Tor-strict - ONLY Tor may reach the network (leak protection)")" || choice=direct
 
+if [ "$choice" = tor ] && pending; then
+	z --warning --no-markup --text="'Tor' mode changes the firewall posture and needs sudo, which is disabled
+until you set a password. Use 'Tor-strict' (allowed without a password) or set a
+password first (menu: \"Set OSINT OS password\"), then run: osint net tor on" || true
+	choice=direct
+fi
 case "$choice" in
 	tor)        net_args=(tor on) ;;
 	tor-strict) net_args=(tor strict) ;;

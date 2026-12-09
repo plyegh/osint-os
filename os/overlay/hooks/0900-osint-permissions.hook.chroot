@@ -8,13 +8,15 @@ chmod 0440 /etc/sudoers.d/osint-net
 visudo -cqf /etc/sudoers.d/osint-net
 
 for f in /usr/lib/osint-os/osint-net /usr/lib/osint-os/firstboot /usr/lib/osint-os/askpass \
-	/usr/lib/osint-os/change-password /usr/lib/osint-os/studio-autostart \
-	/usr/lib/osint-os/selftest/run-all \
+	/usr/lib/osint-os/change-password /usr/lib/osint-os/set-initial-password \
+	/usr/lib/osint-os/lan-prefixes /usr/lib/osint-os/studio-autostart \
+	/usr/lib/osint-os/selftest/run-all /etc/NetworkManager/dispatcher.d/90-osint-lan-prefixes \
 	/usr/lib/live/config/0031-kali-user-setup /usr/lib/live/config/9990-osint-hardening; do
 	chown root:root "$f"
 	chmod 0755 "$f"
 done
-chmod 0755 /usr/lib/osint-os /usr/lib/osint-os/selftest /usr/lib/osint-os/selftest/checks.d
+chmod 0755 /usr/lib/osint-os /usr/lib/osint-os/selftest /usr/lib/osint-os/selftest/checks.d \
+	/etc/systemd/system/apparmor.service.d /etc/NetworkManager/dispatcher.d
 chmod 0644 /usr/lib/osint-os/selftest/lib.sh /usr/lib/osint-os/selftest/checks.d/*.sh
 
 for f in /etc/nftables.conf /etc/sysctl.d/90-osint-hardening.conf /etc/modprobe.d/osint-blacklist.conf \
@@ -24,7 +26,11 @@ for f in /etc/nftables.conf /etc/sysctl.d/90-osint-hardening.conf /etc/modprobe.
 	/etc/NetworkManager/conf.d/90-osint-privacy.conf /etc/apt/apt.conf.d/90osint-hardening \
 	/etc/profile.d/osint-umask.sh /etc/ssh/sshd_config.d/90-osint.conf \
 	/etc/xdg/autostart/osint-firstboot.desktop /etc/xdg/autostart/osint-studio.desktop \
-	/usr/share/applications/osint-studio.desktop; do
+	/usr/share/applications/osint-studio.desktop /usr/share/applications/osint-set-password.desktop \
+	/usr/share/polkit-1/actions/org.osintos.set-initial-password.policy \
+	/etc/systemd/system/apparmor.service.d/osint-live.conf \
+	/etc/systemd/system/osint-lan-prefixes.service /etc/systemd/system/osint-lan-prefixes.timer \
+	/etc/skel/.config/osint-os/ai-README.txt; do
 	chown root:root "$f"
 	chmod 0644 "$f"
 done

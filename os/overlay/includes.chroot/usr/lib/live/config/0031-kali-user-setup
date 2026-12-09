@@ -2,10 +2,13 @@
 # OSINT OS replacement for Kali's live-config 0031-kali-user-setup (role 3).
 # Same file name, so it overrides kali-config/common's copy (the variant is copied last).
 #
-# Live user "osint", password "osint" (the first-boot wizard asks the user to change it).
+# Live user "osint", LOGIN password "osint" (public: needed so the screen locker can be
+# unlocked before the user has chosen a password). It grants NO root path: 9990-osint-hardening
+# keeps the user out of sudo until the first-boot wizard has set a private password through
+# /usr/lib/osint-os/set-initial-password (security review H-1).
 # The hash is SHA-512 crypt with a fixed salt so the image is reproducible:
 #   openssl passwd -6 -salt osintOSliveUser1 osint
-# (A fixed salt is harmless here: the password itself is public and must be changed.)
+# (A fixed salt is harmless here: the password itself is public.)
 
 OSINT_USER="osint"
 # shellcheck disable=SC2016 # literal crypt hash

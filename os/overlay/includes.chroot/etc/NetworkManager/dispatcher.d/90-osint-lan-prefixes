@@ -1,0 +1,9 @@
+#!/bin/sh
+# OSINT OS (role 3): keep the LAN-deny on-link prefix sets in sync with the interfaces
+# (security review M-2). NetworkManager runs this as root with $1 = interface, $2 = action.
+# The arguments are only matched against a fixed list, never passed on.
+case "${2:-}" in
+	up|down|pre-down|dhcp4-change|dhcp6-change|reapply|connectivity-change|vpn-up|vpn-down)
+		exec /usr/lib/osint-os/lan-prefixes ;;
+esac
+exit 0
