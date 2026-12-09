@@ -1,0 +1,57 @@
+FAIL iso.size 2667163648 bytes >= 2 GiB (2147483648) — guidelines §10 release-file limit
+INFO iso.sha256 c428df4b7ad8ac8cb13970b46003d35abdb4248f86a378172882aec326feaf39
+PASS iso.sha256_file matches osint-os-0.1.0-amd64.iso.sha256
+PASS iso.el_torito bootable BIOS + UEFI El Torito entries (el-torito.txt)
+FAIL boot.isolinux.hardening [ append boot=live username=kali hostname=kali systemd… lacks: slab_nomerge init_on_alloc=1 init_on_free=1 page_alloc.shuffle=1 randomize_kstack_offset=on vsyscall=none debugfs=off pti=on lockdown=integrity apparmor=1 security=apparmor] [ append boot=live username=kali hostname=kali persist… lacks: slab_nomerge init_on_alloc=1 init_on_free=1 page_alloc.shuffle=1 randomize_kstack_offset=on vsyscall=none debugfs=off pti=on lockdown=integrity apparmor=1 security=apparmor] [ append boot=live persistent=cryptsetup persistence-e… lacks: slab_nomerge init_on_alloc=1 init_on_free=1 page_alloc.shuffle=1 randomize_kstack_offset=on vsyscall=none debugfs=off pti=on lockdown=integrity apparmor=1 security=apparmor] 
+PASS boot.grub.hardening all live entries carry the os/build.sh HARDEN list
+FAIL boot.isolinux.username isolinux/live.cfg has entries with username=kali/hostname=kali (osint expected)
+PASS branding.boot.isolinux-splash.png present on ISO (144193 bytes)
+PASS branding.boot.grub-splash.png present on ISO (349482 bytes)
+PASS branding.boot.grub-theme.txt present on ISO (2538 bytes)
+PASS build.no_proxy no apt proxy conf, Acquire::*::Proxy, 127.0.0.1:3142 or *_proxy= in /etc
+PASS build.no_local_ca /usr/local/share/ca-certificates empty
+PASS build.no_proxy_ca build proxy CA absent from /etc/ssl (body+subject of /root/.ccr/agent-proxy-ca.crt; 118 certs in bundle)
+PASS apt.sources_kali deb https://http.kali.org/kali kali-rolling main contrib non-free non-free-firmware
+PASS apt.sources_https no plain-http sources
+WARN apt.sources_signed unsigned source(s): deb [trusted=yes] file:/run/live/medium kali-rolling main contrib non-free non-free-firmware
+PASS sudo.nopasswd NOPASSWD only in the documented osint-net/osint-ai rules (byte-identical to os/overlay), all 0440 root (sudoers-active.txt)
+PASS sudo.kali_grant_root kali-grant-root not active (1 diverted *.osint-disabled)
+NA sudo.osint_ai (no app payload expected) /etc/sudoers.d/osint-ai missing
+INFO sudo.live /etc/sudoers.d/live is generated at boot by live-config (checked by the boot self-test auth.sudoers_live)
+PASS service.sshd_not_enabled no ssh/sshd unit in any /etc/systemd/system/*.wants (wants.txt)
+PASS service.masked all HARDENING #21 units -> /dev/null (masked.txt)
+PASS service.enabled.nftables.service /etc/systemd/system/sysinit.target.wants/nftables.service -> /usr/lib/systemd/system/nftables.service
+PASS service.enabled.osint-selftest.service /etc/systemd/system/multi-user.target.wants/osint-selftest.service -> /etc/systemd/system/osint-selftest.service
+PASS service.enabled.apparmor.service /etc/systemd/system/sysinit.target.wants/apparmor.service -> /usr/lib/systemd/system/apparmor.service
+PASS service.tor_not_enabled tor not started at boot (HARDENING #21)
+PASS service.no_network_daemons no MTA/web/db/file-sharing daemons enabled
+WARN service.sysv_network_daemons SysV start links for: rsync saned — check runtime listeners (self-test net.listeners)
+FAIL fs.setuid 23 set[ug]id files; unexpected: /usr/bin/ntfs-3g(4755 root:root) /usr/sbin/exim4(4755 root:root) /usr/sbin/mount.nfs(4755 root:root); mismatched: none
+PASS fs.world_writable 11 world-writable entries, all sticky tmp dirs or /dev nodes (world-writable.txt)
+PASS overlay.run-all -rwxr-xr-x 0/0 /usr/lib/osint-os/selftest/run-all
+PASS overlay.osint-net -rwxr-xr-x 0/0 /usr/lib/osint-os/osint-net
+PASS overlay.nftables.conf -rw-r--r-- 0/0 /etc/nftables.conf
+PASS overlay.90-osint-hardening.conf -rw-r--r-- 0/0 /etc/sysctl.d/90-osint-hardening.conf
+PASS overlay.osint-blacklist.conf -rw-r--r-- 0/0 /etc/modprobe.d/osint-blacklist.conf
+PASS overlay.osint-selftest.service -rw-r--r-- 0/0 /etc/systemd/system/osint-selftest.service
+PASS overlay.policies.json -rw-r--r-- 0/0 /etc/firefox-esr/policies/policies.json
+PASS branding.wallpaper.png -rw-r--r-- 863924 /usr/share/osint-os/branding/wallpaper.png
+PASS branding.logo.svg -rw-r--r-- 3610 /usr/share/osint-os/branding/logo.svg
+PASS branding.icon-studio.svg -rw-r--r-- 820 /usr/share/osint-os/branding/icon-studio.svg
+PASS branding.osint-studio.desktop -rw-r--r-- 357 /usr/share/applications/osint-studio.desktop
+INFO branding.os_release PRETTY_NAME="Kali GNU/Linux Rolling"
+NA app.venv (no app payload expected) /opt/osint-os/venv/bin/python missing
+NA app.osint_wrapper (no app payload expected) /usr/local/bin/osint missing
+NA app.catalog (no app payload expected) /usr/share/osint-os/catalog/catalog.json missing
+NA app.osint_ai_user (no app payload expected) user osint-ai missing
+NA layout.osint-mcp (no app payload expected) /usr/local/bin/osint-mcp missing (docs/contracts/image-layout.md)
+NA layout.osint-studio (no app payload expected) /usr/local/bin/osint-studio missing (docs/contracts/image-layout.md)
+NA layout.tools.lock.json (no app payload expected) /etc/osint-os/tools.lock.json missing (docs/contracts/image-layout.md)
+NA layout.policy.toml (no app payload expected) /etc/osint-os/policy.toml missing (docs/contracts/image-layout.md)
+NA layout.osint.toml (no app payload expected) /etc/osint-os/osint.toml missing (docs/contracts/image-layout.md)
+NA layout.LICENSES (no app payload expected) /usr/share/osint-os/LICENSES missing (docs/contracts/image-layout.md)
+PASS layout.osint-studio.desktop -rw-r--r-- 0/0 /etc/xdg/autostart/osint-studio.desktop (docs/contracts/image-layout.md)
+PASS layout.osint-firstboot.desktop -rw-r--r-- 0/0 /etc/xdg/autostart/osint-firstboot.desktop (docs/contracts/image-layout.md)
+PASS app.payload_removed /opt/osint-os-payload not in the image
+INFO packages.count 1781 packages; notable: cups exim4-base exim4-config exim4-daemon-light nfs-common ntfs-3g openssh-server rpcbind tor 
+STATIC-CHECK: FAIL (fail=4)

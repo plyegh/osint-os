@@ -1,0 +1,11 @@
+crw-rw-rw- 0/0 /dev/console
+crw-rw-rw- 0/0 /dev/full
+crw-rw-rw- 0/0 /dev/null
+crw-rw-rw- 0/0 /dev/ptmx
+crw-rw-rw- 0/0 /dev/random
+crw-rw-rw- 0/0 /dev/tty
+crw-rw-rw- 0/0 /dev/urandom
+crw-rw-rw- 0/0 /dev/zero
+drwxrwxrwt 0/0 /run/lock
+drwxrwxrwt 0/0 /tmp
+drwxrwxrwt 0/0 /var/tmp
