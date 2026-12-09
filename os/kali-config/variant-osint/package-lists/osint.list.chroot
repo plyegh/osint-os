@@ -35,7 +35,6 @@ firefox-esr
 
 # ---- Wrapped, Kali-signed OSINT tools (pinned by Kali archive signature) ----
 theharvester
-sherlock
 subfinder
 dnsx
 dnsrecon
@@ -49,8 +48,6 @@ sn0int
 python3-shodan
 whois
 bind9-dnsutils
-hachoir
-dnstwist
 waymore
 
 # ---- Fonts: UI (Inter) + multilingual collected data (CJK incl. Korean, other scripts) ----
