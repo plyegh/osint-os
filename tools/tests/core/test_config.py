@@ -39,9 +39,28 @@ def test_tor_mode_file(tmp_path: Path, monkeypatch) -> None:
     cfgf = tmp_path / "c.toml"
     cfgf.write_text(f'[net]\nmode_file = "{mode}"\n')
     c = load_config([cfgf])
-    assert c.net_mode == "tor" and c.proxy == "socks5://127.0.0.1:9050"
+    assert c.net_mode == "tor" and c.proxy == "socks5://127.0.0.1:9050" and c.proxy_kind == "tor"
     assert c.as_settings()["net"] == {"mode": "tor", "proxied": True}
     mode.write_text("direct")
     monkeypatch.setenv("HTTPS_PROXY", "http://dev-proxy:3128")
     c = load_config([cfgf])
-    assert c.net_mode == "direct" and c.proxy == "http://dev-proxy:3128"
+    # M-7: an inherited HTTPS_PROXY is ignored unless use_env_proxy is opted in
+    assert c.net_mode == "direct" and c.proxy == "" and c.proxy_kind == ""
+    cfgf.write_text(f'[net]\nmode_file = "{mode}"\nuse_env_proxy = true\n')
+    c = load_config([cfgf])
+    assert c.proxy == "http://dev-proxy:3128" and c.proxy_kind == "other"
+
+
+def test_explicit_proxy_kind(tmp_path: Path) -> None:
+    mode = tmp_path / "net-mode"
+    mode.write_text("direct")
+    cfgf = tmp_path / "c.toml"
+    cfgf.write_text(f'[net]\nmode_file = "{mode}"\nproxy = "socks5://127.0.0.1:9050"\n')
+    assert load_config([cfgf]).proxy_kind == "tor"
+    cfgf.write_text(f'[net]\nmode_file = "{mode}"\nproxy = "http://127.0.0.1:8080"\n')
+    assert load_config([cfgf]).proxy_kind == "other"
+
+
+def test_package_default_ignores_env_proxy() -> None:
+    from osint_os.config import _defaults
+    assert _defaults()["net"]["use_env_proxy"] is False
