@@ -37,6 +37,12 @@ class Case:
     def report(self, fmt: str = "html", *, out: pathlib.Path | None = None) -> pathlib.Path  # md|html|json
     def export(self, out: pathlib.Path) -> pathlib.Path   # tar.zst of the case dir + manifest of hashes
     def audit_event(self, actor: str, action: str, params: dict, result: str = "ok") -> None
+    # approvals (used by the AI gateway ⑪, Studio ⑫ and `osint approvals`)
+    def create_approval(self, *, actor: str, tool: str, args: dict, reason: str = "") -> dict
+        # -> {"id","status":"pending","actor","tool","args","reason","created","resolved_by","resolved_at"}
+    def approvals(self, status: str | None = None) -> list[dict]
+    def get_approval(self, approval_id: str) -> dict | None
+    def resolve_approval(self, approval_id: str, approve: bool, actor: str) -> dict   # audited; only "cli"/"gui" actors may resolve
 ```
 
 * `actor` strings: `cli`, `gui`, `mcp:<client>`, `ai:<provider>`, `system`.

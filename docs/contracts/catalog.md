@@ -29,3 +29,12 @@ upstream commit SHA it parsed. Output `data/catalog/catalog.json`:
   for completeness with the flag visible.
 * `suggest` ranking: input-type match, not dead, integrated first, hidden gems boosted,
   then GitHub activity.
+
+## Python API (`osint_os.catalog`) — used by `osint_os.api.suggest`
+```python
+load(path: str | Path | None = None) -> dict      # default: /usr/share/osint-os/catalog/catalog.json,
+                                                  # falling back to <repo>/data/catalog/catalog.json
+search(q: str, *, limit: int = 20) -> list[dict]
+suggest_for_types(types: list[str], *, limit: int = 15, category: str | None = None) -> list[dict]
+stats() -> dict                                   # counts per category / kind / flag
+```
