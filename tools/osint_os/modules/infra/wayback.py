@@ -1,0 +1,83 @@
+"""infra.wayback — archived URLs for a domain from the Wayback Machine CDX API (passive).
+
+``GET https://web.archive.org/cdx/search/cdx?url=<d>&matchType=domain&output=json
+&fl=original,timestamp,mimetype,statuscode&collapse=urlkey&limit=<n>``
+The first row of the JSON answer is the header.
+"""
+from __future__ import annotations
+
+import re
+from collections.abc import AsyncIterator
+from urllib.parse import urlsplit
+
+from ...core.entities import Entity, Finding
+from ...core.module import Context, Module, ModuleError
+from ._common import fetch_json, is_subdomain, mk, opt_int, rel, s
+
+API = "https://web.archive.org/cdx/search/cdx"
+_TS = re.compile(r"\d{14}")
+
+
+class Wayback(Module):
+    name = "infra.wayback"
+    title = "Wayback Machine URLs"
+    description = "Historic URLs (and the sub-domains they reveal) for a domain from the Wayback CDX API."
+    category = "infra"
+    input_types = frozenset({"domain"})
+    output_types = frozenset({"url", "domain"})
+    level = "passive"
+    hosts = ("web.archive.org",)
+    rate_per_host = 0.5
+    timeout = 180.0
+    catalog_refs = ()
+
+    async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
+        n = self.name
+        dom = entity.value
+        limit = opt_int(ctx, n, "limit", 500, 1, 10000)
+        params = {"url": dom, "matchType": "domain", "output": "json",
+                  "fl": "original,timestamp,mimetype,statuscode", "collapse": "urlkey", "limit": str(limit)}
+        f = await fetch_json(ctx, API, what="wayback cdx", params=params, max_bytes=20_000_000, timeout=150.0)
+        if f is None:
+            return
+        yield f.evidence
+        ev = f.evidence.sha256
+        rows = f.data
+        if not isinstance(rows, list):
+            raise ModuleError("wayback: unexpected response shape")
+        if not rows:
+            return
+        header = rows[0]
+        if header != ["original", "timestamp", "mimetype", "statuscode"]:
+            raise ModuleError("wayback: unexpected CDX header")
+        hosts_seen: set[str] = set()
+        count = 0
+        for row in rows[1:limit + 1]:
+            if not isinstance(row, list) or len(row) != 4 or not all(isinstance(c, str) for c in row):
+                continue
+            original, ts, mime, status = row
+            if not _TS.fullmatch(ts):
+                continue
+            u = mk("url", original, n, evidence=ev, archived_first=ts, mimetype=s(mime, 100),
+                   archived_status=s(status, 5))
+            if u is None:
+                continue
+            host = urlsplit(u.value).hostname or ""
+            if not is_subdomain(host, dom):
+                continue
+            snap = mk("url", f"https://web.archive.org/web/{ts}/{u.value}", n, evidence=ev, timestamp=ts)
+            yield u
+            if snap:
+                yield snap
+                yield rel(u, snap, "archived_as", n, timestamp=ts)
+            hd = mk("domain", host, n)
+            if hd:
+                if hd.value not in hosts_seen:
+                    hosts_seen.add(hd.value)
+                    yield hd
+                    if hd.value != dom:
+                        yield rel(hd, entity, "subdomain_of", n, via="wayback")
+                yield rel(u, hd, "hosted_on", n)
+            count += 1
+        if count >= limit:
+            yield mk("domain", dom, n, wayback_truncated_at=limit) or entity

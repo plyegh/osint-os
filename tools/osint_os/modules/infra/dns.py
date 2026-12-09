@@ -1,0 +1,178 @@
+"""infra.dns — passive DNS record collection through the runtime resolver (ctx.dns).
+
+Queries A/AAAA/MX/NS/TXT/SOA/CAA plus ``_dmarc.<domain>`` TXT, parses SPF and DMARC and
+recognises a few well-known verification tokens / mail providers as technologies.
+"""
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from typing import Any
+
+from ...core.entities import Entity, Finding
+from ...core.module import Context, Module
+from ._common import clip, mailto_addrs, mk, parse_dmarc, parse_spf, rel, txt_join
+
+MAX_PER_TYPE = 50
+
+# TXT verification-token prefix -> technology/service name
+TXT_TOKENS: dict[str, str] = {
+    "google-site-verification=": "Google Search Console",
+    "ms=": "Microsoft 365",
+    "facebook-domain-verification=": "Meta Business",
+    "apple-domain-verification=": "Apple",
+    "atlassian-domain-verification=": "Atlassian",
+    "docusign=": "DocuSign",
+    "stripe-verification=": "Stripe",
+    "globalsign-domain-verification=": "GlobalSign",
+    "zoom-domain-verification": "Zoom",
+    "slack-domain-verification=": "Slack",
+    "adobe-idp-site-verification=": "Adobe",
+    "hubspot-developer-verification=": "HubSpot",
+    "openai-domain-verification=": "OpenAI",
+    "_github-challenge": "GitHub",
+    "cisco-ci-domain-verification=": "Cisco Webex",
+    "dropbox-domain-verification=": "Dropbox",
+}
+# MX host suffix -> mail provider
+MX_PROVIDERS: dict[str, str] = {
+    "google.com": "Google Workspace",
+    "googlemail.com": "Google Workspace",
+    "mail.protection.outlook.com": "Microsoft 365",
+    "pphosted.com": "Proofpoint",
+    "mimecast.com": "Mimecast",
+    "messagelabs.com": "Broadcom Email Security",
+    "zoho.com": "Zoho Mail",
+    "zoho.eu": "Zoho Mail",
+    "protonmail.ch": "Proton Mail",
+    "mailgun.org": "Mailgun",
+    "sendgrid.net": "SendGrid",
+    "amazonaws.com": "Amazon SES",
+    "yandex.net": "Yandex 360",
+    "icloud.com": "iCloud Mail",
+    "barracudanetworks.com": "Barracuda",
+}
+
+
+def _last_dot_split(rname: str) -> str | None:
+    """SOA RNAME 'host\\.master.example.com.' -> 'host.master@example.com'."""
+    rname = rname.rstrip(".")
+    i = 0
+    while i < len(rname):
+        if rname[i] == "\\":
+            i += 2
+            continue
+        if rname[i] == ".":
+            return rname[:i].replace("\\.", ".") + "@" + rname[i + 1:]
+        i += 1
+    return None
+
+
+class DnsRecords(Module):
+    name = "infra.dns"
+    title = "DNS records"
+    description = ("A/AAAA/MX/NS/TXT/SOA/CAA records and _dmarc TXT via the system resolver; "
+                   "parses SPF/DMARC; flags known verification tokens and mail providers.")
+    category = "infra"
+    input_types = frozenset({"domain"})
+    output_types = frozenset({"ip", "domain", "email", "netblock", "technology"})
+    level = "passive"
+    hosts = ()
+    timeout = 60.0
+    catalog_refs = ()
+
+    async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
+        n = self.name
+        dom = entity.value
+        attrs: dict[str, Any] = {}
+
+        for rdtype in ("A", "AAAA"):
+            for rd in (await ctx.dns.resolve(dom, rdtype))[:MAX_PER_TYPE]:
+                ip = mk("ip", rd, n, version=4 if rdtype == "A" else 6)
+                if ip:
+                    yield ip
+                    yield rel(entity, ip, "resolves_to", n, rdtype=rdtype)
+
+        mx_hosts: list[str] = []
+        for rd in (await ctx.dns.resolve(dom, "MX"))[:MAX_PER_TYPE]:
+            parts = rd.split()
+            if len(parts) != 2 or not parts[0].isdigit():
+                continue
+            if parts[1] == ".":
+                attrs["null_mx"] = True        # RFC 7505: domain accepts no mail
+                continue
+            mx = mk("domain", parts[1], n)
+            if mx:
+                mx_hosts.append(mx.value)
+                yield mx
+                yield rel(entity, mx, "mail_handled_by", n, preference=int(parts[0]))
+        techs: dict[str, str] = {}
+        for h in mx_hosts:
+            for suffix, prov in MX_PROVIDERS.items():
+                if h == suffix or h.endswith("." + suffix):
+                    techs[prov] = f"mx:{h}"
+
+        for rd in (await ctx.dns.resolve(dom, "NS"))[:MAX_PER_TYPE]:
+            ns = mk("domain", rd.split()[0] if rd.split() else "", n)
+            if ns:
+                yield ns
+                yield rel(entity, ns, "name_server", n)
+
+        soa = await ctx.dns.resolve(dom, "SOA")
+        if soa:
+            p = soa[0].split()
+            if len(p) >= 7:
+                attrs["soa"] = {"mname": clip(p[0], 255), "rname": clip(p[1], 255), "serial": clip(p[2], 20)}
+                addr = _last_dot_split(p[1])
+                email = mk("email", addr, n, role="soa-rname") if addr else None
+                if email:
+                    yield email
+                    yield rel(entity, email, "has_email", n, via="soa")
+
+        txts = [txt_join(t) for t in (await ctx.dns.resolve(dom, "TXT"))[:MAX_PER_TYPE]]
+        if txts:
+            attrs["txt"] = txts
+        spf_records = [sp for sp in (parse_spf(t) for t in txts) if sp]
+        if len(spf_records) > 1:
+            attrs["spf_error"] = "multiple SPF records (permerror)"
+        if spf_records:
+            spf = spf_records[0]
+            attrs["spf"] = spf
+            for inc in spf["include"] + ([spf["redirect"]] if spf["redirect"] else []):
+                d = mk("domain", inc, n)
+                if d:
+                    yield d
+                    yield rel(entity, d, "links_to", n, via="spf")
+            for net in spf["ip4"] + spf["ip6"]:
+                nb = mk("netblock", net, n)
+                if nb:
+                    yield nb
+                    yield rel(entity, nb, "links_to", n, via="spf")
+        for t in txts:
+            low = t.lower()
+            for prefix, tech in TXT_TOKENS.items():
+                if low.startswith(prefix):
+                    techs.setdefault(tech, "txt")
+
+        dmarc_txt = [txt_join(t) for t in (await ctx.dns.resolve(f"_dmarc.{dom}", "TXT"))[:5]]
+        dmarc = next((d for d in (parse_dmarc(t) for t in dmarc_txt) if d), None)
+        attrs["dmarc"] = dmarc if dmarc else {"present": False}
+        if dmarc:
+            for addr in mailto_addrs(list(dmarc.get("rua", [])) + list(dmarc.get("ruf", []))):
+                e = mk("email", addr, n, role="dmarc-report")
+                if e:
+                    yield e
+                    yield rel(entity, e, "has_email", n, via="dmarc")
+
+        caa = [clip(c, 300) for c in (await ctx.dns.resolve(dom, "CAA"))[:MAX_PER_TYPE]]
+        if caa:
+            attrs["caa"] = caa
+
+        for tech, via in sorted(techs.items()):
+            t = mk("technology", tech, n, kind="service")
+            if t:
+                yield t
+                yield rel(entity, t, "uses_technology", n, via=via)
+
+        upd = mk("domain", dom, n, dns=attrs)
+        if upd:
+            yield upd
