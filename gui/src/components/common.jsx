@@ -1,0 +1,207 @@
+import { useEffect, useRef, useState } from 'react';
+import { useT } from '../lib/i18n.js';
+import { externalUrl, middle, shortHash, visible } from '../lib/safe.js';
+import { cssVar, entityColorVar, entityIconUri, levelIconUri, MONO_TYPES, typeLabel } from '../lib/visual.js';
+
+/** Icon from an SVG data URI, tinted via CSS mask (style set through CSSOM — CSP-safe). */
+export function MaskIcon({ uri, size = 16, className = '' }) {
+  return (
+    <span aria-hidden="true" className={`mask-icon ${className}`}
+      style={{ width: size, height: size, maskImage: `url("${uri}")`, WebkitMaskImage: `url("${uri}")` }} />
+  );
+}
+
+export function LevelBadge({ level }) {
+  const { t } = useT();
+  const l = ['passive', 'direct', 'active'].includes(level) ? level : 'active';
+  return (
+    <span className={`level-badge level-${l}`} title={t(`level.${l}`)}>
+      <MaskIcon uri={levelIconUri(l, '#000')} size={14} />
+      <span>{t(`level.${l}.word`)}</span>
+    </span>
+  );
+}
+
+export function EntityIcon({ type, size = 16 }) {
+  return (
+    <span className="entity-icon" style={{ color: `var(${entityColorVar(type)})` }}>
+      <MaskIcon uri={entityIconUri(type, '#000')} size={size} />
+    </span>
+  );
+}
+
+export function EntityChip({ type, value, onClick, max = 40 }) {
+  const { lang } = useT();
+  const body = (
+    <>
+      <EntityIcon type={type} size={14} />
+      <span className="sr-only">{typeLabel(type, lang)}: </span>
+      <span className={MONO_TYPES.has(type) ? 'mono' : ''}>{middle(value, max)}</span>
+    </>
+  );
+  return onClick
+    ? <button type="button" className="entity-chip" onClick={onClick} title={visible(value)}>{body}</button>
+    : <span className="entity-chip" title={visible(value)}>{body}</span>;
+}
+
+export function TrustBadge({ trust }) {
+  const { t } = useT();
+  return trust === 'analyst'
+    ? <span className="trust trust-analyst">{t('insp.analyst')}</span>
+    : <span className="trust trust-untrusted">{t('insp.untrusted')}</span>;
+}
+
+export function CopyButton({ value, label }) {
+  const { t } = useT();
+  const [done, setDone] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(String(value));
+      setDone(true);
+      setTimeout(() => setDone(false), 1200);
+    } catch {
+      /* clipboard may be unavailable */
+    }
+  };
+  return (
+    <button type="button" className="btn ghost icon-btn" onClick={copy} aria-label={label || t('common.copy')}>
+      {done ? '✓' : '⧉'}
+    </button>
+  );
+}
+
+export function HashText({ sha, full = false }) {
+  return (
+    <span className="hash">
+      <span className="mono" title={sha}>{full ? sha : shortHash(sha)}</span>
+      <CopyButton value={sha} />
+    </span>
+  );
+}
+
+const STATE_SHAPE = { ok: '✓', attention: '!', problem: '✕', unknown: '?' };
+export function StateIcon({ state }) {
+  const s = STATE_SHAPE[state] ? state : 'unknown';
+  return <span className={`state-icon state-${s}`} aria-hidden="true">{STATE_SHAPE[s]}</span>;
+}
+
+/** Modal dialog: traps focus, Esc = cancel, returns focus to the invoker. */
+export function Dialog({ title, onClose, children, footer, className = '', labelledBy, initialFocus }) {
+  const ref = useRef(null);
+  const opener = useRef(typeof document !== 'undefined' ? document.activeElement : null);
+  useEffect(() => {
+    const node = ref.current;
+    const first = initialFocus?.current || node.querySelector('[data-autofocus]') ||
+      node.querySelector('button, input, select, textarea, [tabindex]:not([tabindex="-1"])');
+    first?.focus();
+    const prev = opener.current;
+    return () => { if (prev && prev.focus) prev.focus(); };
+  }, [initialFocus]);
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      onClose();
+    } else if (e.key === 'Tab') {
+      const f = [...ref.current.querySelectorAll('button:not(:disabled), input:not(:disabled), select, textarea, a[href], [tabindex]:not([tabindex="-1"])')];
+      if (!f.length) return;
+      const i = f.indexOf(document.activeElement);
+      if (e.shiftKey && (i <= 0)) { e.preventDefault(); f[f.length - 1].focus(); }
+      else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
+    }
+  };
+  const id = labelledBy || `dlg-${title}`.replace(/\W+/g, '-');
+  return (
+    <div className="scrim" role="presentation">
+      <div ref={ref} className={`dialog ${className}`} role="dialog" aria-modal="true" aria-labelledby={id}
+        onKeyDown={onKeyDown}>
+        <h2 id={id} className="dialog-title">{title}</h2>
+        <div className="dialog-body">{children}</div>
+        {footer && <div className="dialog-footer">{footer}</div>}
+      </div>
+    </div>
+  );
+}
+
+export function ConfirmDialog({ title, message, confirmLabel, danger, onConfirm, onCancel }) {
+  const { t } = useT();
+  const cancelRef = useRef(null);
+  return (
+    <Dialog title={title} onClose={onCancel} initialFocus={cancelRef}
+      footer={<>
+        <button ref={cancelRef} type="button" className="btn secondary" onClick={onCancel}>{t('common.cancel')}</button>
+        <button type="button" className={`btn ${danger ? 'danger' : 'primary'}`} onClick={onConfirm}>{confirmLabel}</button>
+      </>}>
+      <p>{message}</p>
+    </Dialog>
+  );
+}
+
+/** ux.md §8.3: full URL, host highlighted, punycode for IDNs, network mode; Cancel is default.
+ *  "Open" asks the shell (window.open → shell confirms natively → xdg-open Firefox). */
+export function ExternalLinkDialog({ url, netMode, onClose }) {
+  const { t } = useT();
+  const cancelRef = useRef(null);
+  const info = externalUrl(url);
+  const open = () => {
+    if (info.ok) window.open(info.href, '_blank', 'noopener,noreferrer');
+    onClose();
+  };
+  return (
+    <Dialog title={t('ext.title')} onClose={onClose} initialFocus={cancelRef}
+      footer={<>
+        <button ref={cancelRef} type="button" className="btn secondary" onClick={onClose}>{t('common.cancel')}</button>
+        <button type="button" className="btn primary" onClick={open} disabled={!info.ok}>{t('ext.open')}</button>
+      </>}>
+      {!info.ok ? <p className="inline-error">{t('ext.invalid')}</p> : (
+        <>
+          <p className="mono wrap url-full">{visible(info.href)}</p>
+          <dl className="kv">
+            <dt>{t('ext.host')}</dt><dd className="mono host-hl">{visible(info.idn.unicode)}</dd>
+            {info.idn.isIdn && <><dt>{t('ext.punycode')}</dt><dd className="mono">{info.idn.ascii}</dd></>}
+          </dl>
+          {info.idn.mixedScript && <p className="warn-chip">{t('insp.mixed')}</p>}
+          <p className="muted">{t('ext.network', { mode: t(`net.${netMode || 'unknown'}.short`) })} · {t('ext.warn')}</p>
+        </>
+      )}
+    </Dialog>
+  );
+}
+
+export function Toasts({ toasts, dismiss }) {
+  return (
+    <div className="toasts" role="status" aria-live="polite">
+      {toasts.map((x) => (
+        <div key={x.id} className={`toast toast-${x.kind || 'info'}`}>
+          <span>{x.text}</span>
+          <button type="button" className="btn ghost icon-btn" aria-label="×" onClick={() => dismiss(x.id)}>×</button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function Switch({ checked, onChange, label, disabled, describedBy }) {
+  return (
+    <label className="switch">
+      <input type="checkbox" role="switch" checked={!!checked} disabled={disabled}
+        aria-describedby={describedBy} onChange={(e) => onChange(e.target.checked)} />
+      <span className="switch-track" aria-hidden="true" />
+      <span>{label}</span>
+    </label>
+  );
+}
+
+export function EmptyState({ title, hint, action, art }) {
+  return (
+    <div className="empty-state">
+      {art}
+      <p className="empty-title">{title}</p>
+      {hint && <p className="muted">{hint}</p>}
+      {action}
+    </div>
+  );
+}
+
+export function entityColor(type) {
+  return cssVar(entityColorVar(type));
+}

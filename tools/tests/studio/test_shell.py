@@ -1,0 +1,132 @@
+"""Shell helpers (no GTK needed) + a real backend process started exactly like the shell does."""
+from __future__ import annotations
+
+import http.client
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+from osint_os.studio import shell
+
+ORIGIN = "http://127.0.0.1:4321"
+
+
+def test_token_is_256_bit_hex() -> None:
+    t = shell.make_token()
+    assert len(t) == 64 and int(t, 16) >= 0
+    assert shell.make_token() != t
+
+
+@pytest.mark.parametrize(("uri", "verdict"), [
+    (f"{ORIGIN}/", "allow"),
+    (f"{ORIGIN}/auth#abc", "allow"),
+    (f"{ORIGIN}/api/cases/x/evidence/{'a' * 64}", "allow"),
+    ("about:blank", "allow"),
+    ("https://example.com/path?q=1", "external"),
+    ("http://xn--e1afmkfd.com/", "external"),
+    ("http://127.0.0.1:9999/", "deny"),
+    ("http://localhost:4321/", "deny"),
+    ("http://user@127.0.0.1:4321/", "deny"),
+    ("https://user:pw@example.com/", "deny"),
+    ("javascript:alert(1)", "deny"),
+    ("file:///etc/passwd", "deny"),
+    ("data:text/html,<script>1</script>", "deny"),
+    ("ftp://example.com/", "deny"),
+    ("https://example.com/\u202egpj", "deny"),
+    ("https://exa mple.com/", "deny"),
+    ("https://example.com/" + "a" * 9000, "deny"),
+    ("", "deny"),
+])
+def test_navigation_policy(uri: str, verdict: str) -> None:
+    assert shell.nav_decision(uri, ORIGIN) == verdict
+
+
+def test_display_url_shows_punycode_and_escapes() -> None:
+    text = shell.display_url("https://пример.com/x")
+    assert "xn--e1afmkfd.com" in text
+
+
+@pytest.mark.parametrize(("name", "expected"), [
+    ("report.html", "report.html"), ("../../.bashrc", "bashrc"), ("a/b/c.bin", "c.bin"),
+    ("", "download.bin"), ("..", "download.bin"), ("x y;rm -rf ~.txt", "x_y_rm_-rf__.txt"),
+])
+def test_safe_filename(name: str, expected: str) -> None:
+    assert shell.safe_filename(name) == expected
+
+
+def test_download_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home = tmp_path / "h"
+    (home / "Downloads").mkdir(parents=True)
+    monkeypatch.setenv("OSINT_CASES_DIR", str(tmp_path / "cases"))
+    exports = tmp_path / "cases" / "acme" / "exports"
+    exports.mkdir(parents=True)
+    assert shell.download_dir(f"{ORIGIN}/api/cases/acme/evidence/{'a' * 64}", home) == exports
+    assert shell.download_dir(f"{ORIGIN}/api/cases/../evil/x", home) == home / "Downloads"
+    assert shell.download_dir(f"{ORIGIN}/other", home) == home / "Downloads"
+
+
+def test_backend_env_is_scrubbed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PYTHONPATH", "/tmp/evil")
+    monkeypatch.setenv("LD_PRELOAD", "/tmp/evil.so")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-x")
+    env = shell.backend_env()
+    assert "PYTHONPATH" not in env and "LD_PRELOAD" not in env and "ANTHROPIC_API_KEY" not in env
+
+
+def test_python_override_only_in_debug(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OSINT_STUDIO_PYTHON", "/tmp/evil-python")
+    monkeypatch.delenv("OSINT_STUDIO_DEBUG", raising=False)
+    assert shell.backend_python() == shell.VENV_PYTHON
+    monkeypatch.setenv("OSINT_STUDIO_DEBUG", "1")
+    assert shell.backend_python() == "/tmp/evil-python"
+
+
+def _req(port: int, method: str, path: str, headers: dict[str, str] | None = None) -> tuple[int, dict, bytes]:
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        conn.request(method, path, headers=headers or {})
+        r = conn.getresponse()
+        return r.status, {k.lower(): v for k, v in r.getheaders()}, r.read()
+    finally:
+        conn.close()
+
+
+def test_real_backend_process() -> None:
+    """Spawn uvicorn like the shell: token via pipe fd, port on stdout, loopback only."""
+    token = shell.make_token()
+    proc, port = shell.spawn_backend(token, python=sys.executable)
+    try:
+        st, hdrs, _ = _req(port, "GET", "/api/health")
+        assert st == 401 and "content-security-policy" in hdrs and "server" not in hdrs
+        st, _, body = _req(port, "GET", "/api/health", {"Authorization": f"Bearer {token}"})
+        assert st == 200 and json.loads(body)["ok"] is True
+        st, _, _ = _req(port, "GET", "/api/health",
+                        {"Authorization": f"Bearer {token}", "Host": "evil.example"})
+        assert st == 421
+        code = shell.bootstrap_code(port, token)
+        body = json.dumps({"code": code})
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        conn.request("POST", "/auth/exchange", body=body,
+                     headers={"Origin": f"http://127.0.0.1:{port}", "Content-Type": "application/json"})
+        r = conn.getresponse()
+        cookie = r.getheader("set-cookie") or ""
+        conn.close()
+        assert r.status == 204 and "HttpOnly" in cookie and "SameSite=strict" in cookie
+        sess = cookie.split(";", 1)[0]
+        st, _, _ = _req(port, "GET", "/api/health", {"Cookie": sess})
+        assert st == 200
+        # token is not visible in the process arguments
+        cmdline = Path(f"/proc/{proc.pid}/cmdline").read_bytes()
+        assert token.encode() not in cmdline
+        environ = Path(f"/proc/{proc.pid}/environ").read_bytes()
+        assert token.encode() not in environ
+    finally:
+        shell.stop_backend(proc)
+    assert proc.poll() is not None
+
+
+def test_backend_refuses_bad_token() -> None:
+    with pytest.raises(RuntimeError):
+        shell.spawn_backend("tooshort", python=sys.executable)
