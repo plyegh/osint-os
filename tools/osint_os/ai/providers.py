@@ -1,0 +1,508 @@
+"""LLM provider adapters (plain httpx, no vendor SDKs) and provider configuration.
+
+Studio-facing API (docs/contracts/ai-gateway.md "Studio <-> AI interface"):
+``list_providers() / set_provider() / store_key() / delete_key()``.
+
+* Keys live only in libsecret (``secret-tool``; the key is passed on **stdin**, never argv/env)
+  under ``service=osint-os key=llm.<provider>``. They are never returned, logged or written.
+* Endpoints are fixed in code (a config file cannot redirect a key to another host). Ollama must
+  be a loopback URL. External providers honour the engine proxy (Tor mode); Ollama never does.
+* Model ids are configuration: ``~/.config/osint-os/ai.toml`` (0600), defaults below.
+"""
+from __future__ import annotations
+
+import contextlib
+import json
+import logging
+import os
+import re
+import shutil
+import subprocess  # nosec B404 - argv lists only, no shell
+import tomllib
+import uuid
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+import httpx
+
+from .untrusted import clean_text
+
+log = logging.getLogger(__name__)
+
+ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
+ANTHROPIC_VERSION = "2026-10-21"
+OPENAI_BASE = "https://api.openai.com/v1"
+XAI_BASE = "https://api.x.ai/v1"
+OLLAMA_DEFAULT = "http://127.0.0.1:11434"
+
+PROVIDERS: dict[str, dict[str, Any]] = {
+    "anthropic": {"name": "Anthropic Claude", "local": False, "model": "claude-opus-5-5"},
+    "openai": {"name": "OpenAI", "local": False, "model": "gpt-5"},
+    "xai": {"name": "xAI Grok", "local": False, "model": "grok-4"},
+    "ollama": {"name": "Ollama (local)", "local": True, "model": "qwen3:8b"},
+}
+MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")
+KEY_RE = re.compile(r"^[\x21-\x7e]{8,1024}$")
+MAX_STREAM_BYTES = 32 * 1024 * 1024
+MAX_TOKENS = 16000
+
+
+class ProviderError(RuntimeError):
+    pass
+
+
+def secret_name(provider_id: str) -> str:
+    return f"llm.{provider_id}"
+
+
+def _check_id(provider_id: str) -> str:
+    if provider_id not in PROVIDERS:
+        raise ValueError(f"unknown provider {provider_id!r} (anthropic|openai|xai|ollama)")
+    return provider_id
+
+
+# --------------------------------------------------------------------------- keyring
+def _secret_tool() -> str:
+    tool = shutil.which("secret-tool")
+    if tool is None:
+        raise ProviderError("secret-tool (libsecret-tools) is not installed")
+    return tool
+
+
+def lookup_key(provider_id: str) -> str | None:
+    from ..core.secrets_store import lookup_secret
+    return lookup_secret(secret_name(_check_id(provider_id)))
+
+
+def store_key(provider_id: str, key: str) -> None:
+    """Store an API key in the keyring (stdin only). Never echoed back."""
+    _check_id(provider_id)
+    if PROVIDERS[provider_id]["local"]:
+        raise ValueError(f"{provider_id} does not use an API key")
+    key = (key or "").strip()
+    if not KEY_RE.fullmatch(key):
+        raise ValueError("API key looks malformed (expected 8-1024 printable characters, no spaces)")
+    argv = [_secret_tool(), "store", f"--label=OSINT OS {PROVIDERS[provider_id]['name']} API key",
+            "service", "osint-os", "key", secret_name(provider_id)]
+    try:
+        proc = subprocess.run(argv, input=key.encode(), capture_output=True, timeout=30,  # nosec B603
+                              check=False)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise ProviderError(f"secret-tool failed: {type(e).__name__}") from None
+    if proc.returncode != 0:
+        raise ProviderError("could not store the key in the keyring (is the keyring unlocked?)")
+
+
+def delete_key(provider_id: str) -> None:
+    _check_id(provider_id)
+    argv = [_secret_tool(), "clear", "service", "osint-os", "key", secret_name(provider_id)]
+    try:
+        subprocess.run(argv, capture_output=True, timeout=30, check=False,  # nosec B603
+                       stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise ProviderError(f"secret-tool failed: {type(e).__name__}") from None
+
+
+# --------------------------------------------------------------------------- config
+def config_path() -> Path:
+    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
+    return Path(base) / "osint-os" / "ai.toml"
+
+
+def check_ollama_url(url: str) -> str:
+    u = urlsplit(url)
+    if u.scheme != "http" or u.hostname not in ("127.0.0.1", "localhost", "::1") or u.username \
+            or u.password or u.path not in ("", "/") or u.query or u.fragment:
+        raise ValueError("ollama_url must be a loopback http URL such as http://127.0.0.1:11434")
+    return url.rstrip("/")
+
+
+def load_config() -> dict[str, Any]:
+    cfg: dict[str, Any] = {"ollama_url": OLLAMA_DEFAULT,
+                           "providers": {p: {"enabled": False, "model": d["model"]}
+                                         for p, d in PROVIDERS.items()}}
+    path = config_path()
+    try:
+        if path.is_file() and path.stat().st_size < 100_000:
+            with path.open("rb") as fh:
+                raw = tomllib.load(fh)
+        else:
+            raw = {}
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        log.warning("ignoring unreadable %s: %s", path, e)
+        raw = {}
+    with contextlib.suppress(ValueError, TypeError):
+        if isinstance(raw.get("ollama_url"), str):
+            cfg["ollama_url"] = check_ollama_url(raw["ollama_url"])
+    for pid, sect in (raw.get("providers") or {}).items():
+        if pid not in PROVIDERS or not isinstance(sect, dict):
+            continue
+        if isinstance(sect.get("enabled"), bool):
+            cfg["providers"][pid]["enabled"] = sect["enabled"]
+        if isinstance(sect.get("model"), str) and MODEL_RE.fullmatch(sect["model"]):
+            cfg["providers"][pid]["model"] = sect["model"]
+    return cfg
+
+
+def save_config(cfg: dict[str, Any]) -> None:
+    from ..core.fsutil import write_private
+    lines = ["# OSINT OS AI providers (written by Studio / `osint ai setup`). Keys are NOT stored here.",
+             f"ollama_url = {json.dumps(cfg['ollama_url'])}", ""]
+    for pid, sect in cfg["providers"].items():
+        lines += [f"[providers.{pid}]", f"enabled = {'true' if sect['enabled'] else 'false'}",
+                  f"model = {json.dumps(sect['model'])}", ""]
+    write_private(config_path(), "\n".join(lines).encode())
+
+
+def list_providers() -> list[dict[str, Any]]:
+    cfg = load_config()
+    out = []
+    for pid, d in PROVIDERS.items():
+        sect = cfg["providers"][pid]
+        configured = True if d["local"] else bool(lookup_key(pid))
+        out.append({"id": pid, "name": d["name"], "configured": configured, "enabled": sect["enabled"],
+                    "model": sect["model"], "local": d["local"]})
+    return out
+
+
+def set_provider(provider_id: str, *, model: str | None = None,
+                 enabled: bool | None = None) -> dict[str, Any]:
+    _check_id(provider_id)
+    cfg = load_config()
+    sect = cfg["providers"][provider_id]
+    if model is not None:
+        if not MODEL_RE.fullmatch(model):
+            raise ValueError("invalid model id")
+        sect["model"] = model
+    if enabled is not None:
+        if not isinstance(enabled, bool):
+            raise TypeError("enabled must be a bool")
+        sect["enabled"] = enabled
+    save_config(cfg)
+    return next(p for p in list_providers() if p["id"] == provider_id)
+
+
+# --------------------------------------------------------------------------- adapters
+@dataclass
+class ToolCall:
+    id: str
+    name: str
+    args: Any                       # dict when valid JSON object; otherwise the raw value
+    error: str | None = None        # JSON decode problem (returned to the model as an error)
+
+
+@dataclass
+class TurnResult:
+    text: str = ""
+    tool_calls: list[ToolCall] = field(default_factory=list)
+    native: dict[str, Any] = field(default_factory=dict)   # assistant message in provider format
+    stop: str = ""
+
+
+def _parse_args(raw: Any) -> tuple[Any, str | None]:
+    if isinstance(raw, dict):
+        return raw, None
+    if raw in (None, ""):
+        return {}, None
+    try:
+        val = json.loads(raw)
+    except (ValueError, TypeError):
+        return raw, "tool arguments are not valid JSON"
+    return (val, None) if isinstance(val, dict) else (val, "tool arguments must be a JSON object")
+
+
+def _fn_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{"type": "function", "function": {"name": t["name"], "description": t["description"],
+                                              "parameters": t["input_schema"]}} for t in tools]
+
+
+class Adapter:
+    provider_id = ""
+
+    def __init__(self, *, model: str, key: str | None, transport: httpx.AsyncBaseTransport | None = None,
+                 proxy: str | None = None, base_url: str | None = None) -> None:
+        self.model = model
+        self._key = key
+        self.base_url = base_url
+        kw: dict[str, Any] = {"timeout": httpx.Timeout(120.0, connect=15.0), "follow_redirects": False,
+                              "trust_env": False}
+        if transport is not None:
+            kw["transport"] = transport
+        elif proxy:
+            kw["proxy"] = proxy
+        self.http = httpx.AsyncClient(**kw)
+
+    async def aclose(self) -> None:
+        await self.http.aclose()
+
+    def _redact(self, text: str) -> str:
+        if self._key:
+            text = text.replace(self._key, "***")
+        return clean_text(text, 500)
+
+    async def _error(self, resp: httpx.Response) -> ProviderError:
+        body = b""
+        with contextlib.suppress(httpx.HTTPError):
+            async for chunk in resp.aiter_bytes():
+                body += chunk
+                if len(body) > 20_000:
+                    break
+        msg = body.decode("utf-8", "replace")
+        with contextlib.suppress(ValueError, AttributeError, TypeError):
+            j = json.loads(msg)
+            err = j.get("error", j)
+            msg = err.get("message", msg) if isinstance(err, dict) else str(err)
+        return ProviderError(f"{self.provider_id} HTTP {resp.status_code}: {self._redact(msg)}")
+
+    async def _lines(self, resp: httpx.Response) -> AsyncIterator[str]:
+        total = 0
+        async for line in resp.aiter_lines():
+            total += len(line) + 1
+            if total > MAX_STREAM_BYTES:
+                raise ProviderError("provider response too large")
+            yield line
+
+    async def _sse(self, resp: httpx.Response) -> AsyncIterator[str]:
+        data: list[str] = []
+        async for line in self._lines(resp):
+            if line == "":
+                if data:
+                    yield "\n".join(data)
+                    data = []
+            elif line.startswith("data:"):
+                data.append(line[5:].lstrip(" "))
+        if data:
+            yield "\n".join(data)
+
+    # interface ------------------------------------------------------------------
+    def start(self, system: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        raise NotImplementedError
+
+    def turn(self, history: list[dict[str, Any]], tools: list[dict[str, Any]]
+             ) -> AsyncIterator[tuple[str, Any]]:
+        raise NotImplementedError
+
+    def add_tool_results(self, history: list[dict[str, Any]], turn: TurnResult,
+                         results: list[tuple[ToolCall, str, bool]]) -> None:
+        raise NotImplementedError
+
+
+class AnthropicAdapter(Adapter):
+    """Anthropic Messages API, streaming, client tools (tool_use / tool_result blocks)."""
+    provider_id = "anthropic"
+
+    def start(self, system: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        self.system = system
+        return [{"role": m["role"], "content": m["content"]} for m in messages]
+
+    async def turn(self, history: list[dict[str, Any]], tools: list[dict[str, Any]]
+                   ) -> AsyncIterator[tuple[str, Any]]:
+        body = {"model": self.model, "max_tokens": MAX_TOKENS, "system": self.system,
+                "messages": history, "stream": True,
+                "tools": [{"name": t["name"], "description": t["description"],
+                           "input_schema": t["input_schema"]} for t in tools]}
+        headers = {"x-api-key": self._key or "", "anthropic-version": ANTHROPIC_VERSION,
+                   "content-type": "application/json"}
+        blocks: dict[int, dict[str, Any]] = {}
+        bufs: dict[int, str] = {}
+        res = TurnResult()
+        async with self.http.stream("POST", self.base_url or ANTHROPIC_URL, json=body, headers=headers) as r:
+            if r.status_code != 200:
+                raise await self._error(r)
+            async for data in self._sse(r):
+                try:
+                    ev = json.loads(data)
+                except ValueError:
+                    continue
+                et = ev.get("type")
+                if et == "content_block_start":
+                    i = int(ev.get("index", 0))
+                    blocks[i] = dict(ev.get("content_block") or {})
+                    if blocks[i].get("type") == "tool_use":
+                        bufs[i] = ""
+                elif et == "content_block_delta":
+                    i, d = int(ev.get("index", 0)), ev.get("delta") or {}
+                    b = blocks.setdefault(i, {"type": "text", "text": ""})
+                    dt = d.get("type")
+                    if dt == "text_delta":
+                        b["text"] = b.get("text", "") + d.get("text", "")
+                        res.text += d.get("text", "")
+                        yield "delta", d.get("text", "")
+                    elif dt == "input_json_delta":
+                        bufs[i] = bufs.get(i, "") + d.get("partial_json", "")
+                    elif dt == "thinking_delta":
+                        b["thinking"] = b.get("thinking", "") + d.get("thinking", "")
+                    elif dt == "signature_delta":
+                        b["signature"] = d.get("signature", "")
+                elif et == "content_block_stop":
+                    i = int(ev.get("index", 0))
+                    if i in bufs and i in blocks:
+                        args, err = _parse_args(bufs.pop(i))
+                        blocks[i]["input"] = args if isinstance(args, dict) else {}
+                        b = blocks[i]
+                        res.tool_calls.append(ToolCall(str(b.get("id", "")), str(b.get("name", "")),
+                                                       args, err))
+                elif et == "message_delta":
+                    res.stop = str((ev.get("delta") or {}).get("stop_reason") or res.stop)
+                elif et == "error":
+                    err = ev.get("error") or {}
+                    msg = self._redact(str(err.get("message", err)))
+                    raise ProviderError(f"anthropic stream error: {msg}")
+        if res.stop == "refusal":
+            raise ProviderError("the model declined this request (stop_reason=refusal)")
+        res.native = {"role": "assistant", "content": [blocks[i] for i in sorted(blocks)]}
+        yield "final", res
+
+    def add_tool_results(self, history: list[dict[str, Any]], turn: TurnResult,
+                         results: list[tuple[ToolCall, str, bool]]) -> None:
+        history.append(turn.native)
+        history.append({"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": c.id, "content": text, "is_error": is_err}
+            for c, text, is_err in results]})
+
+
+class OpenAICompatAdapter(Adapter):
+    """OpenAI Chat Completions (function calling, streaming). Also used for xAI."""
+    provider_id = "openai"
+    default_base = OPENAI_BASE
+
+    def start(self, system: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [{"role": "system", "content": system},
+                *({"role": m["role"], "content": m["content"]} for m in messages)]
+
+    async def turn(self, history: list[dict[str, Any]], tools: list[dict[str, Any]]
+                   ) -> AsyncIterator[tuple[str, Any]]:
+        body = {"model": self.model, "messages": history, "stream": True,
+                "tools": _fn_tools(tools)}
+        headers = {"authorization": f"Bearer {self._key or ''}", "content-type": "application/json"}
+        url = (self.base_url or self.default_base) + "/chat/completions"
+        res = TurnResult()
+        calls: dict[int, dict[str, str]] = {}
+        async with self.http.stream("POST", url, json=body, headers=headers) as r:
+            if r.status_code != 200:
+                raise await self._error(r)
+            async for data in self._sse(r):
+                if data.strip() == "[DONE]":
+                    break
+                try:
+                    ev = json.loads(data)
+                except ValueError:
+                    continue
+                if isinstance(ev.get("error"), dict):
+                    raise ProviderError(f"{self.provider_id} stream error: "
+                                        f"{self._redact(str(ev['error'].get('message', '')))}")
+                for ch in ev.get("choices") or []:
+                    d = ch.get("delta") or {}
+                    if d.get("content"):
+                        res.text += d["content"]
+                        yield "delta", d["content"]
+                    for tc in d.get("tool_calls") or []:
+                        slot = calls.setdefault(int(tc.get("index", 0)), {"id": "", "name": "", "args": ""})
+                        slot["id"] = tc.get("id") or slot["id"]
+                        fn = tc.get("function") or {}
+                        slot["name"] = fn.get("name") or slot["name"]
+                        slot["args"] += fn.get("arguments") or ""
+                    if ch.get("finish_reason"):
+                        res.stop = str(ch["finish_reason"])
+        native: dict[str, Any] = {"role": "assistant", "content": res.text or None}
+        if calls:
+            native["tool_calls"] = []
+            for i in sorted(calls):
+                c = calls[i]
+                cid = c["id"] or f"call_{uuid.uuid4().hex[:12]}"
+                args, err = _parse_args(c["args"])
+                res.tool_calls.append(ToolCall(cid, c["name"], args, err))
+                native["tool_calls"].append({"id": cid, "type": "function",
+                                             "function": {"name": c["name"], "arguments": c["args"] or "{}"}})
+        res.native = native
+        yield "final", res
+
+    def add_tool_results(self, history: list[dict[str, Any]], turn: TurnResult,
+                         results: list[tuple[ToolCall, str, bool]]) -> None:
+        history.append(turn.native)
+        for c, text, _ in results:
+            history.append({"role": "tool", "tool_call_id": c.id, "content": text})
+
+
+class XaiAdapter(OpenAICompatAdapter):
+    """xAI Grok via its OpenAI-compatible API; tools run locally (no xAI remote MCP)."""
+    provider_id = "xai"
+    default_base = XAI_BASE
+
+
+class OllamaAdapter(Adapter):
+    """Local Ollama /api/chat (NDJSON streaming, tools)."""
+    provider_id = "ollama"
+
+    def start(self, system: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [{"role": "system", "content": system},
+                *({"role": m["role"], "content": m["content"]} for m in messages)]
+
+    async def turn(self, history: list[dict[str, Any]], tools: list[dict[str, Any]]
+                   ) -> AsyncIterator[tuple[str, Any]]:
+        body = {"model": self.model, "messages": history, "stream": True,
+                "tools": _fn_tools(tools)}
+        url = check_ollama_url(self.base_url or OLLAMA_DEFAULT) + "/api/chat"
+        res = TurnResult()
+        raw_calls: list[dict[str, Any]] = []
+        async with self.http.stream("POST", url, json=body) as r:
+            if r.status_code != 200:
+                raise await self._error(r)
+            async for line in self._lines(r):
+                if not line.strip():
+                    continue
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                if ev.get("error"):
+                    raise ProviderError(f"ollama error: {self._redact(str(ev['error']))}")
+                msg = ev.get("message") or {}
+                if msg.get("content"):
+                    res.text += msg["content"]
+                    yield "delta", msg["content"]
+                raw_calls.extend(tc for tc in msg.get("tool_calls") or [] if isinstance(tc, dict))
+                if ev.get("done"):
+                    res.stop = str(ev.get("done_reason") or "stop")
+                    break
+        native: dict[str, Any] = {"role": "assistant", "content": res.text}
+        if raw_calls:
+            native["tool_calls"] = []
+            for tc in raw_calls:
+                fn = tc.get("function") or {}
+                args, err = _parse_args(fn.get("arguments"))
+                cid = str(tc.get("id") or f"call_{uuid.uuid4().hex[:12]}")
+                res.tool_calls.append(ToolCall(cid, str(fn.get("name", "")), args, err))
+                fargs = args if isinstance(args, dict) else {}
+                native["tool_calls"].append({"function": {"name": fn.get("name", ""), "arguments": fargs}})
+        res.native = native
+        yield "final", res
+
+    def add_tool_results(self, history: list[dict[str, Any]], turn: TurnResult,
+                         results: list[tuple[ToolCall, str, bool]]) -> None:
+        history.append(turn.native)
+        for c, text, _ in results:
+            history.append({"role": "tool", "content": text, "tool_name": c.name})
+
+
+ADAPTERS: dict[str, type[Adapter]] = {"anthropic": AnthropicAdapter, "openai": OpenAICompatAdapter,
+                                      "xai": XaiAdapter, "ollama": OllamaAdapter}
+
+
+def make_adapter(provider_id: str, *, model: str | None = None, key: str | None = None,
+                 transport: httpx.AsyncBaseTransport | None = None) -> Adapter:
+    _check_id(provider_id)
+    cfg = load_config()
+    model = model or cfg["providers"][provider_id]["model"]
+    proxy = None
+    base = None
+    if provider_id == "ollama":
+        base = cfg["ollama_url"]
+    else:
+        with contextlib.suppress(Exception):
+            from ..config import load_config as engine_config
+            proxy = engine_config().proxy or None
+    return ADAPTERS[provider_id](model=model, key=key, transport=transport, proxy=proxy, base_url=base)

@@ -1,0 +1,45 @@
+"""``osint ai claude|codex``: start a pinned AI CLI as the unprivileged user ``osint-ai``.
+
+Execs ``sudo -u osint-ai /usr/lib/osint-os/ai/launch <name>`` (the only sudoers rule for
+osint-ai). The launcher scrubs the environment, sets HOME=/var/lib/osint-ai and points the
+CLI's MCP server at the investigator's gateway socket. To be wired into ``osint_os.cli`` by ⑤:
+``osint ai claude|codex`` -> ``osint_os.ai.launch.main([name])``.
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import sys
+
+from .client import GatewayUnavailable, check_socket
+from .gatewayd import default_socket_path
+
+LAUNCHER = "/usr/lib/osint-os/ai/launch"
+AI_USER = "osint-ai"
+NAMES = ("claude", "codex")
+
+
+def argv_for(name: str) -> list[str]:
+    if name not in NAMES:
+        raise ValueError(f"unknown AI CLI {name!r} (claude|codex)")
+    sudo = shutil.which("sudo") or "/usr/bin/sudo"
+    return [sudo, "-u", AI_USER, "--", LAUNCHER, name]
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if len(args) != 1 or args[0] not in NAMES:
+        print("usage: osint ai claude|codex", file=sys.stderr)
+        return 2
+    try:
+        check_socket(default_socket_path())
+    except GatewayUnavailable as e:
+        print(f"osint: {e}", file=sys.stderr)
+        return 1
+    argv_ = argv_for(args[0])
+    os.execv(argv_[0], argv_)  # nosec B606 - fixed argv, validated name, no shell
+    return 0  # pragma: no cover
+
+
+if __name__ == "__main__":  # pragma: no cover
+    sys.exit(main())
