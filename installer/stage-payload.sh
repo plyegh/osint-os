@@ -165,6 +165,9 @@ for t in json.load(open(sys.argv[1], encoding="utf-8"))["tools"]:
             sys.exit("bad tool name")
         print(t["name"])' "$REPO/installer/tools.lock.json")
 cp "$REPO/installer/tools.lock.json" "$DEST/tools.lock.json"
+# AI CLI npm locks (exact versions + sha512 integrity) used by /usr/lib/osint-os/ai/install-cli
+mkdir -p "$DEST/ai-clis"
+cp -r "$REPO/installer/locks/ai-clis/." "$DEST/ai-clis/"
 cp "$REPO"/installer/shims/*.py "$DEST/shims/"
 cp "$REPO/data/catalog/catalog.json" "$DEST/catalog/catalog.json"
 cp "$REPO/data/catalog/NOTICE.md" "$DEST/catalog/NOTICE.md"

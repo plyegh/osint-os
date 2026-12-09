@@ -75,6 +75,11 @@ install -m 0644 -o root -g root "$PAYLOAD"/locks/*.txt "$SHARE/locks/"
 install -m 0644 -o root -g root "$PAYLOAD"/LICENSES/* "$SHARE/LICENSES/"
 install -m 0644 -o root -g root "$PAYLOAD"/shims/*.py "$LIBEXEC/tool-shims/"
 install -m 0644 -o root -g root "$PAYLOAD/tools.lock.json" /etc/osint-os/tools.lock.json
+for d in "$PAYLOAD"/ai-clis/*/; do
+	n="$(basename "$d")"
+	install -d -m 0755 -o root -g root "$SHARE/ai-clis/$n"
+	install -m 0644 -o root -g root "$d"/package.json "$d"/package-lock.json "$SHARE/ai-clis/$n/"
+done
 install -m 0644 -o root -g root "$PAYLOAD/BUILDINFO" "$SHARE/BUILDINFO"
 # overlay files (live-build copies includes.chroot without modes)
 for f in "$LIBEXEC/install-tool" "$LIBEXEC/osint-update" /usr/local/bin/osint /usr/local/bin/osint-mcp; do

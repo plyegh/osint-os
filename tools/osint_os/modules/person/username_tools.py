@@ -74,6 +74,7 @@ class Maigret(_UsernameTool):
             "--no-progressbar",
             "--no-recursion",
             "--no-extracting",
+            "--no-autoupdate",
             "--top-sites",
             str(top),
             "--timeout",
