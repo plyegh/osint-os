@@ -30,12 +30,21 @@ osint-mcp = "osint_os.ai.mcp_server:main"
 include = ["osint_os*"]
 
 [tool.setuptools.package-data]
-osint_os = ["studio/static/**/*", "core/templates/*", "catalog/data/*.json"]
+osint_os = ["studio/static/**/*", "core/templates/*", "catalog/data/*.json", "data/*.toml"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 110
 target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "BLE"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["B011"]
+"osint_os/core/entities.py" = ["UP007"]  # contract files owned by ①
+"osint_os/core/module.py" = ["UP035"]
