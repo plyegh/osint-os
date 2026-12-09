@@ -1,0 +1,179 @@
+INFO boot.serial_lines 499 lines
+WARN boot.display_manager only serial: 'Starting lightdm.service - Light Display Manager...' (no 'Started' line; see screenshots)
+WARN boot.graphical_target no 'Reached target Graphical Interface' line
+PASS kernel.panic no match on serial console (quiet: kernel level <= err only)
+PASS kernel.oops no match on serial console (quiet: kernel level <= err only)
+PASS kernel.call_trace no match on serial console (quiet: kernel level <= err only)
+PASS user.segfault no match on serial console (quiet: kernel level <= err only)
+PASS systemd.failed_units no '[FAILED] Failed to start' lines
+PASS selftest.consistent summary 124/129 vs 124 PASS + 5 FAIL lines (3 WARN)
+FAIL selftest.summary serial: 'OSINT-SELFTEST: FAIL 124/129'
+FAIL selftest.apparmor.service serial: 'FAIL apparmor.service apparmor.service is not active'
+FAIL selftest.apparmor.profiles serial: 'FAIL apparmor.profiles only 0 profiles enforced (0 complain)'
+FAIL selftest.apparmor.tor serial: 'FAIL apparmor.tor system_tor not loaded in enforce mode'
+WARN selftest.apparmor.ping serial: 'WARN apparmor.ping ping not loaded in enforce mode'
+WARN selftest.apparmor.traceroute serial: 'WARN apparmor.traceroute traceroute not loaded in enforce mode'
+FAIL selftest.auth.sudo_nopasswd serial: 'FAIL auth.sudo_nopasswd /etc/sudoers.d/osint-ai: osint ALL=(osint-ai) NOPASSWD: OSINT_AI_LAUNCH'
+WARN selftest.auth.default_password serial: 'WARN auth.default_password default live password still set (first-boot wizard asks to change it)'
+FAIL selftest.apt.sources serial: 'FAIL apt.sources non-HTTPS sources: file:/run/live/medium'
+PASS required.apparmor.enabled serial: 'PASS apparmor.enabled kernel LSM active'
+FAIL required.apparmor.service required PASS, got FAIL (see above)
+FAIL required.apparmor.profiles required PASS, got FAIL (see above)
+PASS required.firewall.service serial: 'PASS firewall.service nftables.service active'
+PASS required.firewall.ruleset serial: 'PASS firewall.ruleset table inet osint loaded'
+PASS required.firewall.input_policy serial: 'PASS firewall.input_policy drop'
+PASS required.firewall.forward_policy serial: 'PASS firewall.forward_policy drop'
+PASS required.firewall.metadata_block serial: 'PASS firewall.metadata_block 169.254.169.254 dropped'
+PASS required.firewall.lan_egress serial: 'PASS firewall.lan_egress deny'
+PASS required.kernel.lockdown serial: 'PASS kernel.lockdown integrity'
+PASS required.kernel.debugfs serial: 'PASS kernel.debugfs not available'
+PASS required.net.listeners serial: 'PASS net.listeners only loopback listeners'
+PASS required.service.sshd serial: 'PASS service.sshd inactive (masked)'
+PASS required.service.tor serial: 'PASS service.tor not started at boot (disabled)'
+PASS required.auth.sudo_effective serial: 'PASS auth.sudo_effective osint needs a password for sudo'
+FAIL required.auth.sudo_nopasswd required PASS, got FAIL (see above)
+PASS required.auth.sudoers_live serial: 'PASS auth.sudoers_live password-protected sudo + use_pty'
+PASS required.auth.kali_grant_root serial: 'PASS auth.kali_grant_root diverted'
+PASS required.auth.polkit serial: 'PASS auth.polkit no passwordless polkit rules'
+PASS required.apt.no_build_proxy serial: 'PASS apt.no_build_proxy no APT proxy configured'
+PASS required.apt.no_extra_ca serial: 'PASS apt.no_extra_ca no local CA certificates'
+PASS required.apt.sources_kali serial: 'PASS apt.sources_kali https://http.kali.org/kali'
+PASS required.coredump.core_pattern serial: 'PASS coredump.core_pattern |/bin/false'
+PASS required.privacy.journald serial: 'PASS privacy.journald Storage=volatile, ForwardToSyslog=no'
+PASS required.modules.blacklisted_not_loaded serial: 'PASS modules.blacklisted_not_loaded 35 modules checked'
+SELFTEST-EVIDENCE:
+  | osint login: PASS sysctl.kernel.kptr_restrict 2
+  | PASS sysctl.kernel.dmesg_restrict 1
+  | PASS sysctl.kernel.perf_event_paranoid 3
+  | PASS sysctl.kernel.unprivileged_bpf_disabled 1
+  | PASS sysctl.net.core.bpf_jit_harden 2
+  | PASS sysctl.kernel.kexec_load_disabled 1
+  | PASS sysctl.kernel.io_uring_disabled 2
+  | PASS sysctl.vm.unprivileged_userfaultfd 0
+  | PASS sysctl.dev.tty.ldisc_autoload 0
+  | PASS sysctl.dev.tty.legacy_tiocsti 0
+  | PASS sysctl.kernel.sysrq 0
+  | PASS sysctl.kernel.yama.ptrace_scope 2
+  | PASS sysctl.kernel.unprivileged_userns_clone 1
+  | PASS sysctl.kernel.randomize_va_space 2
+  | PASS sysctl.vm.mmap_rnd_bits 32
+  | PASS sysctl.vm.mmap_rnd_compat_bits 16
+  | PASS sysctl.fs.suid_dumpable 0
+  | PASS sysctl.kernel.core_pattern |/bin/false
+  | PASS sysctl.fs.protected_hardlinks 1
+  | PASS sysctl.fs.protected_symlinks 1
+  | PASS sysctl.fs.protected_fifos 2
+  | PASS sysctl.fs.protected_regular 2
+  | PASS sysctl.net.ipv4.ip_unprivileged_port_start 1024
+  | PASS sysctl.net.ipv4.ip_forward 0
+  | PASS sysctl.net.ipv6.conf.all.forwarding 0
+  | PASS sysctl.net.ipv4.conf.all.rp_filter 1
+  | PASS sysctl.net.ipv4.conf.default.rp_filter 1
+  | PASS sysctl.net.ipv4.conf.all.accept_redirects 0
+  | PASS sysctl.net.ipv4.conf.default.accept_redirects 0
+  | PASS sysctl.net.ipv4.conf.all.secure_redirects 0
+  | PASS sysctl.net.ipv4.conf.default.secure_redirects 0
+  | PASS sysctl.net.ipv4.conf.all.send_redirects 0
+  | PASS sysctl.net.ipv4.conf.default.send_redirects 0
+  | PASS sysctl.net.ipv6.conf.all.accept_redirects 0
+  | PASS sysctl.net.ipv6.conf.default.accept_redirects 0
+  | PASS sysctl.net.ipv4.conf.all.accept_source_route 0
+  | PASS sysctl.net.ipv4.conf.default.accept_source_route 0
+  | PASS sysctl.net.ipv6.conf.all.accept_source_route 0
+  | PASS sysctl.net.ipv6.conf.default.accept_source_route 0
+  | PASS sysctl.net.ipv4.conf.all.log_martians 1
+  | PASS sysctl.net.ipv4.conf.default.log_martians 1
+  | PASS sysctl.net.ipv4.tcp_syncookies 1
+  | PASS sysctl.net.ipv4.tcp_rfc1337 1
+  | PASS sysctl.net.ipv4.icmp_echo_ignore_broadcasts 1
+  | PASS sysctl.net.ipv4.icmp_ignore_bogus_error_responses 1
+  | PASS sysctl.net.ipv6.conf.all.use_tempaddr 2
+  | PASS sysctl.net.ipv6.conf.default.use_tempaddr 2
+  | PASS sysctl.user.max_user_namespaces 15306 (bubblewrap sandbox)
+  | PASS cmdline.slab_nomerge slab_nomerge
+  | PASS cmdline.init_on_alloc init_on_alloc=1
+  | PASS cmdline.init_on_free init_on_free=1
+  | PASS cmdline.page_alloc.shuffle page_alloc.shuffle=1
+  | PASS cmdline.randomize_kstack_offset randomize_kstack_offset=on
+  | PASS cmdline.vsyscall vsyscall=none
+  | PASS cmdline.debugfs debugfs=off
+  | PASS cmdline.pti pti=on
+  | PASS cmdline.lockdown lockdown=integrity
+  | PASS cmdline.apparmor apparmor=1
+  | PASS cmdline.security security=apparmor
+  | PASS kernel.lockdown integrity
+  | PASS kernel.debugfs not available
+  | PASS apparmor.enabled kernel LSM active
+  | FAIL apparmor.service apparmor.service is not active
+  | FAIL apparmor.profiles only 0 profiles enforced (0 complain)
+  | FAIL apparmor.tor system_tor not loaded in enforce mode
+  | WARN apparmor.ping ping not loaded in enforce mode
+  | WARN apparmor.traceroute traceroute not loaded in enforce mode
+  | PASS firewall.service nftables.service active
+  | PASS firewall.ruleset table inet osint loaded
+  | PASS firewall.input_policy drop
+  | PASS firewall.forward_policy drop
+  | PASS firewall.metadata_block 169.254.169.254 dropped
+  | PASS firewall.lan_egress deny
+  | PASS firewall.mode direct/tor (no strict egress filter)
+  | PASS firewall.extra_tables only inet osint
+  | PASS net.listeners only loopback listeners
+  | PASS service.sshd inactive (masked)
+  | PASS service.ssh.service masked
+  | PASS service.ssh.socket masked
+  | PASS service.xrdp.service masked
+  | PASS service.xrdp-sesman.service masked
+  | PASS service.avahi-daemon.service masked
+  | PASS service.avahi-daemon.socket masked
+  | PASS service.cups.service masked
+  | PASS service.cups.socket masked
+  | PASS service.cups.path masked
+  | PASS service.cups-browsed.service masked
+  | PASS service.bluetooth.service masked
+  | PASS service.ModemManager.service masked
+  | PASS service.rpcbind.service masked
+  | PASS service.rpcbind.socket masked
+  | PASS service.tor not started at boot (disabled)
+  | PASS coredump.rlimit hard core limit 0
+  | PASS coredump.limits_conf * hard core 0
+  | PASS coredump.systemd Storage=none
+  | PASS coredump.core_pattern |/bin/false
+  | PASS coredump.socket systemd-coredump.socket masked/absent
+  | PASS modules.blacklisted_not_loaded 35 modules checked
+  | PASS modules.blacklist_config install rules active (modprobe dccp -> /bin/false)
+  | PASS auth.user osint exists (uid 1000)
+  | FAIL auth.sudo_nopasswd /etc/sudoers.d/osint-ai: osint ALL=(osint-ai) NOPASSWD: OSINT_AI_LAUNCH
+  | PASS auth.sudo_effective osint needs a password for sudo
+  | PASS auth.sudoers_live password-protected sudo + use_pty
+  | PASS auth.perms.osint-net 440 root root
+  | PASS auth.perms.live 440 root root
+  | PASS auth.sudoers_syntax visudo -c ok
+  | WARN auth.default_password default live password still set (first-boot wizard asks to change it)
+  | PASS auth.kali_trusted not a member
+  | PASS auth.kali_grant_root diverted
+  | PASS auth.polkit no passwordless polkit rules
+  | PASS auth.pwquality_pam pam_pwquality enabled
+  | PASS auth.pwquality_minlen >= 12
+  | PASS auth.umask 027
+  | PASS firefox.policy /etc/firefox-esr/policies/policies.json valid (telemetry off, HTTPS-Only)
+  | PASS firefox.policy_distribution /usr/lib/firefox-esr/distribution/policies.json -> /etc/firefox-esr/policies/policies.json
+  | FAIL apt.sources non-HTTPS sources: file:/run/live/medium
+  | PASS apt.sources_kali https://http.kali.org/kali
+  | PASS apt.no_build_proxy no APT proxy configured
+  | PASS apt.no_extra_ca no local CA certificates
+  | PASS apt.seccomp APT::Sandbox::Seccomp true
+  | PASS privacy.nm.wifi.scan-rand-mac-address yes
+  | PASS privacy.nm.wifi.cloned-mac-address random
+  | PASS privacy.nm.ethernet.cloned-mac-address stable
+  | PASS privacy.nm.ipv6.ip6-privacy 2
+  | PASS privacy.nm.ipv4.dhcp-send-hostname false
+  | PASS privacy.journald Storage=volatile, ForwardToSyslog=no
+  | PASS vm.vbox_clipboard not running
+  | PASS vm.vmware_user not running
+  | PASS vm.spice_vdagent not running
+  | PASS osint.cli osint-os 0.1.0
+  | PASS osint.net_tool /usr/lib/osint-os/osint-net 0755 root
+  | PASS osint.net_mode direct
+  | OSINT-SELFTEST-WARNINGS: 3
+  | OSINT-SELFTEST: FAIL 124/129
+SERIAL-CHECK: FAIL (fail=9)

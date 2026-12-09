@@ -1,0 +1,28 @@
+# Self-test result ids that MUST appear as PASS in a boot with osint.selftest=1 (role 13).
+# One id per line. Each is produced by os/overlay/.../selftest/checks.d (role 3, HARDENING.md).
+# A missing id or a non-PASS status fails verify/checks/check-serial.py (never relax to make a run pass).
+apparmor.enabled
+apparmor.service
+apparmor.profiles
+firewall.service
+firewall.ruleset
+firewall.input_policy
+firewall.forward_policy
+firewall.metadata_block
+firewall.lan_egress
+kernel.lockdown
+kernel.debugfs
+net.listeners
+service.sshd
+service.tor
+auth.sudo_effective
+auth.sudo_nopasswd
+auth.sudoers_live
+auth.kali_grant_root
+auth.polkit
+apt.no_build_proxy
+apt.no_extra_ca
+apt.sources_kali
+coredump.core_pattern
+privacy.journald
+modules.blacklisted_not_loaded

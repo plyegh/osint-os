@@ -1,0 +1,1000 @@
+[!p]104\
+Welcome to Kali GNU/Linux Rolling!
+]3008;start=9f8f91bf354a4c75a634fc9c5643df01;user=root;hostname=localhost.localdomain;machineid=ff950cf0a31d4fb18148bebfbfedff0c;bootid=8486dd0253f947ccac5eb6c3b731574c;pid=1;pidfdid=1;comm=systemd;type=boot\[  OK  ] Created slice system-getty.slice - Slice /system/getty.
+[  OK  ] Created slice system-modprobe.slice - Slice /system/modprobe.
+[  OK  ] Created slice system-serial\x2dgetty.slice - Slice /system/serial-getty.
+[  OK  ] Created slice user.slice - User and Session Slice.
+[  OK  ] Started systemd-ask-password-wall.path - Forward Password Requests to Wall Directory Watch.
+[  OK  ] Set up automount proc-sys-fs-binfmt_misc.automount - Arbitrary Executable File Formats File System Automount Point.
+         Expecting device dev-ttyS0.device - /dev/ttyS0...
+[  OK  ] Reached target imports.target - Image Downloads.
+[  OK  ] Reached target slices.target - Slice Units.
+[  OK  ] Reached target swap.target - Swaps.
+[  OK  ] Listening on dm-event.socket - Device-mapper event daemon FIFOs.
+[  OK  ] Listening on lvm2-lvmpolld.socket - LVM2 poll daemon socket.
+[  OK  ] Listening on systemd-ask-password.socket - Query the User Interactively for a Password.
+[  OK  ] Listening on systemd-creds.socket - Credential Encryption/Decryption.
+[  OK  ] Listening on systemd-factory-reset.socket - Factory Reset Management.
+[  OK  ] Listening on systemd-hostnamed.socket - Hostname Service Socket.
+[  OK  ] Listening on systemd-journald-dev-log.socket - Journal Socket (/dev/log).
+[  OK  ] Listening on systemd-journald.socket - Journal Sockets.
+[  OK  ] Listening on systemd-mute-console.socket - Console Output Muting Service Socket.
+[  OK  ] Listening on systemd-sysinstall.socket - System Install Tool.
+[  OK  ] Listening on systemd-udevd-kernel.socket - udev Kernel Socket.
+[  OK  ] Listening on systemd-udevd-varlink.socket - udev Varlink Socket.
+[  OK  ] Listening on systemd-userdbd.socket - User Database Manager Socket.
+         Mounting dev-hugepages.mount - Huge Pages File System...
+         Mounting dev-mqueue.mount - POSIX Message Queue File System...
+         Mounting sys-kernel-tracing.mount - Kernel Trace File System...
+         Starting keyboard-setup.service - Set the console keyboard layout...
+         Starting kmod-static-nodes.service - Create List of Static Device Nodes...
+         Starting modprobe@configfs.service - Load Kernel Module configfs...
+         Starting modprobe@efi_pstore.service - Load Kernel Module efi_pstore...
+         Mounting sys-fs-fuse-connections.mount - FUSE Control File System...
+         Starting nftables.service - nftables...
+         Starting systemd-journald.service - Journal Service...
+         Starting systemd-modules-load.service - Load Kernel Modules...
+         Starting systemd-remount-fs.service - Remount Root and Kernel File Systems...
+         Starting systemd-udev-load-credentials.service - Load udev Rules from Credentials...
+         Starting systemd-udev-trigger.service - Coldplug All udev Devices...
+[  OK  ] Mounted dev-hugepages.mount - Huge Pages File System.
+[  OK  ] Mounted dev-mqueue.mount - POSIX Message Queue File System.
+[  OK  ] Mounted sys-kernel-tracing.mount - Kernel Trace File System.
+[  OK  ] Finished keyboard-setup.service - Set the console keyboard layout.
+[  OK  ] Finished kmod-static-nodes.service - Create List of Static Device Nodes.
+[  OK  ] Finished modprobe@configfs.service - Load Kernel Module configfs.
+[  OK  ] Finished modprobe@efi_pstore.service - Load Kernel Module efi_pstore.
+[  OK  ] Mounted sys-fs-fuse-connections.mount - FUSE Control File System.
+[  OK  ] Finished systemd-modules-load.service - Load Kernel Modules.
+[  OK  ] Finished systemd-remount-fs.service - Remount Root and Kernel File Systems.
+[  OK  ] Finished systemd-udev-load-credentials.service - Load udev Rules from Credentials.
+         Mounting sys-kernel-config.mount - Kernel Configuration File System...
+         Starting systemd-random-seed.service - Load/Save OS Random Seed...
+         Starting systemd-sysctl.service - Apply Kernel Variables...
+         Starting systemd-tmpfiles-setup-dev-early.service - Create Static Device Nodes in /dev gracefully...
+[   60.286587] systemd-modules-load[396]: Using 2 probe threads
+[   60.329252] systemd-modules-load[396]: Inserted module 'lp'
+[   60.352000] systemd-modules-load[396]: Inserted module 'ppdev'
+[   60.369416] systemd-modules-load[396]: Inserted module 'parport_pc'
+[  OK  ] Started systemd-journald.service - Journal Service.
+[  OK  ] Finished systemd-random-seed.service - Load/Save OS Random Seed.
+[   61.446014] systemd[1]: Finished systemd-random-seed.service - Load/Save OS Random Seed.
+[   62.108447] systemd[1]: Mounted sys-kernel-config.mount - Kernel Configuration File System.
+[  OK  ] Mounted sys-kernel-config.mount - Kernel Configuration File System.
+         Starting systemd-journal-flush.service - Flush Journal to Persistent Storage...
+[   62.479008] systemd[1]: Starting systemd-journal-flush.service - Flush Journal to Persistent Storage...
+[   62.550526] systemd[1]: Finished systemd-sysctl.service - Apply Kernel Variables.
+[  OK  ] Finished systemd-sysctl.service - Apply Kernel Variables.
+[  OK  ] Finished systemd-tmpfiles-setup-dev-early.service - Create Static Device Nodes in /dev gracefully.
+[   63.070920] systemd[1]: Finished systemd-tmpfiles-setup-dev-early.service - Create Static Device Nodes in /dev gracefully.
+         Starting systemd-sysusers.service - Create System Users...
+[   63.402034] systemd[1]: Starting systemd-sysusers.service - Create System Users...
+[  OK  ] Finished systemd-journal-flush.service - Flush Journal to Persistent Storage.
+[   64.285502] systemd[1]: Finished systemd-journal-flush.service - Flush Journal to Persistent Storage.
+         Starting systemd-userdbd.service - User Database Manager...
+[   65.423673] systemd[1]: Starting systemd-userdbd.service - User Database Manager...
+[  OK  ] Finished nftables.service - nftables.
+[   65.939297] systemd[1]: Finished nftables.service - nftables.
+[  OK  ] Reached target network-pre.target - Preparation for Network.
+[   66.002587] systemd[1]: Reached target network-pre.target - Preparation for Network.
+[  OK  ] Started systemd-userdbd.service - User Database Manager.
+[   66.551288] systemd[1]: Started systemd-userdbd.service - User Database Manager.
+[  OK  ] Finished systemd-sysusers.service - Create System Users.
+[   67.239548] systemd[1]: Finished systemd-sysusers.service - Create System Users.
+         Starting systemd-journalctl.socket - Journal Log Access Socket...
+[   67.405665] systemd[1]: Starting systemd-journalctl.socket - Journal Log Access Socket...
+         Starting systemd-timesyncd.service - Network Time Synchronization...
+[   67.561090] systemd[1]: Starting systemd-timesyncd.service - Network Time Synchronization...
+[   67.687683] systemd[1]: Starting systemd-tmpfiles-setup-dev.service - Create Static Device Nodes in /dev...
+         Starting systemd-tmpfiles-setup-dev.service - Create Static Device Nodes in /dev...
+[  OK  ] Listening on systemd-journalctl.socket - Journal Log Access Socket.
+[   67.763297] systemd[1]: Listening on systemd-journalctl.socket - Journal Log Access Socket.
+[  OK  ] Finished systemd-tmpfiles-setup-dev.service - Create Static Device Nodes in /dev.
+[   69.327859] systemd[1]: Finished systemd-tmpfiles-setup-dev.service - Create Static Device Nodes in /dev.
+[  OK  ] Reached target local-fs-pre.target - Preparation for Local File Systems.
+[   69.428980] systemd[1]: Reached target local-fs-pre.target - Preparation for Local File Systems.
+         Mounting tmp.mount - /tmp...
+[   69.512545] systemd[1]: Mounting tmp.mount - /tmp...
+[   69.672811] systemd[1]: Starting systemd-udevd.service - Rule-based Manager for Device Events and Files...
+         Starting systemd-udevd.service - Rule-based Manager for Device Events and Files...
+[  OK  ] Started systemd-timesyncd.service - Network Time Synchronization.
+[   69.786098] systemd[1]: Started systemd-timesyncd.service - Network Time Synchronization.
+[  OK  ] Reached target time-set.target - System Time Set.
+[   69.814925] systemd[1]: Reached target time-set.target - System Time Set.
+[   70.067296] systemd[1]: Finished systemd-udev-trigger.service - Coldplug All udev Devices.
+[  OK  ] Finished systemd-udev-trigger.service - Coldplug All udev Devices.
+         Starting ifupdown-pre.service - Helper to synchronize boot up for ifupdown...
+[   70.323784] systemd[1]: Starting ifupdown-pre.service - Helper to synchronize boot up for ifupdown...
+[  OK  ] Mounted tmp.mount - /tmp.
+[   70.695366] systemd[1]: Mounted tmp.mount - /tmp.
+[  OK  ] Reached target local-fs.target - Local File Systems.
+[   70.730955] systemd[1]: Reached target local-fs.target - Local File Systems.
+[  OK  ] Listening on systemd-sysext.socket - System Extension Image Management.
+[   70.801572] systemd[1]: Listening on systemd-sysext.socket - System Extension Image Management.
+[   70.823977] systemd[1]: apparmor.service - Load AppArmor profiles skipped, unmet condition check ConditionPathExists=!/run/live/overlay/work
+[   70.883023] systemd-timesyncd[465]: Network configuration changed, trying to establish connection.
+[   70.908852] systemd[1]: Starting console-setup.service - Set console font and keymap...
+         Starting console-setup.service - Set console font and keymap...
+         Starting plymouth-read-write.service - Tell Plymouth To Write Out Runtime Data...
+[   70.985747] systemd[1]: Starting plymouth-read-write.service - Tell Plymouth To Write Out Runtime Data...
+         Starting rpc-statd-notify.service - Notify NFS peers of a restart...
+[   71.157821] systemd[1]: Starting rpc-statd-notify.service - Notify NFS peers of a restart...
+[   71.436450] systemd[1]: Starting systemd-binfmt.service - Set Up Additional Binary Formats...
+         Starting systemd-binfmt.service - Set Up Additional Binary Formats...
+         Starting systemd-tmpfiles-setup.service - Create System Files and Directories...
+[   71.774312] systemd[1]: Starting systemd-tmpfiles-setup.service - Create System Files and Directories...
+         Starting systemd-userdb-load-credentials.service - Load JSON user/group Records from Credentials...
+[   72.230923] systemd[1]: Starting systemd-userdb-load-credentials.service - Load JSON user/group Records from Credentials...
+[   72.718916] systemd-udevd[471]: Using default interface naming scheme 'v261'.
+[  OK  ] Finished ifupdown-pre.service - Helper to synchronize boot up for ifupdown.
+[   73.282110] systemd[1]: Finished ifupdown-pre.service - Helper to synchronize boot up for ifupdown.
+         Starting networking.service - Raise network interfaces...
+[   74.086520] systemd[1]: Starting networking.service - Raise network interfaces...
+[  OK  ] Finished plymouth-read-write.service - Tell Plymouth To Write Out Runtime Data.
+[   75.073888] systemd[1]: Finished plymouth-read-write.service - Tell Plymouth To Write Out Runtime Data.
+[   75.100833] systemd[1]: Received SIGRTMIN+20 from PID 189 (plymouthd).
+[   75.145129] systemd[1]: proc-sys-fs-binfmt_misc.automount: Got automount request for /proc/sys/fs/binfmt_misc, triggered by 480 (systemd-binfmt)
+[   75.274242] sm-notify[478]: Version 3.1.1 starting
+[  OK  ] Finished systemd-userdb-load-credentials.service - Load JSON user/group Records from Credentials.
+[   75.322281] systemd[1]: Finished systemd-userdb-load-credentials.service - Load JSON user/group Records from Credentials.
+[  OK  ] Started rpc-statd-notify.service - Notify NFS peers of a restart.
+[   75.496071] systemd[1]: Started rpc-statd-notify.service - Notify NFS peers of a restart.
+         Mounting proc-sys-fs-binfmt_misc.mount - Arbitrary Executable File Formats File System...
+[   75.767580] systemd[1]: Mounting proc-sys-fs-binfmt_misc.mount - Arbitrary Executable File Formats File System...
+[  OK  ] Mounted proc-sys-fs-binfmt_misc.mount - Arbitrary Executable File Formats File System.
+[   77.863780] systemd[1]: Mounted proc-sys-fs-binfmt_misc.mount - Arbitrary Executable File Formats File System.
+[  OK  ] Finished systemd-binfmt.service - Set Up Additional Binary Formats.
+[   78.054057] systemd[1]: Finished systemd-binfmt.service - Set Up Additional Binary Formats.
+[   78.167707] systemd-timesyncd[465]: Network configuration changed, trying to establish connection.
+[   78.181425] systemd-timesyncd[465]: Network configuration changed, trying to establish connection.
+[   78.192741] systemd-timesyncd[465]: Network configuration changed, trying to establish connection.
+[  OK  ] Finished systemd-tmpfiles-setup.service - Create System Files and Directories.
+[   78.955427] systemd[1]: Finished systemd-tmpfiles-setup.service - Create System Files and Directories.
+         Mounting run-rpc_pipefs.mount - RPC Pipe File System...
+[   79.105952] systemd[1]: Mounting run-rpc_pipefs.mount - RPC Pipe File System...
+[  OK  ] Started haveged.service - Entropy Daemon based on the HAVEGE algorithm.
+[   79.326834] systemd[1]: Started haveged.service - Entropy Daemon based on the HAVEGE algorithm.
+         Starting ldconfig.service - Rebuild Dynamic Linker Cache...
+[   79.404156] systemd[1]: Starting ldconfig.service - Rebuild Dynamic Linker Cache...
+         Starting live-config.service - live-config contains the components that configure a live system during the boot process (late userspace)....
+[   79.484185] systemd[1]: Starting live-config.service - live-config contains the components that configure a live system during the boot process (late userspace)....
+[   79.495546] systemd[1]: systemd-firstboot.service - Initial Setup skipped, unmet condition check ConditionFirstBoot=yes
+[   79.521194] systemd[1]: first-boot-complete.target - First Boot Complete skipped, unmet condition check ConditionFirstBoot=yes
+[   79.691770] systemd[1]: Starting systemd-journal-catalog-update.service - Rebuild Journal Catalog...
+         Starting systemd-journal-catalog-update.service - Rebuild Journal Catalog...
+[   79.730689] systemd[1]: systemd-machine-id-commit.service - Save Transient machine-id to Disk skipped, unmet condition check ConditionPathIsMountPoint=/etc/machine-id
+[*     ] (1 of 8) Job live-config.service/start running (29s / no limit)
+M
+[**    ] (1 of 8) Job live-config.service/start running (30s / no limit)
+M
+[***   ] (1 of 8) Job live-config.service/start running (30s / no limit)
+M
+[ ***  ] (2 of 8) Job ldconfig.service/start running (31s / no limit)
+[   83.295690] (haveged)[530]: [0;1;38:5:185mhaveged.service: Referenced but unset environment variable evaluates to an empty string: DAEMON_ARGS
+M
+[  OK  ] Mounted run-rpc_pipefs.mount - RPC Pipe File System.
+[   83.396520] systemd[1]: Mounted run-rpc_pipefs.mount - RPC Pipe File System.
+[   83.478458] systemd[1]: Reached target rpc_pipefs.target.
+[  OK  ] Reached target rpc_pipefs.target.
+[  OK  ] Reached target nfs-client.target - NFS client services.
+[  OK  ] Reached target remote-fs-pre.target - Preparation for Remote File Systems.
+[   83.561735] systemd[1]: rpc-gssd.service - RPC security service for NFS client and server skipped, unmet condition check ConditionPathExists=/etc/krb5.keytab
+[  OK  ] Reached target remote-fs.target - Remote File Systems.
+[   83.585650] systemd[1]: Reached target nfs-client.target - NFS client services.
+[   83.596901] systemd[1]: Reached target remote-fs-pre.target - Preparation for Remote File Systems.
+[   83.620334] systemd[1]: Reached target remote-fs.target - Remote File Systems.
+[   83.716357] haveged[530]: haveged: command socket is listening at fd 3
+[  OK  ] Finished systemd-journal-catalog-update.service - Rebuild Journal Catalog.
+[   83.788707] systemd[1]: Finished systemd-journal-catalog-update.service - Rebuild Journal Catalog.
+[   83.961289] haveged[530]: haveged starting up
+[   84.166262] systemd[1]: Finished networking.service - Raise network interfaces.
+[  OK  ] Finished networking.service - Raise network interfaces.
+[  OK  ] Started systemd-udevd.service - Rule-based Manager for Device Events and Files.
+[   85.939095] systemd[1]: Started systemd-udevd.service - Rule-based Manager for Device Events and Files.
+[   86.173987] systemd[1]: Starting plymouth-start.service - Show Plymouth Boot Screen...
+         Starting plymouth-start.service - Show Plymouth Boot Screen...
+[   87.279576] haveged[530]: haveged: ver: 1.9.27; arch: x86; vend: ; build: (gcc 16.2.0 ITV); collect: 128K
+[   87.289675] haveged[530]: haveged: cpu: (VC); data: 64K (V); inst: 64K (V); idx: 39/40; sz: 45634/45634
+[   87.307605] haveged[530]: haveged: tot tests(BA8): A:1/1 B:1/1 continuous tests(B):  last entropy estimate 7.99955
+[   87.313339] haveged[530]: haveged: fills: 0, generated: 0
+[  *** ] (2 of 5) Job ldconfig.service/start running (36s / no limit)
+M
+[   ***] (2 of 5) Job ldconfig.service/start running (36s / no limit)
+M
+[    **] (3 of 5) Job console-setup.service/start running (37s / no limit)
+M
+[  OK  ] Reached target printer.target - Printer Support.
+[   89.116501] systemd[1]: Reached target printer.target - Printer Support.
+[  OK  ] Started plymouth-start.service - Show Plymouth Boot Screen.
+[   89.189835] systemd[1]: Started plymouth-start.service - Show Plymouth Boot Screen.
+[   89.228879] systemd[1]: systemd-ask-password-console.path - Dispatch Password Requests to Console Directory Watch skipped, unmet condition check ConditionPathExists=!/run/plymouth/pid
+[   89.246030] systemd[1]: Started systemd-ask-password-plymouth.path - Forward Password Requests to Plymouth Directory Watch.
+[  OK  ] Started systemd-ask-password-plymouth.path - Forward Password Requests to Plymouth Directory Watch.
+[     *] (3 of 4) Job console-setup.service/start running (39s / no limit)
+M
+[    **] (3 of 4) Job console-setup.service/start running (39s / no limit)
+M
+[   ***] (4 of 4) Job dev-ttyS0.device/start running (40s / 1min 30s)
+M
+[  *** ] (4 of 4) Job dev-ttyS0.device/start running (40s / 1min 30s)
+M
+[ ***  ] (4 of 4) Job dev-ttyS0.device/start running (41s / 1min 30s)
+M
+[***   ] (1 of 4) Job live-config.service/start running (41s / no limit)
+M
+[**    ] (1 of 4) Job live-config.service/start running (42s / no limit)
+M
+[*     ] (1 of 4) Job live-config.service/start running (42s / no limit)
+M
+[**    ] (2 of 4) Job ldconfig.service/start running (43s / no limit)
+M
+[***   ] (2 of 4) Job ldconfig.service/start running (43s / no limit)
+M
+[ ***  ] (2 of 4) Job ldconfig.service/start running (44s / no limit)
+M
+[  *** ] (3 of 4) Job console-setup.service/start running (44s / no limit)
+M
+[   ***] (3 of 4) Job console-setup.service/start running (45s / no limit)
+M
+[    **] (3 of 4) Job console-setup.service/start running (45s / no limit)
+M
+[     *] (4 of 4) Job dev-ttyS0.device/start running (46s / 1min 30s)
+M
+[    **] (4 of 4) Job dev-ttyS0.device/start running (46s / 1min 30s)
+M
+[   ***] (4 of 4) Job dev-ttyS0.device/start running (47s / 1min 30s)
+M
+[  *** ] (1 of 4) Job live-config.service/start running (47s / no limit)
+M
+[ ***  ] (1 of 4) Job live-config.service/start running (48s / no limit)
+M
+[***   ] (1 of 4) Job live-config.service/start running (48s / no limit)
+M
+[**    ] (2 of 4) Job ldconfig.service/start running (49s / no limit)
+M
+[*     ] (2 of 4) Job ldconfig.service/start running (49s / no limit)
+M
+[**    ] (2 of 4) Job ldconfig.service/start running (50s / no limit)
+M
+[***   ] (3 of 4) Job console-setup.service/start running (50s / no limit)
+M
+[ ***  ] (3 of 4) Job console-setup.service/start running (51s / no limit)
+M
+[  *** ] (3 of 4) Job console-setup.service/start running (51s / no limit)
+M
+[   ***] (4 of 4) Job dev-ttyS0.device/start running (52s / 1min 30s)
+M
+[    **] (4 of 4) Job dev-ttyS0.device/start running (52s / 1min 30s)
+M
+[     *] (4 of 4) Job dev-ttyS0.device/start running (52s / 1min 30s)
+M
+[    **] (1 of 4) Job live-config.service/start running (53s / no limit)
+M
+[   ***] (1 of 4) Job live-config.service/start running (53s / no limit)
+M
+[  *** ] (1 of 4) Job live-config.service/start running (54s / no limit)
+M
+[ ***  ] (2 of 4) Job ldconfig.service/start running (54s / no limit)
+M
+[***   ] (2 of 4) Job ldconfig.service/start running (55s / no limit)
+M
+[**    ] (2 of 4) Job ldconfig.service/start running (55s / no limit)
+M
+[*     ] (3 of 4) Job console-setup.service/start running (56s / no limit)
+M
+[**    ] (3 of 4) Job console-setup.service/start running (56s / no limit)
+M
+[***   ] (3 of 4) Job console-setup.service/start running (57s / no limit)
+M
+[ ***  ] (4 of 4) Job dev-ttyS0.device/start running (57s / 1min 30s)
+M
+[  *** ] (4 of 4) Job dev-ttyS0.device/start running (57s / 1min 30s)
+M
+[   ***] (4 of 4) Job dev-ttyS0.device/start running (58s / 1min 30s)
+M
+[    **] (1 of 4) Job live-config.service/start running (58s / no limit)
+M
+[  OK  ] Found device dev-ttyS0.device - /dev/ttyS0.
+[  111.127928] systemd[1]: Found device dev-ttyS0.device - /dev/ttyS0.
+[     *] (2 of 3) Job ldconfig.service/start running (1min 1s / no limit)
+M
+[    **] (2 of 3) Job ldconfig.service/start running (1min 1s / no limit)
+M
+[   ***] (3 of 3) Job console-setup.service/start running (1min 2s / no limit)
+M
+[  *** ] (3 of 3) Job console-setup.service/start running (1min 2s / no limit)
+M
+[ ***  ] (3 of 3) Job console-setup.service/start running (1min 3s / no limit)
+M
+[***   ] (1 of 3) Job live-config.service/start running (1min 3s / no limit)
+M
+[**    ] (1 of 3) Job live-config.service/start running (1min 4s / no limit)
+M
+[*     ] (1 of 3) Job live-config.service/start running (1min 4s / no limit)
+M
+[**    ] (2 of 3) Job ldconfig.service/start running (1min 5s / no limit)
+M
+[***   ] (2 of 3) Job ldconfig.service/start running (1min 5s / no limit)
+M
+[ ***  ] (2 of 3) Job ldconfig.service/start running (1min 6s / no limit)
+M
+[  OK  ] Finished console-setup.service - Set console font and keymap.
+[  118.826741] systemd[1]: Finished console-setup.service - Set console font and keymap.
+[  *** ] (1 of 2) Job live-config.service/start running (1min 8s / no limit)
+M
+[   ***] (1 of 2) Job live-config.service/start running (1min 9s / no limit)
+M
+[    **] (1 of 2) Job live-config.service/start running (1min 9s / no limit)
+M
+[     *] (2 of 2) Job ldconfig.service/start running (1min 10s / no limit)
+M
+[    **] (2 of 2) Job ldconfig.service/start running (1min 10s / no limit)
+M
+[   ***] (2 of 2) Job ldconfig.service/start running (1min 11s / no limit)
+M
+[  *** ] (1 of 2) Job live-config.service/start running (1min 11s / no limit)
+M
+[ ***  ] (1 of 2) Job live-config.service/start running (1min 12s / no limit)
+M
+[***   ] (1 of 2) Job live-config.service/start running (1min 12s / no limit)
+M
+[**    ] (2 of 2) Job ldconfig.service/start running (1min 13s / no limit)
+M
+[*     ] (2 of 2) Job ldconfig.service/start running (1min 13s / no limit)
+M
+[**    ] (2 of 2) Job ldconfig.service/start running (1min 14s / no limit)
+M
+[***   ] (1 of 2) Job live-config.service/start running (1min 14s / no limit)
+[  126.905851] usermod[847]: change user 'root' password
+M
+[ ***  ] (1 of 2) Job live-config.service/start running (1min 15s / no limit)
+M
+[  *** ] (1 of 2) Job live-config.service/start running (1min 15s / no limit)
+M
+[   ***] (2 of 2) Job ldconfig.service/start running (1min 16s / no limit)
+M
+[    **] (2 of 2) Job ldconfig.service/start running (1min 16s / no limit)
+M
+[     *] (2 of 2) Job ldconfig.service/start running (1min 17s / no limit)
+M
+[    **] (1 of 2) Job live-config.service/start running (1min 17s / no limit)
+M
+[   ***] (1 of 2) Job live-config.service/start running (1min 18s / no limit)
+M
+[  *** ] (1 of 2) Job live-config.service/start running (1min 18s / no limit)
+[  130.998563] adduser[855]: Adding user `osint' ...
+M
+[ ***  ] (2 of 2) Job ldconfig.service/start running (1min 19s / no limit)
+[  131.261924] adduser[855]: Adding new group `osint' (1000) ...
+M
+[***   ] (2 of 2) Job ldconfig.service/start running (1min 19s / no limit)
+[  131.572872] groupadd[859]: group added to /etc/group: name=osint, GID=1000
+[  131.575185] groupadd[859]: group added to /etc/gshadow: name=osint
+[  131.593292] groupadd[859]: new group: name=osint, GID=1000
+[  131.734342] adduser[855]: Adding new user `osint' (1000) with group `osint (1000)' ...
+M
+[**    ] (2 of 2) Job ldconfig.service/start running (1min 20s / no limit)
+[  132.105904] useradd[864]: new user: name=osint, UID=1000, GID=1000, home=/home/osint, shell=/bin/bash, from=none
+[  132.390998] adduser[855]: Creating home directory `/home/osint' ...
+M
+[*     ] (1 of 2) Job live-config.service/start running (1min 20s / no limit)
+[  132.712604] adduser[855]: Copying files from `/etc/skel' ...
+M
+[**    ] (1 of 2) Job live-config.service/start running (1min 21s / no limit)
+M
+[***   ] (1 of 2) Job live-config.service/start running (1min 21s / no limit)
+M
+[ ***  ] (2 of 2) Job ldconfig.service/start running (1min 21s / no limit)
+[  134.050795] adduser[855]: Adding new user `osint' to supplemental / extra groups `users' ...
+[  134.166197] adduser[855]: Adding user `osint' to group `users' ...
+M
+[  *** ] (2 of 2) Job ldconfig.service/start running (1min 22s / no limit)
+[  134.558004] gpasswd[878]: members of group users set by root to osint
+M
+[   ***] (2 of 2) Job ldconfig.service/start running (1min 22s / no limit)
+M
+[    **] (1 of 2) Job live-config.service/start running (1min 23s / no limit)
+M
+[     *] (1 of 2) Job live-config.service/start running (1min 23s / no limit)
+M
+[    **] (1 of 2) Job live-config.service/start running (1min 24s / no limit)
+[  136.532200] chfn[882]: changed user 'osint' information
+M
+[   ***] (2 of 2) Job ldconfig.service/start running (1min 24s / no limit)
+M
+[  *** ] (2 of 2) Job ldconfig.service/start running (1min 25s / no limit)
+M
+[ ***  ] (2 of 2) Job ldconfig.service/start running (1min 25s / no limit)
+[  137.836806] usermod[900]: change user 'osint' password
+M
+[***   ] (1 of 2) Job live-config.service/start running (1min 26s / no limit)
+M
+[**    ] (1 of 2) Job live-config.service/start running (1min 26s / no limit)
+[  138.635657] nfsrahead[892]: skipping non-NFS device 7:5
+[  138.751578] nfsrahead[893]: skipping non-NFS device 11:0
+[  138.921714] nfsrahead[890]: skipping non-NFS device 7:1
+M
+[*     ] (1 of 2) Job live-config.service/start running (1min 27s / no limit)
+[  139.286833] nfsrahead[891]: skipping non-NFS device 7:0
+[  139.317131] nfsrahead[888]: skipping non-NFS device 2:0
+[  139.422992] nfsrahead[895]: skipping non-NFS device 7:2
+[  139.509364] nfsrahead[889]: skipping non-NFS device 7:4
+M
+[**    ] (2 of 2) Job ldconfig.service/start running (1min 27s / no limit)
+[  139.603019] nfsrahead[894]: skipping non-NFS device 7:3
+[  139.633926] nfsrahead[898]: skipping non-NFS device 7:6
+[  139.656825] nfsrahead[897]: skipping non-NFS device 7:7
+M
+[***   ] (2 of 2) Job ldconfig.service/start running (1min 28s / no limit)
+M
+[ ***  ] (2 of 2) Job ldconfig.service/start running (1min 28s / no limit)
+[  140.937096] adduser[905]: Adding user `osint' to group `audio' ...
+M
+[  *** ] (1 of 2) Job live-config.service/start running (1min 29s / no limit)
+[  141.202810] usermod[907]: add 'osint' to group 'audio'
+[  141.205591] usermod[907]: add 'osint' to shadow group 'audio'
+M
+[   ***] (1 of 2) Job live-config.service/start running (1min 29s / no limit)
+M
+[    **] (1 of 2) Job live-config.service/start running (1min 29s / no limit)
+M
+[     *] (2 of 2) Job ldconfig.service/start running (1min 30s / no limit)
+M
+[    **] (2 of 2) Job ldconfig.service/start running (1min 30s / no limit)
+M
+[   ***] (2 of 2) Job ldconfig.service/start running (1min 31s / no limit)
+M
+[  *** ] (1 of 2) Job live-config.service/start running (1min 31s / no limit)
+M
+[ ***  ] (1 of 2) Job live-config.service/start running (1min 32s / no limit)
+[  144.340773] adduser[912]: Adding user `osint' to group `cdrom' ...
+[  144.641981] usermod[920]: add 'osint' to group 'cdrom'
+[  144.655302] usermod[920]: add 'osint' to shadow group 'cdrom'
+M
+[***   ] (1 of 2) Job live-config.service/start running (1min 32s / no limit)
+M
+[**    ] (2 of 2) Job ldconfig.service/start running (1min 33s / no limit)
+M
+[*     ] (2 of 2) Job ldconfig.service/start running (1min 33s / no limit)
+M
+[**    ] (2 of 2) Job ldconfig.service/start running (1min 34s / no limit)
+M
+[***   ] (1 of 2) Job live-config.service/start running (1min 34s / no limit)
+M
+[ ***  ] (1 of 2) Job live-config.service/start running (1min 35s / no limit)
+M
+[  *** ] (1 of 2) Job live-config.service/start running (1min 35s / no limit)
+[  147.976001] adduser[926]: Adding user `osint' to group `dip' ...
+M
+[   ***] (2 of 2) Job ldconfig.service/start running (1min 36s / no limit)
+[  148.418782] usermod[950]: add 'osint' to group 'dip'
+[  148.425005] usermod[950]: add 'osint' to shadow group 'dip'
+M
+[    **] (2 of 2) Job ldconfig.service/start running (1min 36s / no limit)
+M
+[     *] (2 of 2) Job ldconfig.service/start running (1min 37s / no limit)
+M
+[    **] (1 of 2) Job live-config.service/start running (1min 37s / no limit)
+M
+[   ***] (1 of 2) Job live-config.service/start running (1min 38s / no limit)
+M
+[  *** ] (1 of 2) Job live-config.service/start running (1min 38s / no limit)
+M
+[ ***  ] (2 of 2) Job ldconfig.service/start running (1min 39s / no limit)
+[  151.343304] adduser[960]: Adding user `osint' to group `video' ...
+[  151.529760] usermod[980]: add 'osint' to group 'video'
+[  151.540819] usermod[980]: add 'osint' to shadow group 'video'
+M
+[***   ] (2 of 2) Job ldconfig.service/start running (1min 39s / no limit)
+M
+[**    ] (2 of 2) Job ldconfig.service/start running (1min 40s / no limit)
+M
+[*     ] (1 of 2) Job live-config.service/start running (1min 40s / no limit)
+M
+[**    ] (1 of 2) Job live-config.service/start running (1min 41s / no limit)
+[  153.207182] adduser[985]: Adding user `osint' to group `plugdev' ...
+[  153.394877] usermod[987]: add 'osint' to group 'plugdev'
+[  153.405677] usermod[987]: add 'osint' to shadow group 'plugdev'
+M
+[***   ] (1 of 2) Job live-config.service/start running (1min 41s / no limit)
+M
+[ ***  ] (2 of 2) Job ldconfig.service/start running (1min 42s / no limit)
+M
+[  *** ] (2 of 2) Job ldconfig.service/start running (1min 42s / no limit)
+M
+[   ***] (2 of 2) Job ldconfig.service/start running (1min 43s / no limit)
+[  155.074795] adduser[992]: Adding user `osint' to group `netdev' ...
+[  155.232762] usermod[994]: add 'osint' to group 'netdev'
+[  155.244775] usermod[994]: add 'osint' to shadow group 'netdev'
+M
+[    **] (1 of 2) Job live-config.service/start running (1min 43s / no limit)
+M
+[     *] (1 of 2) Job live-config.service/start running (1min 44s / no limit)
+M
+[    **] (1 of 2) Job live-config.service/start running (1min 44s / no limit)
+[  156.813695] adduser[999]: [0;1;38:5:185mThe user `osint' is already a member of `users'.
+M
+[   ***] (2 of 2) Job ldconfig.service/start running (1min 45s / no limit)
+[  157.350335] usermod[1004]: change user 'osint' password
+M
+[  *** ] (2 of 2) Job ldconfig.service/start running (1min 45s / no limit)
+[  157.883723] chsh[1011]: changed user 'osint' shell to '/usr/bin/zsh'
+M
+[ ***  ] (2 of 2) Job ldconfig.service/start running (1min 46s / no limit)
+M
+[***   ] (1 of 2) Job live-config.service/start running (1min 46s / no limit)
+M
+[**    ] (1 of 2) Job live-config.service/start running (1min 47s / no limit)
+M
+[*     ] (1 of 2) Job live-config.service/start running (1min 47s / no limit)
+M
+[**    ] (2 of 2) Job ldconfig.service/start running (1min 48s / no limit)
+[  160.231819] usermod[1027]: add 'osint' to group 'sudo'
+[  160.274298] usermod[1027]: add 'osint' to shadow group 'sudo'
+M
+[***   ] (2 of 2) Job ldconfig.service/start running (1min 48s / no limit)
+M
+[ ***  ] (2 of 2) Job ldconfig.service/start running (1min 49s / no limit)
+[  161.128903] sudo[1032]:     root : PWD=/ ; USER=osint ; COMMAND=/usr/bin/sh -c 'echo \'SU_TO_ROOT_SU=sudo\' >> /home/osint/.su-to-rootrc'
+[  161.215382] sudo[1032]: pam_unix(sudo:session): session opened for user osint(uid=1000) by (uid=0)
+[  161.297990] sudo[1032]: pam_unix(sudo:session): session closed for user osint
+M
+[  *** ] (1 of 2) Job live-config.service/start running (1min 49s / no limit)
+[  161.708535] sudo[1035]:     root : PWD=/ ; USER=osint ; COMMAND=/usr/bin/sh -c 'umask 0077 && mkdir -p /home/osint/.kde/share/config && cat > /home/osint/.kde/share/config/kdesurc'
+[  161.771919] sudo[1035]: pam_unix(sudo:session): session opened for user osint(uid=1000) by (uid=0)
+[  161.989149] sudo[1035]: pam_unix(sudo:session): session closed for user osint
+M
+[   ***] (1 of 2) Job live-config.service/start running (1min 50s / no limit)
+M
+[    **] (1 of 2) Job live-config.service/start running (1min 50s / no limit)
+M
+[     *] (2 of 2) Job ldconfig.service/start running (1min 51s / no limit)
+M
+[    **] (2 of 2) Job ldconfig.service/start running (1min 51s / no limit)
+M
+[   ***] (2 of 2) Job ldconfig.service/start running (1min 52s / no limit)
+M
+[  *** ] (1 of 2) Job live-config.service/start running (1min 52s / no limit)
+M
+[ ***  ] (1 of 2) Job live-config.service/start running (1min 53s / no limit)
+M
+[***   ] (1 of 2) Job live-config.service/start running (1min 53s / no limit)
+M
+[**    ] (2 of 2) Job ldconfig.service/start running (1min 54s / no limit)
+M
+[*     ] (2 of 2) Job ldconfig.service/start running (1min 54s / no limit)
+M
+[**    ] (2 of 2) Job ldconfig.service/start running (1min 55s / no limit)
+M
+[***   ] (1 of 2) Job live-config.service/start running (1min 55s / no limit)
+M
+[ ***  ] (1 of 2) Job live-config.service/start running (1min 56s / no limit)
+M
+[  *** ] (1 of 2) Job live-config.service/start running (1min 56s / no limit)
+M
+[   ***] (2 of 2) Job ldconfig.service/start running (1min 57s / no limit)
+M
+[    **] (2 of 2) Job ldconfig.service/start running (1min 57s / no limit)
+M
+[     *] (2 of 2) Job ldconfig.service/start running (1min 58s / no limit)
+M
+[    **] (1 of 2) Job live-config.service/start running (1min 58s / no limit)
+M
+[   ***] (1 of 2) Job live-config.service/start running (1min 59s / no limit)
+[  171.021423] live-config[553]: live-config: debconf hostname user-setup sudo locales tzdata
+[  171.024782] live-config[553]: Current default time zone: 'Etc/UTC'
+[  171.186857] live-config[553]: Local time is now:      Wed Dec  9 08:57:30 UTC 2026.
+[  171.195432] live-config[553]: Universal Time is now:  Wed Dec  9 08:57:30 UTC 2026.
+M
+[  *** ] (1 of 2) Job live-config.service/start running (1min 59s / no limit)
+M
+[ ***  ] (2 of 2) Job ldconfig.service/start running (1min 59s / no limit)
+M
+[***   ] (2 of 2) Job ldconfig.service/start running (2min / no limit)
+M
+[**    ] (2 of 2) Job ldconfig.service/start running (2min / no limit)
+M
+[*     ] (1 of 2) Job live-config.service/start running (2min 1s / no limit)
+M
+[**    ] (1 of 2) Job live-config.service/start running (2min 1s / no limit)
+M
+[***   ] (1 of 2) Job live-config.service/start running (2min 2s / no limit)
+M
+[ ***  ] (2 of 2) Job ldconfig.service/start running (2min 2s / no limit)
+M
+[  *** ] (2 of 2) Job ldconfig.service/start running (2min 3s / no limit)
+M
+[   ***] (2 of 2) Job ldconfig.service/start running (2min 3s / no limit)
+M
+[    **] (1 of 2) Job live-config.service/start running (2min 4s / no limit)
+M
+[     *] (1 of 2) Job live-config.service/start running (2min 4s / no limit)
+M
+[    **] (1 of 2) Job live-config.service/start running (2min 5s / no limit)
+M
+[   ***] (2 of 2) Job ldconfig.service/start running (2min 5s / no limit)
+M
+[  *** ] (2 of 2) Job ldconfig.service/start running (2min 6s / no limit)
+M
+[ ***  ] (2 of 2) Job ldconfig.service/start running (2min 6s / no limit)
+M
+[***   ] (1 of 2) Job live-config.service/start running (2min 7s / no limit)
+M
+[**    ] (1 of 2) Job live-config.service/start running (2min 7s / no limit)
+M
+[*     ] (1 of 2) Job live-config.service/start running (2min 8s / no limit)
+M
+[**    ] (2 of 2) Job ldconfig.service/start running (2min 8s / no limit)
+M
+[***   ] (2 of 2) Job ldconfig.service/start running (2min 9s / no limit)
+M
+[ ***  ] (2 of 2) Job ldconfig.service/start running (2min 9s / no limit)
+M
+[  *** ] (1 of 2) Job live-config.service/start running (2min 10s / no limit)
+M
+[   ***] (1 of 2) Job live-config.service/start running (2min 10s / no limit)
+M
+[    **] (1 of 2) Job live-config.service/start running (2min 11s / no limit)
+M
+[     *] (2 of 2) Job ldconfig.service/start running (2min 11s / no limit)
+M
+[    **] (2 of 2) Job ldconfig.service/start running (2min 12s / no limit)
+M
+[   ***] (2 of 2) Job ldconfig.service/start running (2min 12s / no limit)
+M
+[  *** ] (1 of 2) Job live-config.service/start running (2min 13s / no limit)
+M
+[  OK  ] Finished ldconfig.service - Rebuild Dynamic Linker Cache.
+[  185.011695] systemd[1]: Finished ldconfig.service - Rebuild Dynamic Linker Cache.
+[  185.099052] systemd[1]: Starting systemd-update-done.service - Update is Completed...
+         Starting systemd-update-done.service - Update is Completed...
+[  185.403712] systemd[1]: Finished systemd-update-done.service - Update is Completed.
+[  OK  ] Finished systemd-update-done.service - Update is Completed.
+[  185.421938] systemd[1]: Reached target sysinit.target - System Initialization.
+[  OK  ] Reached target sysinit.target - System Initialization.
+[  185.433465] systemd[1]: tpm-udev.path - Handle dynamically added tpm devices skipped, unmet condition check ConditionVirtualization=container
+[  185.450026] systemd[1]: Started apt-daily.timer - Daily apt download activities.
+[  OK  ] Started apt-daily.timer - Daily apt download activities.
+[  OK  ] Started apt-daily-upgrade.timer - Daily apt upgrade and clean activities.
+[  185.460911] systemd[1]: Started apt-daily-upgrade.timer - Daily apt upgrade and clean activities.
+[  185.471106] systemd[1]: Started apt-listchanges.timer - Try hourly to initialize apt-listchanges database for APT.
+[  OK  ] Started apt-listchanges.timer - Try hourly to initialize apt-listchanges database for APT.
+[  185.479045] systemd[1]: Started dpkg-db-backup.timer - Daily dpkg database backup timer.
+[  OK  ] Started dpkg-db-backup.timer - Daily dpkg database backup timer.
+[  185.486117] systemd[1]: Started e2scrub_all.timer - Periodic ext4 Online Metadata Check for All Filesystems.
+[  OK  ] Started e2scrub_all.timer - Periodic ext4 Online Metadata Check for All Filesystems.
+[  185.494790] systemd[1]: Started exim4-base.timer - Daily exim4-base housekeeping.
+[  OK  ] Started exim4-base.timer - Daily exim4-base housekeeping.
+[  185.505707] systemd[1]: Started fstrim.timer - Discard unused filesystem blocks once a week.
+[  OK  ] Started fstrim.timer - Discard unused filesystem blocks once a week.
+[  OK  ] Started logrotate.timer - Daily rotation of log files.
+[  185.513330] systemd[1]: Started logrotate.timer - Daily rotation of log files.
+[  OK  ] Started lynis.timer - Daily timer for the Lynis security audit and vulnerability scanner.
+[  185.518255] systemd[1]: Started lynis.timer - Daily timer for the Lynis security audit and vulnerability scanner.
+[  OK  ] Started man-db.timer - Daily man-db regeneration.
+[  185.531552] systemd[1]: Started man-db.timer - Daily man-db regeneration.
+[  OK  ] Started plocate-updatedb.timer - Update the plocate database daily.
+[  185.538756] systemd[1]: Started plocate-updatedb.timer - Update the plocate database daily.
+[  OK  ] Started systemd-tmpfiles-clean.timer - Daily Cleanup of Temporary Directories.
+[  185.548608] systemd[1]: Started systemd-tmpfiles-clean.timer - Daily Cleanup of Temporary Directories.
+[  OK  ] Reached target paths.target - Path Units.
+[  185.553400] systemd[1]: Reached target paths.target - Path Units.
+[  OK  ] Reached target timers.target - Timer Units.
+[  185.559768] systemd[1]: Reached target timers.target - Timer Units.
+[  185.587565] systemd[1]: Listening on dbus.socket - D-Bus System Message Bus Socket.
+[  OK  ] Listening on dbus.socket - D-Bus System Message Bus Socket.
+[  185.637341] systemd[1]: Starting pcscd.socket - PC/SC Smart Card Daemon Activation Socket...
+         Starting pcscd.socket - PC/SC Smart Card Daemon Activation Socket...
+[  OK  ] Listening on polkit-agent-helper.socket - Authorization Manager Agent Helper.
+[  185.729684] systemd[1]: Listening on polkit-agent-helper.socket - Authorization Manager Agent Helper.
+[  OK  ] Listening on sshd-unix-local.socket - OpenSSH Server Socket (systemd-ssh-generator, AF_UNIX Local).
+[  185.775100] systemd[1]: Listening on sshd-unix-local.socket - OpenSSH Server Socket (systemd-ssh-generator, AF_UNIX Local).
+[  185.798165] systemd[1]: Listening on systemd-logind-varlink.socket - User Login Management Varlink Socket.
+[  OK  ] Listening on systemd-logind-varlink.socket - User Login Management Varlink Socket.
+[  185.811265] systemd[1]: Listening on uuidd.socket - UUID daemon activation socket.
+[  OK  ] Listening on uuidd.socket - UUID daemon activation socket.
+[  185.850833] systemd[1]: Listening on pcscd.socket - PC/SC Smart Card Daemon Activation Socket.
+[  OK  ] Listening on pcscd.socket - PC/SC Smart Card Daemon Activation Socket.
+[  OK  ] Reached target sockets.target - Socket Units.
+[  185.866210] systemd[1]: Reached target sockets.target - Socket Units.
+[ ***  ] Job live-config.service/start running (2min 16s / no limit)
+M
+[***   ] Job live-config.service/start running (2min 16s / no limit)
+M
+[**    ] Job live-config.service/start running (2min 17s / no limit)
+M
+[*     ] Job live-config.service/start running (2min 17s / no limit)
+M
+[**    ] Job live-config.service/start running (2min 18s / no limit)
+M
+[***   ] Job live-config.service/start running (2min 18s / no limit)
+M
+[ ***  ] Job live-config.service/start running (2min 19s / no limit)
+M
+[  *** ] Job live-config.service/start running (2min 19s / no limit)
+M
+[   ***] Job live-config.service/start running (2min 20s / no limit)
+M
+[    **] Job live-config.service/start running (2min 20s / no limit)
+M
+[     *] Job live-config.service/start running (2min 21s / no limit)
+M
+[    **] Job live-config.service/start running (2min 21s / no limit)
+M
+[   ***] Job live-config.service/start running (2min 22s / no limit)
+M
+[  *** ] Job live-config.service/start running (2min 22s / no limit)
+M
+[ ***  ] Job live-config.service/start running (2min 23s / no limit)
+[  195.115603] live-config[553]:  lightdm keyboard-configuration ssl-cert util-linux login xserver-xorg osint-hardening.
+M
+[  OK  ] Finished live-config.service - live-config contains the components that configure a live system during the boot process (late userspace)..
+[  195.222320] systemd[1]: Finished live-config.service - live-config contains the components that configure a live system during the boot process (late userspace)..
+[  195.232241] systemd[1]: Reached target basic.target - Basic System.
+[  OK  ] Reached target basic.target - Basic System.
+[  195.255861] systemd[1]: System is tainted: unmerged-bin
+         Starting accounts-daemon.service - Accounts Service...
+[  195.348843] systemd[1]: Starting accounts-daemon.service - Accounts Service...
+[  195.455272] systemd[1]: Started cron.service - Regular background program processing daemon.
+[  OK  ] Started cron.service - Regular background program processing daemon.
+[  195.539804] systemd[1]: Starting dbus.service - D-Bus System Message Bus...
+         Starting dbus.service - D-Bus System Message Bus...
+[  195.587407] systemd[1]: getty-static.service - getty on tty2-tty6 if dbus and logind are not available skipped, unmet condition check ConditionPathExists=!/usr/bin/dbus-daemon
+[  195.670709] systemd[1]: Starting regenerate-ssh-host-keys.service - Regenerate SSH host keys...
+         Starting regenerate-ssh-host-keys.service - Regenerate SSH host keys...
+[  196.147511] systemd[1]: Starting systemd-logind.service - User Login Management...
+         Starting systemd-logind.service - User Login Management...
+[  196.654035] cron[1220]: (CRON) INFO (pidfile fd = 3)
+[  196.821487] cron[1220]: (CRON) INFO (Running @reboot jobs)
+[  OK  ] Started dbus.service - D-Bus System Message Bus.
+[  198.308779] dbus-daemon[1221]: [system] AppArmor D-Bus mediation is enabled
+[  198.366237] systemd[1]: Started dbus.service - D-Bus System Message Bus.
+[  198.452585] systemd[1]: Starting NetworkManager.service - Network Manager...
+         Starting NetworkManager.service - Network Manager...
+[  199.345206] systemd-logind[1224]: New seat seat0.
+[  199.522078] systemd-logind[1224]: Watching system buttons on /dev/input/event1 (Power Button)
+[  199.539608] systemd-logind[1224]: Watching system buttons on /dev/input/event0 (AT Translated Set 2 keyboard)
+[  OK  ] Started systemd-logind.service - User Login Management.
+[  199.721216] systemd[1]: Started systemd-logind.service - User Login Management.
+[  199.776466] accounts-daemon[1219]: [0;1;38:5:185mUnable to open /etc/tcb: No such file or directory
+[  200.013262] accounts-daemon[1219]: [0;1;38:5:185mcouldn't list homed users: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The name org.freedesktop.home1 was not provided by any .service files
+[  200.147829] dbus-daemon[1221]: [system] Activating via systemd: service name='org.freedesktop.PolicyKit1' unit='polkit.service' requested by ':1.2' (uid=0 pid=1219 comm="/usr/libexec/accounts-daemon" label="unconfined")
+         Starting polkit.service - Authorization Manager...
+[  200.301209] systemd[1]: Starting polkit.service - Authorization Manager...
+[  201.163010] ssh-keygen[1223]: ssh-keygen: generating new host keys: RSA ECDSA ED25519 MLDSA44-ED25519
+[  OK  ] Finished regenerate-ssh-host-keys.service - Regenerate SSH host keys.
+[  201.227948] systemd[1]: regenerate-ssh-host-keys.service: Deactivated successfully.
+[  201.232013] systemd[1]: Finished regenerate-ssh-host-keys.service - Regenerate SSH host keys.
+[  201.251474] systemd[1]: regenerate-ssh-host-keys.service: Consumed 2.614s CPU time over 5.527s wall clock time, 2.4M memory peak.
+[  201.910845] NetworkManager[1234]: <info>  [1796806681.3131] NetworkManager (version 1.58.1) is starting... (boot:8486dd02-53f9-47cc-ac5e-b6c3b731574c)
+[  201.921234] NetworkManager[1234]: <info>  [1796806681.3177] Read config: /etc/NetworkManager/NetworkManager.conf, /usr/lib/NetworkManager/conf.d/no-mac-addr-change.conf, /etc/NetworkManager/conf.d/90-osint-privacy.conf
+[  202.281502] NetworkManager[1234]: <info>  [1796806681.7080] manager[0x60ba926b69c0]: monitoring kernel firmware directory '/lib/firmware'.
+[  202.289090] NetworkManager[1234]: <info>  [1796806681.7117] monitoring ifupdown state file '/run/network/ifstate'.
+[  202.338147] dbus-daemon[1221]: [system] Activating via systemd: service name='org.freedesktop.hostname1' unit='dbus-org.freedesktop.hostname1.service' requested by ':1.4' (uid=0 pid=1234 comm="/usr/sbin/NetworkManager --no-daemon" label="unconfined")
+         Starting systemd-hostnamed.service - Hostname Service...
+[  202.449539] systemd[1]: Starting systemd-hostnamed.service - Hostname Service...
+[  202.616862] polkitd[1236]: Started polkitd version 128
+[  OK  ] Started polkit.service - Authorization Manager.
+[  203.066392] systemd[1]: Started polkit.service - Authorization Manager.
+[  203.109545] dbus-daemon[1221]: [system] Successfully activated service 'org.freedesktop.PolicyKit1'
+[  203.207566] accounts-daemon[1219]: started daemon version 26.27.3
+[  OK  ] Started accounts-daemon.service - Accounts Service.
+[  203.224303] systemd[1]: Started accounts-daemon.service - Accounts Service.
+[  OK  ] Started systemd-hostnamed.service - Hostname Service.
+[  203.910337] systemd[1]: Started systemd-hostnamed.service - Hostname Service.
+[  203.960599] dbus-daemon[1221]: [system] Successfully activated service 'org.freedesktop.hostname1'
+[  204.071498] NetworkManager[1234]: <info>  [1796806683.4723] hostname: hostname: using hostnamed
+[  204.085453] NetworkManager[1234]: <info>  [1796806683.4732] hostname: static hostname changed from (none) to "osint"
+[  204.098366] NetworkManager[1234]: <info>  [1796806683.4936] dns-mgr: init: dns=default,systemd-resolved rc-manager=symlink (auto)
+[  204.335409] NetworkManager[1234]: <info>  [1796806683.7641] manager[0x60ba926b69c0]: rfkill: Wi-Fi hardware radio set enabled
+[  204.345009] NetworkManager[1234]: <info>  [1796806683.7679] manager[0x60ba926b69c0]: rfkill: WWAN hardware radio set enabled
+[  204.466469] NetworkManager[1234]: <info>  [1796806683.8950] Loaded device plugin: NMAtmManager (/usr/lib/x86_64-linux-gnu/NetworkManager/1.58.1/libnm-device-plugin-adsl.so)
+[  204.578523] NetworkManager[1234]: <info>  [1796806684.0034] Loaded device plugin: NMBluezManager (/usr/lib/x86_64-linux-gnu/NetworkManager/1.58.1/libnm-device-plugin-bluetooth.so)
+[  204.651913] NetworkManager[1234]: <info>  [1796806684.0772] Loaded device plugin: NMWifiFactory (/usr/lib/x86_64-linux-gnu/NetworkManager/1.58.1/libnm-device-plugin-wifi.so)
+[  204.695037] NetworkManager[1234]: <info>  [1796806684.1211] Loaded device plugin: NMWwanFactory (/usr/lib/x86_64-linux-gnu/NetworkManager/1.58.1/libnm-device-plugin-wwan.so)
+[  204.723357] NetworkManager[1234]: <info>  [1796806684.1496] manager: rfkill: Wi-Fi enabled by radio killswitch; enabled by state file
+[  204.748982] NetworkManager[1234]: <info>  [1796806684.1527] manager: rfkill: WWAN enabled by radio killswitch; enabled by state file
+[  204.762110] NetworkManager[1234]: <info>  [1796806684.1542] manager: Networking is enabled by state file
+[  204.777392] NetworkManager[1234]: <info>  [1796806684.1844] settings: Loaded settings plugin: ifupdown ("/usr/lib/x86_64-linux-gnu/NetworkManager/1.58.1/libnm-settings-plugin-ifupdown.so")
+[  204.800576] NetworkManager[1234]: <info>  [1796806684.1889] settings: Loaded settings plugin: keyfile (internal)
+[  204.834804] NetworkManager[1234]: <info>  [1796806684.1901] ifupdown: management mode: unmanaged
+[  204.849343] dbus-daemon[1221]: [system] Activating via systemd: service name='org.freedesktop.nm_dispatcher' unit='dbus-org.freedesktop.nm-dispatcher.service' requested by ':1.4' (uid=0 pid=1234 comm="/usr/sbin/NetworkManager --no-daemon" label="unconfined")
+[  204.866941] NetworkManager[1234]: <info>  [1796806684.1936] ifupdown:       interface-parser: parsing file /etc/network/interfaces
+[  204.891872] NetworkManager[1234]: <info>  [1796806684.2096] ifupdown:       interface-parser: finished parsing file /etc/network/interfaces
+[  204.970371] NetworkManager[1234]: <info>  [1796806684.3959] dhcp: init: Using DHCP client 'internal'
+[  204.993468] NetworkManager[1234]: <info>  [1796806684.4219] manager: (lo): new Loopback device (/org/freedesktop/NetworkManager/Devices/1)
+         Starting NetworkManager-dispatcher.service - Network Manager Script Dispatcher Service...
+[  205.211370] systemd[1]: Starting NetworkManager-dispatcher.service - Network Manager Script Dispatcher Service...
+[  205.269551] NetworkManager[1234]: <info>  [1796806684.6745] device (lo): state change: unmanaged -> unavailable (reason 'connection-assumed', managed-type: 'external')
+[  205.305459] NetworkManager[1234]: <info>  [1796806684.7324] device (lo): state change: unavailable -> disconnected (reason 'connection-assumed', managed-type: 'external')
+[  205.367617] NetworkManager[1234]: <info>  [1796806684.7947] device (lo): Activation: starting connection 'lo' (63a7a3b3-0a6a-4533-8247-1ff8fd4a33aa)
+[  205.433730] NetworkManager[1234]: <info>  [1796806684.8625] manager: (eth0): new Ethernet device (/org/freedesktop/NetworkManager/Devices/2)
+[  205.511894] NetworkManager[1234]: <info>  [1796806684.9395] settings: (eth0): created default wired connection 'Wired connection 1'
+[  205.520250] NetworkManager[1234]: <info>  [1796806684.9455] device (eth0): state change: unmanaged -> unavailable (reason 'managed', managed-type: 'external')
+[  205.654476] NetworkManager[1234]: <info>  [1796806685.0833] bus-manager: acquired D-Bus service "org.freedesktop.NetworkManager"
+[  205.735575] NetworkManager[1234]: <info>  [1796806685.1640] device (lo): state change: disconnected -> prepare (reason 'none', managed-type: 'external')
+[  205.769587] NetworkManager[1234]: <info>  [1796806685.1906] device (lo): state change: prepare -> config (reason 'none', managed-type: 'external')
+[  205.811884] NetworkManager[1234]: <info>  [1796806685.2410] device (lo): state change: config -> ip-config (reason 'none', managed-type: 'external')
+[  205.843802] NetworkManager[1234]: <info>  [1796806685.2723] device (eth0): carrier: link connected
+[  205.887732] NetworkManager[1234]: <info>  [1796806685.3146] modem-manager: oFono is not available
+[  OK  ] Started NetworkManager.service - Network Manager.
+[  205.906944] systemd[1]: Started NetworkManager.service - Network Manager.
+[  205.931008] NetworkManager[1234]: <info>  [1796806685.3398] device (lo): state change: ip-config -> ip-check (reason 'none', managed-type: 'external')
+[  OK  ] Reached target network.target - Network.
+[  205.957393] systemd[1]: Reached target network.target - Network.
+[  206.003282] NetworkManager[1234]: <info>  [1796806685.4318] device (eth0): state change: unavailable -> disconnected (reason 'carrier-changed', managed-type: 'full')
+[  OK  ] Listening on systemd-rfkill.socket - Load/Save RF Kill Switch Status /dev/rfkill Watch.
+[  206.016753] systemd[1]: Listening on systemd-rfkill.socket - Load/Save RF Kill Switch Status /dev/rfkill Watch.
+[  206.096020] NetworkManager[1234]: <info>  [1796806685.5239] policy: auto-activating connection 'Wired connection 1' (12691a1f-9dfc-35c8-b943-ee4a5884fe23)
+[  206.141524] NetworkManager[1234]: <info>  [1796806685.5650] device (eth0): Activation: starting connection 'Wired connection 1' (12691a1f-9dfc-35c8-b943-ee4a5884fe23)
+         Starting systemd-user-sessions.service - Permit User Sessions...
+[  206.159526] NetworkManager[1234]: <info>  [1796806685.5780] device (eth0): state change: disconnected -> prepare (reason 'none', managed-type: 'full')
+[  206.255217] systemd[1]: Starting systemd-user-sessions.service - Permit User Sessions...
+[  206.292060] NetworkManager[1234]: <info>  [1796806685.6211] manager: NetworkManager state is now CONNECTING
+[  206.328584] NetworkManager[1234]: <info>  [1796806685.7527] device (eth0): set-hw-addr: set-cloned MAC address to 7E:A8:EB:FA:8D:1D (stable)
+[  206.337484] NetworkManager[1234]: <info>  [1796806685.7580] device (eth0): state change: prepare -> config (reason 'none', managed-type: 'full')
+[  206.381536] NetworkManager[1234]: <info>  [1796806685.8079] device (eth0): state change: config -> ip-config (reason 'none', managed-type: 'full')
+[  206.443221] NetworkManager[1234]: <info>  [1796806685.8691] dhcp4 (eth0): activation: beginning transaction (timeout in 45 seconds)
+IPv4: martian source (src=10.0.2.2, dst=255.255.255.255, dev=eth0)
+ll header: 00000000: ff ff ff ff ff ff 52 55 0a 00 02 02 08 00
+IPv4: martian source (src=10.0.2.2, dst=255.255.255.255, dev=eth0)
+ll header: 00000000: ff ff ff ff ff ff 52 55 0a 00 02 02 08 00
+[  206.626728] NetworkManager[1234]: <info>  [1796806686.0555] dhcp4 (eth0): state changed new lease, address=10.0.2.15, acd pending
+[  206.859832] NetworkManager[1234]: <info>  [1796806686.2838] dhcp4 (eth0): state changed new lease, address=10.0.2.15
+[  206.960357] NetworkManager[1234]: <info>  [1796806686.3740] policy: set 'Wired connection 1' (eth0) as default for IPv4 routing and DNS
+[  207.112813] dbus-daemon[1221]: [system] Successfully activated service 'org.freedesktop.nm_dispatcher'
+[  OK  ] Started NetworkManager-dispatcher.service - Network Manager Script Dispatcher Service.
+[  207.131931] systemd[1]: Started NetworkManager-dispatcher.service - Network Manager Script Dispatcher Service.
+[  207.157166] NetworkManager[1234]: <info>  [1796806686.5787] device (eth0): state change: ip-config -> ip-check (reason 'none', managed-type: 'full')
+[  OK  ] Finished systemd-user-sessions.service - Permit User Sessions.
+[  207.239128] systemd[1]: Finished systemd-user-sessions.service - Permit User Sessions.
+[  207.327857] NetworkManager[1234]: <info>  [1796806686.7401] device (lo): state change: ip-check -> secondaries (reason 'none', managed-type: 'external')
+[  207.347247] NetworkManager[1234]: <info>  [1796806686.7536] device (lo): state change: secondaries -> activated (reason 'none', managed-type: 'external')
+[  207.354805] systemd[1]: Starting lightdm.service - Light Display Manager...
+         Starting lightdm.service - Light Display Manager...
+[  207.378343] NetworkManager[1234]: <info>  [1796806686.8066] device (lo): Activation: successful, device activated.
+         Starting plymouth-quit-wait.service - Hold until boot process finishes up...
+[  207.435409] systemd[1]: Starting plymouth-quit-wait.service - Hold until boot process finishes up...
+[  207.462978] NetworkManager[1234]: <info>  [1796806686.8841] device (eth0): state change: ip-check -> secondaries (reason 'none', managed-type: 'full')
+[  207.511735] NetworkManager[1234]: <info>  [1796806686.9336] device (eth0): state change: secondaries -> activated (reason 'none', managed-type: 'full')
+[  207.555866] NetworkManager[1234]: <info>  [1796806686.9846] manager: NetworkManager state is now CONNECTED_SITE
+[  207.587254] NetworkManager[1234]: <info>  [1796806687.0085] device (eth0): Activation: successful, device activated.
+[  207.615414] NetworkManager[1234]: <info>  [1796806687.0372] manager: NetworkManager state is now CONNECTED_GLOBAL
+[  207.653848] NetworkManager[1234]: <info>  [1796806687.0768] manager: startup complete
+[  208.449143] NetworkManager[1234]: <info>  [1796806687.8654] policy: set 'Wired connection 1' (eth0) as default for IPv6 routing and DNS
+[!p]104\78[!p]104\78]3008;start=ac0c80d1f0ad44e8a34ef3bc295e5b09;user=root;hostname=osint;machineid=ff950cf0a31d4fb18148bebfbfedff0c;bootid=8486dd0253f947ccac5eb6c3b731574c;pid=1279;pidfdid=737;comm=(agetty);servicename=serial-getty@ttyS0.service;invocationid=5a2de69b835648c6bc634ce9a9c747e2;type=service\P+q6E616D65\
+Kali GNU/Linux Rolling osint ttyS0
+osint login: PASS sysctl.kernel.kptr_restrict 2
+PASS sysctl.kernel.dmesg_restrict 1
+PASS sysctl.kernel.perf_event_paranoid 3
+PASS sysctl.kernel.unprivileged_bpf_disabled 1
+PASS sysctl.net.core.bpf_jit_harden 2
+PASS sysctl.kernel.kexec_load_disabled 1
+PASS sysctl.kernel.io_uring_disabled 2
+PASS sysctl.vm.unprivileged_userfaultfd 0
+PASS sysctl.dev.tty.ldisc_autoload 0
+PASS sysctl.dev.tty.legacy_tiocsti 0
+PASS sysctl.kernel.sysrq 0
+PASS sysctl.kernel.yama.ptrace_scope 2
+PASS sysctl.kernel.unprivileged_userns_clone 1
+PASS sysctl.kernel.randomize_va_space 2
+PASS sysctl.vm.mmap_rnd_bits 32
+PASS sysctl.vm.mmap_rnd_compat_bits 16
+PASS sysctl.fs.suid_dumpable 0
+PASS sysctl.kernel.core_pattern |/bin/false
+PASS sysctl.fs.protected_hardlinks 1
+PASS sysctl.fs.protected_symlinks 1
+PASS sysctl.fs.protected_fifos 2
+PASS sysctl.fs.protected_regular 2
+PASS sysctl.net.ipv4.ip_unprivileged_port_start 1024
+PASS sysctl.net.ipv4.ip_forward 0
+PASS sysctl.net.ipv6.conf.all.forwarding 0
+PASS sysctl.net.ipv4.conf.all.rp_filter 1
+PASS sysctl.net.ipv4.conf.default.rp_filter 1
+PASS sysctl.net.ipv4.conf.all.accept_redirects 0
+PASS sysctl.net.ipv4.conf.default.accept_redirects 0
+PASS sysctl.net.ipv4.conf.all.secure_redirects 0
+PASS sysctl.net.ipv4.conf.default.secure_redirects 0
+PASS sysctl.net.ipv4.conf.all.send_redirects 0
+PASS sysctl.net.ipv4.conf.default.send_redirects 0
+PASS sysctl.net.ipv6.conf.all.accept_redirects 0
+PASS sysctl.net.ipv6.conf.default.accept_redirects 0
+PASS sysctl.net.ipv4.conf.all.accept_source_route 0
+PASS sysctl.net.ipv4.conf.default.accept_source_route 0
+PASS sysctl.net.ipv6.conf.all.accept_source_route 0
+PASS sysctl.net.ipv6.conf.default.accept_source_route 0
+PASS sysctl.net.ipv4.conf.all.log_martians 1
+PASS sysctl.net.ipv4.conf.default.log_martians 1
+PASS sysctl.net.ipv4.tcp_syncookies 1
+PASS sysctl.net.ipv4.tcp_rfc1337 1
+PASS sysctl.net.ipv4.icmp_echo_ignore_broadcasts 1
+PASS sysctl.net.ipv4.icmp_ignore_bogus_error_responses 1
+PASS sysctl.net.ipv6.conf.all.use_tempaddr 2
+PASS sysctl.net.ipv6.conf.default.use_tempaddr 2
+PASS sysctl.user.max_user_namespaces 15306 (bubblewrap sandbox)
+PASS cmdline.slab_nomerge slab_nomerge
+PASS cmdline.init_on_alloc init_on_alloc=1
+PASS cmdline.init_on_free init_on_free=1
+PASS cmdline.page_alloc.shuffle page_alloc.shuffle=1
+PASS cmdline.randomize_kstack_offset randomize_kstack_offset=on
+PASS cmdline.vsyscall vsyscall=none
+PASS cmdline.debugfs debugfs=off
+PASS cmdline.pti pti=on
+PASS cmdline.lockdown lockdown=integrity
+PASS cmdline.apparmor apparmor=1
+PASS cmdline.security security=apparmor
+PASS kernel.lockdown integrity
+PASS kernel.debugfs not available
+PASS apparmor.enabled kernel LSM active
+FAIL apparmor.service apparmor.service is not active
+FAIL apparmor.profiles only 0 profiles enforced (0 complain)
+FAIL apparmor.tor system_tor not loaded in enforce mode
+WARN apparmor.ping ping not loaded in enforce mode
+WARN apparmor.traceroute traceroute not loaded in enforce mode
+PASS firewall.service nftables.service active
+PASS firewall.ruleset table inet osint loaded
+PASS firewall.input_policy drop
+PASS firewall.forward_policy drop
+PASS firewall.metadata_block 169.254.169.254 dropped
+PASS firewall.lan_egress deny
+PASS firewall.mode direct/tor (no strict egress filter)
+PASS firewall.extra_tables only inet osint
+PASS net.listeners only loopback listeners
+PASS service.sshd inactive (masked)
+PASS service.ssh.service masked
+PASS service.ssh.socket masked
+PASS service.xrdp.service masked
+PASS service.xrdp-sesman.service masked
+PASS service.avahi-daemon.service masked
+PASS service.avahi-daemon.socket masked
+PASS service.cups.service masked
+PASS service.cups.socket masked
+PASS service.cups.path masked
+PASS service.cups-browsed.service masked
+PASS service.bluetooth.service masked
+PASS service.ModemManager.service masked
+PASS service.rpcbind.service masked
+PASS service.rpcbind.socket masked
+PASS service.tor not started at boot (disabled)
+PASS coredump.rlimit hard core limit 0
+PASS coredump.limits_conf * hard core 0
+PASS coredump.systemd Storage=none
+PASS coredump.core_pattern |/bin/false
+PASS coredump.socket systemd-coredump.socket masked/absent
+PASS modules.blacklisted_not_loaded 35 modules checked
+PASS modules.blacklist_config install rules active (modprobe dccp -> /bin/false)
+PASS auth.user osint exists (uid 1000)
+PASS auth.sudo_nopasswd no NOPASSWD rules besides osint-net (status/strict/deny)
+PASS auth.sudo_effective osint needs a password for sudo
+PASS auth.sudoers_live password-protected sudo + use_pty
+PASS auth.perms.osint-net 440 root root
+PASS auth.perms.live 440 root root
+PASS auth.sudoers_syntax visudo -c ok
+WARN auth.default_password default live password still set (first-boot wizard asks to change it)
+PASS auth.kali_trusted not a member
+PASS auth.kali_grant_root diverted
+PASS auth.polkit no passwordless polkit rules
+PASS auth.pwquality_pam pam_pwquality enabled
+PASS auth.pwquality_minlen >= 12
+PASS auth.umask 027
+PASS firefox.policy /etc/firefox-esr/policies/policies.json valid (telemetry off, HTTPS-Only)
+PASS firefox.policy_distribution /usr/lib/firefox-esr/distribution/policies.json -> /etc/firefox-esr/policies/policies.json
+FAIL apt.sources non-HTTPS sources: file:/run/live/medium
+PASS apt.sources_kali https://http.kali.org/kali
+PASS apt.no_build_proxy no APT proxy configured
+PASS apt.no_extra_ca no local CA certificates
+PASS apt.seccomp APT::Sandbox::Seccomp true
+PASS privacy.nm.wifi.scan-rand-mac-address yes
+PASS privacy.nm.wifi.cloned-mac-address random
+PASS privacy.nm.ethernet.cloned-mac-address stable
+PASS privacy.nm.ipv6.ip6-privacy 2
+PASS privacy.nm.ipv4.dhcp-send-hostname false
+PASS privacy.journald Storage=volatile, ForwardToSyslog=no
+PASS vm.vbox_clipboard not running
+PASS vm.vmware_user not running
+PASS vm.spice_vdagent not running
+WARN osint.cli osint CLI not installed
+PASS osint.net_tool /usr/lib/osint-os/osint-net 0755 root
+PASS osint.net_mode direct
+OSINT-SELFTEST-WARNINGS: 4
+OSINT-SELFTEST: FAIL 124/128

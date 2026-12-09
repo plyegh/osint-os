@@ -1,0 +1,34 @@
+# OSINT OS setuid/setgid baseline (role 13). Format: <path> <mode> <owner>:<group> # justification
+# Group names are the *guest's* (/etc/group in the squashfs), not the build host's.
+# Anything set[ug]id that is not listed here, or listed with a different mode/owner, FAILs
+# verify/static-iso-check.sh. Additions need a justification and a review by role 10.
+#
+# --- account / authentication (shadow-utils, util-linux, sudo, PAM) — needed on any desktop
+/usr/bin/passwd 4755 root:root # users change the public default password (wizard, HARDENING #31)
+/usr/bin/chfn 4755 root:root # shadow-utils (login package); no-op without GECOS changes
+/usr/bin/chsh 4755 root:root # shadow-utils (login package)
+/usr/bin/gpasswd 4755 root:root # shadow-utils (passwd package)
+/usr/bin/newgrp 4755 root:root # shadow-utils (login package)
+/usr/bin/chage 2755 root:shadow # setgid shadow only: users read their own expiry
+/usr/bin/su 4755 root:root # util-linux
+/usr/bin/sudo 4755 root:root # privilege escalation path, password required (HARDENING #16)
+/usr/sbin/unix_chkpwd 2755 root:shadow # PAM helper for screen lockers (setgid shadow only)
+/usr/bin/pkexec 4755 root:root # polkit; Kali's passwordless rule is diverted (HARDENING #17)
+# --- mounting removable media (live system, udisks/gvfs) — util-linux + fuse3
+/usr/bin/mount 4755 root:root # util-linux, user mounts only per fstab "user"
+/usr/bin/umount 4755 root:root # util-linux
+/usr/bin/fusermount3 4755 root:root # fuse3, needed by gvfs/sshfs-style user mounts
+# --- desktop plumbing
+/usr/lib/dbus-1.0/dbus-daemon-launch-helper 4754 root:messagebus # D-Bus system service activation, only messagebus may run it
+/usr/lib/xorg/Xorg.wrap 6755 root:root # xserver-xorg-legacy wrapper (Debian default mode)
+/usr/bin/ssh-agent 2755 root:_ssh # openssh-client: setgid _ssh only to deny ptrace of the agent
+/usr/lib/openssh/ssh-keysign 4755 root:root # openssh-client; inert unless EnableSSHKeysign=yes (default no)
+/usr/bin/crontab 2755 root:crontab # cron: setgid crontab to write user spool
+/usr/bin/dotlockfile 2755 root:mail # liblockfile: setgid mail for mailbox locks
+/usr/bin/plocate 2755 root:plocate # plocate: setgid so users can search the root-built db (path filtering)
+#
+# Deliberately NOT in the baseline (unexpected in a passive OSINT live image; each FAILs):
+#   /usr/sbin/exim4     — setuid-root MTA; no local mail delivery is needed (pulled by a dependency)
+#   /usr/sbin/mount.nfs — nfs-common; NFS client not needed, rpcbind is masked (HARDENING #21)
+#   /usr/bin/ntfs-3g    — setuid-root FUSE driver with a history of LPE CVEs (e.g. CVE-2021-33285,
+#                         CVE-2022-40284); users with sudo can still mount NTFS. Fix: dpkg-statoverride.
