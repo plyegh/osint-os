@@ -14,7 +14,7 @@
 | `/etc/osint-os/tools.lock.json` | external tool pins + hashes | ⑨ |
 | `/usr/lib/osint-os/selftest/` | boot/runtime self-tests (`osint doctor`) | ③ ⑬ |
 | `/etc/nftables.conf`, `/etc/sysctl.d/90-osint-hardening.conf`, `/etc/modprobe.d/osint-blacklist.conf` | hardening | ③ |
-| `/usr/lib/firefox-esr/distribution/policies.json` | browser hardening policy | ③ |
+| `/etc/firefox-esr/policies/policies.json` (Debian reads this first; `/usr/lib/firefox-esr/distribution/policies.json` links to it) | browser hardening policy | ③ |
 | `/etc/skel/.claude.json`, `/etc/skel/.codex/config.toml` | MCP pre-config | ⑪ |
 | `/etc/xdg/autostart/osint-studio.desktop`, `osint-firstboot.desktop` | session autostart | ③ ⑫ |
 | `~/cases/` | investigations (0700) | ⑤ |

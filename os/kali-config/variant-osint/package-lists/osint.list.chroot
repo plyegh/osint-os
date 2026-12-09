@@ -8,7 +8,6 @@ nftables
 apparmor
 apparmor-utils
 apparmor-profiles
-apparmor-profiles-extra
 bubblewrap
 libpam-pwquality
 lynis
@@ -49,4 +48,12 @@ gitleaks
 sn0int
 python3-shodan
 whois
-dnsutils
+bind9-dnsutils
+hachoir
+dnstwist
+waymore
+
+# ---- Fonts: UI (Inter) + multilingual collected data (CJK incl. Korean, other scripts) ----
+fonts-inter-variable
+fonts-noto-cjk
+fonts-noto-core

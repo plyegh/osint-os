@@ -1,0 +1,3 @@
+[console_scripts]
+osint = osint_os.cli:main
+osint-mcp = osint_os.ai.mcp_server:main

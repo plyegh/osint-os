@@ -12,9 +12,9 @@ our own engine (`osint` CLI), GUI (OSINT Studio) and a policy-guarded AI agent g
 | # | Role | Owns |
 |---|---|---|
 | 1 | Architect | `docs/` (except `docs/security/`, `docs/design/`), `CLAUDE.md`, `docs/contracts/` |
-| 2 | OS build | `os/build.sh`, `os/live-build-config.lock`, `os/kali-config/` |
+| 2 | OS build | `os/build.sh`, `os/live-build-config.lock`, `os/kali-config/`, `os/overlay/bootloaders/**` (except splash.png) |
 | 3 | OS customisation & hardening | `os/overlay/` |
-| 4 | Catalog & tool scouting | `tools/osint_os/catalog/`, `data/catalog/` |
+| 4 | Catalog & tool scouting | `tools/osint_os/catalog/`, `data/catalog/`, `tools/tests/catalog/` |
 | 5 | Engine core + CLI + API | `tools/osint_os/core/`, `tools/osint_os/{api,cli,config}.py`, `tools/pyproject.toml` |
 | 6 | Infra modules | `tools/osint_os/modules/infra/` |
 | 7 | Person modules | `tools/osint_os/modules/person/` |
