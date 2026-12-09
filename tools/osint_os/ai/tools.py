@@ -1,0 +1,171 @@
+"""AI tool definitions (JSON Schema) shared by the MCP server and provider function calling,
+plus a small strict validator (subset of JSON Schema: object / string / integer / array /
+enum / pattern / bounds; ``additionalProperties`` is always false).
+
+Pure data + stdlib only: imported by ``osint-mcp`` (runs as ``osint-ai``) without pulling in
+the engine.
+"""
+from __future__ import annotations
+
+import copy
+import re
+from typing import Any
+
+CASE_RE = r"^[a-z0-9][a-z0-9._-]{0,63}$"
+ENTITY_ID_RE = r"^[a-z_]{2,32}:.{1,2000}$"
+APPROVAL_RE = r"^apr-[0-9a-f]{16}$"
+MODULE_RE = r"^[a-z0-9][a-z0-9_.-]{0,63}$"
+
+_case = {"type": "string", "pattern": CASE_RE, "description": "Case name."}
+_modules = {"type": "array", "maxItems": 50, "items": {"type": "string", "pattern": MODULE_RE},
+            "description": "Module names (see list_modules). Omit for all matching modules."}
+_level_run = {"type": "string", "enum": ["passive", "direct"],
+              "description": "Highest collection level; 'direct' only if the policy allows it."}
+
+
+def _obj(props: dict[str, Any], required: list[str]) -> dict[str, Any]:
+    return {"type": "object", "properties": props, "required": required, "additionalProperties": False}
+
+
+TOOLS: dict[str, dict[str, Any]] = {
+    "detect": {
+        "description": "Detect the entity type(s) of an input string (domain, email, ip, username, ...).",
+        "input_schema": _obj({"text": {"type": "string", "minLength": 1, "maxLength": 2000}}, ["text"]),
+    },
+    "suggest": {
+        "description": "Suggest catalog OSINT tools for an input or entity type.",
+        "input_schema": _obj({
+            "text": {"type": "string", "minLength": 1, "maxLength": 2000},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 50},
+            "category": {"type": "string", "maxLength": 100},
+        }, ["text"]),
+    },
+    "list_modules": {
+        "description": "List the engine's collection modules (name, input types, level, availability).",
+        "input_schema": _obj({}, []),
+    },
+    "case_list": {
+        "description": "List investigations (cases) this assistant may access.",
+        "input_schema": _obj({}, []),
+    },
+    "case_create": {
+        "description": "Create a new case (no scope: scopes are set by the human investigator).",
+        "input_schema": _obj({
+            "name": {"type": "string", "pattern": CASE_RE},
+            "description": {"type": "string", "maxLength": 2000},
+        }, ["name"]),
+    },
+    "run_passive": {
+        "description": "Run passive collection modules on an input and store findings in the case.",
+        "input_schema": _obj({"case": _case, "input": {"type": "string", "minLength": 1, "maxLength": 2000},
+                              "modules": _modules, "level": _level_run}, ["case", "input"]),
+    },
+    "pivot_passive": {
+        "description": "Run passive modules on an existing entity of the case (pivot).",
+        "input_schema": _obj({"case": _case, "entity_id": {"type": "string", "pattern": ENTITY_ID_RE},
+                              "modules": _modules, "level": _level_run}, ["case", "entity_id"]),
+    },
+    "graph_query": {
+        "description": "Query entities (optionally by type / substring) and their relations in a case.",
+        "input_schema": _obj({
+            "case": _case,
+            "type": {"type": "string", "pattern": r"^[a-z_]{2,32}$"},
+            "q": {"type": "string", "maxLength": 200},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 500},
+        }, ["case"]),
+    },
+    "entity_get": {
+        "description": "Get one entity with its relations, evidence and notes.",
+        "input_schema": _obj({"case": _case, "entity_id": {"type": "string", "pattern": ENTITY_ID_RE}},
+                             ["case", "entity_id"]),
+    },
+    "report": {
+        "description": "Generate a case report file (md, html or json) for the investigator.",
+        "input_schema": _obj({"case": _case, "format": {"type": "string", "enum": ["md", "html", "json"]}},
+                             ["case"]),
+    },
+    "request_active": {
+        "description": ("Ask the human investigator to approve a direct/active collection run. Never runs "
+                        "anything: returns a pending approval id. The human approves out-of-band; then "
+                        "call run_approved."),
+        "input_schema": _obj({
+            "case": _case,
+            "action": {"type": "string", "enum": ["run", "pivot"]},
+            "target": {"type": "string", "minLength": 1, "maxLength": 2000,
+                       "description": "Input text (action=run) or entity id (action=pivot)."},
+            "modules": _modules,
+            "level": {"type": "string", "enum": ["direct", "active"]},
+            "reason": {"type": "string", "minLength": 1, "maxLength": 2000},
+        }, ["case", "action", "target", "level", "reason"]),
+    },
+    "run_approved": {
+        "description": "Execute a request that a human has approved (single use, expires).",
+        "input_schema": _obj({"case": _case, "approval_id": {"type": "string", "pattern": APPROVAL_RE}},
+                             ["case", "approval_id"]),
+    },
+}
+
+TOOL_NAMES = tuple(TOOLS)
+CASE_TOOLS = frozenset(n for n, t in TOOLS.items() if "case" in t["input_schema"]["properties"])
+
+
+class ToolArgError(ValueError):
+    pass
+
+
+def schemas(names: list[str] | tuple[str, ...] | None = None) -> list[dict[str, Any]]:
+    """[{"name","description","input_schema"}] for the given (allowed) tool names."""
+    return [{"name": n, "description": TOOLS[n]["description"],
+             "input_schema": copy.deepcopy(TOOLS[n]["input_schema"])}
+            for n in (names or TOOL_NAMES) if n in TOOLS]
+
+
+def _check(value: Any, schema: dict[str, Any], where: str) -> None:
+    t = schema.get("type")
+    if t == "object":
+        if not isinstance(value, dict):
+            raise ToolArgError(f"{where}: expected object")
+        props = schema.get("properties", {})
+        extra = [k for k in value if k not in props]
+        if extra:
+            raise ToolArgError(f"{where}: unexpected argument(s) {', '.join(map(str, extra))[:200]}")
+        for req in schema.get("required", []):
+            if req not in value:
+                raise ToolArgError(f"{where}: missing required argument {req!r}")
+        for k, v in value.items():
+            _check(v, props[k], f"{where}.{k}")
+    elif t == "string":
+        if not isinstance(value, str):
+            raise ToolArgError(f"{where}: expected string")
+        if len(value) < schema.get("minLength", 0) or len(value) > schema.get("maxLength", 10_000):
+            raise ToolArgError(f"{where}: string length out of range")
+        if "\x00" in value:
+            raise ToolArgError(f"{where}: NUL byte")
+        if "enum" in schema and value not in schema["enum"]:
+            raise ToolArgError(f"{where}: must be one of {schema['enum']}")
+        if "pattern" in schema and not re.fullmatch(schema["pattern"], value):
+            raise ToolArgError(f"{where}: invalid format")
+    elif t == "integer":
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise ToolArgError(f"{where}: expected integer")
+        if value < schema.get("minimum", -(2**31)) or value > schema.get("maximum", 2**31):
+            raise ToolArgError(f"{where}: integer out of range")
+    elif t == "array":
+        if not isinstance(value, list):
+            raise ToolArgError(f"{where}: expected array")
+        if len(value) > schema.get("maxItems", 100):
+            raise ToolArgError(f"{where}: too many items")
+        for i, v in enumerate(value):
+            _check(v, schema["items"], f"{where}[{i}]")
+    else:  # pragma: no cover - schema bug
+        raise ToolArgError(f"{where}: unsupported schema type {t!r}")
+
+
+def validate(name: str, args: Any) -> dict[str, Any]:
+    """Validate ``args`` for tool ``name``; returns a copy. Raises ToolArgError / KeyError."""
+    if name not in TOOLS:
+        raise KeyError(f"unknown tool {name!r}")
+    if args is None:
+        args = {}
+    _check(args, TOOLS[name]["input_schema"], name)
+    return copy.deepcopy(args)

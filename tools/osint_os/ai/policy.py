@@ -1,0 +1,490 @@
+"""PolicyGateway: the single choke point for every AI-originated tool call
+(docs/contracts/ai-gateway.md).
+
+``await PolicyGateway().call(actor, tool, args)`` -> JSON-able envelope (see ``untrusted``).
+
+Rules enforced here:
+* actor must be ``mcp:<client>`` or ``ai:<provider>`` (never ``cli``/``gui``, which are the only
+  actors allowed to resolve approvals);
+* tool allowlist, strict argument validation, per-actor rate limit;
+* level ceiling: run/pivot run at most at ``level_max`` (default passive) without approval;
+  ``direct``/``active`` only via ``request_active`` -> human approval -> ``run_approved``
+  (single-use, expiring, same actor, policy + scope re-checked at execution time);
+* external actors (any ``mcp:*``, ``ai:anthropic|openai|xai``) only see cases whose
+  ``allow_external_llm`` is true; local ``ai:ollama`` sees all;
+* every call / denial is audited in the case (hash-chained) and in the gateway log;
+* results are wrapped as untrusted data; the gateway never interprets a result and never
+  issues a call by itself (no auto-chaining).
+"""
+from __future__ import annotations
+
+import asyncio
+import collections
+import contextlib
+import dataclasses
+import json
+import logging
+import os
+import re
+import time
+import tomllib
+from collections.abc import AsyncIterator, Callable, Mapping
+from pathlib import Path
+from typing import Any
+
+from . import tools as T
+from .untrusted import clean_text, envelope
+
+log = logging.getLogger(__name__)
+
+SYSTEM_POLICY = Path("/etc/osint-os/policy.toml")
+MAX_POLICY_BYTES = 200_000
+LEVELS = ("passive", "direct", "active")
+LOCAL_PROVIDERS = frozenset({"ollama"})
+ALL_PROVIDERS = ("anthropic", "openai", "xai", "ollama")
+ACTOR_RE = re.compile(r"^(mcp|ai):[a-z0-9][a-z0-9._-]{0,31}$")
+RESOLVERS = frozenset({"cli", "gui"})
+
+
+# --------------------------------------------------------------------------- policy
+@dataclasses.dataclass(frozen=True, slots=True)
+class Policy:
+    level_max: str = "passive"            # ceiling WITHOUT human approval
+    allow_direct: bool = False            # may an AI even *request* direct / active runs
+    allow_active: bool = False
+    direct_requires_scope: bool = True    # approved direct runs also need an in-scope target
+    max_calls_per_minute: int = 30
+    max_run_modules: int = 20
+    max_pending_approvals: int = 5        # per actor and case (approval-fatigue guard)
+    approval_ttl_seconds: int = 900       # approved -> must be used within this window
+    run_timeout_seconds: int = 900
+    tools: tuple[str, ...] = T.TOOL_NAMES
+    providers: tuple[str, ...] = ALL_PROVIDERS
+    ai_created_cases_allow_external_llm: bool = True
+    chat_max_steps: int = 8
+    max_result_chars: int = 200_000
+    max_string_chars: int = 4000
+    max_items: int = 200
+
+
+_TIGHTEN: dict[str, Callable[[Any, Any], Any]] = {
+    "level_max": lambda a, b: LEVELS[min(LEVELS.index(a), LEVELS.index(b))],
+    "allow_direct": lambda a, b: a and b,
+    "allow_active": lambda a, b: a and b,
+    "direct_requires_scope": lambda a, b: a or b,
+    "ai_created_cases_allow_external_llm": lambda a, b: a and b,
+    "tools": lambda a, b: tuple(x for x in a if x in b),
+    "providers": lambda a, b: tuple(x for x in a if x in b),
+}
+
+
+def _coerce(key: str, val: Any, where: str) -> Any:
+    default = getattr(Policy(), key)
+    if isinstance(default, bool):
+        ok = isinstance(val, bool)
+    elif isinstance(default, int):
+        ok = isinstance(val, int) and not isinstance(val, bool) and val >= 0
+    elif isinstance(default, tuple):
+        ok = isinstance(val, list) and all(isinstance(x, str) for x in val)
+        val = tuple(val) if ok else val
+    else:
+        ok = isinstance(val, str)
+    if ok and key == "level_max":
+        ok = val in LEVELS
+    if ok and key == "tools":
+        val = tuple(x for x in val if x in T.TOOLS)
+    if ok and key == "providers":
+        val = tuple(x for x in val if x in ALL_PROVIDERS)
+    if not ok:
+        log.warning("%s: ignoring invalid value for %r", where, key)
+        return None
+    return val
+
+
+def _read(path: Path) -> dict[str, Any]:
+    try:
+        if path.is_symlink() and not path.resolve().is_file():
+            return {}
+        if not path.is_file():
+            return {}
+        if path.stat().st_size > MAX_POLICY_BYTES:
+            log.warning("ignoring oversized policy %s", path)
+            return {}
+        with path.open("rb") as fh:
+            data = tomllib.load(fh)
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        log.warning("ignoring unreadable policy %s: %s", path, e)
+        return {}
+    gw = data.get("gateway", data)
+    return gw if isinstance(gw, dict) else {}
+
+
+def user_policy_path() -> Path:
+    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
+    return Path(base) / "osint-os" / "policy.toml"
+
+
+def load_policy(system: Path | None = None, user: Path | None = None) -> Policy:
+    """Package defaults <- system file (admin: may loosen) <- user file (may only tighten)."""
+    vals = dataclasses.asdict(Policy())
+    sys_path = system or SYSTEM_POLICY
+    for k, v in _read(sys_path).items():
+        if k not in vals:
+            log.warning("%s: unknown policy key %r ignored", sys_path, k)
+            continue
+        c = _coerce(k, v, str(sys_path))
+        if c is not None:
+            vals[k] = c
+    user_path = user or user_policy_path()
+    for k, v in _read(user_path).items():
+        if k not in vals:
+            continue
+        c = _coerce(k, v, str(user_path))
+        if c is None:
+            continue
+        if k in _TIGHTEN:
+            vals[k] = _TIGHTEN[k](vals[k], c)
+        else:  # numeric limits: lower is stricter
+            vals[k] = min(vals[k], c)
+    return Policy(**vals)
+
+
+# --------------------------------------------------------------------------- helpers
+class Denied(PermissionError):
+    pass
+
+
+def is_external(actor: str) -> bool:
+    kind, _, name = actor.partition(":")
+    return not (kind == "ai" and name in LOCAL_PROVIDERS)
+
+
+class RateLimiter:
+    def __init__(self, per_minute: int, clock: Callable[[], float] = time.monotonic) -> None:
+        self.per_minute = per_minute
+        self.clock = clock
+        self._hits: dict[str, collections.deque[float]] = collections.defaultdict(collections.deque)
+
+    def hit(self, key: str) -> bool:
+        now = self.clock()
+        q = self._hits[key]
+        while q and now - q[0] >= 60.0:
+            q.popleft()
+        if len(q) >= self.per_minute:
+            return False
+        q.append(now)
+        return True
+
+
+class GatewayLog:
+    """JSONL log of every gateway decision (incl. calls that touch no case). 0600, rotated."""
+
+    MAX_BYTES = 10_000_000
+
+    def __init__(self, path: Path | None = None) -> None:
+        if path is None:
+            base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
+            path = Path(base) / "osint-os" / "ai-gateway.jsonl"
+        self.path = path
+
+    def write(self, **rec: Any) -> None:
+        rec = {"ts": time.time(), **rec}
+        line = json.dumps(rec, ensure_ascii=False, default=str)[:20_000] + "\n"
+        try:
+            from ..core.fsutil import ensure_private_dir
+            ensure_private_dir(self.path.parent)
+            with contextlib.suppress(FileNotFoundError):
+                if self.path.stat().st_size > self.MAX_BYTES:
+                    os.replace(self.path, self.path.with_suffix(".jsonl.1"))
+            fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "a", encoding="utf-8") as fh:
+                fh.write(line)
+        except OSError as e:  # never let logging break the gateway
+            log.warning("gateway log write failed: %s", e)
+
+
+def _short(args: Mapping[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for k, v in args.items():
+        out[k] = clean_text(v, 300) if isinstance(v, str) else v
+    return out
+
+
+def _consume_approval(case: Any, approval_id: str, actor: str) -> bool:
+    """Atomically mark an approval as used (audit row ``approval.consume`` inside one
+    BEGIN IMMEDIATE transaction). Returns False if it was already consumed.
+
+    TODO(⑤): replace with a first-class ``Store.consume_approval`` / status ``used``.
+    """
+    from ..core import audit as _audit
+    with case.store.tx() as c:
+        row = c.execute("SELECT 1 FROM audit WHERE action = 'approval.consume' AND "
+                        "json_extract(params_json, '$.id') = ? LIMIT 1", (approval_id,)).fetchone()
+        if row is not None:
+            return False
+        _audit.append(c, actor, "approval.consume", {"id": approval_id})
+    return True
+
+
+# --------------------------------------------------------------------------- gateway
+class PolicyGateway:
+    def __init__(self, policy: Policy | None = None, *, clock: Callable[[], float] = time.time,
+                 logger: GatewayLog | None = None, case_opener: Callable[[str], Any] | None = None,
+                 max_concurrent_runs: int = 2) -> None:
+        self.policy = policy or load_policy()
+        self.clock = clock
+        self.log = logger or GatewayLog()
+        self.rate = RateLimiter(self.policy.max_calls_per_minute)
+        self._open = case_opener
+        self._runs = asyncio.Semaphore(max_concurrent_runs)
+
+    # ------------------------------------------------------------------ public
+    def tool_schemas(self) -> list[dict[str, Any]]:
+        return T.schemas(self.policy.tools)
+
+    async def call(self, actor: str, tool: str, args: Any) -> dict[str, Any]:
+        p = self.policy
+        if not isinstance(actor, str) or not ACTOR_RE.fullmatch(actor):
+            self.log.write(actor=str(actor)[:64], tool=str(tool)[:64], result="denied: invalid actor")
+            return self._err(str(tool)[:64], "denied: invalid actor")
+        tool = str(tool)[:64]
+        if not self.rate.hit(actor):
+            self.log.write(actor=actor, tool=tool, result="denied: rate limit")
+            return self._err(tool, f"denied: rate limit ({p.max_calls_per_minute} calls/minute)")
+        if tool not in T.TOOLS or tool not in p.tools:
+            self.log.write(actor=actor, tool=tool, result="denied: tool not allowed")
+            return self._err(tool, f"denied: tool {tool!r} is not allowed by policy")
+        try:
+            clean = T.validate(tool, args)
+        except (T.ToolArgError, KeyError) as e:
+            self.log.write(actor=actor, tool=tool, result="denied: invalid arguments")
+            return self._err(tool, f"invalid arguments: {e}")
+
+        case = None
+        try:
+            try:
+                if tool in T.CASE_TOOLS:
+                    case = self._case(clean["case"])
+                    if is_external(actor) and not case.settings["allow_external_llm"]:
+                        raise Denied(f"case {case.name!r} does not allow external LLMs "
+                                     "(allow_external_llm=false); use a local model or ask the investigator")
+                data = await getattr(self, f"_t_{tool}")(actor, clean, case)
+            except Denied as e:
+                self._audit(case, actor, tool, clean, f"denied: {e}")
+                return self._err(tool, f"denied: {e}")
+            except (LookupError, ValueError, PermissionError, FileExistsError, TypeError) as e:
+                msg = str(e.args[0]) if e.args else type(e).__name__
+                self._audit(case, actor, tool, clean, f"error: {msg}")
+                return self._err(tool, msg)
+            except TimeoutError:
+                self._audit(case, actor, tool, clean, "error: timeout")
+                return self._err(tool, "timed out")
+            self._audit(case, actor, tool, clean, "ok")
+        finally:
+            if case is not None:
+                with contextlib.suppress(Exception):
+                    case.close()
+        return envelope(tool, data, max_string=p.max_string_chars, max_items=p.max_items,
+                        max_chars=p.max_result_chars)
+
+    # ------------------------------------------------------------------ plumbing
+    def _err(self, tool: str, msg: str) -> dict[str, Any]:
+        return envelope(tool, msg, ok=False, max_string=2000)
+
+    def _case(self, name: str) -> Any:
+        if self._open is not None:
+            return self._open(name)
+        from .. import api
+        return api.open_case(name)
+
+    def _audit(self, case: Any, actor: str, tool: str, args: Mapping[str, Any], result: str) -> None:
+        result = clean_text(result, 1000)
+        self.log.write(actor=actor, tool=tool, case=args.get("case"), args=_short(args), result=result)
+        if case is not None:
+            try:
+                case.audit_event(actor, "ai.tool", {"tool": tool, "args": _short(args)}, result)
+            except Exception as e:  # noqa: BLE001 - audit failure must not crash the gateway
+                log.warning("case audit failed: %s", e)
+
+    def _check_level(self, level: str) -> str:
+        if LEVELS.index(level) > LEVELS.index(self.policy.level_max):
+            raise Denied(f"level {level!r} exceeds the policy ceiling {self.policy.level_max!r} "
+                         "(use request_active for human approval)")
+        return level
+
+    def _check_modules(self, modules: list[str] | None, entity_type: str, level: str) -> None:
+        if modules:
+            n = len(set(modules))
+        else:
+            from .. import api
+            n = sum(1 for m in api.list_modules() if entity_type in m.get("input_types", [])
+                    and LEVELS.index(m.get("level", "active")) <= LEVELS.index(level))
+        if n > self.policy.max_run_modules:
+            raise Denied(f"{n} modules selected; policy allows at most {self.policy.max_run_modules} "
+                         "per run (pass an explicit 'modules' list)")
+
+    @staticmethod
+    def _entity_for(case: Any, action: str, target: str) -> Any:
+        from ..core.detect import detect
+        from ..core.entities import Entity
+        if action == "pivot":
+            d = case.store.get_entity(target)
+            if d is None:
+                raise LookupError(f"no entity {target!r} in case")
+            return Entity(type=d["type"], value=d["value"])
+        cands = detect(target)
+        if not cands:
+            raise ValueError("empty or unsupported input")
+        return Entity(type=cands[0]["type"], value=cands[0]["value"])
+
+    def _check_scope(self, case: Any, entity: Any, level: str) -> None:
+        if level == "passive" or (level == "direct" and not self.policy.direct_requires_scope):
+            return
+        from ..core.scope import in_scope
+        scope = case.settings.get("scope") or []
+        if not scope:
+            raise Denied(f"level {level!r} requires a case scope set by the investigator")
+        if not in_scope(entity, scope):
+            raise Denied(f"{entity.id} is outside the case scope")
+
+    async def _collect(self, gen: AsyncIterator[Any]) -> dict[str, Any]:
+        summary: dict[str, Any] = {"run_id": None, "status": "unknown", "stats": {}, "entities": [],
+                                   "relations": 0, "errors": []}
+        async with self._runs, asyncio.timeout(self.policy.run_timeout_seconds):
+            async with contextlib.aclosing(gen):
+                async for ev in gen:
+                    d = ev.to_dict() if hasattr(ev, "to_dict") else dict(ev)
+                    summary["run_id"] = d.get("run_id")
+                    kind, data = d.get("kind"), d.get("data") or {}
+                    if kind == "entity" and len(summary["entities"]) < self.policy.max_items:
+                        summary["entities"].append({k: data.get(k) for k in ("id", "type", "value")})
+                    elif kind == "relation":
+                        summary["relations"] += 1
+                    elif kind == "module_error" and len(summary["errors"]) < 50:
+                        summary["errors"].append({"module": d.get("module"), "message": data.get("message")})
+                    elif kind == "finished":
+                        summary["status"] = data.get("status")
+                        summary["stats"] = {k: v for k, v in data.items() if k != "status"}
+        return summary
+
+    # ------------------------------------------------------------------ tools
+    async def _t_detect(self, actor: str, a: dict[str, Any], case: Any) -> Any:
+        from .. import api
+        return api.detect(a["text"])
+
+    async def _t_suggest(self, actor: str, a: dict[str, Any], case: Any) -> Any:
+        from .. import api
+        return api.suggest(a["text"], limit=a.get("limit", 15), category=a.get("category"))
+
+    async def _t_list_modules(self, actor: str, a: dict[str, Any], case: Any) -> Any:
+        from .. import api
+        keep = ("name", "title", "description", "category", "input_types", "output_types", "level",
+                "available")
+        return [{k: m.get(k) for k in keep} for m in api.list_modules()]
+
+    async def _t_case_list(self, actor: str, a: dict[str, Any], case: Any) -> Any:
+        from .. import api
+        out = []
+        for c in api.list_cases():
+            try:
+                with api.open_case(c["name"]) as cc:
+                    allow = cc.settings["allow_external_llm"]
+            except (LookupError, ValueError, OSError):
+                continue
+            if is_external(actor) and not allow:
+                continue
+            out.append({"name": c["name"], "description": c["description"], "entities": c["entities"],
+                        "allow_external_llm": allow})
+        return out
+
+    async def _t_case_create(self, actor: str, a: dict[str, Any], case: Any) -> Any:
+        from .. import api
+        allow = is_external(actor) and self.policy.ai_created_cases_allow_external_llm
+        with api.create_case(a["name"], description=a.get("description", ""), scope=[],
+                             allow_external_llm=allow) as c:
+            c.audit_event(actor, "ai.case_create", {"name": c.name, "allow_external_llm": allow})
+            return {"name": c.name, "scope": [], "allow_external_llm": allow}
+
+    async def _t_run_passive(self, actor: str, a: dict[str, Any], case: Any) -> Any:
+        level = self._check_level(a.get("level", "passive"))
+        ent = self._entity_for(case, "run", a["input"])
+        self._check_scope(case, ent, level)
+        self._check_modules(a.get("modules"), ent.type, level)
+        return await self._collect(case.run(a["input"], modules=a.get("modules"), level_max=level,
+                                            actor=actor))
+
+    async def _t_pivot_passive(self, actor: str, a: dict[str, Any], case: Any) -> Any:
+        level = self._check_level(a.get("level", "passive"))
+        ent = self._entity_for(case, "pivot", a["entity_id"])
+        self._check_scope(case, ent, level)
+        self._check_modules(a.get("modules"), ent.type, level)
+        return await self._collect(case.pivot(a["entity_id"], modules=a.get("modules"), level_max=level,
+                                              actor=actor))
+
+    async def _t_graph_query(self, actor: str, a: dict[str, Any], case: Any) -> Any:
+        limit = min(a.get("limit", 100), self.policy.max_items)
+        ents = case.entities(type=a.get("type"), q=a.get("q"), limit=limit)
+        ids = {e["id"] for e in ents}
+        rels = [r for r in case.relations() if r["src"] in ids or r["dst"] in ids][: self.policy.max_items]
+        return {"entities": ents, "relations": rels}
+
+    async def _t_entity_get(self, actor: str, a: dict[str, Any], case: Any) -> Any:
+        ent = case.entity(a["entity_id"])
+        if ent is None:
+            raise LookupError(f"no entity {a['entity_id']!r} in case")
+        return ent
+
+    async def _t_report(self, actor: str, a: dict[str, Any], case: Any) -> Any:
+        path = await asyncio.to_thread(case.report, a.get("format", "md"))
+        return {"path": str(path), "bytes": path.stat().st_size}
+
+    async def _t_request_active(self, actor: str, a: dict[str, Any], case: Any) -> Any:
+        level = a["level"]
+        if not getattr(self.policy, f"allow_{level}"):
+            raise Denied(f"policy does not allow AI requests for level {level!r} "
+                         f"(admin: set allow_{level} = true in {SYSTEM_POLICY})")
+        ent = self._entity_for(case, a["action"], a["target"])
+        self._check_scope(case, ent, level)
+        self._check_modules(a.get("modules"), ent.type, level)
+        pending = [x for x in case.approvals("pending") if x["actor"] == actor]
+        if len(pending) >= self.policy.max_pending_approvals:
+            raise Denied(f"too many pending approval requests ({len(pending)}); wait for the investigator")
+        args = {"action": a["action"], "target": a["target"], "level": level,
+                "modules": a.get("modules") or [], "entity": ent.id}
+        ap = case.create_approval(actor=actor, tool=f"{a['action']}:{level}", args=args,
+                                  reason=clean_text(a["reason"], 2000))
+        return {"approval": {k: ap.get(k) for k in ("id", "status", "tool", "args", "created")},
+                "case": case.name,
+                "next": ("Pending human approval. The investigator approves in OSINT Studio or with "
+                         f"`osint approvals approve {ap.get('id')}`; then call run_approved.")}
+
+    async def _t_run_approved(self, actor: str, a: dict[str, Any], case: Any) -> Any:
+        ap = case.get_approval(a["approval_id"])
+        if ap is None:
+            raise LookupError(f"no approval {a['approval_id']!r} in case")
+        if ap["status"] != "approved":
+            raise Denied(f"approval {ap['id']} is {ap['status']}, not approved")
+        if ap.get("resolved_by") not in RESOLVERS:
+            raise Denied("approval was not resolved by the investigator")
+        if ap["actor"] != actor:
+            raise Denied("approval belongs to a different requester")
+        now = self.clock()
+        if not ap.get("resolved_at") or now - float(ap["resolved_at"]) > self.policy.approval_ttl_seconds:
+            raise Denied(f"approval expired (must be used within {self.policy.approval_ttl_seconds}s)")
+        args = ap["args"]
+        action, level, target = args.get("action"), args.get("level"), args.get("target")
+        if action not in ("run", "pivot") or level not in ("direct", "active") or not isinstance(target, str):
+            raise Denied("malformed approval")
+        if not getattr(self.policy, f"allow_{level}"):
+            raise Denied(f"policy no longer allows level {level!r}")
+        ent = self._entity_for(case, action, target)
+        self._check_scope(case, ent, level)            # scope may have changed since the request
+        modules = list(args.get("modules") or []) or None
+        self._check_modules(modules, ent.type, level)
+        if not _consume_approval(case, ap["id"], actor):
+            raise Denied(f"approval {ap['id']} was already used")
+        if action == "run":
+            gen = case.run(target, modules=modules, level_max=level, actor=actor)
+        else:
+            gen = case.pivot(target, modules=modules, level_max=level, actor=actor)
+        return {"approval_id": ap["id"], **(await self._collect(gen))}
