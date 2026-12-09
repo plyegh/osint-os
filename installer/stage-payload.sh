@@ -12,8 +12,14 @@
 #   <dest>/catalog/         catalog.json + NOTICE.md (GPL-3.0 attribution)
 #   <dest>/LICENSES/        OSINT OS licence
 #   <dest>/osint-os.req     hash pin of the osint_os wheel built here
-#   <dest>/BUILDINFO        version, git commit, SOURCE_DATE_EPOCH
+#   <dest>/BUILDINFO        version, git commit + tree, source tree hash, app wheel sha256,
+#                           SOURCE_DATE_EPOCH
 #   <dest>/MANIFEST.sha256  sha256 of every file above (verified by the hook)
+#
+# Everything is staged from a `git archive` export of HEAD (uncommitted changes are ignored, with
+# a warning), so a payload corresponds to exactly one commit. A payload staged elsewhere
+# (PAYLOAD_DIR) must be checked against the trusted checkout with installer/verify-payload.sh
+# before it is used: the in-hook MANIFEST check only proves self-consistency.
 #
 # Fail closed: every downloaded wheel must match a hash in its lock (pip --require-hashes and an
 # independent re-check below); only binary wheels for CPython 3.14 / manylinux_2_28 x86_64.
@@ -49,6 +55,23 @@ export PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_INPUT=1 PYTHONHASHSEED=0 LC_ALL=C 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
+# ---- source: one commit ---------------------------------------------------------------------
+GIT_COMMIT=unknown GIT_TREE=unknown SOURCE_KIND=worktree
+T="$REPO"
+if git -C "$REPO" rev-parse --verify -q HEAD >/dev/null 2>&1; then
+	GIT_COMMIT="$(git -C "$REPO" rev-parse HEAD)"
+	GIT_TREE="$(git -C "$REPO" rev-parse 'HEAD^{tree}')"
+	mkdir -p "$WORK/tree"
+	git -C "$REPO" archive --format=tar HEAD | tar -x -C "$WORK/tree"
+	T="$WORK/tree"
+	SOURCE_KIND=git-archive
+	if [ -n "$(git -C "$REPO" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+		log "WARNING: uncommitted changes are NOT staged (payload = commit ${GIT_COMMIT})"
+	fi
+else
+	log "WARNING: not a git checkout: staging the work tree (verify-payload.sh will refuse it)"
+fi
+
 # ---- 0. clean destination ------------------------------------------------------------------
 case "$DEST" in /|"") die "refusing dest '$DEST'" ;; esac
 rm -rf "$DEST"
@@ -60,26 +83,16 @@ log "creating build venv (setuptools from installer/locks/build.txt)"
 "$PYTHON" -m venv "$WORK/venv"
 BPIP=("$WORK/venv/bin/python" -I -m pip)
 "${BPIP[@]}" install -q --no-cache-dir --require-hashes --only-binary :all: --no-deps \
-	-r "$REPO/installer/locks/build.txt"
+	-r "$T/installer/locks/build.txt"
 
-# ---- 2. build the osint_os wheel reproducibly from a clean copy of tools/ -----------------
+# ---- 2. build the osint_os wheel reproducibly (shared with verify-payload.sh) ---------------
 log "building osint_os wheel (SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH})"
-SRC="$WORK/src"
-mkdir -p "$SRC"
-cp "$REPO/tools/pyproject.toml" "$SRC/"
-# copy the package only: no tests, egg-info, caches or virtualenvs
-( cd "$REPO/tools" && find osint_os \( -name __pycache__ -o -name '*.egg-info' -o -name '.*' \) -prune \
-	-o -type f ! -name '*.pyc' -print0 ) | ( cd "$REPO/tools" && xargs -0 cp --parents -t "$SRC" )
-[ -f "$REPO/LICENSE" ] && cp "$REPO/LICENSE" "$SRC/LICENSE"
-find "$SRC" -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
-"${BPIP[@]}" wheel -q --no-cache-dir --no-deps --no-build-isolation -w "$WORK/dist" "$SRC"
-mapfile -t built < <(find "$WORK/dist" -name 'osint_os-*.whl')
-[ "${#built[@]}" -eq 1 ] || die "expected exactly one osint_os wheel, got ${#built[@]}"
-APPWHEEL="${built[0]}"
+APPWHEEL="$("$HERE/build-app-wheel.sh" "$T" "$WORK/dist" "$WORK/venv/bin/python")"
+SRCHASH="$(cat "$WORK/dist/SOURCE.sha256")"
 
 # Studio static assets (role 12) must be inside the wheel when they exist in the tree.
-if [ -d "$REPO/tools/osint_os/studio/static" ]; then
-	want="$(cd "$REPO/tools" && find osint_os/studio/static -type f ! -name '.*' | wc -l)"
+if [ -d "$T/tools/osint_os/studio/static" ]; then
+	want="$(cd "$T/tools" && find osint_os/studio/static -type f ! -name '.*' | wc -l)"
 	have="$("$WORK/venv/bin/python" -I -c 'import sys,zipfile; print(sum(1 for n in zipfile.ZipFile(sys.argv[1]).namelist() if n.startswith("osint_os/studio/static/") and not n.endswith("/")))' "$APPWHEEL")"
 	[ "$want" = "$have" ] || die "studio static assets missing from the wheel ($have of $want files)"
 	log "studio static assets in wheel: $have files"
@@ -100,7 +113,7 @@ download_lock() { # <lock>
 		--python-version "$PYVER" --implementation cp "${PLATFORM_ARGS[@]}" \
 		-d "$DEST/wheels" -r "$1"
 }
-download_lock "$REPO/installer/locks/osint-os.txt"
+download_lock "$T/installer/locks/osint-os.txt"
 mapfile -t preinstalled < <("$WORK/venv/bin/python" -I -c '
 import json, re, sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -109,15 +122,15 @@ for t in d["tools"]:
         n = t["name"]
         if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", n):
             sys.exit("bad tool name")
-        print(n)' "$REPO/installer/tools.lock.json")
+        print(n)' "$T/installer/tools.lock.json")
 for t in "${preinstalled[@]}"; do
-	download_lock "$REPO/installer/locks/${t}.txt"
+	download_lock "$T/installer/locks/${t}.txt"
 done
 
 # Independent re-check: every staged dependency wheel's sha256 is pinned in one of the locks,
 # and every pinned requirement of the staged locks has exactly one wheel.
 "$WORK/venv/bin/python" -I - "$DEST/wheels" "$(basename "$APPWHEEL")" \
-	"$REPO/installer/locks/osint-os.txt" "${preinstalled[@]/#/$REPO/installer/locks/}" <<'PY' || die "wheel hash re-check failed"
+	"$T/installer/locks/osint-os.txt" "${preinstalled[@]/#/$T/installer/locks/}" <<'PY' || die "wheel hash re-check failed"
 import hashlib, re, sys
 from pathlib import Path
 from pip._vendor.packaging.utils import canonicalize_name, parse_wheel_filename
@@ -154,34 +167,37 @@ PY
 
 # ---- 4. locks, tool pins, shims, catalog, licences ----------------------------------------
 # locks: the app's and those of every installable tool (not the CI/build-only locks)
-cp "$REPO/installer/locks/osint-os.txt" "$DEST/locks/"
+cp "$T/installer/locks/osint-os.txt" "$DEST/locks/"
 while IFS= read -r t; do
-	cp "$REPO/installer/locks/${t}.txt" "$DEST/locks/"
+	cp "$T/installer/locks/${t}.txt" "$DEST/locks/"
 done < <("$WORK/venv/bin/python" -I -c '
 import json, re, sys
 for t in json.load(open(sys.argv[1], encoding="utf-8"))["tools"]:
     if t.get("status") == "available" and t.get("kind") == "python":
         if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", t["name"]):
             sys.exit("bad tool name")
-        print(t["name"])' "$REPO/installer/tools.lock.json")
-cp "$REPO/installer/tools.lock.json" "$DEST/tools.lock.json"
+        print(t["name"])' "$T/installer/tools.lock.json")
+cp "$T/installer/tools.lock.json" "$DEST/tools.lock.json"
 # AI CLI npm locks (exact versions + sha512 integrity) used by /usr/lib/osint-os/ai/install-cli
 mkdir -p "$DEST/ai-clis"
-cp -r "$REPO/installer/locks/ai-clis/." "$DEST/ai-clis/"
-cp "$REPO"/installer/shims/*.py "$DEST/shims/"
-cp "$REPO/data/catalog/catalog.json" "$DEST/catalog/catalog.json"
-cp "$REPO/data/catalog/NOTICE.md" "$DEST/catalog/NOTICE.md"
-cp "$REPO/LICENSE" "$DEST/LICENSES/OSINT-OS-GPL-3.0-or-later.txt"
-cp "$REPO/data/catalog/NOTICE.md" "$DEST/LICENSES/cipher387-catalog-NOTICE.md"
+cp -r "$T/installer/locks/ai-clis/." "$DEST/ai-clis/"
+cp "$T"/installer/shims/*.py "$DEST/shims/"
+cp "$T/data/catalog/catalog.json" "$DEST/catalog/catalog.json"
+cp "$T/data/catalog/NOTICE.md" "$DEST/catalog/NOTICE.md"
+cp "$T/LICENSE" "$DEST/LICENSES/OSINT-OS-GPL-3.0-or-later.txt"
+cp "$T/data/catalog/NOTICE.md" "$DEST/LICENSES/cipher387-catalog-NOTICE.md"
 "$WORK/venv/bin/python" -I -c 'import json,sys; json.load(open(sys.argv[1])); json.load(open(sys.argv[2]))' \
 	"$DEST/catalog/catalog.json" "$DEST/tools.lock.json" || die "invalid JSON in payload"
 
 {
-	echo "version=$(cat "$REPO/VERSION" 2>/dev/null || echo "$APPVER")"
+	echo "version=$(cat "$T/VERSION" 2>/dev/null || echo "$APPVER")"
 	echo "app_version=${APPVER}"
 	echo "app_wheel=$(basename "$APPWHEEL")"
 	echo "app_wheel_sha256=${APPSHA}"
-	echo "git_commit=$(git -C "$REPO" rev-parse HEAD 2>/dev/null || echo unknown)"
+	echo "git_commit=${GIT_COMMIT}"
+	echo "git_tree=${GIT_TREE}"
+	echo "source=${SOURCE_KIND}"
+	echo "source_tree_sha256=${SRCHASH}"
 	echo "source_date_epoch=${SOURCE_DATE_EPOCH}"
 	echo "python=${PYVER} platform=${PLATFORM}"
 	echo "preinstalled_tools=${preinstalled[*]}"
