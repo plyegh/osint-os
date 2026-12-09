@@ -70,6 +70,8 @@ Therefore external agent CLIs run as a separate unprivileged user:
   uid `osint-ai` → `mcp:osint-ai`, the investigator's own uid → `mcp:local`. Request parameters
   `actor` and `client` are ignored (the client label is informational). `ai:<provider>` actors
   exist only in-process (Studio `ChatSession`), never on the socket.
+* Socket limits: 16 connections in total, at most 4 from uid `osint-ai`; idle connections are
+  closed after 120 s (a call in flight is bounded by the 30 min call timeout).
 * `osint-mcp` (stdio, spawned by Claude Code / Codex as `osint-ai`) is a thin client forwarding
   MCP tool calls to the socket. It has no direct case access.
 * `osint ai claude|codex` launches the pinned CLI as `osint-ai` via a single sudoers rule

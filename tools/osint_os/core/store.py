@@ -21,6 +21,7 @@ from .fsutil import private_umask
 from .schema import migrate
 
 _JSON_LIMIT = 2_000_000  # bytes per JSON column
+PENDING_APPROVAL_TTL = 24 * 3600  # a pending approval older than this can no longer be approved
 
 
 def _dumps(obj: Any) -> str:
@@ -295,10 +296,24 @@ class Store:
                 raise LookupError(f"no approval {approval_id!r}")
             if row["status"] != "pending":
                 raise ValueError(f"approval {approval_id} is already {row['status']}")
+            created = c.execute("SELECT created FROM approvals WHERE id = ?", (approval_id,)).fetchone()[0]
+            if approve and time.time() - float(created) > PENDING_APPROVAL_TTL:
+                # Stale request (review L-14): never approve out of context; deny it instead.
+                c.execute("UPDATE approvals SET status = 'denied', resolved_by = 'system', resolved_at = ?"
+                          " WHERE id = ?", (time.time(), approval_id))
+                audit.append(c, "system", "approval.resolve", {"id": approval_id, "status": "denied"},
+                             "denied: expired")
+                expired = True
+            else:
+                expired = False
             status = "approved" if approve else "denied"
-            c.execute("UPDATE approvals SET status = ?, resolved_by = ?, resolved_at = ? WHERE id = ?",
-                      (status, actor, time.time(), approval_id))
-            audit.append(c, actor, "approval.resolve", {"id": approval_id, "status": status})
+            if not expired:
+                c.execute("UPDATE approvals SET status = ?, resolved_by = ?, resolved_at = ? WHERE id = ?",
+                          (status, actor, time.time(), approval_id))
+                audit.append(c, actor, "approval.resolve", {"id": approval_id, "status": status})
+        if expired:
+            raise ValueError(f"approval {approval_id} expired (pending for more than "
+                             f"{PENDING_APPROVAL_TTL // 3600} h); ask the agent to request it again")
         return self.get_approval(approval_id) or {}
 
     # ------------------------------------------------------------------ audit

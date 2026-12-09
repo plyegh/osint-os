@@ -239,3 +239,32 @@ async def test_refuses_symlinked_socket_dir(make_gw, sockdir: Path) -> None:
     srv = GatewayServer(make_gw(), sockdir / "rt" / "osint-os" / "gateway.sock", acl=False)
     with pytest.raises(PermissionError):
         await srv.start()
+
+
+async def test_ai_uid_connection_cap(make_gw, sockdir: Path) -> None:
+    """L-2: one osint-ai process cannot hold every gateway connection."""
+    srv = await _server(make_gw(), sockdir, uids={os.getuid()}, ai_uid_=os.getuid())
+    held = []
+    try:
+        for _ in range(gd.MAX_CONNECTIONS_AI):
+            r, w = await asyncio.open_unix_connection(str(srv.path))
+            w.write(b'{"jsonrpc":"2.0","id":1,"method":"ping"}\n')
+            assert json.loads(await asyncio.wait_for(r.readline(), 5))["result"] == {"pong": True}
+            held.append(w)
+        r, w = await asyncio.open_unix_connection(str(srv.path))
+        try:                                                           # rejected
+            w.write(b'{"jsonrpc":"2.0","id":1,"method":"ping"}\n')
+            assert await asyncio.wait_for(r.readline(), 5) == b""
+        except ConnectionError:
+            pass
+        w.close()
+        held.pop().close()
+        await asyncio.sleep(0.05)
+        r, w = await asyncio.open_unix_connection(str(srv.path))
+        w.write(b'{"jsonrpc":"2.0","id":1,"method":"ping"}\n')
+        assert json.loads(await asyncio.wait_for(r.readline(), 5))["result"] == {"pong": True}
+        held.append(w)
+    finally:
+        for w in held:
+            w.close()
+        await srv.close()

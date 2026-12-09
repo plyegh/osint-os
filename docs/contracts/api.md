@@ -43,6 +43,8 @@ class Case:
     def approvals(self, status: str | None = None) -> list[dict]
     def get_approval(self, approval_id: str) -> dict | None
     def resolve_approval(self, approval_id: str, approve: bool, actor: str) -> dict   # audited; only "cli"/"gui" actors may resolve
+        # a request pending for more than 24 h cannot be approved: it is denied (resolved_by
+        # "system") and ValueError is raised, so stale requests are never approved out of context
 ```
 
 * `actor` strings: `cli`, `gui`, `mcp:<client>`, `ai:<provider>`, `system`.

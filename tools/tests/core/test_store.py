@@ -159,3 +159,19 @@ def test_approvals(case: Case) -> None:
     actions = [a["action"] for a in case.audit()]
     assert actions.count("approval.resolve") == 2 and "approval.create" in actions
     assert case.verify_audit()[0]
+
+
+def test_stale_pending_approval_cannot_be_approved(case: Case, monkeypatch) -> None:
+    """L-14: a request pending for more than 24 h is denied instead of approved."""
+    from osint_os.core import store as store_mod
+    ap = case.create_approval(actor="mcp:osint-ai", tool="run_active", args={"target": "example.com"})
+    real = store_mod.time.time
+    monkeypatch.setattr(store_mod.time, "time", lambda: real() + store_mod.PENDING_APPROVAL_TTL + 5)
+    with pytest.raises(ValueError, match="expired"):
+        case.resolve_approval(ap["id"], True, "gui")
+    got = case.get_approval(ap["id"])
+    assert got["status"] == "denied" and got["resolved_by"] == "system"
+    assert case.verify_audit()[0]
+    ap2 = case.create_approval(actor="mcp:osint-ai", tool="run_active", args={})
+    monkeypatch.setattr(store_mod.time, "time", lambda: real() + 2 * store_mod.PENDING_APPROVAL_TTL + 10)
+    assert case.resolve_approval(ap2["id"], False, "cli")["status"] == "denied"   # denying still works

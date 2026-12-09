@@ -57,7 +57,8 @@ AI_ACTOR = "mcp:osint-ai"
 LOCAL_ACTOR = "mcp:local"
 MAX_LINE = 256 * 1024
 MAX_CONNECTIONS = 16
-IDLE_TIMEOUT = 600.0
+MAX_CONNECTIONS_AI = 4    # per-uid cap for osint-ai, so it cannot starve the investigator (L-2)
+IDLE_TIMEOUT = 120.0      # between requests (a call in flight is bounded by CALL_TIMEOUT)
 CALL_TIMEOUT = 1800.0
 CONN_RATE = 2.0           # requests / second / connection (token bucket)
 CONN_BURST = 10.0
@@ -262,6 +263,7 @@ class GatewayServer:
         self.idle_timeout = idle_timeout
         self.acl = acl
         self._conns = 0
+        self._ai_conns = 0
         self._server: asyncio.AbstractServer | None = None
 
     async def start(self) -> None:
@@ -279,7 +281,7 @@ class GatewayServer:
         gid = _gw_gid()
         if shared and gid is not None:
             if os.lstat(self.path).st_gid == gid:          # inherited from the setgid directory
-                os.chmod(self.path, 0o660)
+                os.chmod(self.path, 0o660)  # nosec B103 - group osint-gw only, dir 2710
             else:                                           # no setgid: ACL on our own socket only
                 try:
                     grant_group(self.path, gid, 0o6)
@@ -313,7 +315,9 @@ class GatewayServer:
             uid = peer_uid(sock)
         except OSError:
             uid = -1
-        if uid not in self.uids or self._conns >= MAX_CONNECTIONS:
+        is_ai = self.ai_uid is not None and uid == self.ai_uid
+        if uid not in self.uids or self._conns >= MAX_CONNECTIONS or \
+                (is_ai and self._ai_conns >= MAX_CONNECTIONS_AI):
             log.warning("rejected connection from uid %s", uid)
             self.gateway.log.write(actor=f"uid:{uid}", tool="-", result="denied: peer credentials"
                                    if uid not in self.uids else "denied: too many connections")
@@ -322,6 +326,7 @@ class GatewayServer:
                 await writer.wait_closed()
             return
         self._conns += 1
+        self._ai_conns += is_ai
         bucket = _Bucket(CONN_RATE, CONN_BURST)
         try:
             while True:
@@ -344,6 +349,7 @@ class GatewayServer:
             pass
         finally:
             self._conns -= 1
+            self._ai_conns -= is_ai
             writer.close()
             with contextlib.suppress(Exception):
                 await writer.wait_closed()
