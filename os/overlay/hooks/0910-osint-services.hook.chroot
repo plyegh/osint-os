@@ -6,6 +6,8 @@ set -e
 systemctl enable nftables.service
 systemctl enable apparmor.service
 systemctl enable osint-selftest.service
+# LAN-deny on-link prefix sync (the NetworkManager dispatcher covers link events).
+systemctl enable osint-lan-prefixes.timer
 
 # Tor: installed but not started at boot.
 systemctl disable tor.service >/dev/null 2>&1 || true

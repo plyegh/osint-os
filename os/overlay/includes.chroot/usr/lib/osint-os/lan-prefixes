@@ -1,0 +1,76 @@
+#!/bin/bash
+# lan-prefixes - OSINT OS (role 3). Root only, no arguments.
+#
+# Copies the on-link prefixes of every non-loopback, non-point-to-point interface into the
+# nftables sets inet osint lan4_onlink / lan6_onlink, which lan_policy drops (LAN egress deny,
+# security review M-2). This covers what the static sets cannot: GLOBAL IPv6 prefixes of the
+# local link (another host's / the hypervisor's / the router's GUA) and public IPv4 LANs.
+# On-link = a route in the main table without a gateway ("via").
+#
+# Called by the NetworkManager dispatcher (90-osint-lan-prefixes), by osint-lan-prefixes.timer
+# (SLAAC prefixes can appear without a dispatcher event) and by osint-net after reloading the
+# ruleset. Both sets are replaced in ONE nft transaction; the nft input is built only from
+# prefixes that passed a strict syntax check, never from other command output.
+set -euo pipefail
+umask 022
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH LC_ALL=C
+
+readonly STATE_DIR=/run/osint-os
+readonly MAX=64
+
+die() { printf 'lan-prefixes: %s\n' "$*" >&2; exit 2; }
+
+[ "$#" -eq 0 ] || { printf 'usage: lan-prefixes\n' >&2; exit 1; }
+[ "$(id -u)" -eq 0 ] || die "must run as root"
+# Nothing to do when the firewall is not loaded (nftables.service loads it before the network).
+nft list table inet osint >/dev/null 2>&1 || exit 0
+
+install -d -m 0755 -o root -g root "$STATE_DIR"
+exec 9>"${STATE_DIR}/.lan-prefixes.lock"
+flock -w 20 9 || die "another lan-prefixes is running"
+
+# Interfaces whose routes are skipped: loopback and point-to-point links (VPN tunnels, PPP).
+declare -A skip=([lo]=1)
+while IFS= read -r line; do
+	# "2: wg0: <POINTOPOINT,NOARP,UP,LOWER_UP> mtu ..."
+	name="$(printf '%s\n' "$line" | awk -F': ' '{ sub(/@.*/, "", $2); print $2 }')"
+	case "$line" in *"<"*POINTOPOINT*">"*) skip[$name]=1 ;; esac
+done < <(ip -o link show)
+
+v4=()
+v6=()
+# ip route output: "<prefix> dev <if> proto kernel scope link src ..." (no "via" = on-link).
+while read -r pfx rest; do
+	case " $rest " in *" via "*) continue ;; esac
+	dev="$(printf '%s\n' "$rest" | awk '{ for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); exit } }')"
+	if [ -z "$dev" ] || [ -n "${skip[$dev]:-}" ]; then continue; fi
+	[[ "$pfx" == */* ]] || pfx="${pfx}/32"
+	[[ "$pfx" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}/([0-9]{1,2})$ ]] || continue
+	plen="${BASH_REMATCH[2]}"
+	if [ "$plen" -lt 8 ] || [ "$plen" -gt 32 ]; then continue; fi       # never a default-like route
+	v4+=("$pfx")
+done < <(ip -4 route show table main)
+
+while read -r pfx rest; do
+	case " $rest " in *" via "*) continue ;; esac
+	dev="$(printf '%s\n' "$rest" | awk '{ for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); exit } }')"
+	if [ -z "$dev" ] || [ -n "${skip[$dev]:-}" ]; then continue; fi
+	[[ "$pfx" == */* ]] || pfx="${pfx}/128"
+	[[ "$pfx" =~ ^[0-9a-f:]{2,39}/([0-9]{1,3})$ ]] || continue
+	plen="${BASH_REMATCH[1]}"
+	if [ "$plen" -lt 32 ] || [ "$plen" -gt 128 ]; then continue; fi     # never 2000::/3-style routes
+	case "$pfx" in fe80:*|ff*) continue ;; esac              # already in the static lan6 set
+	v6+=("$pfx")
+done < <(ip -6 route show table main)
+
+join() { local IFS=,; printf '%s' "$*"; }
+mapfile -t v4 < <(printf '%s\n' "${v4[@]+"${v4[@]}"}" | sed '/^$/d' | sort -u | head -n "$MAX")
+mapfile -t v6 < <(printf '%s\n' "${v6[@]+"${v6[@]}"}" | sed '/^$/d' | sort -u | head -n "$MAX")
+
+{
+	echo "flush set inet osint lan4_onlink"
+	echo "flush set inet osint lan6_onlink"
+	[ "${#v4[@]}" -eq 0 ] || echo "add element inet osint lan4_onlink { $(join "${v4[@]}") }"
+	[ "${#v6[@]}" -eq 0 ] || echo "add element inet osint lan6_onlink { $(join "${v6[@]}") }"
+} | nft -f - || die "nft transaction failed"

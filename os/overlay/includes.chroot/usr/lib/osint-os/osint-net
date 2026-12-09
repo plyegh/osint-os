@@ -24,6 +24,7 @@ readonly MODE_FILE="${STATE_DIR}/net-mode"
 readonly NFT_CONF=/etc/nftables.conf
 readonly TOR_UNIT=tor.service
 readonly SOCKS="127.0.0.1:9050"
+readonly LAN_PREFIXES=/usr/lib/osint-os/lan-prefixes
 
 usage() {
 	printf 'usage: osint-net status [--json] | tor on|off|strict | lan allow|deny\n' >&2
@@ -55,10 +56,14 @@ flock -w 30 9 || die "another osint-net is running"
 # ---- helpers -----------------------------------------------------------------------------
 table_loaded() { nft list table inet osint >/dev/null 2>&1; }
 
+# Re-fill the on-link prefix sets (lan4_onlink/lan6_onlink) from the current routes.
+sync_onlink() { "$LAN_PREFIXES" || info "warning: could not sync on-link LAN prefixes"; }
+
 ensure_table() {
 	if ! table_loaded; then
 		info "firewall table missing - loading ${NFT_CONF}"
 		nft -f "$NFT_CONF" || die "cannot load ${NFT_CONF}"
+		sync_onlink
 	fi
 }
 
@@ -75,9 +80,12 @@ table inet osint {
 		icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert, mld-listener-report, mld2-listener-report } return
 		ip daddr @lan4 counter drop comment "lan-deny4"
 		ip6 daddr @lan6 counter drop comment "lan-deny6"
+		ip daddr @lan4_onlink counter drop comment "lan-deny4-onlink"
+		ip6 daddr @lan6_onlink counter drop comment "lan-deny6-onlink"
 	}
 }
 EOF
+	sync_onlink
 }
 
 set_lan_allow() {

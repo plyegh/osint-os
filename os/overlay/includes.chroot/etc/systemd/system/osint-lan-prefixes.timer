@@ -1,0 +1,10 @@
+[Unit]
+Description=OSINT OS: periodic on-link prefix sync (SLAAC prefixes appear without NetworkManager events)
+
+[Timer]
+OnBootSec=15s
+OnUnitActiveSec=30s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
