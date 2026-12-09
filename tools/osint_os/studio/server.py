@@ -1,0 +1,743 @@
+"""OSINT Studio backend (docs/contracts/studio-api.md). Security design: SECURITY.md.
+
+    python -m osint_os.studio.server --port 0 --token-fd N
+
+Binds 127.0.0.1 only, prints the chosen port on stdout, serves the built frontend from
+``static/`` and the JSON/SSE API under ``/api``. Every request passes GuardMiddleware (Host /
+Origin / Sec-Fetch checks, body limit, CSP + security headers); every ``/api`` request needs
+the bearer token or the HttpOnly session cookie obtained through the one-time bootstrap code.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import contextlib
+import hashlib
+import hmac
+import importlib
+import logging
+import os
+import re
+import secrets
+import shutil
+import socket
+import sys
+import threading
+import time
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict, Field
+
+from .. import __version__, api
+from ..core.case import Case
+from ..core.entities import LEVEL_ORDER, Entity, InvalidEntity
+from ..core.errors import CaseNotFound, InvalidCaseName
+from ..core.runtime import entity_from_id
+from ..core.scope import in_scope
+from . import system
+from .security import COOKIE_NAME, CSRF_HEADER, Auth, GuardMiddleware, parse_cookie, read_token_fd
+from .streams import RunManager, sse_relay
+
+log = logging.getLogger("osint_os.studio")
+
+STATIC_DIR = Path(__file__).with_name("static")
+SHA_RE = re.compile(r"^[0-9a-f]{64}$")
+REPORT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+APPROVAL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$")
+PROVIDER_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
+RUN_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+ARM_DELAY = 1.5            # seconds: approve refused if the confirm nonce is younger (ux.md §6.2)
+NONCE_TTL = 900.0
+MAX_BODY = 1 << 20
+ACTOR = "gui"
+TARGET_KEYS = ("entity_id", "entity", "target", "input", "value", "text")
+
+Level = Literal["passive", "direct", "active"]
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_max_length=20_000)
+
+
+class CaseCreate(_Model):
+    name: str = Field(max_length=64)
+    description: str = Field(default="", max_length=10_000)
+    scope: list[Annotated[str, Field(max_length=300)]] = Field(default_factory=list, max_length=500)
+    allow_external_llm: bool = False
+
+
+class CasePatch(_Model):
+    description: str | None = Field(default=None, max_length=10_000)
+    scope: list[Annotated[str, Field(max_length=300)]] | None = Field(default=None, max_length=500)
+    allow_external_llm: bool | None = None
+
+
+class RunRequest(_Model):
+    input: str = Field(min_length=1, max_length=4096)
+    modules: list[Annotated[str, Field(max_length=100)]] | None = Field(default=None, max_length=200)
+    level_max: Level = "passive"
+    authorised: bool = False      # required for level_max=active (UI checkbox)
+
+
+class PivotRequest(_Model):
+    entity_id: str = Field(min_length=1, max_length=4200)
+    modules: list[Annotated[str, Field(max_length=100)]] | None = Field(default=None, max_length=200)
+    level_max: Level = "passive"
+    authorised: bool = False
+
+
+class NoteRequest(_Model):
+    text: str = Field(min_length=1, max_length=20_000)
+
+
+class ReportRequest(_Model):
+    format: Literal["html", "md", "json"] = "html"
+
+
+class ApproveRequest(_Model):
+    confirm: str = Field(min_length=16, max_length=200)
+    authorised: bool = False
+    case: str | None = Field(default=None, max_length=64)
+
+
+class DenyRequest(_Model):
+    case: str | None = Field(default=None, max_length=64)
+
+
+class ProviderPatch(_Model):
+    model: str | None = Field(default=None, max_length=200)
+    enabled: bool | None = None
+
+
+class KeyRequest(_Model):
+    key: str = Field(min_length=1, max_length=4096)
+
+
+class ChatMessage(_Model):
+    role: Literal["user", "assistant"]
+    content: str = Field(max_length=32_000)
+
+
+class ChatRequest(_Model):
+    case: str = Field(max_length=64)
+    provider: str = Field(max_length=32)
+    messages: list[ChatMessage] = Field(min_length=1, max_length=200)
+
+
+class NetRequest(_Model):
+    mode: Literal["direct", "tor", "tor-strict"]
+    confirm: bool = False
+
+
+class ExchangeRequest(_Model):
+    code: str = Field(min_length=16, max_length=200)
+
+
+# --------------------------------------------------------------------------- app state
+class Studio:
+    def __init__(self, auth: Auth, *, registry: Mapping[str, Any] | None = None,
+                 native_confirm: str = "active") -> None:
+        if native_confirm not in ("active", "always", "never"):
+            raise ValueError("native_confirm must be active|always|never")
+        self.auth = auth
+        self.registry = registry
+        self.native_confirm = native_confirm
+        self.host: str | None = None
+        self.runs = RunManager()
+        self.system = system.SystemCache()
+        self._nonces: dict[str, tuple[str, float]] = {}
+        self._nonce_lock = threading.Lock()
+
+    # cases ----------------------------------------------------------------------
+    def open_case(self, name: str) -> Case:
+        if self.registry is not None:
+            return Case.open(api.cases_root(), name, registry=self.registry)
+        return api.open_case(name)
+
+    @contextlib.contextmanager
+    def case(self, name: str) -> Iterator[Case]:
+        c = self.open_case(name)
+        try:
+            yield c
+        finally:
+            c.close()
+
+    # approval confirm nonces ----------------------------------------------------
+    def nonce_for(self, approval_id: str) -> str:
+        """Confirm nonce for an approval card. Re-used while valid, so polling does not restart
+        the server-side arm delay; single use on approve."""
+        now = time.monotonic()
+        with self._nonce_lock:
+            for k, (_, t) in list(self._nonces.items()):
+                if now - t > NONCE_TTL:
+                    del self._nonces[k]
+            cur = self._nonces.get(approval_id)
+            if cur is None:
+                cur = (secrets.token_urlsafe(24), now)
+                self._nonces[approval_id] = cur
+            return cur[0]
+
+    def consume_nonce(self, approval_id: str, value: str) -> str | None:
+        """None if ok, else the reason. Single use; the nonce is gone afterwards either way."""
+        now = time.monotonic()
+        with self._nonce_lock:
+            cur = self._nonces.pop(approval_id, None)
+        if cur is None:
+            return "no confirmation pending for this approval; reload it"
+        expected, issued = cur
+        if not hmac.compare_digest(expected.encode(), value.encode()):
+            return "confirmation does not match"
+        if now - issued < ARM_DELAY:
+            return "approved too quickly after it was shown; review it and try again"
+        if now - issued > NONCE_TTL:
+            return "confirmation expired; reload the approval"
+        return None
+
+
+def _err(status: int, detail: str) -> HTTPException:
+    return HTTPException(status_code=status, detail=detail)
+
+
+@contextlib.contextmanager
+def _mapped_errors() -> Iterator[None]:
+    try:
+        yield
+    except HTTPException:
+        raise
+    except (CaseNotFound, FileNotFoundError) as e:
+        raise _err(404, str(e)[:300]) from e
+    except InvalidCaseName as e:
+        raise _err(400, str(e)[:300]) from e
+    except PermissionError as e:
+        raise _err(403, str(e)[:300]) from e
+    except FileExistsError as e:
+        raise _err(409, str(e)[:300]) from e
+    except LookupError as e:
+        raise _err(404, str(e)[:300]) from e
+    except (ValueError, TypeError, InvalidEntity) as e:
+        raise _err(400, str(e)[:300]) from e
+
+
+def _entity_for_target(raw: Any) -> Entity | None:
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    ent = entity_from_id(raw)
+    if ent is not None:
+        return ent
+    cands = api.detect(raw[:4096])
+    if not cands:
+        return None
+    try:
+        return Entity(type=cands[0]["type"], value=cands[0]["value"])
+    except InvalidEntity:
+        return None
+
+
+def approval_view(studio: Studio, case: Case, ap: dict[str, Any]) -> dict[str, Any]:
+    """Approval record + what the card needs: level, target, backend scope check, nonce."""
+    args = ap.get("args") if isinstance(ap.get("args"), dict) else {}
+    level = str(args.get("level_max") or args.get("level") or "active")
+    if level not in LEVEL_ORDER or level == "passive" and ap.get("tool") == "request_active":
+        level = "active"
+    target_raw = next((args[k] for k in TARGET_KEYS if isinstance(args.get(k), str)), None)
+    ent = _entity_for_target(target_raw)
+    scope = case.settings.get("scope") or []
+    scope_ok: bool | None = None
+    if ent is not None:
+        try:
+            scope_ok = bool(scope) and in_scope(ent, scope)
+        except ValueError:
+            scope_ok = False
+    view = {**ap, "case": case.name, "level": level,
+            "target": {"raw": target_raw, "type": ent.type if ent else None,
+                       "value": ent.value if ent else None, "in_scope": scope_ok},
+            "scope": list(scope)}
+    if ap.get("status") == "pending":
+        view["confirm"] = studio.nonce_for(str(ap["id"]))
+    return view
+
+
+def _native_confirm(text: str) -> bool | None:
+    from ..core.confirm import confirm_dialog, has_display
+    if not (has_display() and shutil.which("zenity")):
+        return None
+    return confirm_dialog("OSINT Studio — approve request", text, ok_label="Approve")
+
+
+def _ai(module: str) -> Any:
+    try:
+        return importlib.import_module(f"osint_os.ai.{module}")
+    except ImportError as e:
+        raise _err(503, "AI layer not installed") from e
+
+
+# --------------------------------------------------------------------------- app factory
+def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, Any] | None = None,
+               native_confirm: str = "active", static_dir: Path = STATIC_DIR,
+               max_body: int = MAX_BODY) -> FastAPI:
+    studio = Studio(auth, registry=registry, native_confirm=native_confirm)
+    studio.host = host
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):  # type: ignore[no-untyped-def]
+        yield
+        await studio.runs.shutdown()
+
+    app = FastAPI(title="OSINT Studio", version=__version__, docs_url=None, redoc_url=None,
+                  openapi_url=None, lifespan=lifespan)
+    app.state.studio = studio
+
+    def require_auth(request: Request) -> str:
+        if auth.check_bearer(request.headers.get("authorization")):
+            return "bearer"
+        if auth.check_cookie(parse_cookie(request.headers.get("cookie"), COOKIE_NAME)):
+            # cookie-authenticated state changes need a custom header (forces a CORS
+            # preflight for any cross-origin attacker, which we never answer)
+            if request.method not in ("GET", "HEAD") and request.headers.get(CSRF_HEADER) != "1":
+                raise _err(403, "missing CSRF header")
+            return "cookie"
+        raise _err(401, "authentication required")
+
+    authed = [Depends(require_auth)]
+
+    # -------------------------------------------------------------- session bootstrap
+    @app.post("/api/session/bootstrap")
+    def bootstrap(request: Request) -> dict[str, str]:
+        if not auth.check_bearer(request.headers.get("authorization")):
+            raise _err(401, "bearer token required")
+        try:
+            return {"code": auth.new_code()}
+        except PermissionError as e:
+            raise _err(429, str(e)) from e
+
+    @app.post("/auth/exchange")
+    def exchange(body: ExchangeRequest, request: Request) -> Response:
+        if request.headers.get("origin") != f"http://{studio.host}":
+            raise _err(403, "origin required")
+        session = auth.exchange(body.code)
+        if session is None:
+            raise _err(401, "invalid or expired code")
+        resp = Response(status_code=204)
+        resp.set_cookie(COOKIE_NAME, session, httponly=True, samesite="strict", path="/", secure=False)
+        return resp
+
+    # -------------------------------------------------------------- health / system
+    @app.get("/api/health", dependencies=authed)
+    def health() -> dict[str, Any]:
+        return {"ok": True, "version": __version__}
+
+    @app.get("/api/system", dependencies=authed)
+    def get_system(refresh: bool = False) -> dict[str, Any]:
+        return studio.system.get(refresh)
+
+    @app.post("/api/system/net", dependencies=authed)
+    def set_net(body: NetRequest) -> dict[str, Any]:
+        if not body.confirm:
+            raise _err(400, "confirm required")
+        if studio.runs.active():
+            raise _err(409, "stop running investigations before changing the network mode")
+        with _mapped_errors():
+            res = system.set_net_mode(body.mode)
+        studio.system.invalidate()
+        return res
+
+    # -------------------------------------------------------------- discovery
+    @app.get("/api/detect", dependencies=authed)
+    def detect(q: str = Query(max_length=4096)) -> list[dict[str, Any]]:
+        return api.detect(q)
+
+    @app.get("/api/suggest", dependencies=authed)
+    def suggest(q: str = Query(max_length=4096), category: str | None = Query(None, max_length=100),
+                limit: int = Query(15, ge=1, le=50)) -> list[dict[str, Any]]:
+        return api.suggest(q, limit=limit, category=category)
+
+    @app.get("/api/modules", dependencies=authed)
+    def modules() -> list[dict[str, Any]]:
+        if registry is not None:
+            return [{**cls.info(), "available": True, "missing": []}
+                    for _, cls in sorted(registry.items())]
+        return api.list_modules()
+
+    # -------------------------------------------------------------- cases
+    @app.get("/api/cases", dependencies=authed)
+    def list_cases() -> list[dict[str, Any]]:
+        with _mapped_errors():
+            out = []
+            for c in api.list_cases():
+                with studio.case(c["name"]) as case:
+                    s = case.settings
+                    runs = case.store.runs()
+                    out.append({**c, "scope": s["scope"], "allow_external_llm": s["allow_external_llm"],
+                                "runs": len(runs),
+                                "updated": max([c["created"]] + [r["started"] for r in runs]),
+                                "pending_approvals": len(case.approvals("pending"))})
+            return out
+
+    @app.post("/api/cases", dependencies=authed, status_code=201)
+    def create_case(body: CaseCreate) -> dict[str, Any]:
+        with _mapped_errors():
+            case = api.create_case(body.name, description=body.description, scope=body.scope,
+                                   allow_external_llm=body.allow_external_llm)
+            try:
+                case.audit_event(ACTOR, "case.create.gui", {"name": case.name})
+                return {"name": case.name, **case.settings}
+            finally:
+                case.close()
+
+    def _case_info(case: Case) -> dict[str, Any]:
+        st = case.store
+        return {"name": case.name, "path": str(case.path), **case.settings,
+                "counts": {t: st.count(t) for t in ("entities", "relations", "evidence", "runs", "notes")},
+                "pending_approvals": len(case.approvals("pending"))}
+
+    @app.get("/api/cases/{name}", dependencies=authed)
+    def get_case(name: str) -> dict[str, Any]:
+        with _mapped_errors(), studio.case(name) as case:
+            return _case_info(case)
+
+    @app.patch("/api/cases/{name}", dependencies=authed)
+    def patch_case(name: str, body: CasePatch) -> dict[str, Any]:
+        kw = body.model_dump(exclude_none=True)
+        with _mapped_errors(), studio.case(name) as case:
+            if kw:
+                case.update_settings(actor=ACTOR, **kw)
+            return _case_info(case)
+
+    @app.get("/api/cases/{name}/graph", dependencies=authed)
+    def graph(name: str) -> dict[str, Any]:
+        with _mapped_errors(), studio.case(name) as case:
+            return case.graph()
+
+    @app.get("/api/cases/{name}/entities", dependencies=authed)
+    def entities(name: str, type: str | None = Query(None, max_length=40),
+                 q: str | None = Query(None, max_length=1000),
+                 limit: int = Query(1000, ge=1, le=10_000)) -> list[dict[str, Any]]:
+        with _mapped_errors(), studio.case(name) as case:
+            return case.entities(type=type, q=q, limit=limit)
+
+    @app.get("/api/cases/{name}/entities/{entity_id:path}", dependencies=authed)
+    def entity(name: str, entity_id: str) -> dict[str, Any]:
+        with _mapped_errors(), studio.case(name) as case:
+            ent = case.entity(entity_id[:4200])
+            if ent is None:
+                raise _err(404, "entity not found (it may have been merged)")
+            return ent
+
+    @app.post("/api/cases/{name}/notes/{entity_id:path}", dependencies=authed, status_code=201)
+    def add_note(name: str, entity_id: str, body: NoteRequest) -> dict[str, Any]:
+        with _mapped_errors(), studio.case(name) as case:
+            case.add_note(entity_id[:4200], body.text, ACTOR)
+            return {"ok": True}
+
+    @app.get("/api/cases/{name}/evidence", dependencies=authed)
+    def evidence(name: str) -> list[dict[str, Any]]:
+        with _mapped_errors(), studio.case(name) as case:
+            return case.evidence()
+
+    def _evidence_file(case: Case, sha256: str) -> Path:
+        if not SHA_RE.fullmatch(sha256):
+            raise _err(400, "invalid sha256")
+        root = (case.path / "evidence").resolve()
+        path = case.evidence_path(sha256)
+        if path.is_symlink() or not path.resolve().is_relative_to(root):
+            raise _err(400, "invalid evidence path")
+        return path
+
+    @app.get("/api/cases/{name}/evidence/{sha256}", dependencies=authed)
+    def evidence_download(name: str, sha256: str) -> FileResponse:
+        with _mapped_errors(), studio.case(name) as case:
+            path = _evidence_file(case, sha256)
+            case.audit_event(ACTOR, "evidence.download", {"sha256": sha256})
+        return FileResponse(path, media_type="application/octet-stream",
+                            filename=f"{sha256}.bin", content_disposition_type="attachment")
+
+    @app.get("/api/cases/{name}/evidence/{sha256}/verify", dependencies=authed)
+    def evidence_verify(name: str, sha256: str) -> dict[str, Any]:
+        with _mapped_errors(), studio.case(name) as case:
+            _evidence_file(case, sha256)
+            return {"sha256": sha256, "ok": case.files.verify(sha256)}
+
+    @app.get("/api/cases/{name}/timeline", dependencies=authed)
+    def timeline(name: str) -> list[dict[str, Any]]:
+        with _mapped_errors(), studio.case(name) as case:
+            return case.timeline()
+
+    @app.get("/api/cases/{name}/audit", dependencies=authed)
+    def audit(name: str, limit: int = Query(500, ge=1, le=10_000)) -> dict[str, Any]:
+        with _mapped_errors(), studio.case(name) as case:
+            ok, message = case.verify_audit()
+            return {"verify": {"ok": ok, "message": message}, "count": case.store.count("audit"),
+                    "entries": case.audit(limit=limit)}
+
+    # -------------------------------------------------------------- runs (SSE)
+    async def _start(name: str, make_gen: Callable[[Case], Any], level: str,
+                     authorised: bool) -> dict[str, Any]:
+        if level == "active" and not authorised:
+            raise _err(400, "level 'active' needs the 'I am authorised to test this target' confirmation")
+        with _mapped_errors():
+            case = studio.open_case(name)
+        try:
+            with _mapped_errors():
+                st = await studio.runs.start(name, make_gen(case), case.close)
+        except OverflowError as e:
+            raise _err(429, str(e)) from e
+        return {"run_id": st.run_id}
+
+    @app.post("/api/cases/{name}/runs", dependencies=authed, status_code=202)
+    async def start_run(name: str, body: RunRequest) -> dict[str, Any]:
+        return await _start(name, lambda c: c.run(body.input, modules=body.modules or None,
+                                                  level_max=body.level_max, actor=ACTOR),
+                            body.level_max, body.authorised)
+
+    @app.post("/api/cases/{name}/pivot", dependencies=authed, status_code=202)
+    async def pivot(name: str, body: PivotRequest) -> dict[str, Any]:
+        return await _start(name, lambda c: c.pivot(body.entity_id, modules=body.modules or None,
+                                                    level_max=body.level_max, actor=ACTOR),
+                            body.level_max, body.authorised)
+
+    @app.get("/api/cases/{name}/runs", dependencies=authed)
+    def runs(name: str) -> dict[str, Any]:
+        with _mapped_errors(), studio.case(name) as case:
+            return {"live": studio.runs.list(name), "history": case.store.runs()[-200:]}
+
+    def _run_state(name: str, run_id: str):  # type: ignore[no-untyped-def]
+        if not RUN_RE.fullmatch(run_id):
+            raise _err(400, "invalid run id")
+        st = studio.runs.get(name, run_id)
+        if st is None:
+            raise _err(404, "run not found (finished runs are in the timeline)")
+        return st
+
+    @app.get("/api/cases/{name}/runs/{run_id}/events", dependencies=authed)
+    async def run_events(name: str, run_id: str, request: Request) -> StreamingResponse:
+        st = _run_state(name, run_id)
+        last = request.headers.get("last-event-id", "0")
+        last_id = int(last) if last.isdigit() and len(last) < 12 else 0
+        return StreamingResponse(st.stream(last_id), media_type="text/event-stream",
+                                 headers={"X-Accel-Buffering": "no"})
+
+    @app.post("/api/cases/{name}/runs/{run_id}/cancel", dependencies=authed)
+    async def cancel_run(name: str, run_id: str) -> dict[str, Any]:
+        st = _run_state(name, run_id)
+        if st.task is not None and not st.task.done():
+            st.task.cancel()
+        return {"ok": True}
+
+    # -------------------------------------------------------------- reports
+    @app.post("/api/cases/{name}/report", dependencies=authed)
+    def report(name: str, body: ReportRequest) -> dict[str, Any]:
+        with _mapped_errors(), studio.case(name) as case:
+            path = case.report(body.format)
+            case.audit_event(ACTOR, "report.request", {"format": body.format, "file": path.name})
+            data = path.read_bytes()
+            return {"path": str(path), "url": f"/api/cases/{name}/reports/{path.name}",
+                    "name": path.name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+
+    @app.get("/api/cases/{name}/reports", dependencies=authed)
+    def reports(name: str) -> list[dict[str, Any]]:
+        with _mapped_errors(), studio.case(name) as case:
+            root = case.path / "reports"
+            return [{"name": p.name, "size": p.stat().st_size, "mtime": p.stat().st_mtime}
+                    for p in sorted(root.iterdir()) if p.is_file() and not p.is_symlink()
+                    and REPORT_RE.fullmatch(p.name)] if root.is_dir() else []
+
+    @app.get("/api/cases/{name}/reports/{filename}", dependencies=authed)
+    def report_download(name: str, filename: str) -> FileResponse:
+        if not REPORT_RE.fullmatch(filename):
+            raise _err(400, "invalid report name")
+        with _mapped_errors(), studio.case(name) as case:
+            root = (case.path / "reports").resolve()
+            path = case.path / "reports" / filename
+            if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(root):
+                raise _err(404, "no such report")
+        return FileResponse(path, media_type="application/octet-stream", filename=filename,
+                            content_disposition_type="attachment")
+
+    # -------------------------------------------------------------- approvals (human path)
+    def _find_approval(approval_id: str, case_name: str | None) -> tuple[Case, dict[str, Any]]:
+        if not APPROVAL_RE.fullmatch(approval_id):
+            raise _err(400, "invalid approval id")
+        names = [case_name] if case_name else [c["name"] for c in api.list_cases()]
+        for n in names:
+            with _mapped_errors():
+                c = studio.open_case(n)
+            ap = c.get_approval(approval_id)
+            if ap is not None:
+                return c, ap
+            c.close()
+        raise _err(404, "approval not found")
+
+    @app.get("/api/approvals", dependencies=authed)
+    def approvals(case: str | None = Query(None, max_length=64),
+                  status: Literal["pending", "approved", "denied"] | None = "pending",
+                  ) -> list[dict[str, Any]]:
+        names = [case] if case else [c["name"] for c in api.list_cases()]
+        out: list[dict[str, Any]] = []
+        for n in names:
+            with _mapped_errors(), studio.case(n) as c:
+                out.extend(approval_view(studio, c, ap) for ap in c.approvals(status))
+        return sorted(out, key=lambda a: a.get("created") or 0)
+
+    @app.post("/api/approvals/{approval_id}/approve", dependencies=authed)
+    def approve(approval_id: str, body: ApproveRequest) -> dict[str, Any]:
+        case, ap = _find_approval(approval_id, body.case)
+        with case:
+            reason = studio.consume_nonce(approval_id, body.confirm)
+            if ap["status"] != "pending":
+                raise _err(409, f"approval is already {ap['status']}")
+            view = approval_view(studio, case, ap)
+
+            def refuse(why: str, status: int = 409) -> HTTPException:
+                case.audit_event(ACTOR, "approval.resolve", {"id": approval_id}, f"refused: {why}"[:200])
+                return _err(status, why)
+
+            if reason:
+                raise refuse(reason)
+            level, target = view["level"], view["target"]
+            if target["in_scope"] is False:
+                raise refuse("target is not in the case scope; add it to the scope first")
+            if level == "active":
+                if target["in_scope"] is not True:
+                    raise refuse("ACTIVE needs a target inside the case scope")
+                if not body.authorised:
+                    raise refuse("ACTIVE needs the 'I am authorised to test this target' confirmation", 400)
+            if studio.native_confirm == "always" or (studio.native_confirm == "active" and level == "active"):
+                text = (f"Approve {level.upper()} request {approval_id} in case {case.name}?\n"
+                        f"Requested by: {ap['actor']}\nTool: {ap['tool']}\n"
+                        f"Target: {target['raw']}\nReason (from the AI, unverified): {ap['reason'][:300]}")
+                answer = _native_confirm(text)
+                if answer is None:
+                    raise refuse("this approval needs the desktop confirmation dialog (zenity), "
+                                 "which is not available")
+                if not answer:
+                    raise refuse("cancelled in the system dialog")
+            with _mapped_errors():
+                return case.resolve_approval(approval_id, True, ACTOR)
+
+    @app.post("/api/approvals/{approval_id}/deny", dependencies=authed)
+    def deny(approval_id: str, body: DenyRequest) -> dict[str, Any]:
+        case, ap = _find_approval(approval_id, body.case)
+        with case:
+            if ap["status"] != "pending":
+                raise _err(409, f"approval is already {ap['status']}")
+            with _mapped_errors():
+                res = case.resolve_approval(approval_id, False, ACTOR)
+            studio.consume_nonce(approval_id, "")
+            return res
+
+    # -------------------------------------------------------------- AI (delegates to osint_os.ai)
+    def _provider(p: str) -> str:
+        if not PROVIDER_RE.fullmatch(p):
+            raise _err(400, "invalid provider id")
+        return p
+
+    @app.get("/api/ai/providers", dependencies=authed)
+    def ai_providers() -> list[dict[str, Any]]:
+        mod = _ai("providers")
+        # whitelist the fields we forward: never anything that could carry a key
+        keep = ("id", "name", "configured", "enabled", "model", "local")
+        return [{k: p.get(k) for k in keep} for p in mod.list_providers()]
+
+    @app.put("/api/ai/providers/{provider}", dependencies=authed)
+    def ai_set_provider(provider: str, body: ProviderPatch) -> dict[str, Any]:
+        mod = _ai("providers")
+        with _mapped_errors():
+            res = mod.set_provider(_provider(provider), model=body.model, enabled=body.enabled)
+        keep = ("id", "name", "configured", "enabled", "model", "local")
+        return {k: res.get(k) for k in keep}
+
+    @app.post("/api/ai/keys/{provider}", dependencies=authed, status_code=204)
+    def ai_store_key(provider: str, body: KeyRequest) -> Response:
+        mod = _ai("providers")
+        with _mapped_errors():
+            mod.store_key(_provider(provider), body.key)
+        return Response(status_code=204)
+
+    @app.delete("/api/ai/keys/{provider}", dependencies=authed, status_code=204)
+    def ai_delete_key(provider: str) -> Response:
+        mod = _ai("providers")
+        with _mapped_errors():
+            mod.delete_key(_provider(provider))
+        return Response(status_code=204)
+
+    @app.post("/api/ai/chat", dependencies=authed)
+    async def ai_chat(body: ChatRequest) -> StreamingResponse:
+        chat = _ai("chat")
+        provider = _provider(body.provider)
+        with _mapped_errors():
+            studio.open_case(body.case).close()      # 404 early for unknown cases
+            session = chat.ChatSession(body.case, provider, actor=f"ai:{provider}")
+        messages = [m.model_dump() for m in body.messages]
+        return StreamingResponse(sse_relay(session.stream(messages)), media_type="text/event-stream",
+                                 headers={"X-Accel-Buffering": "no"})
+
+    @app.exception_handler(HTTPException)
+    async def http_error(_: Request, exc: HTTPException) -> JSONResponse:
+        return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+
+    @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+                   dependencies=authed)
+    def api_404(rest: str) -> None:
+        raise _err(404, "not found")
+
+    # -------------------------------------------------------------- static frontend
+    if (static_dir / "index.html").is_file():
+        @app.get("/auth")
+        def auth_page() -> FileResponse:
+            return FileResponse(static_dir / "auth.html", media_type="text/html")
+
+        app.mount("/", StaticFiles(directory=static_dir, html=True), name="static")
+
+    return GuardMiddleware(app, allowed_host=lambda: studio.host, max_body=max_body)  # type: ignore[return-value]
+
+
+# --------------------------------------------------------------------------- entry point
+def bind_socket(port: int) -> socket.socket:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(("127.0.0.1", port))       # loopback only, never 0.0.0.0
+    sock.listen(64)
+    sock.set_inheritable(False)
+    return sock
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="osint-studio-server")
+    p.add_argument("--port", type=int, default=0)
+    p.add_argument("--token-fd", type=int, required=True,
+                   help="inherited pipe fd carrying the hex session token (never argv/env)")
+    p.add_argument("--native-confirm", choices=["active", "always"], default="active",
+                   help="when approvals also need the zenity dialog (can only be made stricter)")
+    a = p.parse_args(argv)
+    if not 0 <= a.port <= 65535:
+        p.error("invalid port")
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
+    try:
+        token = read_token_fd(a.token_fd)
+    except (OSError, ValueError, UnicodeDecodeError) as e:
+        print(f"osint-studio-server: cannot read token: {e}", file=sys.stderr)
+        return 2
+    import uvicorn
+
+    sock = bind_socket(a.port)
+    port = sock.getsockname()[1]
+    app = create_app(Auth(token), host=f"127.0.0.1:{port}", native_confirm=a.native_confirm)
+    del token
+    config = uvicorn.Config(app, log_level="warning", access_log=False, server_header=False,
+                            date_header=False, proxy_headers=False, ws="none", lifespan="on",
+                            limit_concurrency=64, timeout_keep_alive=5, timeout_graceful_shutdown=3)
+    server = uvicorn.Server(config)
+    print(port, flush=True)
+    os.umask(0o077)
+    asyncio.run(server.serve(sockets=[sock]))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
