@@ -156,10 +156,15 @@ def test_net_and_update_delegate(capsys, monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(system_cmds, "LIBEXEC", lib)
     seen = []
     monkeypatch.setattr(system_cmds, "_run", lambda argv: seen.append(argv) or 0)
+    monkeypatch.setattr(system_cmds, "_interactive", lambda: False)
     assert run(capsys, "net", "tor", "on")[0] == 0
     assert run(capsys, "update", "--check")[0] == 0
-    assert seen[0][1:] == ["-n", str(lib / "osint-net"), "tor", "on"]
-    assert seen[1][1:] == ["-n", str(lib / "osint-update"), "--check"]
+    assert seen[0][1:] == ["-n", "--", str(lib / "osint-net"), "tor", "on"]
+    assert seen[1][1:] == ["-n", "--", str(lib / "osint-update"), "--check"]
+    # I-1: on a terminal sudo may ask for the password (no NOPASSWD rule for these helpers)
+    monkeypatch.setattr(system_cmds, "_interactive", lambda: True)
+    assert run(capsys, "update")[0] == 0
+    assert seen[2][1:] == ["--", str(lib / "osint-update")]
 
 
 def test_tools(capsys, monkeypatch, tmp_path: Path) -> None:

@@ -141,6 +141,21 @@ def test_exchange_locks_after_failures(client: TestClient) -> None:
     assert client.post("/auth/exchange", json={"code": code}, headers={"Origin": ORIGIN}).status_code == 401
 
 
+def test_exchange_lockout_is_temporary(monkeypatch) -> None:
+    """L-1: bad codes from any local process only delay the bootstrap, never latch it."""
+    from osint_os.studio import security
+    now = [1000.0]
+    monkeypatch.setattr(security.time, "monotonic", lambda: now[0])
+    auth = Auth("a" * 64)
+    for _ in range(security.MAX_FAILED_EXCHANGES):
+        assert auth.exchange("x" * 43) is None
+    code = auth.new_code()
+    assert auth.exchange(code) is None                    # inside the window: refused
+    now[0] += security.FAILED_WINDOW + 0.1
+    code = auth.new_code()
+    assert auth.exchange(code)                            # window passed: works again
+
+
 def test_token_fd(tmp_path: Path) -> None:
     r, w = os.pipe()
     os.write(w, (TOKEN + "\n").encode())

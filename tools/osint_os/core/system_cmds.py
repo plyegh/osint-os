@@ -29,15 +29,26 @@ def _run(argv: list[str]) -> int:
         return EXIT_NOT_FOUND
 
 
+def _interactive() -> bool:
+    try:
+        return sys.stdin.isatty()
+    except (AttributeError, ValueError):
+        return False
+
+
 def _sudo_helper(name: str, args: list[str]) -> int:
+    """Run a root helper through sudo. On a terminal, sudo may prompt for the password (the
+    helpers that weaken protection, install tools or update the OS are deliberately not
+    NOPASSWD, review I-1); without a terminal ``sudo -n`` is used so callers never hang."""
     helper = LIBEXEC / name
     if not helper.exists():
         print(f"osint: {helper} is not installed (only available inside OSINT OS)", file=sys.stderr)
         return EXIT_NOT_FOUND
     sudo = shutil.which("sudo") or "/usr/bin/sudo"
-    rc = _run([sudo, "-n", str(helper), *args])
-    if rc == 1:
-        print(f"osint: '{name}' needs a sudo rule (sudo -n refused or the helper failed)", file=sys.stderr)
+    interactive = _interactive()
+    rc = _run([sudo, *([] if interactive else ["-n"]), "--", str(helper), *args])
+    if rc == 1 and not interactive:
+        print(f"osint: '{name}' needs sudo with a password: run it in a terminal", file=sys.stderr)
     return rc
 
 
