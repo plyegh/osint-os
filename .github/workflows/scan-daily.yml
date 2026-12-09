@@ -1,0 +1,124 @@
+# OSINT OS daily 1-day scan (role 9; docs/guidelines.md 7.1): re-scan the latest release's SBOM
+# and every hash lock against newly published advisories, and open (or update) an issue when
+# something is found. Role 10 triages the issue. No code from the release is executed.
+name: scan-daily
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: scan-daily
+  cancel-in-progress: true
+
+env:
+  KALI_IMAGE: docker.io/kalilinux/kali-rolling@sha256:007d88a0c53beea522372fcb259cf07e2134e1fbeb10ac5dcfdaf2b56a3ee8cd
+
+jobs:
+  scan:
+    name: re-scan locks + latest release SBOM
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 45
+    outputs:
+      findings: ${{ steps.result.outputs.findings }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Install hash-locked pip-audit
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --require-hashes --only-binary :all: -r installer/locks/ci.txt
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: pip-audit over every lock
+        id: locks
+        continue-on-error: true
+        run: |
+          mkdir -p scan
+          installer/audit-locks.sh scan/locks > scan/locks.txt 2>&1 || { cat scan/locks.txt; exit 1; }
+      - name: Fetch the latest release SBOM
+        id: sbom
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          mkdir -p scan/sbom
+          if gh release download --repo "$REPO" --pattern '*.spdx.json' --dir scan/sbom 2>/dev/null; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "no published release with an SBOM yet"
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: grype (Kali-archive package, fresh DB) on the release SBOM
+        id: grype
+        if: steps.sbom.outputs.present == 'true'
+        continue-on-error: true
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src "$KALI_IMAGE" bash -c '
+            set -euo pipefail
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -q && apt-get install -y -q --no-install-recommends ca-certificates grype >/dev/null
+            grype db update
+            sbom="$(ls scan/sbom/*.spdx.json | head -n 1)"
+            grype "sbom:$sbom" --distro debian:unstable -c installer/ci/grype.yaml -o table > scan/grype-all.txt || true
+            grype "sbom:$sbom" --distro debian:unstable -c installer/ci/grype.yaml --only-fixed --fail-on high -o table > scan/grype.txt'
+      - name: Result
+        id: result
+        env:
+          LOCKS: ${{ steps.locks.outcome }}
+          GRYPE: ${{ steps.grype.outcome }}
+        run: |
+          {
+            echo "Daily scan $(date -u +%F) of ${GITHUB_SHA::12}"
+            echo
+            echo "## Hash locks (pip-audit, PyPI + OSV): ${LOCKS}"
+            echo '```'; tail -n 60 scan/locks.txt 2>/dev/null; echo '```'
+            echo
+            echo "## Latest release SBOM (grype, fixable High/Critical gate): ${GRYPE:-skipped}"
+            echo '```'; head -n 80 scan/grype.txt 2>/dev/null; echo '```'
+          } > scan/report.md
+          if [ "$LOCKS" = failure ] || [ "$GRYPE" = failure ]; then
+            echo "findings=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "findings=false" >> "$GITHUB_OUTPUT"
+          fi
+          cat scan/report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: daily-scan
+          path: scan
+          retention-days: 30
+
+  report:
+    name: open / update issue
+    needs: scan
+    if: needs.scan.outputs.findings == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: daily-scan
+          path: scan
+      - name: Open or update the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          title="Daily vulnerability scan: new findings"
+          existing="$(gh issue list --repo "$REPO" --state open --label security --search "$title in:title" --json number --jq '.[0].number // empty' || true)"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$REPO" --body-file scan/report.md
+          else
+            gh label create security --repo "$REPO" --color B60205 --description "Security triage (role 10)" 2>/dev/null || true
+            gh issue create --repo "$REPO" --title "$title" --label security --body-file scan/report.md
+          fi

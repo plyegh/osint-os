@@ -1,0 +1,25 @@
+# Dependabot (role 9). Version-update PRs are inputs for a human + role 10 review: after merging a
+# Python bump, regenerate the hash locks (installer/update-locks.sh), re-audit
+# (installer/audit-locks.sh) and update installer/tools.lock.json. Security updates are enabled
+# in the repository settings and use the same flow. Not covered here (manual, via the daily scan):
+# external-tool pins in installer/requirements/*.in and the Kali container digest in
+# .github/workflows/{build-iso,scan-daily}.yml.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /tools
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    labels: [dependencies, python]
+  - package-ecosystem: npm
+    directory: /gui
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    labels: [dependencies, javascript]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    labels: [dependencies, ci]
