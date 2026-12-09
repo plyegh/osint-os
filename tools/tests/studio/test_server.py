@@ -533,3 +533,16 @@ def test_static_and_auth_page(client: TestClient) -> None:
     assert client.get("/").status_code == 200
     assert client.get("/auth").status_code == 200
     assert client.get("/../../etc/passwd").status_code == 404
+
+
+def test_prefs_roundtrip(client: TestClient) -> None:
+    assert client.get("/api/prefs", headers=AUTH).json()["lang"] == "en"
+    r = client.put("/api/prefs", headers=AUTH, json={"lang": "ko", "reduceMotion": True, "utc": False,
+                                                     "ceilings": {"acme": "direct"}, "lastCase": "acme"})
+    assert r.status_code == 200
+    assert client.get("/api/prefs", headers=AUTH).json()["ceilings"] == {"acme": "direct"}
+    bad = client.put("/api/prefs", headers=AUTH, json={"lang": "ko", "ceilings": {"../x": "active"}})
+    assert bad.status_code == 422
+    from osint_os.studio.server import prefs_path
+
+    assert prefs_path().stat().st_mode & 0o077 == 0

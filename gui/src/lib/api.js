@@ -1,0 +1,117 @@
+// Thin client for the Studio backend. Same-origin only; authentication is the HttpOnly
+// session cookie (never visible here). Every state-changing request carries the custom
+// X-OSINT-Studio header the backend requires for cookie-authenticated mutations.
+
+const listeners = new Set();
+export function onAuthLost(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export class ApiError extends Error {
+  constructor(status, detail) {
+    super(typeof detail === 'string' ? detail : `HTTP ${status}`);
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+const enc = encodeURIComponent;
+export const path = {
+  case: (c) => `/api/cases/${enc(c)}`,
+  entity: (c, id) => `/api/cases/${enc(c)}/entities/${id.split('/').map(enc).join('/')}`,
+  note: (c, id) => `/api/cases/${enc(c)}/notes/${id.split('/').map(enc).join('/')}`,
+  evidence: (c, sha) => `/api/cases/${enc(c)}/evidence/${enc(sha)}`,
+  runEvents: (c, run) => `/api/cases/${enc(c)}/runs/${enc(run)}/events`,
+};
+
+export async function request(method, url, body, { signal } = {}) {
+  const headers = { Accept: 'application/json' };
+  if (method !== 'GET') headers['X-OSINT-Studio'] = '1';
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const r = await fetch(url, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    credentials: 'same-origin',
+    cache: 'no-store',
+    redirect: 'error',
+    signal,
+  });
+  if (r.status === 401) listeners.forEach((fn) => fn());
+  if (r.status === 204) return null;
+  let data = null;
+  const ct = r.headers.get('content-type') || '';
+  if (ct.includes('application/json')) data = await r.json();
+  if (!r.ok) {
+    let detail = data && data.detail;
+    if (Array.isArray(detail)) detail = detail.map((d) => d.msg).join('; ');
+    throw new ApiError(r.status, detail || `HTTP ${r.status}`);
+  }
+  return data;
+}
+
+export const api = {
+  get: (url, opts) => request('GET', url, undefined, opts),
+  post: (url, body = {}) => request('POST', url, body),
+  put: (url, body = {}) => request('PUT', url, body),
+  patch: (url, body = {}) => request('PATCH', url, body),
+  del: (url) => request('DELETE', url),
+};
+
+// Server-Sent Events over fetch (so POST bodies work for the AI chat). Calls onEvent(name, data).
+export async function streamSSE(url, { method = 'GET', body, signal, onEvent }) {
+  const headers = { Accept: 'text/event-stream' };
+  if (method !== 'GET') headers['X-OSINT-Studio'] = '1';
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const r = await fetch(url, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    credentials: 'same-origin',
+    cache: 'no-store',
+    signal,
+  });
+  if (r.status === 401) listeners.forEach((fn) => fn());
+  if (!r.ok) {
+    let detail = `HTTP ${r.status}`;
+    try {
+      detail = (await r.json()).detail || detail;
+    } catch {
+      /* not json */
+    }
+    throw new ApiError(r.status, detail);
+  }
+  const reader = r.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let idx;
+    while ((idx = buf.indexOf('\n\n')) >= 0) {
+      const chunk = buf.slice(0, idx);
+      buf = buf.slice(idx + 2);
+      const parsed = parseSSEChunk(chunk);
+      if (parsed) onEvent(parsed.event, parsed.data);
+    }
+    if (buf.length > 4_000_000) throw new Error('event too large');
+  }
+}
+
+export function parseSSEChunk(chunk) {
+  let event = 'message';
+  const data = [];
+  for (const line of chunk.split('\n')) {
+    if (line.startsWith(':')) continue;
+    if (line.startsWith('event: ')) event = line.slice(7);
+    else if (line.startsWith('data: ')) data.push(line.slice(6));
+  }
+  if (!data.length) return null;
+  try {
+    return { event, data: JSON.parse(data.join('\n')) };
+  } catch {
+    return null;
+  }
+}

@@ -45,7 +45,7 @@ SECURITY_HEADERS: list[tuple[bytes, bytes]] = [
     (b"cross-origin-opener-policy", b"same-origin"),
     (b"cross-origin-resource-policy", b"same-origin"),
     (b"permissions-policy", b"camera=(), microphone=(), geolocation=(), usb=(), serial=(), "
-                            b"bluetooth=(), payment=(), clipboard-read=(), display-capture=()"),
+                            b"payment=(), display-capture=()"),
 ]
 _STRIPPED = {h for h, _ in SECURITY_HEADERS} | {b"server", b"access-control-allow-origin",
                                                   b"access-control-allow-credentials"}

@@ -35,9 +35,11 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from .. import __version__, api
+from ..config import user_config_dir
 from ..core.case import Case
 from ..core.entities import LEVEL_ORDER, Entity, InvalidEntity
 from ..core.errors import CaseNotFound, InvalidCaseName
+from ..core.fsutil import write_private
 from ..core.runtime import entity_from_id
 from ..core.scope import in_scope
 from . import system
@@ -133,6 +135,29 @@ class ChatRequest(_Model):
 class NetRequest(_Model):
     mode: Literal["direct", "tor", "tor-strict"]
     confirm: bool = False
+
+
+class Prefs(_Model):
+    lang: Literal["en", "ko"] = "en"
+    reduceMotion: bool = False  # noqa: N815 - JSON field names shared with the frontend
+    utc: bool = False
+    ceilings: dict[Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")], Level] = Field(
+        default_factory=dict, max_length=1000)
+    lastCase: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")  # noqa: N815
+
+
+def prefs_path() -> Path:
+    return user_config_dir() / "studio.json"
+
+
+def load_prefs() -> Prefs:
+    p = prefs_path()
+    try:
+        if p.is_file() and not p.is_symlink() and p.stat().st_size < 256_000:
+            return Prefs.model_validate_json(p.read_bytes())
+    except (OSError, ValueError):
+        log.warning("ignoring unreadable %s", p)
+    return Prefs()
 
 
 class ExchangeRequest(_Model):
@@ -346,6 +371,15 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
             res = system.set_net_mode(body.mode)
         studio.system.invalidate()
         return res
+
+    @app.get("/api/prefs", dependencies=authed)
+    def get_prefs() -> dict[str, Any]:
+        return load_prefs().model_dump()
+
+    @app.put("/api/prefs", dependencies=authed)
+    def put_prefs(body: Prefs) -> dict[str, Any]:
+        write_private(prefs_path(), body.model_dump_json().encode())
+        return body.model_dump()
 
     # -------------------------------------------------------------- discovery
     @app.get("/api/detect", dependencies=authed)

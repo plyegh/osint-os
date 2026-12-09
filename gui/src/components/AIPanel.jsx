@@ -1,0 +1,186 @@
+import { useEffect, useRef, useState } from 'react';
+import { api, streamSSE } from '../lib/api.js';
+import { useT } from '../lib/i18n.js';
+import { jsonText, visible } from '../lib/safe.js';
+import { ApprovalQueue } from './Approval.jsx';
+import { LevelBadge } from './common.jsx';
+
+const PROVIDER_NAMES = { anthropic: 'Anthropic (Claude)', openai: 'OpenAI', xai: 'xAI (Grok)', ollama: 'Ollama' };
+
+/** Inline markdown subset → React nodes: `code`, **bold**, *italic*; URLs become plain text + "Open…". */
+function inline(text, onOpen, keyBase) {
+  const out = [];
+  const re = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|https?:\/\/[^\s<>"'`)]+)/g;
+  let last = 0;
+  let m;
+  let i = 0;
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push(visible(text.slice(last, m.index)));
+    const tok = m[0];
+    const k = `${keyBase}-${i++}`;
+    if (tok.startsWith('`')) out.push(<code key={k}>{visible(tok.slice(1, -1))}</code>);
+    else if (tok.startsWith('**')) out.push(<strong key={k}>{visible(tok.slice(2, -2))}</strong>);
+    else if (tok.startsWith('*')) out.push(<em key={k}>{visible(tok.slice(1, -1))}</em>);
+    else {
+      out.push(<span key={k} className="mono">{visible(tok)}</span>);
+      out.push(<button key={`${k}-o`} type="button" className="btn ghost small" onClick={() => onOpen(tok)}>Open…</button>);
+    }
+    last = m.index + tok.length;
+  }
+  if (last < text.length) out.push(visible(text.slice(last)));
+  return out;
+}
+
+/** Assistant text: paragraphs, lists, fenced code. Never HTML, never live links or images. */
+export function MarkdownLite({ text, onOpen }) {
+  const blocks = [];
+  const parts = String(text || '').split(/```/);
+  parts.forEach((part, pi) => {
+    if (pi % 2 === 1) {
+      blocks.push(<pre key={`c${pi}`} className="mono code-block">{visible(part.replace(/^\w*\n/, ''))}</pre>);
+      return;
+    }
+    part.split(/\n{2,}/).forEach((para, j) => {
+      const lines = para.split('\n').filter((l) => l.trim());
+      if (!lines.length) return;
+      const k = `p${pi}-${j}`;
+      if (lines.every((l) => /^\s*([-*]|\d+\.)\s+/.test(l))) {
+        const ordered = /^\s*\d+\./.test(lines[0]);
+        const items = lines.map((l, n) => <li key={n}>{inline(l.replace(/^\s*([-*]|\d+\.)\s+/, ''), onOpen, `${k}-${n}`)}</li>);
+        blocks.push(ordered ? <ol key={k}>{items}</ol> : <ul key={k}>{items}</ul>);
+      } else {
+        blocks.push(<p key={k}>{inline(lines.join(' '), onOpen, k)}</p>);
+      }
+    });
+  });
+  return <div className="md">{blocks}</div>;
+}
+
+function ToolCallCard({ c }) {
+  const { t } = useT();
+  const [open, setOpen] = useState(false);
+  const lvl = c.name === 'request_active' ? 'active' : 'passive';
+  return (
+    <div className={`toolcall ${c.status}`}>
+      <button type="button" className="toolcall-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span>{t('ai.tool')}</span> <span className="mono">{visible(c.name)}</span> <LevelBadge level={lvl} />
+        <span className="muted"> · {t(`ai.${c.status}`)}</span> <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+      </button>
+      {open && (
+        <div className="toolcall-body">
+          <pre className="mono small">{jsonText(c.args, 2000)}</pre>
+          {c.result !== undefined && (
+            <figure className="data-quote-wrap">
+              <figcaption className="muted small">{t('ai.untrusted')}</figcaption>
+              <pre className="mono data-quote">{jsonText(c.result, 4000)}</pre>
+            </figure>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function AIPanel({ caseInfo, onOpenExternal, onOpenSettings, approvals, approvalsError, receipts, netMode,
+  onResolve, reduceMotion, utc, queueRef, onApprovalHint, composerRef }) {
+  const { t } = useT();
+  const [providers, setProviders] = useState(null);
+  const [perr, setPerr] = useState(null);
+  const [provider, setProvider] = useState('');
+  const [items, setItems] = useState([]);       // {role, text} | {tool}
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  const abort = useRef(null);
+  const listRef = useRef(null);
+
+  useEffect(() => {
+    api.get('/api/ai/providers').then((l) => {
+      setProviders(l);
+      const usable = l.filter((p) => p.enabled && (p.configured || p.local));
+      setProvider((cur) => cur || (usable.find((p) => p.local) || usable[0] || {}).id || '');
+    }).catch((e) => setPerr(e.status === 503 ? t('set.aiUnavailable') : e.message));
+  }, [t]);
+  useEffect(() => { listRef.current?.scrollTo?.(0, listRef.current.scrollHeight); }, [items]);
+  useEffect(() => () => abort.current?.abort(), []);
+
+  const prov = (providers || []).find((p) => p.id === provider);
+  const external = prov && !prov.local;
+  const blocked = !caseInfo || !prov || (external && !caseInfo.allow_external_llm);
+  const caseApprovals = approvals.filter((a) => !caseInfo || a.case === caseInfo.name);
+
+  const send = async (e) => {
+    e.preventDefault();
+    const text = draft.trim();
+    if (!text || blocked || busy) return;
+    const history = items.filter((x) => x.role).map((x) => ({ role: x.role, content: x.text }));
+    history.push({ role: 'user', content: text });
+    setItems((xs) => [...xs, { role: 'user', text }, { role: 'assistant', text: '' }]);
+    setDraft('');
+    setBusy(true);
+    const ctl = new AbortController();
+    abort.current = ctl;
+    const patchLast = (fn) => setItems((xs) => {
+      const copy = xs.slice();
+      for (let i = copy.length - 1; i >= 0; i--) if (copy[i].role === 'assistant') { copy[i] = fn(copy[i]); break; }
+      return copy;
+    });
+    try {
+      await streamSSE('/api/ai/chat', {
+        method: 'POST', signal: ctl.signal,
+        body: { case: caseInfo.name, provider, messages: history.slice(-100) },
+        onEvent: (_name, ev) => {
+          if (ev.type === 'delta') patchLast((m) => ({ ...m, text: (m.text + String(ev.text || '')).slice(0, 200_000) }));
+          else if (ev.type === 'tool_call') setItems((xs) => [...xs, { tool: { id: ev.id, name: ev.name, args: ev.args, status: 'running' } }]);
+          else if (ev.type === 'tool_result') setItems((xs) => xs.map((x) => (x.tool && x.tool.id === ev.id ? { tool: { ...x.tool, status: 'done', result: ev.result } } : x)));
+          else if (ev.type === 'approval_required') onApprovalHint();
+          else if (ev.type === 'error') setItems((xs) => [...xs, { error: String(ev.message || 'error') }]);
+        },
+      });
+    } catch (x) {
+      if (x.name !== 'AbortError') setItems((xs) => [...xs, { error: x.message }]);
+    } finally {
+      setBusy(false);
+      abort.current = null;
+    }
+  };
+
+  return (
+    <div className="ai-panel">
+      <div className="ai-head">
+        <label className="sr-only" htmlFor="ai-provider">{t('ai.provider')}</label>
+        <select id="ai-provider" className="input small" value={provider} onChange={(e) => setProvider(e.target.value)} disabled={!providers} hidden={!!perr}>
+          {(providers || []).filter((p) => p.enabled).map((p) => <option key={p.id} value={p.id}>{visible(p.name)}</option>)}
+        </select>
+        {prov && <span className="muted small mono">{visible(prov.model)}</span>}
+      </div>
+      {perr && <p className="inline-error small">{visible(perr)}</p>}
+      {providers && !prov && <p className="muted">{t('ai.notConfigured')} <button type="button" className="btn ghost small" onClick={onOpenSettings}>{t('set.ai')}</button></p>}
+      {external && caseInfo?.allow_external_llm && (
+        <p className="banner info small">{t('ai.extNotice', { provider: PROVIDER_NAMES[prov.id] || visible(prov.name) })}</p>
+      )}
+      {external && caseInfo && !caseInfo.allow_external_llm && <p className="banner warn small">{t('ai.extOff')}</p>}
+      <ApprovalQueue approvals={caseApprovals} error={approvalsError} receipts={receipts} netMode={netMode}
+        onResolve={onResolve} reduceMotion={reduceMotion} utc={utc} queueRef={queueRef} />
+      <div className="messages" ref={listRef} aria-live="off">
+        {!caseInfo && <p className="muted">{t('ai.noCase')}</p>}
+        {items.map((it, i) => {
+          if (it.tool) return <ToolCallCard key={`t${i}`} c={it.tool} />;
+          if (it.error) return <p key={`e${i}`} className="inline-error small">{visible(it.error)}</p>;
+          return it.role === 'user'
+            ? <div key={i} className="msg user"><p className="wrap">{visible(it.text)}</p></div>
+            : <div key={i} className="msg assistant">{it.text ? <MarkdownLite text={it.text} onOpen={onOpenExternal} /> : busy && <span className="caret" aria-label="…" />}</div>;
+        })}
+      </div>
+      <form className="composer" onSubmit={send}>
+        <label className="sr-only" htmlFor="ai-composer">{t('ai.placeholder')}</label>
+        <textarea id="ai-composer" ref={composerRef} className="input" rows={2} value={draft} maxLength={32000}
+          placeholder={blocked && caseInfo && external ? t('ai.extOff') : t('ai.placeholder')} disabled={blocked}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(e); } }} />
+        {busy
+          ? <button type="button" className="btn secondary" onClick={() => abort.current?.abort()}>{t('ai.stop')}</button>
+          : <button type="submit" className="btn primary" disabled={blocked || !draft.trim()}>{t('ai.send')}</button>}
+      </form>
+    </div>
+  );
+}
