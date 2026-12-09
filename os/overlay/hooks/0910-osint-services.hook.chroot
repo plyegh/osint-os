@@ -1,0 +1,32 @@
+#!/bin/sh
+# OSINT OS (role 3): enable the firewall, AppArmor and the boot self-test; keep Tor off at
+# boot (osint-net starts it on demand); mask network-facing daemons. Idempotent.
+set -e
+
+systemctl enable nftables.service
+systemctl enable apparmor.service
+systemctl enable osint-selftest.service
+
+# Tor: installed but not started at boot.
+systemctl disable tor.service >/dev/null 2>&1 || true
+
+# Masked with a direct /dev/null link (works for units that are not installed too, so a
+# later package install cannot start them either).
+for u in ssh.service ssh.socket sshd.service xrdp.service xrdp-sesman.service \
+	avahi-daemon.service avahi-daemon.socket cups.service cups.socket cups.path \
+	cups-browsed.service bluetooth.service ModemManager.service rpcbind.service \
+	rpcbind.socket systemd-coredump.socket; do
+	ln -sfn /dev/null "/etc/systemd/system/$u"
+done
+
+# Default umask 027 for login sessions (Debian's common-session already runs pam_umask,
+# which reads UMASK from login.defs; with USERGROUPS_ENAB it becomes 007 for private groups).
+if grep -Eq '^[[:space:]]*UMASK[[:space:]]' /etc/login.defs; then
+	sed -i -E 's/^[[:space:]]*UMASK[[:space:]].*/UMASK\t\t027/' /etc/login.defs
+else
+	printf 'UMASK\t\t027\n' >>/etc/login.defs
+fi
+# pam_pwquality is enabled by libpam-pwquality's own pam-auth-update profile.
+if [ -f /usr/share/pam-configs/pwquality ]; then
+	pam-auth-update --package --enable pwquality
+fi

@@ -1,0 +1,27 @@
+# OSINT OS boot self-test (role 3; consumed by role 13's QEMU boot tests).
+# Runs only when the kernel command line contains osint.selftest=1.
+#
+# Ordering: after multi-user.target (and graphical.target when that is the boot target, which
+# implies display-manager has started), and explicitly after the units whose effect is checked:
+# nftables (ruleset), apparmor (profiles loaded), systemd-sysctl, systemd-modules-load and
+# live-config (live user, /etc/sudoers.d/live, polkit cleanup). "After=" on a target that is not
+# part of the boot transaction is ignored, so text-mode boots work too.
+[Unit]
+Description=OSINT OS boot self-test (hardening verification)
+ConditionKernelCommandLine=osint.selftest=1
+Wants=nftables.service apparmor.service
+After=multi-user.target graphical.target nftables.service apparmor.service systemd-sysctl.service systemd-modules-load.service live-config.service NetworkManager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Let late socket/D-Bus activations settle before the listening-socket check.
+ExecStartPre=/bin/sleep 10
+ExecStart=/usr/lib/osint-os/selftest/run-all --tty /dev/ttyS0
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=osint-selftest
+TimeoutStartSec=15min
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,61 @@
+#!/bin/sh
+# OSINT OS (role 3): last chroot hook ("zz" sorts after every other hook, including Kali's
+# kali-hacks.chroot). Fails the build if build-time artefacts leaked into the image or a
+# hardening invariant is broken. Read-only: changes nothing.
+set -e
+
+fail() { echo "E: [osint-final-assert] $*" >&2; exit 1; }
+warn() { echo "W: [osint-final-assert] $*" >&2; }
+
+# ---- build proxy / CA leftovers --------------------------------------------------------
+for f in /etc/apt/apt.conf.d/*proxy* /etc/apt/apt.conf.d/*Proxy*; do
+	[ -e "$f" ] && fail "APT proxy config left in image: $f"
+done
+if apt-config dump 2>/dev/null | grep -Eiq '^Acquire::[a-z]+::Proxy '; then
+	fail "APT proxy configured: $(apt-config dump | grep -Ei '^Acquire::[a-z]+::Proxy ' | head -n1)"
+fi
+if [ -d /usr/local/share/ca-certificates ] && [ -n "$(find /usr/local/share/ca-certificates -type f | head -n1)" ]; then
+	fail "extra CA certificates in /usr/local/share/ca-certificates: $(find /usr/local/share/ca-certificates -type f | tr '\n' ' ')"
+fi
+for f in /etc/environment /etc/profile.d/*.sh /etc/pip.conf /etc/wgetrc /etc/curlrc; do
+	[ -f "$f" ] || continue
+	if grep -Eiq '^[[:space:]]*(export[[:space:]]+)?(https?|ftp|all)_proxy[[:space:]]*=' "$f" || \
+	   grep -Eiq '^[[:space:]]*proxy[[:space:]]*=' "$f"; then
+		fail "proxy setting left in $f"
+	fi
+done
+if grep -rqs '127\.0\.0\.1:3142' /etc/apt/apt.conf /etc/apt/apt.conf.d /etc/environment; then
+	fail "build mirror address left in APT/environment config"
+fi
+
+# ---- sudo / polkit invariants ------------------------------------------------------------
+visudo -cq || fail "sudoers syntax check failed"
+[ "$(stat -c '%a %U %G' /etc/sudoers.d/osint-net)" = "440 root root" ] || fail "/etc/sudoers.d/osint-net must be 0440 root:root"
+for f in /etc/sudoers /etc/sudoers.d/*; do
+	[ -f "$f" ] || continue
+	case "$(basename "$f")" in *.*|*~) continue ;; esac
+	if grep -v '^[[:space:]]*#' "$f" | grep -q 'NOPASSWD' && [ "$f" != /etc/sudoers.d/osint-net ]; then
+		fail "NOPASSWD rule in $f"
+	fi
+done
+[ ! -e /usr/share/polkit-1/rules.d/org.kali.pkexec.rules ] || fail "kali pkexec rule still active"
+
+# ---- services ----------------------------------------------------------------------------
+[ "$(systemctl is-enabled nftables.service 2>/dev/null)" = enabled ] || fail "nftables.service not enabled"
+[ "$(systemctl is-enabled osint-selftest.service 2>/dev/null)" = enabled ] || fail "osint-selftest.service not enabled"
+case "$(systemctl is-enabled tor.service 2>/dev/null || true)" in
+	enabled*) fail "tor.service enabled at boot" ;;
+esac
+for u in ssh.service avahi-daemon.service cups.service bluetooth.service ModemManager.service rpcbind.service; do
+	[ "$(readlink "/etc/systemd/system/$u")" = /dev/null ] || fail "$u not masked"
+done
+
+# ---- config files ------------------------------------------------------------------------
+python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' /etc/firefox-esr/policies/policies.json \
+	|| fail "Firefox policies.json is not valid JSON"
+if ! nft -c -f /etc/nftables.conf >/dev/null 2>&1; then
+	warn "nft -c could not validate /etc/nftables.conf in the build environment (no netlink?)"
+fi
+[ ! -e /opt/osint-os-payload ] || warn "/opt/osint-os-payload still present (role 9 install hook should remove it)"
+
+echo "I: [osint-final-assert] all invariants hold"

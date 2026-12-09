@@ -1,0 +1,15 @@
+#!/bin/bash
+# Starts OSINT Studio after login, but only once the first-boot wizard has finished
+# (the wizard touches $XDG_RUNTIME_DIR/osint-os-firstboot.done on exit, also when skipped).
+set -euo pipefail
+STUDIO=/usr/local/bin/osint-studio
+[ -x "$STUDIO" ] || exit 0
+marker="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/osint-os-firstboot.done"
+# Wizard disabled by the user ("don't show again") -> no need to wait.
+if [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/osint-os/firstboot.done" ]; then
+	for _ in $(seq 1 1800); do
+		[ -e "$marker" ] && break
+		sleep 1
+	done
+fi
+exec "$STUDIO"

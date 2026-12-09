@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=OSINT Studio
+GenericName=OSINT investigation workspace
+Comment=Cases, entity graph, evidence and the policy-guarded AI panel
+Exec=/usr/local/bin/osint-studio
+TryExec=/usr/local/bin/osint-studio
+Icon=/usr/share/osint-os/branding/icon-studio.svg
+Terminal=false
+Categories=Network;Security;
+StartupNotify=true

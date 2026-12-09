@@ -1,0 +1,194 @@
+#!/bin/bash
+# osint-net - OSINT OS network mode / firewall toggles (role 3). Root only.
+#
+#   osint-net status [--json]
+#   osint-net tor on|off|strict
+#   osint-net lan allow|deny
+#
+# Modes:
+#   direct      Tor stopped; normal egress (LAN egress per `lan` toggle).
+#   tor         Tor running; the engine uses SOCKS 127.0.0.1:9050 (other apps unchanged).
+#   tor-strict  Tor running; firewall rejects ALL egress except from the debian-tor user
+#               (leak protection: DNS, WebRTC, direct tools are blocked).
+# Writes /run/osint-os/net-mode ("direct" | "tor") for the engine.
+#
+# Only the exact argv forms above are accepted (this script is reachable via sudoers).
+# No eval; nft input is fixed text, never derived from arguments.
+set -euo pipefail
+umask 022
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH LC_ALL=C
+
+readonly STATE_DIR=/run/osint-os
+readonly MODE_FILE="${STATE_DIR}/net-mode"
+readonly NFT_CONF=/etc/nftables.conf
+readonly TOR_UNIT=tor.service
+readonly SOCKS="127.0.0.1:9050"
+
+usage() {
+	printf 'usage: osint-net status [--json] | tor on|off|strict | lan allow|deny\n' >&2
+	exit 1
+}
+die() { printf 'osint-net: %s\n' "$*" >&2; exit 2; }
+info() { printf 'osint-net: %s\n' "$*" >&2; }
+
+# ---- strict argument validation (whitelist of complete argv forms) ----------------------
+ACTION=""
+case "$#" in
+	1) [ "$1" = status ] && ACTION="status" ;;
+	2) case "$1 $2" in
+		"status --json") ACTION="status-json" ;;
+		"tor on")        ACTION="tor-on" ;;
+		"tor off")       ACTION="tor-off" ;;
+		"tor strict")    ACTION="tor-strict" ;;
+		"lan allow")     ACTION="lan-allow" ;;
+		"lan deny")      ACTION="lan-deny" ;;
+	   esac ;;
+esac
+[ -n "$ACTION" ] || usage
+[ "$(id -u)" -eq 0 ] || die "must run as root (sudo /usr/lib/osint-os/osint-net ...)"
+
+install -d -m 0755 -o root -g root "$STATE_DIR"
+exec 9>"${STATE_DIR}/.osint-net.lock"
+flock -w 30 9 || die "another osint-net is running"
+
+# ---- helpers -----------------------------------------------------------------------------
+table_loaded() { nft list table inet osint >/dev/null 2>&1; }
+
+ensure_table() {
+	if ! table_loaded; then
+		info "firewall table missing - loading ${NFT_CONF}"
+		nft -f "$NFT_CONF" || die "cannot load ${NFT_CONF}"
+	fi
+}
+
+# Applies a fixed ruleset fragment from stdin atomically (one nft transaction).
+nft_apply() { nft -f - || die "nft transaction failed"; }
+
+set_lan_deny() {
+	nft_apply <<'EOF'
+flush chain inet osint lan_policy
+table inet osint {
+	chain lan_policy {
+		udp dport { 53, 67, 547 } return
+		tcp dport 53 return
+		icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert, mld-listener-report, mld2-listener-report } return
+		ip daddr @lan4 counter drop comment "lan-deny4"
+		ip6 daddr @lan6 counter drop comment "lan-deny6"
+	}
+}
+EOF
+}
+
+set_lan_allow() {
+	nft_apply <<'EOF'
+flush chain inet osint lan_policy
+EOF
+}
+
+set_mode_open() {
+	nft_apply <<'EOF'
+flush chain inet osint mode_policy
+EOF
+}
+
+set_mode_strict() {
+	getent passwd debian-tor >/dev/null || die "user debian-tor missing (is tor installed?)"
+	nft_apply <<'EOF'
+flush chain inet osint mode_policy
+table inet osint {
+	chain mode_policy {
+		meta skuid "debian-tor" accept comment "tor-strict"
+		udp sport 68 udp dport 67 accept
+		udp sport 546 udp dport 547 accept
+		icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert, mld-listener-report, mld2-listener-report } accept
+		meta l4proto tcp counter reject with tcp reset
+		counter reject with icmpx type admin-prohibited
+	}
+}
+EOF
+}
+
+write_mode() {
+	local tmp
+	tmp="$(mktemp "${STATE_DIR}/.net-mode.XXXXXX")"
+	printf '%s\n' "$1" >"$tmp"
+	chmod 0644 "$tmp"
+	mv -f "$tmp" "$MODE_FILE"
+}
+
+tor_active() { systemctl is-active --quiet "$TOR_UNIT" 2>/dev/null; }
+
+start_tor() {
+	systemctl start "$TOR_UNIT" || die "failed to start Tor"
+	for _ in $(seq 1 30); do
+		if ss -H -ltn 2>/dev/null | awk -v s="$SOCKS" '$4 == s { f = 1 } END { exit !f }'; then
+			return 0
+		fi
+		sleep 1
+	done
+	info "warning: Tor SOCKS port ${SOCKS} not listening yet (still bootstrapping?)"
+}
+
+stop_tor() { systemctl stop "$TOR_UNIT" tor@default.service 2>/dev/null || true; }
+
+lan_state() {
+	if nft list chain inet osint lan_policy 2>/dev/null | grep -q 'lan-deny4'; then echo deny; else echo allow; fi
+}
+strict_state() {
+	if nft list chain inet osint mode_policy 2>/dev/null | grep -q 'tor-strict'; then echo true; else echo false; fi
+}
+current_mode() {
+	local m
+	m="$(head -c 16 "$MODE_FILE" 2>/dev/null | tr -cd '[:lower:]')" || true
+	case "$m" in tor) echo tor ;; *) echo direct ;; esac
+}
+
+do_status() {
+	local fw=missing lan=unknown strict=false tor=inactive mode
+	if table_loaded; then fw=loaded; lan="$(lan_state)"; strict="$(strict_state)"; fi
+	if tor_active; then tor=active; fi
+	mode="$(current_mode)"
+	if [ "$1" = json ]; then
+		printf '{"mode":"%s","tor_strict":%s,"tor":"%s","lan":"%s","firewall":"%s","socks":"%s"}\n' \
+			"$mode" "$strict" "$tor" "$lan" "$fw" "$SOCKS"
+	else
+		printf 'mode:       %s%s\n' "$mode" "$([ "$strict" = true ] && echo ' (strict: only Tor may egress)')"
+		printf 'tor:        %s (SOCKS %s)\n' "$tor" "$SOCKS"
+		printf 'lan egress: %s\n' "$lan"
+		printf 'firewall:   %s\n' "$fw"
+	fi
+}
+
+# ---- actions -----------------------------------------------------------------------------
+case "$ACTION" in
+	status)      do_status text ;;
+	status-json) do_status json ;;
+	tor-on)
+		ensure_table
+		set_mode_open
+		start_tor
+		write_mode tor
+		info "mode: tor (engine via SOCKS ${SOCKS})" ;;
+	tor-strict)
+		ensure_table
+		# Firewall first: no window in which non-Tor traffic is allowed after the request.
+		set_mode_strict
+		start_tor
+		write_mode tor
+		info "mode: tor-strict (only Tor may egress)" ;;
+	tor-off)
+		ensure_table
+		set_mode_open
+		stop_tor
+		write_mode direct
+		info "mode: direct" ;;
+	lan-allow)
+		ensure_table
+		set_lan_allow
+		info "LAN egress: allowed (until reboot or 'lan deny')" ;;
+	lan-deny)
+		ensure_table
+		set_lan_deny
+		info "LAN egress: denied" ;;
+esac

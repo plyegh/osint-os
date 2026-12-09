@@ -1,0 +1,30 @@
+#!/bin/sh
+# OSINT OS (role 3): ownership/permissions of overlay files. live-build copies includes.chroot
+# with "rsync -Klr --chown=0:0" (no -p), so modes must be set explicitly. Idempotent.
+set -e
+
+chown root:root /etc/sudoers.d/osint-net
+chmod 0440 /etc/sudoers.d/osint-net
+visudo -cqf /etc/sudoers.d/osint-net
+
+for f in /usr/lib/osint-os/osint-net /usr/lib/osint-os/firstboot /usr/lib/osint-os/askpass \
+	/usr/lib/osint-os/change-password /usr/lib/osint-os/studio-autostart \
+	/usr/lib/osint-os/selftest/run-all \
+	/usr/lib/live/config/0031-kali-user-setup /usr/lib/live/config/9990-osint-hardening; do
+	chown root:root "$f"
+	chmod 0755 "$f"
+done
+chmod 0755 /usr/lib/osint-os /usr/lib/osint-os/selftest /usr/lib/osint-os/selftest/checks.d
+chmod 0644 /usr/lib/osint-os/selftest/lib.sh /usr/lib/osint-os/selftest/checks.d/*.sh
+
+for f in /etc/nftables.conf /etc/sysctl.d/90-osint-hardening.conf /etc/modprobe.d/osint-blacklist.conf \
+	/etc/firefox-esr/policies/policies.json /etc/live/config.conf.d/osint.conf \
+	/etc/security/limits.d/90-osint-nocore.conf /etc/security/pwquality.conf.d/90-osint.conf \
+	/etc/systemd/system/osint-selftest.service /etc/tmpfiles.d/osint-os.conf \
+	/etc/NetworkManager/conf.d/90-osint-privacy.conf /etc/apt/apt.conf.d/90osint-hardening \
+	/etc/profile.d/osint-umask.sh /etc/ssh/sshd_config.d/90-osint.conf \
+	/etc/xdg/autostart/osint-firstboot.desktop /etc/xdg/autostart/osint-studio.desktop \
+	/usr/share/applications/osint-studio.desktop; do
+	chown root:root "$f"
+	chmod 0644 "$f"
+done

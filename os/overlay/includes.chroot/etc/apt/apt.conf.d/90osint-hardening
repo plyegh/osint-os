@@ -1,0 +1,2 @@
+// OSINT OS (role 3): seccomp-sandbox the APT download methods (they already run as _apt).
+APT::Sandbox::Seccomp "true";

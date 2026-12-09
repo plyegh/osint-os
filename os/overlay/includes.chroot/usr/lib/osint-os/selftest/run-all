@@ -1,0 +1,112 @@
+#!/bin/bash
+# OSINT OS self-test runner (role 3; boot verification by role 13).
+#
+#   run-all [--json] [--tty DEVICE]
+#
+# Runs every checks.d/*.sh (bash, in name order; 60 s timeout each). Each check prints lines
+#   PASS|FAIL|WARN <id> <detail>
+# Text mode prints those lines; --json prints one JSON object instead. The last text line is
+#   OSINT-SELFTEST: PASS <n>/<m>   or   OSINT-SELFTEST: FAIL <n>/<m>
+# where n = PASS results and m = PASS + FAIL results (WARNs are reported, not counted).
+# --tty DEVICE additionally appends the text report to DEVICE (e.g. /dev/ttyS0) if writable.
+# Exit status: 0 = no FAIL, 1 = at least one FAIL, 64 = usage error.
+set -uo pipefail
+export LC_ALL=C PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+CHECK_DIR="${HERE}/checks.d"
+
+json=0
+tty=""
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+		--json) json=1; shift ;;
+		--tty)
+			[ "$#" -ge 2 ] || { echo "usage: run-all [--json] [--tty DEVICE]" >&2; exit 64; }
+			case "$2" in /dev/tty*|/dev/console) tty="$2" ;; *) echo "run-all: --tty must be /dev/tty* or /dev/console" >&2; exit 64 ;; esac
+			shift 2 ;;
+		*) echo "usage: run-all [--json] [--tty DEVICE]" >&2; exit 64 ;;
+	esac
+done
+
+json_str() {
+	local s="$1" out="" c i
+	s="${s//\\/\\\\}"
+	s="${s//\"/\\\"}"
+	for ((i = 0; i < ${#s}; i++)); do
+		c="${s:i:1}"
+		case "$c" in
+			$'\n') out+='\n' ;;
+			$'\t') out+='\t' ;;
+			$'\r') out+='\r' ;;
+			[[:cntrl:]]) printf -v c '\\u%04x' "'$c"; out+="$c" ;;
+			*) out+="$c" ;;
+		esac
+	done
+	printf '"%s"' "$out"
+}
+
+declare -a R_STATUS=() R_ID=() R_DETAIL=()
+add() { R_STATUS+=("$1"); R_ID+=("$2"); R_DETAIL+=("$3"); }
+
+shopt -s nullglob
+checks=("$CHECK_DIR"/*.sh)
+if [ "${#checks[@]}" -eq 0 ]; then
+	add FAIL selftest.checks "no checks found in ${CHECK_DIR}"
+fi
+for f in "${checks[@]}"; do
+	name="$(basename "$f" .sh)"
+	out="$(timeout 60 bash "$f" 2>&1)"
+	rc=$?
+	got=0
+	while IFS= read -r line; do
+		if [[ "$line" =~ ^(PASS|FAIL|WARN)\ ([^ ]+)(\ (.*))?$ ]]; then
+			add "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[4]}"
+			got=1
+		fi
+	done <<<"$out"
+	if [ "$rc" -eq 124 ]; then
+		add FAIL "selftest.${name}" "check timed out"
+	elif [ "$got" -eq 0 ]; then
+		add FAIL "selftest.${name}" "check produced no result (exit ${rc})"
+	fi
+done
+
+npass=0; nfail=0; nwarn=0
+for s in "${R_STATUS[@]}"; do
+	case "$s" in PASS) npass=$((npass + 1)) ;; FAIL) nfail=$((nfail + 1)) ;; WARN) nwarn=$((nwarn + 1)) ;; esac
+done
+total=$((npass + nfail))
+verdict=PASS
+[ "$nfail" -eq 0 ] || verdict=FAIL
+summary="OSINT-SELFTEST: ${verdict} ${npass}/${total}"
+
+text_report() {
+	local i
+	for i in "${!R_STATUS[@]}"; do
+		printf '%s %s %s\n' "${R_STATUS[$i]}" "${R_ID[$i]}" "${R_DETAIL[$i]}"
+	done
+	printf 'OSINT-SELFTEST-WARNINGS: %d\n' "$nwarn"
+	printf '%s\n' "$summary"
+}
+
+if [ "$json" -eq 1 ]; then
+	{
+		printf '{"status":"%s","pass":%d,"fail":%d,"warn":%d,"total":%d,"results":[' \
+			"$verdict" "$npass" "$nfail" "$nwarn" "$total"
+		for i in "${!R_STATUS[@]}"; do
+			[ "$i" -eq 0 ] || printf ','
+			printf '{"status":"%s","id":%s,"detail":%s}' "${R_STATUS[$i]}" \
+				"$(json_str "${R_ID[$i]}")" "$(json_str "${R_DETAIL[$i]}")"
+		done
+		printf ']}\n'
+	}
+else
+	text_report
+fi
+
+if [ -n "$tty" ] && [ -w "$tty" ]; then
+	text_report >>"$tty" 2>/dev/null || true
+fi
+
+[ "$nfail" -eq 0 ]

@@ -1,0 +1,20 @@
+#!/bin/sh
+# OSINT OS (role 3): switch selected apparmor-profiles profiles from complain to enforce.
+# Chosen because they confine privileged/network-facing binaries we ship and are small and
+# well-tested: ping (cap_net_raw), traceroute, avahi-daemon and dnsmasq (both normally
+# masked/unused - enforced as defence in depth). Tor's system_tor profile ships in enforce mode.
+# NOT enforced: the extra "firefox" profile (breaks the browser's own seccomp/userns
+# sandbox; apparmor ships an unconfined naming profile for it), and anything confining
+# general-purpose tools (tar, curl, man) that OSINT work relies on. See HARDENING.md.
+set -e
+
+for p in bin.ping usr.sbin.traceroute usr.sbin.avahi-daemon usr.sbin.dnsmasq; do
+	f="/etc/apparmor.d/$p"
+	[ -f "$f" ] || continue
+	# Only the top-level "profile ... flags=(complain...)" line; nested child profiles keep theirs.
+	sed -i -E '0,/^profile /{/^profile /{s/ flags=\(complain\)//;s/flags=\(complain,/flags=(/}}' "$f"
+	if grep -Eq '^profile .*complain' "$f"; then
+		echo "E: could not switch $p to enforce" >&2
+		exit 1
+	fi
+done
