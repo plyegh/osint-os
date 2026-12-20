@@ -90,11 +90,13 @@ debsecan --suite sid --only-fixed --format summary \
 log "checksums"
 (
 	cd "$OUT"
+	# The list lives outside OUT: a redirect into OUT would make find list the list itself.
+	assets="$(mktemp)"
 	find . -maxdepth 1 -type f ! -name 'SHA*SUMS' ! -name '*.build.log' ! -name '*.iso.sha256' \
-		! -name '*.iso.sha512' -printf '%f\n' | sort > .assets
-	xargs -a .assets sha256sum -- > SHA256SUMS
-	xargs -a .assets sha512sum -- > SHA512SUMS
-	rm -f .assets
+		! -name '*.iso.sha512' ! -name '.*' -printf '%f\n' | sort > "$assets"
+	xargs -a "$assets" sha256sum -- > SHA256SUMS
+	xargs -a "$assets" sha512sum -- > SHA512SUMS
+	rm -f "$assets"
 )
 while IFS= read -r -d '' f; do
 	[ "$(stat -c %s "$f")" -le "$MAX_ASSET" ] || die "$(basename "$f") is >= 2 GiB (GitHub release limit)"
