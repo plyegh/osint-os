@@ -1,0 +1,9 @@
+Template: osint-os/postinstall-failed
+Type: error
+Description: OSINT OS hardening failed
+ The OSINT OS post-install hardening (/usr/lib/osint-os/postinstall) failed on the
+ installed system. It is NOT hardened (it may still have the Kali sudo/polkit grants and an
+ unverified package source) and must not be used.
+ .
+ The installer returns to its main menu. Check the log (Alt+F4, /var/log/syslog), then
+ start the installation again. Do not reboot into this installation.

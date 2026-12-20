@@ -10,12 +10,18 @@ same ones Debian / Kali administrators already rely on:
   is the fixed version installable from Kali right now?
 * CISA Known Exploited Vulnerabilities catalogue (KEV): actively exploited, with CWE ids.
 * FIRST EPSS: probability of exploitation in the next 30 days (whole-dataset CSV download, so
-  the list of CVEs present on this machine is not sent anywhere; only if that download fails
-  the public FIRST API is asked for the matched CVE ids, in batches of 100).
-* CVE Program records (cveawg.mitre.org, incl. CISA "Vulnrichment" ADP): CVSS score and CWE,
-  fetched only for the few top-priority CVEs (``--no-enrich`` disables it).
+  the list of CVEs present on this machine is not sent anywhere). Only with ``--epss-api``
+  (opt-in) is the public FIRST API asked for the matched CVE ids when that download fails.
+* CVE Program records (cveawg.mitre.org, incl. CISA "Vulnrichment" ADP): CVSS score and CWE for
+  the few top-priority CVEs. Opt-in with ``--enrich`` (default off): per-CVE requests would
+  reveal which vulnerabilities this machine has (HARDENING #42: the CVE list stays local).
+  ``--no-enrich`` is still accepted and wins over ``--enrich``.
 * OSV (api.osv.dev): advisories for the hash-locked Python environments of OSINT OS
-  (only package names + versions are sent; ``--no-osv`` disables it).
+  (only our public pinned package names + versions are sent; ``--no-osv`` disables it).
+
+Privacy: requests carry the generic User-Agent ``secwatch/1.0``. In Tor / Tor-strict network
+mode (``/run/osint-os/net-mode``) the whole run is skipped (exit 0, ``status.json`` note
+"skipped: Tor mode") unless ``--force`` is given.
 
 Priorities (first match wins):  P1 known exploited (KEV) | P2 EPSS >= 0.10 or CVSS >= 9.0 |
 P3 remote + high urgency or CVSS >= 7.0 | P4 everything else.  Each finding also says what to
@@ -60,8 +66,10 @@ DEFAULT_OUT = Path("/var/lib/osint-secwatch")
 MAX_DOWNLOAD = 64 * 1024 * 1024
 MAX_INFLATED = 128 * 1024 * 1024
 ENRICH_MAX = 30
-_CVE_RE = re.compile(r"^CVE-\d{4}-\d{4,7}$")
-UA = f"osint-os-secwatch/{__version__} (+https://github.com/plyegh/osint-os)"
+_CVE_RE = re.compile(r"CVE-\d{4}-\d{4,7}")   # always .fullmatch (no trailing "\n")
+UA = "secwatch/1.0"      # generic: no product, version or project URL on the wire
+NET_MODE_FILE = Path("/run/osint-os/net-mode")
+TOR_MODES = frozenset({"tor", "tor-strict"})
 
 
 # --------------------------------------------------------------------------- Debian versions
@@ -226,7 +234,7 @@ def parse_debsecan(text: str) -> Iterator[FeedEntry]:
         if n >= len(names):
             continue
         cve, desc = names[n]
-        if not _CVE_RE.match(cve):
+        if not _CVE_RE.fullmatch(cve):
             continue           # TEMP-/DSA- ids without a CVE
         if flags[3] != "F" and not unstable:
             fixed = ""
@@ -243,7 +251,7 @@ def parse_kev(raw: bytes) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     for v in data.get("vulnerabilities", []):
         cve = str(v.get("cveID", ""))
-        if _CVE_RE.match(cve):
+        if _CVE_RE.fullmatch(cve):
             out[cve] = {"added": str(v.get("dateAdded", ""))[:10],
                         "name": str(v.get("vulnerabilityName", ""))[:200],
                         "ransomware": str(v.get("knownRansomwareCampaignUse", "")) == "Known",
@@ -258,7 +266,7 @@ def parse_epss_csv(raw_csv: bytes) -> dict[str, float]:
     for row in csv.DictReader(rows):
         cve = (row.get("cve") or "").strip()
         try:
-            if _CVE_RE.match(cve):
+            if _CVE_RE.fullmatch(cve):
                 out[cve] = float(row.get("epss") or 0.0)
         except ValueError:
             continue
@@ -270,18 +278,20 @@ def parse_epss_api(raw: bytes) -> dict[str, float]:
     for row in json.loads(raw).get("data", []):
         cve = str(row.get("cve", ""))
         try:
-            if _CVE_RE.match(cve):
+            if _CVE_RE.fullmatch(cve):
                 out[cve] = float(row.get("epss") or 0.0)
         except (TypeError, ValueError):
             continue
     return out
 
 
-def epss_scores(cves: list[str]) -> dict[str, float]:
+def epss_scores(cves: list[str], *, api: bool = False) -> dict[str, float]:
+    """Whole-dataset CSV; the per-CVE FIRST API fallback only with ``api=True`` (opt-in)."""
     try:
         return parse_epss_csv(_inflate(fetch(EPSS_URL), gz=True))
     except (OSError, ValueError):
-        pass
+        if not api:
+            raise
     out: dict[str, float] = {}
     for i in range(0, min(len(cves), 3000), 100):
         out.update(parse_epss_api(fetch(EPSS_API + ",".join(cves[i:i + 100]), 4 * 1024 * 1024)))
@@ -305,7 +315,7 @@ def parse_cve_record(raw: bytes) -> dict[str, Any]:
         for pt in b.get("problemTypes", []) or []:
             for d in pt.get("descriptions", []) or []:
                 cwe = str(d.get("cweId", "")) if isinstance(d, dict) else ""
-                if re.match(r"^CWE-\d{1,5}$", cwe) and cwe not in cwes:
+                if re.fullmatch(r"CWE-\d{1,5}", cwe) and cwe not in cwes:
                     cwes.append(cwe)
     return {"cvss": score, "vector": vector, "cwes": cwes[:5]}
 
@@ -408,7 +418,8 @@ def build_report(findings: list[Finding], osv: list[dict[str, Any]], notes: list
     for f in findings:
         counts.setdefault(f.priority, {}).setdefault(f.action, 0)
         counts[f.priority][f.action] += 1
-    return {"generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "engine": UA,
+    return {"generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "engine": f"osint-os-secwatch/{__version__}",   # local report only, never sent
             "counts": counts, "total": len(findings), "python": osv, "notes": notes,
             "findings": [asdict(f) for f in findings]}
 
@@ -455,7 +466,8 @@ def render_text(rep: dict[str, Any], limit: int = 25, show_all: bool = False) ->
 
 
 # --------------------------------------------------------------------------- main
-def run(out_dir: Path, *, enrich: bool = True, osv: bool = True) -> dict[str, Any]:
+def run(out_dir: Path, *, enrich: bool = False, osv: bool = True,
+        epss_api: bool = False) -> dict[str, Any]:
     notes: list[str] = []
     installed = parse_dpkg_status(DPKG_STATUS.read_text(encoding="utf-8", errors="replace"))
     apt_best = parse_apt_lists(sorted(APT_LISTS.glob("*_Packages")))
@@ -470,11 +482,12 @@ def run(out_dir: Path, *, enrich: bool = True, osv: bool = True) -> dict[str, An
     except (OSError, ValueError) as e:
         notes.append(f"CISA KEV unavailable ({type(e).__name__})")
     try:
-        epss = epss_scores(sorted({f.cve for f in findings}))
+        epss = epss_scores(sorted({f.cve for f in findings}), api=epss_api)
         for f in findings:
             f.epss = epss.get(f.cve)
     except (OSError, ValueError) as e:
-        notes.append(f"EPSS unavailable ({type(e).__name__})")
+        hint = "" if epss_api else "; per-CVE API fallback is off (--epss-api)"
+        notes.append(f"EPSS unavailable ({type(e).__name__}{hint})")
     if enrich:
         for f in findings:
             f.priority = prioritise(f)
@@ -533,11 +546,13 @@ def brief(rep: dict[str, Any]) -> str:
     return msg + " Details: osint security"
 
 
-def write_status(out_dir: Path, error: str) -> None:
+def write_status(out_dir: Path, error: str, note: str = "") -> None:
     """Last run outcome (so `osint security` can say why there is no fresh report)."""
     try:
         out_dir.mkdir(parents=True, exist_ok=True)
         st = {"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "error": error}
+        if note:
+            st["note"] = note
         (out_dir / "status.json").write_text(json.dumps(st), encoding="utf-8")
     except OSError:
         pass
@@ -548,7 +563,8 @@ def load_status(out_dir: Path = DEFAULT_OUT) -> dict[str, str]:
     try:
         if p.is_file() and p.stat().st_size < 64 * 1024:
             d = json.loads(p.read_text(encoding="utf-8"))
-            return {"time": str(d.get("time", "")), "error": str(d.get("error", ""))}
+            return {"time": str(d.get("time", "")), "error": str(d.get("error", "")),
+                    "note": str(d.get("note", ""))}
     except (OSError, ValueError):
         pass
     return {}
@@ -561,14 +577,28 @@ def load_report(out_dir: Path = DEFAULT_OUT) -> dict[str, Any] | None:
     return json.loads(p.read_text(encoding="utf-8"))
 
 
+def tor_mode(mode_file: Path | None = None) -> bool:
+    from .config import read_net_mode
+    return read_net_mode(mode_file or NET_MODE_FILE) in TOR_MODES
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="osint-secwatch", description=__doc__.split("\n\n")[0])
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
-    ap.add_argument("--no-enrich", action="store_true", help="do not fetch CVE records (CVSS/CWE)")
+    ap.add_argument("--enrich", action="store_true",
+                    help="fetch per-CVE records (CVSS/CWE) from cveawg.mitre.org (reveals CVE ids)")
+    ap.add_argument("--no-enrich", action="store_true", help="never fetch CVE records (default; wins)")
+    ap.add_argument("--epss-api", action="store_true",
+                    help="if the EPSS CSV fails, ask the FIRST API for the matched CVE ids")
     ap.add_argument("--no-osv", action="store_true", help="do not query OSV for the Python environments")
+    ap.add_argument("--force", action="store_true", help="run even in Tor / Tor-strict network mode")
     a = ap.parse_args(argv)
+    if not a.force and tor_mode():
+        print("osint-secwatch: skipped: Tor mode (use --force to run anyway)", file=sys.stderr)
+        write_status(a.out, "", note="skipped: Tor mode")
+        return 0
     try:
-        rep = run(a.out, enrich=not a.no_enrich, osv=not a.no_osv)
+        rep = run(a.out, enrich=a.enrich and not a.no_enrich, osv=not a.no_osv, epss_api=a.epss_api)
     except (OSError, ValueError) as e:
         msg = f"{type(e).__name__}: {sanitize(str(e), 300)}"
         print(f"osint-secwatch: failed: {msg}", file=sys.stderr)

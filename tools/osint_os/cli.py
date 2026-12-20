@@ -7,14 +7,14 @@ escape injection) and ``--json`` output is ASCII-escaped JSON, one object per li
 from __future__ import annotations
 
 import argparse
-import asyncio
 import json
 import sys
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
+from types import ModuleType
 from typing import Any, NoReturn
 
-from . import __version__, api
+from . import __version__
 from .config import user_config_dir
 from .core import system_cmds as sysc
 from .core.case import Case, validate_name
@@ -24,6 +24,13 @@ from .core.fsutil import ensure_private_dir, write_private
 from .core.module import RunEvent
 
 EXIT_OK, EXIT_USAGE, EXIT_NOT_FOUND, EXIT_DENIED, EXIT_PARTIAL = 0, 1, 2, 3, 4
+
+
+def _api() -> ModuleType:
+    """``osint_os.api`` pulls in the runtime (httpx, dnspython, all modules): import it only in
+    the commands that need it, so ``--version``, ``security``, ``net``, ``doctor`` stay fast."""
+    from . import api
+    return api
 
 
 class _Parser(argparse.ArgumentParser):
@@ -61,12 +68,12 @@ def current_case_name(explicit: str | None) -> str:
 
 
 def _open(explicit: str | None) -> Case:
-    return api.open_case(current_case_name(explicit))
+    return _api().open_case(current_case_name(explicit))
 
 
 # --------------------------------------------------------------------------- simple commands
 def cmd_detect(a: argparse.Namespace) -> int:
-    cands = api.detect(a.input)
+    cands = _api().detect(a.input)
     if not cands:
         err("nothing detected")
         return EXIT_NOT_FOUND
@@ -76,7 +83,7 @@ def cmd_detect(a: argparse.Namespace) -> int:
 
 
 def cmd_suggest(a: argparse.Namespace) -> int:
-    items = api.suggest(a.input, limit=a.limit, category=a.category)
+    items = _api().suggest(a.input, limit=a.limit, category=a.category)
     if not items:
         err("no suggestions (catalog missing or nothing matches)")
         return EXIT_NOT_FOUND
@@ -112,7 +119,7 @@ def cmd_catalog(a: argparse.Namespace) -> int:
 
 
 def cmd_modules(a: argparse.Namespace) -> int:
-    for m in api.list_modules():
+    for m in _api().list_modules():
         if a.json:
             out_json(m)
         else:
@@ -125,15 +132,15 @@ def cmd_modules(a: argparse.Namespace) -> int:
 def cmd_case(a: argparse.Namespace) -> int:
     if a.action == "new":
         scope = [s for s in (a.scope or "").split(",") if s.strip()]
-        with api.create_case(a.name, description=a.desc or "", scope=scope) as c:
+        with _api().create_case(a.name, description=a.desc or "", scope=scope) as c:
             c.audit_event("cli", "case.select", {"name": c.name})
         ensure_private_dir(user_config_dir())
         write_private(_current_file(), (a.name + "\n").encode())
-        out(f"created case {a.name} ({api.cases_root() / a.name}) and selected it")
+        out(f"created case {a.name} ({_api().cases_root() / a.name}) and selected it")
         return EXIT_OK
     if a.action == "list":
         cur = _current_file().read_text().strip() if _current_file().is_file() else ""
-        for c in api.list_cases():
+        for c in _api().list_cases():
             if a.json:
                 out_json(c)
             else:
@@ -141,7 +148,7 @@ def cmd_case(a: argparse.Namespace) -> int:
                 out(f"{mark} {c['name']:24} {c['entities']:6} entities  {c['description']}")
         return EXIT_OK
     if a.action == "use":
-        api.open_case(validate_name(a.name)).close()
+        _api().open_case(validate_name(a.name)).close()
         ensure_private_dir(user_config_dir())
         write_private(_current_file(), (a.name + "\n").encode())
         out(f"current case: {a.name}")
@@ -220,21 +227,24 @@ def _modules(a: argparse.Namespace) -> list[str] | None:
 
 
 def cmd_run(a: argparse.Namespace) -> int:
+    import asyncio
     with _open(a.case) as c:
         if a.active and not _confirm_active(c, a.input):
             return EXIT_DENIED
-        return asyncio.run(_consume(c.run(a.input, modules=_modules(a), level_max=_level(a), actor="cli"),
+        return asyncio.run(_consume(c.run(a.input, modules=_modules(a), level_max=_level(a), actor="cli",
+                                          allow_local_files=True),
                                     a.json))
 
 
 def cmd_pivot(a: argparse.Namespace) -> int:
+    import asyncio
     with _open(a.case) as c:
         if c.store.get_entity(a.entity_id) is None:
             raise LookupError(f"no entity {a.entity_id!r} in case {c.name}")
         if a.active and not _confirm_active(c, a.entity_id):
             return EXIT_DENIED
         return asyncio.run(_consume(c.pivot(a.entity_id, modules=_modules(a), level_max=_level(a),
-                                            actor="cli"), a.json))
+                                            actor="cli", allow_local_files=True), a.json))
 
 
 def _dot_str(s: str) -> str:
@@ -271,9 +281,9 @@ def _find_approval(approval_id: str, explicit: str | None) -> tuple[Case, dict[s
         names.append(current_case_name(explicit))
     except (CaseNotFound, InvalidCaseName):
         pass
-    names += [c["name"] for c in api.list_cases() if c["name"] not in names]
+    names += [c["name"] for c in _api().list_cases() if c["name"] not in names]
     for n in names:
-        c = api.open_case(n)
+        c = _api().open_case(n)
         ap = c.get_approval(approval_id)
         if ap is not None:
             return c, ap
@@ -363,6 +373,8 @@ def cmd_security(a: argparse.Namespace) -> int:
         failed = (f"The last security check ({st['time']}) failed: {sanitize(st['error'], 200)}\n"
                   "Check the network mode (osint net status); in Tor-strict mode the feeds may be "
                   "unreachable.\n")
+    elif st.get("note"):
+        failed = f"The last security check ({st['time']}) was {sanitize(st['note'], 200)}.\n"
     if rep is None:
         print(failed + "No security report yet. It is produced weekly by osint-secwatch.timer;\n"
               "run it now with: sudo systemctl start osint-secwatch.service")

@@ -39,8 +39,10 @@ def test_tor_mode_file(tmp_path: Path, monkeypatch) -> None:
     cfgf = tmp_path / "c.toml"
     cfgf.write_text(f'[net]\nmode_file = "{mode}"\n')
     c = load_config([cfgf])
-    assert c.net_mode == "tor" and c.proxy == "socks5://127.0.0.1:9050" and c.proxy_kind == "tor"
-    assert c.as_settings()["net"] == {"mode": "tor", "proxied": True}
+    assert c.net_mode == "tor" and c.proxy == "socks5h://127.0.0.1:9050" and c.proxy_kind == "tor"
+    assert c.as_settings()["net"] == {"mode": "tor", "proxied": True, "strict": False}
+    assert c.tor_strict is False
+
     mode.write_text("direct")
     monkeypatch.setenv("HTTPS_PROXY", "http://dev-proxy:3128")
     c = load_config([cfgf])
@@ -49,6 +51,17 @@ def test_tor_mode_file(tmp_path: Path, monkeypatch) -> None:
     cfgf.write_text(f'[net]\nmode_file = "{mode}"\nuse_env_proxy = true\n')
     c = load_config([cfgf])
     assert c.proxy == "http://dev-proxy:3128" and c.proxy_kind == "other"
+
+
+def test_tor_strict_mode_file(tmp_path: Path) -> None:
+    mode = tmp_path / "net-mode"
+    mode.write_text("tor-strict\n")
+    cfgf = tmp_path / "c.toml"
+    cfgf.write_text(f'[net]\nmode_file = "{mode}"\n')
+    c = load_config([cfgf])
+    # strict behaves as Tor for the engine (proxy, no local DNS) and is flagged for the sandbox
+    assert c.net_mode == "tor" and c.proxy_kind == "tor" and c.tor_strict is True
+    assert c.as_settings()["net"]["strict"] is True
 
 
 def test_explicit_proxy_kind(tmp_path: Path) -> None:

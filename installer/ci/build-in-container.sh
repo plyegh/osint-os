@@ -44,6 +44,14 @@ NAME="$(basename "$ISO" .iso)"
 CHROOT="$WORK/lbc/chroot"
 [ -d "$CHROOT/usr" ] || die "live-build chroot not found at $CHROOT (needed for the SBOM)"
 
+# Record the exact scanner versions (and grype DB status) next to the scan results; this file is
+# part of SHA256SUMS. KEV support depends on the grype version (vulnerability.knownExploited).
+{
+	echo "# scanner versions used for ${NAME}"
+	syft version 2>&1 || echo "syft version: FAILED"
+	echo
+	grype version 2>&1 || echo "grype version: FAILED"
+} > "${OUT}/${NAME}.scanners.txt"
 log "SBOM (syft $(syft version -o json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])' || echo '?'))"
 syft scan "dir:${CHROOT}" --source-name "$NAME" \
 	-o "spdx-json=${OUT}/${NAME}.spdx.json" -o "cyclonedx-json=${OUT}/${NAME}.cdx.json"
@@ -59,16 +67,19 @@ fi
 # docs/security/exceptions.md, each with reason + expiry).
 log "grype scan (gate: docs/security/release-gate.md)"
 grype db update
+{ echo; grype db status 2>&1 || echo "grype db status: FAILED"; } >> "${OUT}/${NAME}.scanners.txt"
+# No --only-fixed / severity filter here: the gate needs the unfiltered output to see every
+# KEV (any severity, any fix state); ignore rules keep matches under "ignoredMatches".
 grype "sbom:${OUT}/${NAME}.spdx.json" --distro "$GRYPE_DISTRO" -c "$GRYPE_CONFIG" \
 	-o json --file "${OUT}/${NAME}.grype.json" || true
 python3 -I - "${OUT}/${NAME}.grype.json" <<'PY' | tee "${OUT}/${NAME}.scan-summary.txt"
 import collections, json, sys
 data = json.load(open(sys.argv[1], encoding="utf-8"))
 sev = collections.Counter()
-for m in data.get("matches", []):
-    v = m["vulnerability"]
-    fixed = v.get("fix", {}).get("state") == "fixed"
-    sev[(v.get("severity", "Unknown"), fixed)] += 1
+for m in data.get("matches") or []:
+    v = (m or {}).get("vulnerability") or {}
+    fixed = (v.get("fix") or {}).get("state") == "fixed"
+    sev[(str(v.get("severity") or "Unknown"), fixed)] += 1
 for (s, fixed), n in sorted(sev.items()):
     print(f"{s:10} {'fixable' if fixed else 'no-fix ':8} {n}")
 PY

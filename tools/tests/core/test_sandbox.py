@@ -27,7 +27,9 @@ def test_argv_structure() -> None:
     assert argv[sep + 1:] == ["/usr/bin/tool", "--", "-evil value"]
     net = build_bwrap_argv("/usr/bin/bwrap", "/usr/bin/tool", [], workdir="/tmp/w", network=True,
                            limits=SandboxLimits(proxy="socks5://127.0.0.1:9050"))
-    assert "--share-net" in net and "/etc/resolv.conf" in net and "socks5://127.0.0.1:9050" in net
+    # socks5:// is upgraded to socks5h:// so requests-based tools resolve names through the proxy
+    assert "--share-net" in net and "/etc/resolv.conf" in net and "socks5h://127.0.0.1:9050" in net
+    assert "socks5://127.0.0.1:9050" not in net
     assert "/home" in net and "--bind" in net and "/etc/shadow" not in net
 
 

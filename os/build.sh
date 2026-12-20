@@ -34,8 +34,18 @@ done
 # --- 1. Verify the Kali archive key we are about to trust -------------------------------
 KEYRING=/usr/share/keyrings/kali-archive-keyring.gpg
 [ -s "$KEYRING" ] || die "kali-archive-keyring not installed"
-gpg --show-keys --with-colons "$KEYRING" 2>/dev/null | awk -F: '$1=="fpr"{print $10}' \
-  | grep -qx "$KALI_KEY_FPR" || die "Kali keyring does not contain pinned key $KALI_KEY_FPR"
+# The keyring must hold EXACTLY the expected primary keys - an extra key would be trusted by
+# debootstrap/apt for the whole build. Expected: the pinned 2025 signing key plus Kali's pre-2025
+# archive key, which kali-archive-keyring still ships (expires 2027-02-04; Kali lost its private
+# key in 2025 and no longer signs with it). Drop the legacy entry once the package removes it.
+KALI_KEY_FPR_LEGACY="44C6513A8E4FB3D30875F758ED444FF07D8D0BF6"
+expected_fprs="$(printf '%s\n' "$KALI_KEY_FPR" "$KALI_KEY_FPR_LEGACY" | LC_ALL=C sort -u)"
+keyring_fprs="$(GNUPGHOME="$(mktemp -d)" gpg --show-keys --with-colons "$KEYRING" 2>/dev/null \
+  | awk -F: '$1=="pub"{want=1; next} $1=="sub"{want=0; next} $1=="fpr" && want {print $10; want=0}' \
+  | LC_ALL=C sort -u)"
+[ -n "$keyring_fprs" ] || die "cannot read $KEYRING"
+[ "$keyring_fprs" = "$expected_fprs" ] \
+  || die "Kali keyring primary keys differ from the pinned set: got [$(echo "$keyring_fprs" | tr '\n' ' ')] expected [$(echo "$expected_fprs" | tr '\n' ' ')]"
 
 # --- 2. Fetch upstream live-build-config at the pinned commit ----------------------------
 rm -rf "$WORK"; mkdir -p "$WORK" "$OUT"

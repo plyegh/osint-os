@@ -19,8 +19,8 @@ if [ -x "$N" ] && [ "$(stat -c '%a %U' "$N")" = "755 root" ]; then
 else
 	fail osint.net_tool "$N missing or wrong permissions"
 fi
-case "$(head -c 16 /run/osint-os/net-mode 2>/dev/null | tr -cd '[:lower:]')" in
-	direct|tor) pass osint.net_mode "$(tr -cd '[:lower:]' </run/osint-os/net-mode)" ;;
+case "$(head -c 16 /run/osint-os/net-mode 2>/dev/null | tr -cd 'a-z-')" in
+	direct|tor|tor-strict) pass osint.net_mode "$(head -c 16 /run/osint-os/net-mode | tr -cd 'a-z-')" ;;
 	*) fail osint.net_mode "/run/osint-os/net-mode missing or invalid" ;;
 esac
 
@@ -34,4 +34,20 @@ if [ "$(systemctl show -p DynamicUser --value osint-secwatch.service 2>/dev/null
 	pass osint.secwatch_sandbox "runs as a DynamicUser"
 else
 	fail osint.secwatch_sandbox "osint-secwatch.service is not sandboxed as a DynamicUser"
+fi
+# Not on live boots (RAM overlay), and the root apt-get step only through the fixed helper that
+# skips Tor modes (HARDENING #42).
+if grep -qx 'ConditionPathExists=!/run/live/medium' /etc/systemd/system/osint-secwatch.timer 2>/dev/null; then
+	pass osint.secwatch_live "timer skipped on live boots (manual start still possible)"
+else
+	fail osint.secwatch_live "osint-secwatch.timer runs on live boots (ConditionPathExists=!/run/live/medium missing)"
+fi
+A=/usr/lib/osint-os/secwatch-apt-update
+U=/etc/systemd/system/osint-secwatch.service
+if [ "$(stat -c '%a %U %G' "$A" 2>/dev/null)" = "755 root root" ] \
+	&& [ "$(grep -c '^ExecStartPre=' "$U" 2>/dev/null)" = 1 ] \
+	&& grep -qx "ExecStartPre=-+${A}" "$U"; then
+	pass osint.secwatch_apt "root step is ${A} (skips apt-get update in Tor modes)"
+else
+	fail osint.secwatch_apt "osint-secwatch.service does not use ${A} (0755 root) for apt-get update"
 fi

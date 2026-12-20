@@ -4,13 +4,17 @@
 #   osint-net status [--json]
 #   osint-net tor on|off|strict
 #   osint-net lan allow|deny
+#   osint-net reapply          (root only, NOT in sudoers: nftables.service ExecStartPost/ExecReload)
 #
 # Modes:
 #   direct      Tor stopped; normal egress (LAN egress per `lan` toggle).
 #   tor         Tor running; the engine uses SOCKS 127.0.0.1:9050 (other apps unchanged).
 #   tor-strict  Tor running; firewall rejects ALL egress except from the debian-tor user
 #               (leak protection: DNS, WebRTC, direct tools are blocked).
-# Writes /run/osint-os/net-mode ("direct" | "tor") for the engine.
+# Writes /run/osint-os/net-mode ("direct" | "tor" | "tor-strict") for the engine. It is also
+# the record of the requested posture: reloading /etc/nftables.conf empties mode_policy and the
+# on-link sets, so `reapply` (run by the nftables.service drop-in osint-reapply.conf after every
+# start/reload) restores the strict filter and the on-link prefix sets.
 #
 # Only the exact argv forms above are accepted (this script is reachable via sudoers).
 # No eval; nft input is fixed text, never derived from arguments.
@@ -36,7 +40,10 @@ info() { printf 'osint-net: %s\n' "$*" >&2; }
 # ---- strict argument validation (whitelist of complete argv forms) ----------------------
 ACTION=""
 case "$#" in
-	1) [ "$1" = status ] && ACTION="status" ;;
+	1) case "$1" in
+		status)  ACTION="status" ;;
+		reapply) ACTION="reapply" ;;
+	   esac ;;
 	2) case "$1 $2" in
 		"status --json") ACTION="status-json" ;;
 		"tor on")        ACTION="tor-on" ;;
@@ -51,7 +58,10 @@ esac
 
 install -d -m 0755 -o root -g root "$STATE_DIR"
 exec 9>"${STATE_DIR}/.osint-net.lock"
-flock -w 30 9 || die "another osint-net is running"
+# reapply may wait for a running "tor strict" (Tor start up to ~30 s) and then reads its result.
+lock_wait=30
+[ "$ACTION" != reapply ] || lock_wait=60
+flock -w "$lock_wait" 9 || die "another osint-net is running"
 
 # ---- helpers -----------------------------------------------------------------------------
 table_loaded() { nft list table inet osint >/dev/null 2>&1; }
@@ -140,38 +150,78 @@ start_tor() {
 
 stop_tor() { systemctl stop "$TOR_UNIT" tor@default.service 2>/dev/null || true; }
 
+# No "nft ... | grep -q" here: with pipefail an early grep exit can SIGPIPE nft and turn a match
+# into "not found".
 lan_state() {
-	if nft list chain inet osint lan_policy 2>/dev/null | grep -q 'lan-deny4'; then echo deny; else echo allow; fi
+	case "$(nft list chain inet osint lan_policy 2>/dev/null || true)" in
+		*lan-deny4*) echo deny ;;
+		*) echo allow ;;
+	esac
 }
 strict_state() {
-	if nft list chain inet osint mode_policy 2>/dev/null | grep -q 'tor-strict'; then echo true; else echo false; fi
+	case "$(nft list chain inet osint mode_policy 2>/dev/null || true)" in
+		*'"tor-strict"'*) echo true ;;
+		*) echo false ;;
+	esac
 }
+# Requested mode from the state file: direct | tor | tor-strict (anything else: direct).
 current_mode() {
 	local m
-	m="$(head -c 16 "$MODE_FILE" 2>/dev/null | tr -cd '[:lower:]')" || true
-	case "$m" in tor) echo tor ;; *) echo direct ;; esac
+	m="$(head -c 16 "$MODE_FILE" 2>/dev/null | tr -cd 'a-z-')" || true
+	case "$m" in tor|tor-strict) echo "$m" ;; *) echo direct ;; esac
 }
+strict_requested() { [ "$(current_mode)" = tor-strict ]; }
 
 do_status() {
-	local fw=missing lan=unknown strict=false tor=inactive mode
+	local fw=missing lan=unknown strict=false tor=inactive mode consistent=true
 	if table_loaded; then fw=loaded; lan="$(lan_state)"; strict="$(strict_state)"; fi
 	if tor_active; then tor=active; fi
 	mode="$(current_mode)"
+	# Requested strict but the filter is not loaded (e.g. nft -f run by hand), or the reverse.
+	if [ "$fw" = loaded ]; then
+		if [ "$mode" = tor-strict ]; then
+			[ "$strict" = true ] || consistent=false
+		else
+			[ "$strict" = false ] || consistent=false
+		fi
+	fi
+	# JSON/text keep "tor" + tor_strict (Studio contract); the state file says tor-strict.
+	[ "$mode" != tor-strict ] || mode=tor
 	if [ "$1" = json ]; then
-		printf '{"mode":"%s","tor_strict":%s,"tor":"%s","lan":"%s","firewall":"%s","socks":"%s"}\n' \
-			"$mode" "$strict" "$tor" "$lan" "$fw" "$SOCKS"
+		printf '{"mode":"%s","tor_strict":%s,"tor":"%s","lan":"%s","firewall":"%s","socks":"%s","consistent":%s}\n' \
+			"$mode" "$strict" "$tor" "$lan" "$fw" "$SOCKS" "$consistent"
 	else
 		printf 'mode:       %s%s\n' "$mode" "$([ "$strict" = true ] && echo ' (strict: only Tor may egress)')"
 		printf 'tor:        %s (SOCKS %s)\n' "$tor" "$SOCKS"
 		printf 'lan egress: %s\n' "$lan"
 		printf 'firewall:   %s\n' "$fw"
+		if [ "$consistent" = false ]; then
+			if [ "$strict" = true ]; then
+				printf 'WARNING:    firewall is in tor-strict but net-mode says %s\n' "$mode"
+			else
+				printf 'WARNING:    tor-strict requested but NOT enforced by the firewall (run: sudo osint-net tor strict)\n'
+			fi
+		fi
 	fi
+}
+
+# After nftables.service (re)loaded /etc/nftables.conf: restore what the reload dropped.
+# Takes no input besides the root-owned net-mode file; never weakens anything (LAN stays at the
+# file's default "deny"; mode_policy is only ever set to strict here).
+do_reapply() {
+	table_loaded || exit 0
+	if strict_requested; then
+		set_mode_strict
+		info "reapplied tor-strict after a ruleset reload"
+	fi
+	sync_onlink
 }
 
 # ---- actions -----------------------------------------------------------------------------
 case "$ACTION" in
 	status)      do_status text ;;
 	status-json) do_status json ;;
+	reapply)     do_reapply ;;
 	tor-on)
 		ensure_table
 		set_mode_open
@@ -183,7 +233,7 @@ case "$ACTION" in
 		# Firewall first: no window in which non-Tor traffic is allowed after the request.
 		set_mode_strict
 		start_tor
-		write_mode tor
+		write_mode tor-strict
 		info "mode: tor-strict (only Tor may egress)" ;;
 	tor-off)
 		ensure_table

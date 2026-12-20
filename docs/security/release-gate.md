@@ -45,3 +45,16 @@ available"), so `build-iso.yml` skips the attestation job while the repository i
 the draft release carries SHA256SUMS / SHA512SUMS, SPDX + CycloneDX SBOMs and the scan reports
 only. The job runs again automatically once the repository is public; the release notes say
 which case applies.
+
+## Gate rules (updated 2026-12-20 after the supply-chain review)
+
+* KEV is checked first, on every grype match **including `ignoredMatches`**, whatever the
+  severity or fix state: a known-exploited vulnerability always BLOCKs.
+* Severity is the highest of `vulnerability.severity`, every `relatedVulnerabilities[].severity`
+  and any CVSS base score (>= 9 Critical, >= 7 High), so Debian's "unassigned urgency" cannot
+  hide a Critical NVD score.
+* deb findings: Kali ships a version >= the fix -> BLOCK "rebuild picks up fix"; Kali newer but
+  not the fixed version -> BLOCK (triage); not in the Kali archive -> WAIT (triage); otherwise
+  WAIT "awaiting Kali".
+* The scanner versions and grype DB status are recorded in `*.scanners.txt` (in the checksums).
+* `installer/ci/grype.yaml` ignores nothing; offline fixture tests: `installer/ci/tests/`.

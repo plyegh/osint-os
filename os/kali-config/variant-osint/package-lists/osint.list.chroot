@@ -20,7 +20,10 @@ keepassxc
 # ---- Network privacy (off by default, toggled by `osint net`) ----
 tor
 torsocks
-torbrowser-launcher
+# torbrowser-launcher: NOT shipped (review L-12, 2026-12-20). It downloads the newest Tor Browser
+# at runtime (GPG-verified but not version-pinned: CLAUDE.md rule 7) into the RAM overlay of a
+# live boot. Tor itself stays (engine/osint-net). Firefox ESR can use the SOCKS port in Tor mode
+# but is NOT fingerprint-resistant like Tor Browser; users who need Tor Browser get it themselves.
 
 # ---- OSINT OS runtime (engine, Studio GUI shell, approvals) ----
 python3

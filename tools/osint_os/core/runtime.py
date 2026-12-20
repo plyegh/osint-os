@@ -66,7 +66,16 @@ class Runtime:
         self.case_settings = dict(case_settings)
         self.registry = registry if registry is not None else default_registry()
         self.transport = transport
-        self.secret_lookup = secret_lookup or (lambda name: lookup_secret(name))
+        base = secret_lookup or (lambda name: lookup_secret(name))
+        cache: dict[str, str | None] = {}
+
+        def cached(name: str) -> str | None:
+            # one keyring (secret-tool subprocess) lookup per secret per run (a Runtime is
+            # built per run by Case._runtime), not one per module and availability check
+            if name not in cache:
+                cache[name] = base(name)
+            return cache[name]
+        self.secret_lookup = cached
 
     # ----------------------------------------------------------------- selection
     def select(self, entity: Entity, modules: list[str] | None) -> list[type[Module]]:
@@ -171,7 +180,9 @@ class Runtime:
         settings["case"] = {k: v for k, v in self.case_settings.items() if k != "allow_external_llm"}
         limits = SandboxLimits(max_stdout=self.config.sandbox_max_stdout,
                                max_stderr=self.config.sandbox_max_stderr,
-                               extra_ro_binds=self.config.sandbox_extra_ro_binds, proxy=self.config.proxy)
+                               extra_ro_binds=self.config.sandbox_extra_ro_binds, proxy=self.config.proxy,
+                               tor=self.config.net_mode == "tor" or self.config.proxy_kind == "tor",
+                               tor_strict=self.config.tor_strict)
         return RunContext(case_id=self.case_name, module=cls, level_max=lvl, settings=settings,
                           http=PolicyHttpClient(shared, policy, cls.rate_per_host),
                           dns=PolicyDnsResolver(shared, cls.name), store=self.store, files=self.files,
@@ -242,6 +253,9 @@ class Runtime:
     def _merge(self, run_id: str, module: str, f: Any, stats: dict[str, Any]) -> RunEvent | None:
         if isinstance(f, Entity):
             f.trust = "untrusted"
+            # attrs["path"] names a local file for the media modules; only the investigator's
+            # input (Case.run with allow_local_files) may set it, never collected data.
+            f.attrs.pop("path", None)
             if module not in f.sources:
                 f.sources.append(module)
             stats["entities"] += 1

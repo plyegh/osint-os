@@ -171,7 +171,12 @@ def test_epss_api_fallback(monkeypatch):
     monkeypatch.setattr(sw, "fetch", fake_fetch)
     monkeypatch.setattr(sw.time, "sleep", lambda s: None)
     cves = [f"CVE-2026-{i:04d}" for i in range(150)]
-    assert sw.epss_scores(cves) == {"CVE-2026-0001": 0.5}
+    # privacy (HARDENING #42): without the opt-in the CVE ids are never sent to the FIRST API
+    with pytest.raises(OSError):
+        sw.epss_scores(cves)
+    assert calls == [sw.EPSS_URL]
+    calls.clear()
+    assert sw.epss_scores(cves, api=True) == {"CVE-2026-0001": 0.5}
     assert len(calls) == 3 and calls[1].count(",") == 99
 
 
@@ -184,6 +189,7 @@ def test_brief(tmp_path, monkeypatch, capsys):
 
 
 def test_failure_status(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(sw, "NET_MODE_FILE", tmp_path / "no-net-mode")
     def boom(url, limit=0, data=None, timeout=0):
         raise OSError("certificate verify failed \x1b[31m")
     monkeypatch.setattr(sw, "fetch", boom)
@@ -195,3 +201,82 @@ def test_failure_status(tmp_path, monkeypatch, capsys):
     assert cli.main(["security"]) == 1
     out = capsys.readouterr().out
     assert "last security check" in out and "\x1b" not in out
+
+
+def test_cve_regex_fullmatch():
+    """Review L-5: `$` also matches before a trailing newline; ids must match completely."""
+    assert sw._CVE_RE.fullmatch("CVE-2026-0001")
+    assert not sw._CVE_RE.fullmatch("CVE-2026-0001\n")
+    kev = sw.parse_kev(json.dumps({"vulnerabilities": [{"cveID": "CVE-2026-0001\n"},
+                                                       {"cveID": "CVE-2026-0002"}]}).encode())
+    assert list(kev) == ["CVE-2026-0002"]
+
+
+def _offline(monkeypatch, tmp_path, calls):
+    status = tmp_path / "status"
+    status.write_text(STATUS)
+    monkeypatch.setattr(sw, "DPKG_STATUS", status)
+    monkeypatch.setattr(sw, "APT_LISTS", tmp_path / "nolists")
+    monkeypatch.setattr(sw, "LOCK_DIR", tmp_path / "nolocks")
+    monkeypatch.setattr(sw, "NET_MODE_FILE", tmp_path / "net-mode")
+    monkeypatch.setattr(sw.time, "sleep", lambda s: None)
+
+    def fake_fetch(url, limit=0, data=None, timeout=0):
+        calls.append(url)
+        if url == sw.DEBSECAN_URL:
+            return zlib.compress(FEED.encode())
+        if url == sw.KEV_URL:
+            return json.dumps({"vulnerabilities": [{"cveID": "CVE-2026-0001"}]}).encode()
+        raise OSError("offline")
+    monkeypatch.setattr(sw, "fetch", fake_fetch)
+
+
+def test_privacy_defaults_no_per_cve_requests(tmp_path, monkeypatch, capsys):
+    """HARDENING #42: by default no request carries this machine's CVE ids."""
+    calls: list[str] = []
+    _offline(monkeypatch, tmp_path, calls)
+    assert sw.main(["--out", str(tmp_path / "o")]) == 0
+    assert not any(u.startswith((sw.CVE_API, sw.EPSS_API)) for u in calls)
+    rep = json.loads((tmp_path / "o" / "report.json").read_text())
+    assert any("--epss-api" in n for n in rep["notes"])
+    calls.clear()
+    assert sw.main(["--out", str(tmp_path / "o"), "--enrich", "--epss-api"]) == 0
+    assert any(u.startswith(sw.CVE_API) for u in calls) and any(u.startswith(sw.EPSS_API) for u in calls)
+    calls.clear()
+    assert sw.main(["--out", str(tmp_path / "o"), "--enrich", "--no-enrich"]) == 0   # compat: wins
+    assert not any(u.startswith(sw.CVE_API) for u in calls)
+
+
+def test_generic_user_agent(monkeypatch):
+    seen = {}
+
+    class R:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self, n):
+            return b"x"
+
+    def fake_urlopen(req, timeout=0):
+        seen["ua"] = req.get_header("User-agent")
+        return R()
+    monkeypatch.setattr(sw.urllib.request, "urlopen", fake_urlopen)
+    assert sw.fetch("https://example.invalid/") == b"x"
+    assert seen["ua"] == "secwatch/1.0"
+
+
+@pytest.mark.parametrize("mode", ["tor", "tor-strict"])
+def test_skipped_in_tor_mode(tmp_path, monkeypatch, capsys, mode):
+    calls: list[str] = []
+    _offline(monkeypatch, tmp_path, calls)
+    (tmp_path / "net-mode").write_text(mode + "\n")
+    out = tmp_path / "o"
+    assert sw.main(["--out", str(out)]) == 0
+    assert calls == [] and not (out / "report.json").exists()
+    st = sw.load_status(out)
+    assert st["note"] == "skipped: Tor mode" and st["error"] == ""
+    assert sw.main(["--out", str(out), "--force"]) == 0
+    assert calls and (out / "report.json").exists()

@@ -5,7 +5,6 @@ from __future__ import annotations
 import ipaddress
 from collections.abc import Iterable
 
-from .egress import target_host
 from .entities import Entity, InvalidEntity, normalize
 
 ScopeEntry = tuple[str, str]   # (kind, normalised value) kind in domain|ip|netblock
@@ -44,6 +43,7 @@ def in_scope(entity: Entity, scope: Iterable[str]) -> bool:
         net = ipaddress.ip_network(entity.value, strict=False)
         return any(k == "netblock" and net.version == ipaddress.ip_network(v).version
                    and net.subnet_of(ipaddress.ip_network(v)) for k, v in entries)  # type: ignore[arg-type]
+    from .egress import target_host  # lazy: egress imports httpx (fast CLI start)
     host = target_host(entity)
     if host is None:
         return False

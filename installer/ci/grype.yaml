@@ -2,11 +2,9 @@
 # re-scan. Every ignore entry MUST mirror an approved exception in docs/security/exceptions.md
 # (reason + expiry + human approval, docs/guidelines.md 7.5). Keep this list empty by default.
 check-for-app-update: false
-ignore:
-  # docs/security/exceptions.md: firefox-esr 153.8.0esr-2, approved 2026-12-20, EXPIRES 2026-12-23 — remove then.
-  - package:
-      name: firefox-esr
-      version: 153.8.0esr-2
+# Never ignore a whole package: that hides KEVs (the gate still checks ignoredMatches for KEV,
+# but a per-CVE rule keeps the report honest). Debian-only fixes are already WAIT in the gate.
+ignore: []
 #  - vulnerability: CVE-YYYY-NNNNN
 #    package:
 #      name: example

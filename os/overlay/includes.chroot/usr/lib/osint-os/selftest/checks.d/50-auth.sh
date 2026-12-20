@@ -132,6 +132,28 @@ for r in /usr/share/polkit-1/rules.d/sudo_on_live.rules /etc/polkit-1/rules.d/su
 done
 if [ "${#leftover[@]}" -eq 0 ]; then pass auth.polkit "no passwordless polkit rules"; else fail auth.polkit "present: ${leftover[*]}"; fi
 
+# The AI agent user shares the investigator's logind session (sudo -u): polkit must deny it
+# everything, or it inherits allow_active rights (NetworkManager, udisks2, reboot).
+R=/etc/polkit-1/rules.d/10-osint-ai.rules
+rdir="$(stat -c '%a %U %G' /etc/polkit-1/rules.d 2>/dev/null)"   # polkitd must be able to read it
+if [ -f "$R" ] && [ "$(stat -c '%a %U %G' "$R" 2>/dev/null)" = "644 root root" ] \
+	&& { [ "$rdir" = "750 root polkitd" ] || [ "$rdir" = "755 root root" ]; } \
+	&& grep -Eq '^[[:space:]]*if \(subject\.user == "osint-ai"\) \{$' "$R" \
+	&& grep -Eq '^[[:space:]]*return polkit\.Result\.NO;$' "$R" \
+	&& ! grep -Eq 'Result\.(YES|AUTH_)' "$R"; then
+	pass auth.polkit_ai_denied "$R denies every action to osint-ai"
+else
+	fail auth.polkit_ai_denied "$R missing, wrong mode or changed, or rules.d unreadable for polkitd (${rdir:-?}): osint-ai would inherit allow_active rights"
+fi
+# Rules files are evaluated by base name across /etc and /usr/share; an earlier file could
+# answer for osint-ai before ours.
+first="$(find /etc/polkit-1/rules.d /usr/share/polkit-1/rules.d -maxdepth 1 -name '*.rules' -printf '%f\n' 2>/dev/null | LC_ALL=C sort | head -n1)"
+if [ "$first" = 10-osint-ai.rules ]; then
+	pass auth.polkit_ai_order "10-osint-ai.rules is evaluated first"
+else
+	warn auth.polkit_ai_order "${first:-?} is evaluated before 10-osint-ai.rules"
+fi
+
 if grep -Eqs '^[^#]*pam_pwquality\.so' /etc/pam.d/common-password; then
 	pass auth.pwquality_pam "pam_pwquality enabled"
 else

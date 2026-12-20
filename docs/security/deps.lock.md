@@ -416,7 +416,6 @@ Version is from the test-build manifest. The hash source is APT (signed `InRelea
 | keepassxc | 2.8.0+dfsg1-1 | GPL-2.0/3.0 | 0 | clean (tracker) |
 | tor | 0.4.9.16-1 | BSD-3-Clause | 0 | clean (tracker) |
 | torsocks | 2.5.0-6 | GPL-2.0 | 0 | clean (tracker) |
-| torbrowser-launcher | 0.3.9-2 | MIT | 0 | clean (tracker) |
 | python3 | 3.14.8-1 | PSF-2.0 | 6 | **6 fixable**, see os-package-cves |
 | python3-venv | 3.14.8-1 | see /usr/share/doc/*/copyright | 6 | **6 fixable**, see os-package-cves |
 | python3-gi | 3.58.1-1+b1 | see /usr/share/doc/*/copyright | 0 | clean (tracker) |
@@ -453,6 +452,6 @@ Version is from the test-build manifest. The hash source is APT (signed `InRelea
 
 Notes:
 - The test-build manifest still contains `sherlock` (0.16.0-3), although commit e2480a1 removed it from the package list. The manifest therefore predates the current list, so re-check after the next build.
-- `torbrowser-launcher` downloads Tor Browser at runtime. The download is GPG-verified by the launcher but is not version-pinned (review finding L-12).
+- `torbrowser-launcher` was removed on 2026-12-20 (it downloaded an unpinned Tor Browser at runtime, review finding L-12).
 - `nodejs`/`npm` are not in the image, so `install-cli` cannot work offline. If a user runs `apt install npm`, the npm version they get is not pinned (review finding I-4).
 - Base image for CI: `docker.io/kalilinux/kali-rolling@sha256:007d88a0…` (index digest, `.github/workflows/build-iso.yml`). Upstream live-build-config: commit `adb2e389…` (`os/live-build-config.lock`).

@@ -7,9 +7,24 @@ ConditionPathExists=/usr/lib/osint-os/lan-prefixes
 [Service]
 Type=oneshot
 ExecStart=/usr/lib/osint-os/lan-prefixes
-# Root is required for nft; nothing else.
+# Periodic run: keep start/stop chatter out of the (RAM) journal; warnings and errors stay.
+LogLevelMax=notice
+# Root is required for nft, but only CAP_NET_ADMIN over netlink is needed (ip route/link, nft).
+CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=
 NoNewPrivileges=yes
 PrivateTmp=yes
+PrivateDevices=yes
 ProtectHome=yes
 ProtectSystem=strict
 ReadWritePaths=/run/osint-os
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_NETLINK AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service

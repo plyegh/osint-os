@@ -195,11 +195,17 @@ class PolicyHttpClient:
                 location = resp.headers.get("location")
                 if resp.status_code in _REDIRECTS and location:
                     try:
-                        u = u.join(location)
+                        nxt = u.join(location)
                     except httpx.InvalidURL as e:
                         raise EgressDenied(f"{self.policy.module}: invalid redirect target") from e
+                    if u.scheme == "https" and nxt.scheme != "https":
+                        raise EgressDenied(f"{self.policy.module}: refusing https -> {nxt.scheme} "
+                                           f"redirect from {u.host}")
                     if resp.status_code == 303 or (resp.status_code in (301, 302) and method == "POST"):
                         method, data, json = "GET", None, None
+                    if nxt.host != first_host:
+                        data = json = None      # never replay a request body to another host
+                    u = nxt
                     continue
                 body, truncated = await _read_capped(resp, max_bytes)
                 headers = {k.lower(): ", ".join(resp.headers.get_list(k)) for k in resp.headers.keys()}

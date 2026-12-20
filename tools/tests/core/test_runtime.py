@@ -126,3 +126,30 @@ async def test_consumer_abort_cancels_modules(case: Case) -> None:
     await gen.aclose()
     assert case.store.runs()[-1]["status"] == "cancelled"
     assert case.verify_audit()[0]
+
+
+def test_secret_lookup_cached_per_run(tmp_path, cfg, monkeypatch) -> None:
+    from osint_os.core.evidence import EvidenceFiles
+    from osint_os.core.runtime import Runtime
+    from osint_os.core.store import Store
+    n: list[str] = []
+    monkeypatch.setattr("osint_os.core.runtime.lookup_secret", lambda name: n.append(name) or "k")
+    rt = Runtime(case_name="c", store=Store(tmp_path / "db"), files=EvidenceFiles(tmp_path / "ev", 10**6),
+                 config=cfg, case_settings={}, registry={})
+    assert rt.secret_lookup("a") == rt.secret_lookup("a") == "k" and rt.secret_lookup("b") == "k"
+    assert n == ["a", "b"]
+    rt.store.close()
+
+
+def test_module_cannot_set_local_path_attr(tmp_path, cfg) -> None:
+    """attrs["path"] makes media modules read a local file: only the investigator's input sets it."""
+    from osint_os.core.entities import Entity
+    from osint_os.core.evidence import EvidenceFiles
+    from osint_os.core.runtime import Runtime
+    from osint_os.core.store import Store
+    rt = Runtime(case_name="c", store=Store(tmp_path / "db"), files=EvidenceFiles(tmp_path / "ev", 10**6),
+                 config=cfg, case_settings={}, registry={})
+    stats = {"entities": 0, "relations": 0, "evidence": 0, "errors": 0}
+    ev = rt._merge("r", "test.mod", Entity("image", "x.jpg", attrs={"path": "/etc/shadow", "k": "v"}), stats)
+    assert ev is not None and "path" not in ev.data["attrs"] and ev.data["attrs"]["k"] == "v"
+    rt.store.close()

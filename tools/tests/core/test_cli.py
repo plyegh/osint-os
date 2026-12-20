@@ -194,3 +194,17 @@ def test_terminal_escapes_stripped(capsys) -> None:
     assert "\x1b" not in out and "\x07" not in out
 
 
+
+
+def test_fast_commands_do_not_import_network_stack() -> None:
+    """P-7: `osint --version|security|net|doctor` must not import httpx / dnspython / anyio."""
+    import subprocess
+    import sys
+    code = ("import sys\nfrom osint_os import cli\n"
+            "for argv in (['--version'], ['net', 'tor', 'bogus'], ['security', '--brief']):\n"
+            "    try:\n        cli.main(argv)\n    except SystemExit:\n        pass\n"
+            "mods = ('httpx', 'httpcore', 'anyio', 'dns', 'osint_os.core.runtime', 'osint_os.api')\n"
+            "print('HEAVY=' + ','.join(m for m in mods if m in sys.modules))\n")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, check=False)
+    assert r.returncode == 0, r.stderr
+    assert "osint-os " in r.stdout and r.stdout.strip().splitlines()[-1] == "HEAVY="

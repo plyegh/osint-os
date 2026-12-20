@@ -10,6 +10,8 @@ firewall.input_policy
 firewall.forward_policy
 firewall.metadata_block
 firewall.lan_egress
+firewall.mode_consistent
+firewall.reapply_dropin
 kernel.lockdown
 kernel.debugfs
 net.listeners
@@ -20,6 +22,7 @@ auth.sudo_nopasswd
 auth.sudoers_live
 auth.kali_grant_root
 auth.polkit
+auth.polkit_ai_denied
 apt.no_build_proxy
 apt.no_extra_ca
 apt.sources_kali
@@ -29,3 +32,5 @@ modules.blacklisted_not_loaded
 kernel.grub_dropin
 osint.secwatch_timer
 osint.secwatch_sandbox
+osint.secwatch_live
+osint.secwatch_apt

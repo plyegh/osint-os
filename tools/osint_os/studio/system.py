@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess  # nosec B404 - fixed argv lists only
 import threading
 import time
 from pathlib import Path
 from typing import Any
+
+SUDO = "/usr/bin/sudo"   # absolute: never resolve sudo through $PATH
 
 LIBEXEC = Path("/usr/lib/osint-os")
 SELFTEST = LIBEXEC / "selftest" / "run-all"
@@ -84,7 +85,7 @@ def doctor() -> dict[str, Any]:
 def net_status() -> dict[str, Any]:
     if not NET_HELPER.is_file():
         return {"mode": "unknown", "available": False, "detail": "osint-net not installed"}
-    sudo = shutil.which("sudo") or "/usr/bin/sudo"
+    sudo = SUDO
     rc, out = _run([sudo, "-n", str(NET_HELPER), "status", "--json"], 20.0)
     try:
         d = json.loads(out.decode("utf-8", errors="replace"))
@@ -103,7 +104,7 @@ def set_net_mode(mode: str) -> dict[str, Any]:
         raise ValueError("mode must be direct, tor or tor-strict")
     if not NET_HELPER.is_file():
         raise FileNotFoundError("osint-net is only available inside OSINT OS")
-    sudo = shutil.which("sudo") or "/usr/bin/sudo"
+    sudo = SUDO
     rc, _ = _run([sudo, "-A", str(NET_HELPER), *NET_ARGS[mode]], 180.0, SUDO_ASKPASS=str(ASKPASS))
     if rc != 0:
         raise PermissionError("network mode change failed or was cancelled")

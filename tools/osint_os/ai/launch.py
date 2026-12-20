@@ -8,11 +8,12 @@ CLI's MCP server at the investigator's gateway socket. To be wired into ``osint_
 from __future__ import annotations
 
 import os
-import shutil
 import sys
 
 from .client import GatewayUnavailable, check_socket
 from .gatewayd import default_socket_path
+
+SUDO = "/usr/bin/sudo"   # absolute: never resolve sudo through $PATH
 
 LAUNCHER = "/usr/lib/osint-os/ai/launch"
 AI_USER = "osint-ai"
@@ -22,7 +23,7 @@ NAMES = ("claude", "codex")
 def argv_for(name: str) -> list[str]:
     if name not in NAMES:
         raise ValueError(f"unknown AI CLI {name!r} (claude|codex)")
-    sudo = shutil.which("sudo") or "/usr/bin/sudo"
+    sudo = SUDO
     return [sudo, "-u", AI_USER, "--", LAUNCHER, name]
 
 

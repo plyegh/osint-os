@@ -123,3 +123,16 @@ def test_user_unit_has_no_network_listener() -> None:
     unit = (OVL / "usr/lib/systemd/user/osint-gatewayd.service").read_text()
     assert "ExecStart=/opt/osint-os/venv/bin/python3 -I -m osint_os.ai.gatewayd" in unit
     assert "ListenStream" not in unit and "ConditionUser=osint" in unit
+
+
+def test_sudo_is_absolute_not_path_lookup(monkeypatch, tmp_path) -> None:
+    """Review L-5: a planted `sudo` earlier in $PATH must never be executed."""
+    fake = tmp_path / "sudo"
+    fake.write_text("#!/bin/sh\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+    assert launch.argv_for("claude")[0] == "/usr/bin/sudo"
+    assert setup.SUDO == "/usr/bin/sudo"
+    from osint_os.core import system_cmds
+    from osint_os.studio import system
+    assert system_cmds.SUDO == system.SUDO == "/usr/bin/sudo"

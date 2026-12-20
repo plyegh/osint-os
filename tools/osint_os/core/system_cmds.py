@@ -13,6 +13,8 @@ from typing import Any
 
 from .confirm import sanitize
 
+SUDO = "/usr/bin/sudo"   # absolute: never resolve sudo through $PATH
+
 LIBEXEC = Path("/usr/lib/osint-os")
 TOOLS_LOCK = Path("/etc/osint-os/tools.lock.json")
 TOOLS_DIR = Path("/opt/osint-os/tools")
@@ -44,7 +46,7 @@ def _sudo_helper(name: str, args: list[str]) -> int:
     if not helper.exists():
         print(f"osint: {helper} is not installed (only available inside OSINT OS)", file=sys.stderr)
         return EXIT_NOT_FOUND
-    sudo = shutil.which("sudo") or "/usr/bin/sudo"
+    sudo = SUDO
     interactive = _interactive()
     rc = _run([sudo, *([] if interactive else ["-n"]), "--", str(helper), *args])
     if rc == 1 and not interactive:

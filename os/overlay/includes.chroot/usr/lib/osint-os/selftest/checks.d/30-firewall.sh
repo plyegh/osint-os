@@ -96,6 +96,23 @@ if chain_has mode_policy 'tor-strict'; then
 else
 	pass firewall.mode "direct/tor (no strict egress filter)"
 fi
+# The requested mode (net-mode, written by osint-net) must match the loaded filter: a reload of
+# nftables.conf drops tor-strict; the nftables.service drop-in osint-reapply.conf restores it.
+want="$(head -c 16 /run/osint-os/net-mode 2>/dev/null | tr -cd 'a-z-')"
+if [ "$want" = tor-strict ] && ! chain_has mode_policy 'tor-strict'; then
+	fail firewall.mode_consistent "net-mode is tor-strict but the firewall does not enforce it (run: sudo osint-net tor strict)"
+elif [ "$want" != tor-strict ] && chain_has mode_policy 'tor-strict'; then
+	warn firewall.mode_consistent "firewall is tor-strict but net-mode says '${want:-missing}'"
+else
+	pass firewall.mode_consistent "net-mode '${want:-missing}' matches the loaded filter"
+fi
+D=/etc/systemd/system/nftables.service.d/osint-reapply.conf
+if grep -qx 'ExecStartPost=/usr/lib/osint-os/osint-net reapply' "$D" 2>/dev/null \
+	&& grep -qx 'ExecReload=/usr/lib/osint-os/osint-net reapply' "$D"; then
+	pass firewall.reapply_dropin "nftables start/reload re-applies the network mode"
+else
+	fail firewall.reapply_dropin "$D missing or changed: a ruleset reload silently drops tor-strict"
+fi
 
 # Nothing else may hook in with an accept-all policy (e.g. leftover iptables-nft tables).
 others="$(nft list tables 2>/dev/null | grep -v '^table inet osint$' || true)"

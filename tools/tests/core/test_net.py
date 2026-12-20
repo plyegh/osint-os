@@ -222,3 +222,48 @@ async def test_dns_resolver_nxdomain_empty(cfg, monkeypatch) -> None:
     monkeypatch.setattr(shared.resolver, "resolve", nx)
     assert await PolicyDnsResolver(shared, "m").resolve("nope.example.com", "A") == []
     await shared.aclose()
+
+
+async def test_https_to_http_redirect_refused(cfg) -> None:
+    """Review M (redirects): an https request is never downgraded to cleartext, even same host."""
+    seen = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        return ok_response(req, status=302, headers={"location": "http://api.example.org/plain"})
+    shared, http = make_client(cfg, handler)
+    with pytest.raises(EgressDenied, match="https -> http"):
+        await http.get("https://api.example.org/start")
+    assert len(seen) == 1
+    await shared.aclose()
+
+
+@pytest.mark.parametrize("status", [307, 308])
+async def test_cross_host_redirect_drops_body(cfg, status: int) -> None:
+    seen = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append((req.url.host, req.method, req.read()))
+        if req.url.host == "api.example.org":
+            return ok_response(req, status=status, headers={"location": "https://cdn.example.org/f"})
+        return ok_response(req, b"final")
+    shared, http = make_client(cfg, handler)
+    r = await http.post("https://api.example.org/", json={"token": "s3cret"})
+    assert r.content == b"final"
+    assert b"s3cret" in seen[0][2]
+    assert seen[1][0] == "cdn.example.org" and b"s3cret" not in seen[1][2]
+    await shared.aclose()
+
+
+async def test_same_host_307_keeps_body(cfg) -> None:
+    seen = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req.read())
+        if req.url.path == "/a":
+            return ok_response(req, status=307, headers={"location": "/b"})
+        return ok_response(req, b"done")
+    shared, http = make_client(cfg, handler)
+    await http.post("https://api.example.org/a", data={"q": "x"})
+    assert seen[0] == seen[1] == b"q=x"
+    await shared.aclose()

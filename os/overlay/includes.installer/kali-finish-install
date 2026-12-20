@@ -31,8 +31,14 @@ if dpkg -s kali-desktop-xfce 2>/dev/null | grep -q "ok installed" && [ -x /usr/b
     update-alternatives --set x-terminal-emulator /usr/bin/qterminal >/dev/null 2>&1 || true
 fi
 
-if [ -x /usr/lib/osint-os/postinstall ]; then
-    /usr/lib/osint-os/postinstall || echo "ERROR: /usr/lib/osint-os/postinstall failed" >&2
-else
-    echo "ERROR: /usr/lib/osint-os/postinstall missing" >&2
+# The hardening step is mandatory: a non-zero exit makes finish-install report a failed step
+# instead of silently completing with an un-hardened system (kali-trusted, HTTP source, ...).
+if [ ! -x /usr/lib/osint-os/postinstall ]; then
+    echo "ERROR: /usr/lib/osint-os/postinstall missing - the installed system is NOT hardened" >&2
+    exit 1
 fi
+if ! /usr/lib/osint-os/postinstall; then
+    echo "ERROR: /usr/lib/osint-os/postinstall failed - the installed system is NOT hardened" >&2
+    exit 1
+fi
+exit 0

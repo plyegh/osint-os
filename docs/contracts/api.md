@@ -31,9 +31,14 @@ class Case:
     def verify_audit(self) -> tuple[bool, str] # hash chain check
     def add_note(self, entity_id: str, text: str, actor: str) -> None
     async def run(self, text: str, *, modules: list[str] | None = None, level_max: str = "passive",
-                  actor: str = "cli", run_id: str | None = None) -> AsyncIterator[RunEvent]
+                  actor: str = "cli", run_id: str | None = None,
+                  allow_local_files: bool = False) -> AsyncIterator[RunEvent]
     async def pivot(self, entity_id: str, *, modules: list[str] | None = None,
-                    level_max: str = "passive", actor: str = "cli") -> AsyncIterator[RunEvent]
+                    level_max: str = "passive", actor: str = "cli",
+                    allow_local_files: bool = False) -> AsyncIterator[RunEvent]
+    # allow_local_files=True only for the human front ends (CLI, Studio): a path-like input
+    # (/ ./ ../ ~/ file:) becomes a file entity. Every other caller (AI gateway) gets
+    # LocalFileDenied for path-like input, whether or not the file exists.
     def report(self, fmt: str = "html", *, out: pathlib.Path | None = None) -> pathlib.Path  # md|html|json
     def export(self, out: pathlib.Path) -> pathlib.Path   # tar.zst of the case dir + manifest of hashes
     def audit_event(self, actor: str, action: str, params: dict, result: str = "ok") -> None

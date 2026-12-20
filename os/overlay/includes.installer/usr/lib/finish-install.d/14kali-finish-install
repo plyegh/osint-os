@@ -1,0 +1,21 @@
+#!/bin/sh
+# OSINT OS (role 3): replaces Kali's 14kali-finish-install, which runs
+# "in-target /kali-finish-install || true" and so hides a failed hardening step.
+# Here a failure of /kali-finish-install (i.e. of /usr/lib/osint-os/postinstall) shows a
+# critical error and returns 10 ("backed up"): finish-install stops and d-i goes back to its
+# main menu instead of rebooting into an un-hardened system.
+# shellcheck source=/dev/null
+. /usr/share/debconf/confmodule
+
+cp /kali-finish-install /target/
+rc=0
+in-target /kali-finish-install || rc=$?
+rm -f /target/kali-finish-install
+[ "$rc" -eq 0 ] && exit 0
+
+logger -t osint-finish-install "kali-finish-install failed (exit $rc): system not hardened"
+debconf-loadtemplate osint-os /osint-finish-install.templates || true
+db_fset osint-os/postinstall-failed seen false || true
+db_input critical osint-os/postinstall-failed || true
+db_go || true
+exit 10

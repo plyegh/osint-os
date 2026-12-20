@@ -19,7 +19,6 @@ import getpass
 import hashlib
 import json
 import os
-import shutil
 import subprocess  # nosec B404 - argv lists only, no shell
 import sys
 from pathlib import Path
@@ -27,6 +26,8 @@ from pathlib import Path
 import httpx
 
 from . import providers as P
+
+SUDO = "/usr/bin/sudo"   # absolute: never resolve sudo through $PATH
 
 LOCKS = Path(os.environ.get("OSINT_AI_CLI_LOCKS", "/usr/share/osint-os/ai-clis"))
 CLI_ROOT = Path("/opt/osint-os/ai-clis")
@@ -75,8 +76,8 @@ def install_cli(cli: str) -> bool:
     if not (LOCKS / cli / "package-lock.json").is_file():
         _say(f"{cli}: lockfile missing in {LOCKS / cli} (image incomplete)")
         return False
-    sudo = shutil.which("sudo")
-    if sudo is None or not Path(INSTALL_HELPER).is_file():
+    sudo = SUDO
+    if not Path(sudo).is_file() or not Path(INSTALL_HELPER).is_file():
         _say(f"{cli}: cannot install (sudo or {INSTALL_HELPER} missing)")
         return False
     if not sys.stdin.isatty():

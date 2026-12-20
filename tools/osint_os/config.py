@@ -75,12 +75,17 @@ def load_raw(paths: list[Path] | None = None) -> dict[str, Any]:
     return data
 
 
-def _net_mode(mode_file: str) -> str:
+NET_MODES = ("direct", "tor", "tor-strict")
+
+
+def read_net_mode(mode_file: str | Path) -> str:
+    """Raw mode from ``/run/osint-os/net-mode``: "direct" | "tor" | "tor-strict" ("direct" if
+    the file is missing or unreadable)."""
     try:
         p = Path(mode_file)
         if p.is_file():
             mode = p.read_text(encoding="utf-8", errors="replace")[:32].strip().lower()
-            if mode in ("direct", "tor"):
+            if mode in NET_MODES:
                 return mode
     except OSError:
         pass
@@ -103,7 +108,8 @@ def _proxy(n: Mapping[str, Any], mode: str) -> tuple[str, str]:
     if mode == "tor":
         return (explicit or tor), "tor"
     if explicit:
-        return explicit, ("tor" if explicit == tor else "other")
+        same = explicit.replace("socks5h://", "socks5://") == tor.replace("socks5h://", "socks5://")
+        return explicit, ("tor" if same else "other")
     if n["use_env_proxy"]:
         env = _env_proxy()
         if env:
@@ -135,11 +141,14 @@ class Config:
     # are skipped so nothing leaks); "other" = any other proxy (explicit or opt-in env proxy):
     # the engine keeps its static and DNS SSRF checks, only the peer check is impossible.
     proxy_kind: str = ""
+    # True when the mode file says "tor-strict": the firewall lets only the Tor daemon egress,
+    # so sandboxed tools that ignore proxies fail closed instead of leaking.
+    tor_strict: bool = False
 
     def as_settings(self) -> Mapping[str, Any]:
         """Read-only view handed to modules (Context.settings). Contains no secrets."""
         d = copy.deepcopy(dict(self.raw))
-        d["net"] = {"mode": self.net_mode, "proxied": bool(self.proxy)}
+        d["net"] = {"mode": self.net_mode, "proxied": bool(self.proxy), "strict": self.tor_strict}
         d["engine"]["user_agent"] = self.user_agent
         return MappingProxyType(d)
 
@@ -147,7 +156,8 @@ class Config:
 def load_config(paths: list[Path] | None = None) -> Config:
     raw = load_raw(paths)
     e, h, n, s = raw["engine"], raw["http"], raw["net"], raw["sandbox"]
-    mode = _net_mode(n["mode_file"])
+    raw_mode = read_net_mode(n["mode_file"])
+    mode = "tor" if raw_mode == "tor-strict" else raw_mode
     proxy, kind = _proxy(n, mode)
     return Config(
         user_agent=e["user_agent"].strip() or USER_AGENT,
@@ -169,4 +179,5 @@ def load_config(paths: list[Path] | None = None) -> Config:
         evidence_max_bytes=max(1024, int(raw["evidence"]["max_bytes"])),
         raw=raw,
         proxy_kind=kind,
+        tor_strict=raw_mode == "tor-strict",
     )

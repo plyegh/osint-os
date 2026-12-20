@@ -2,9 +2,12 @@
 Description=OSINT OS: periodic on-link prefix sync (SLAAC prefixes appear without NetworkManager events)
 
 [Timer]
+# Link/address changes are handled immediately by the NetworkManager dispatcher
+# (90-osint-lan-prefixes); this is only the fallback for router-advertised prefixes that appear
+# without an NM event. Every 5 minutes instead of 30 s: 288 runs/day, not 2,880.
 OnBootSec=15s
-OnUnitActiveSec=30s
-AccuracySec=5s
+OnUnitActiveSec=5min
+AccuracySec=30s
 
 [Install]
 WantedBy=timers.target

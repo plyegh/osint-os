@@ -1,0 +1,11 @@
+// OSINT OS (role 3): the AI agent user osint-ai gets NO polkit authorisations at all.
+// osint-ai is started with `sudo -u osint-ai /usr/lib/osint-os/ai/launch ...` from the
+// investigator's desktop session, so it stays in that (active, local) logind session and would
+// otherwise inherit every allow_active right (NetworkManager, udisks2 mounts, logind
+// reboot/power-off, pkexec helpers). Rules are evaluated in file-name order; this file sorts
+// before the package rules, and a NO result is final. Verified by selftest auth.polkit_ai_denied.
+polkit.addRule(function(action, subject) {
+    if (subject.user == "osint-ai") {
+        return polkit.Result.NO;
+    }
+});

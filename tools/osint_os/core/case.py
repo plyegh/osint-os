@@ -7,9 +7,7 @@ import re
 import time
 from collections.abc import AsyncIterator, Mapping
 from pathlib import Path
-from typing import Any
-
-import httpx
+from typing import TYPE_CHECKING, Any
 
 from ..config import Config, load_config
 from .detect import detect
@@ -18,9 +16,13 @@ from .errors import CaseNotFound, InvalidCaseName
 from .evidence import EvidenceFiles
 from .fsutil import ensure_private_dir
 from .module import Module, RunEvent
-from .runtime import Runtime
 from .scope import parse_scope
 from .store import Store
+
+if TYPE_CHECKING:          # httpx / dnspython load lazily (fast `osint --version`, review P-7)
+    import httpx
+
+    from .runtime import Runtime
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 SETTINGS_KEYS = ("description", "scope", "allow_external_llm", "created")
@@ -62,6 +64,15 @@ _IMAGE_SUFFIXES = frozenset({".jpg", ".jpeg", ".png", ".gif", ".webp", ".tif", "
                               ".heif", ".bmp", ".avif"})
 
 
+_LOCAL_PREFIXES = ("/", "./", "../", "~/", "file:")
+
+
+def looks_like_local_path(text: str) -> bool:
+    """True if ``text`` uses the explicit local-path syntax accepted by ``local_file_entity``
+    (whether or not the file exists)."""
+    return str(text).strip().startswith(_LOCAL_PREFIXES)
+
+
 def local_file_entity(text: str) -> Entity | None:
     """``osint run ./photo.jpg``: an explicit local path (``/``, ``./``, ``../``, ``~/`` or
     ``file:`` prefix) naming an existing regular file becomes a ``file`` / ``image`` entity whose
@@ -79,6 +90,32 @@ def local_file_entity(text: str) -> Entity | None:
     ent = Entity(type="image" if p.suffix.lower() in _IMAGE_SUFFIXES else "file", value=p.name)
     ent.attrs["path"] = str(p)
     return ent
+
+
+class LocalFileDenied(PermissionError):
+    """A local-path input from a caller that may not read local files (the AI gateway)."""
+
+
+def resolve_input(text: str, *, allow_local_files: bool = False) -> Entity:
+    """The single resolver for run inputs, shared by ``Case.run`` and the AI gateway policy.
+
+    Local files (``/``, ``./``, ``../``, ``~/``, ``file:``) are only accepted when the caller acts
+    for the human investigator (CLI, Studio). Without ``allow_local_files`` every input in the
+    local-path syntax is refused, whether or not the file exists, so the refusal is not a
+    file-existence oracle.
+    """
+    text = str(text)
+    if allow_local_files:
+        ent = local_file_entity(text)
+        if ent is not None:
+            return ent
+    elif looks_like_local_path(text):
+        raise LocalFileDenied("local file paths are only accepted from the investigator "
+                              "(osint CLI or OSINT Studio), not from AI clients")
+    cands = detect(text)
+    if not cands:
+        raise ValueError("empty or unsupported input")
+    return Entity(type=cands[0]["type"], value=cands[0]["value"])
 
 
 class Case:
@@ -212,17 +249,16 @@ class Case:
 
     # ----------------------------------------------------------------- runs
     def _runtime(self) -> Runtime:
+        from .runtime import Runtime
         return Runtime(case_name=self.name, store=self.store, files=self.files, config=self.config,
                        case_settings=self.settings, registry=self.registry, transport=self.transport)
 
     async def run(self, text: str, *, modules: list[str] | None = None, level_max: str = "passive",
-                  actor: str = "cli", run_id: str | None = None) -> AsyncIterator[RunEvent]:
-        ent = local_file_entity(str(text))
-        if ent is None:
-            cands = detect(text)
-            if not cands:
-                raise ValueError("empty or unsupported input")
-            ent = Entity(type=cands[0]["type"], value=cands[0]["value"])
+                  actor: str = "cli", run_id: str | None = None,
+                  allow_local_files: bool = False) -> AsyncIterator[RunEvent]:
+        """Run modules on ``text``. ``allow_local_files=True`` only for callers acting for the
+        human investigator (CLI, Studio); the AI gateway never sets it."""
+        ent = resolve_input(str(text), allow_local_files=allow_local_files)
         gen = self._runtime().run(ent, input_text=str(text), modules=modules, level_max=level_max,
                                   actor=actor, run_id=run_id)
         async with contextlib.aclosing(gen):     # closing us must close (and cancel) the run
@@ -230,11 +266,15 @@ class Case:
                 yield ev
 
     async def pivot(self, entity_id: str, *, modules: list[str] | None = None,
-                    level_max: str = "passive", actor: str = "cli") -> AsyncIterator[RunEvent]:
+                    level_max: str = "passive", actor: str = "cli",
+                    allow_local_files: bool = False) -> AsyncIterator[RunEvent]:
         d = self.store.get_entity(entity_id)
         if d is None:
             raise LookupError(f"no entity {entity_id!r}")
-        ent = Entity(type=d["type"], value=d["value"], attrs=d["attrs"], sources=d["sources"],
+        attrs = dict(d["attrs"])
+        if not allow_local_files:
+            attrs.pop("path", None)     # AI callers never make modules read local files
+        ent = Entity(type=d["type"], value=d["value"], attrs=attrs, sources=d["sources"],
                      tags=d["tags"], first_seen=d["first_seen"], last_seen=d["last_seen"], trust=d["trust"])
         gen = self._runtime().run(ent, input_text=entity_id, modules=modules, level_max=level_max,
                                   actor=actor, seed=False)

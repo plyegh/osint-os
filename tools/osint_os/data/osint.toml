@@ -20,7 +20,7 @@ timeout = 10.0
 
 [net]
 proxy = ""                       # explicit proxy URL, e.g. socks5://127.0.0.1:9050
-tor_proxy = "socks5://127.0.0.1:9050"
+tor_proxy = "socks5h://127.0.0.1:9050"
 mode_file = "/run/osint-os/net-mode"   # written by `osint net tor on|off`: "direct" or "tor"
 # Honour HTTPS_PROXY/ALL_PROXY. Off by default (review M-7): an inherited proxy variable must not
 # silently reroute collection. Developer machines behind a corporate proxy may set it to true in

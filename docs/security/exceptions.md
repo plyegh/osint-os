@@ -13,7 +13,7 @@ ships. ⑩ re-checks this table at every release and in the daily-scan triage.
 
 | ID | Component / version | Severity (KEV?) | Reason | Mitigation | Expiry | Approved by (human) | Date |
 |---|---|---|---|---|---|---|---|
-| firefox-esr: 103 CVEs fixed in 153.9.0esr-1 | firefox-esr 153.8.0esr-2 | High | Kali rolling still ships 153.8.0esr-2 (checked 2026-12-20) | VM isolation, hardened enterprise policy, release notes warning; rebuild as soon as Kali ships ≥ 153.9.0esr | 2026-12-23 | 박동준 (decision card) | 2026-12-20 |
+| firefox-esr: 103 CVEs fixed in 153.9.0esr-1 | firefox-esr 153.8.0esr-2 | High | Kali rolling still ships 153.8.0esr-2 (checked 2026-12-20) | VM isolation, hardened enterprise policy, release notes warning; rebuild as soon as Kali ships ≥ 153.9.0esr | CLOSED 2026-12-20: grype ignore rule removed; now reported as WAIT by the release gate (docs/security/release-gate.md) | 박동준 (decision card) | 2026-12-20 |
 
 Resolved by removal (2026-12-20): **GO-2026-6888 (Critical, CISA KEV)**, `github.com/andybalholm/brotli` v1.2.0
 (fixed in 1.2.7) embedded in Kali's `subfinder` 2.17.0-0kali1 and `dnsx` 1.3.1-0kali1. Both tools decompress untrusted
@@ -29,4 +29,4 @@ until approved:
 | ID | Component / version | Severity (KEV?) | Reason | Proposed mitigation | Proposed expiry |
 |---|---|---|---|---|---|
 | Plain-text AI CLI credentials (review L-4) | Claude Code / Codex in `/var/lib/osint-ai` | Low (policy) | The CLIs have no libsecret backend | `osint-ai` home 0700, live system (ephemeral), spend limits recommended | 2027-03-09 |
-| Unpinned Tor Browser download (review L-12) | torbrowser-launcher 0.3.9-2 | Low (policy) | The browser must track upstream releases | Upstream GPG verification by the launcher | 2027-03-09 |
+| Unpinned Tor Browser download (review L-12) | torbrowser-launcher 0.3.9-2 | Low (policy) | The browser must track upstream releases | Upstream GPG verification by the launcher | CLOSED 2026-12-20: torbrowser-launcher removed from the image |

@@ -1,7 +1,7 @@
 # OSINT OS release build (role 9).
 #
 #   tag v*            -> build, SBOM, vulnerability gate, provenance attestation, DRAFT release
-#   workflow_dispatch -> build, SBOM, gate, attestation (artifacts only, no release)
+#   workflow_dispatch -> build, SBOM, gate (artifacts only, no attestation, no release)
 #
 # The ISO is built inside the official Kali rolling container, pinned by its multi-arch index
 # digest (Docker Hub kalilinux/kali-rolling, pushed 2026-12-06). live-build needs --privileged
@@ -96,7 +96,7 @@ jobs:
     # GitHub refuses artifact attestations for user-owned PRIVATE repositories. While the repo
     # is private the release carries SHA256SUMS/SHA512SUMS + SBOM only; attestations start
     # automatically once it is public (docs/security/release-gate.md).
-    if: ${{ !github.event.repository.private }}
+    if: ${{ !github.event.repository.private && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read

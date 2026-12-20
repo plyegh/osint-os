@@ -325,17 +325,19 @@ class PolicyGateway:
 
     @staticmethod
     def _entity_for(case: Any, action: str, target: str) -> Any:
-        from ..core.detect import detect
+        from ..core.case import LocalFileDenied, resolve_input
         from ..core.entities import Entity
         if action == "pivot":
             d = case.store.get_entity(target)
             if d is None:
                 raise LookupError(f"no entity {target!r} in case")
             return Entity(type=d["type"], value=d["value"])
-        cands = detect(target)
-        if not cands:
-            raise ValueError("empty or unsupported input")
-        return Entity(type=cands[0]["type"], value=cands[0]["value"])
+        # Same resolver as Case.run, without local files: an AI client must never make the
+        # engine hash / EXIF-read a file on this machine as the investigator.
+        try:
+            return resolve_input(target, allow_local_files=False)
+        except LocalFileDenied as e:
+            raise Denied(str(e)) from e
 
     def _check_scope(self, case: Any, entity: Any, level: str) -> None:
         if level == "passive" or (level == "direct" and not self.policy.direct_requires_scope):

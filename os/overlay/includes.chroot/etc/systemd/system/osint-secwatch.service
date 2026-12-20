@@ -8,8 +8,10 @@ ConditionPathExists=/opt/osint-os/venv/bin/python3
 [Service]
 Type=oneshot
 # Refresh the signed APT indices first (root, as apt does), so "fixed in Kali" is current.
-# The leading "-" ignores failures (offline / Tor mode); "+" runs only this step as root.
-ExecStartPre=-+/usr/bin/apt-get -q -o Acquire::Retries=2 update
+# The helper takes no arguments and skips the update unless /run/osint-os/net-mode is "direct"
+# (no clear-net apt traffic in Tor / Tor-strict mode). The leading "-" ignores failures
+# (offline); "+" runs only this step as root.
+ExecStartPre=-+/usr/lib/osint-os/secwatch-apt-update
 ExecStart=/opt/osint-os/venv/bin/python3 -I -m osint_os.secwatch --out /var/lib/osint-secwatch
 TimeoutStartSec=30min
 Nice=10

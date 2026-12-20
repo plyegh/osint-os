@@ -1,9 +1,13 @@
 [Unit]
 Description=OSINT OS weekly security watch
+# Installed systems only: on a live boot the apt indices and feeds would fill the RAM overlay
+# and the report is lost at shutdown anyway. A manual run still works on live systems:
+#   sudo systemctl start osint-secwatch.service
+ConditionPathExists=!/run/live/medium
 
 [Timer]
-# Weekly; Persistent catches up after the VM was off. The boot trigger covers live sessions,
-# which start with an empty state directory every time.
+# Weekly; Persistent catches up after the VM was off; the boot trigger covers machines that
+# are rarely up for a whole week.
 OnCalendar=weekly
 Persistent=true
 OnBootSec=20min

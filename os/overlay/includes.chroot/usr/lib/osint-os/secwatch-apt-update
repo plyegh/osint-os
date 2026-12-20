@@ -1,0 +1,28 @@
+#!/bin/sh
+# secwatch-apt-update - OSINT OS (role 3). Root only, no arguments.
+#
+# Refreshes the signed APT indices before the weekly security watch (osint-secwatch.service,
+# ExecStartPre "+": this step alone runs as root). Skipped unless the network mode is "direct":
+# in Tor / Tor-strict mode a clear-net apt-get update would either leak (tor) or only fail
+# (tor-strict), and an unknown or missing mode is treated the same way (fail closed).
+# Exit status 0 when skipped; apt-get's status otherwise (the unit ignores failures).
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+LC_ALL=C
+export PATH LC_ALL
+
+if [ "$#" -ne 0 ]; then
+	echo "usage: secwatch-apt-update" >&2
+	exit 64
+fi
+if [ "$(id -u)" -ne 0 ]; then
+	echo "secwatch-apt-update: must run as root" >&2
+	exit 77
+fi
+
+mode="$(head -c 16 /run/osint-os/net-mode 2>/dev/null | tr -cd 'a-z-')" || mode=""
+if [ "$mode" != direct ]; then
+	echo "secwatch-apt-update: network mode '${mode:-unknown}', skipping apt-get update"
+	exit 0
+fi
+exec /usr/bin/apt-get -q -o Acquire::Retries=2 update

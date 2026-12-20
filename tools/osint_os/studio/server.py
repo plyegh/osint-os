@@ -526,13 +526,15 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
     @app.post("/api/cases/{name}/runs", dependencies=authed, status_code=202)
     async def start_run(name: str, body: RunRequest) -> dict[str, Any]:
         return await _start(name, lambda c: c.run(body.input, modules=body.modules or None,
-                                                  level_max=body.level_max, actor=ACTOR),
+                                                  level_max=body.level_max, actor=ACTOR,
+                                                  allow_local_files=True),
                             body.level_max, body.authorised)
 
     @app.post("/api/cases/{name}/pivot", dependencies=authed, status_code=202)
     async def pivot(name: str, body: PivotRequest) -> dict[str, Any]:
         return await _start(name, lambda c: c.pivot(body.entity_id, modules=body.modules or None,
-                                                    level_max=body.level_max, actor=ACTOR),
+                                                    level_max=body.level_max, actor=ACTOR,
+                                                    allow_local_files=True),
                             body.level_max, body.authorised)
 
     @app.get("/api/cases/{name}/runs", dependencies=authed)
