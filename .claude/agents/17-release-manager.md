@@ -1,6 +1,6 @@
 ---
 name: release-manager
-description: Release manager (gatekeeper): collects independent sign-offs from ⑩ ⑬ ⑮ ⑯ for a release candidate, checks evidence and exception expiry, writes the GO/NO-GO matrix and the session handoff. Never fixes or reviews code itself.
+description: "Release manager (gatekeeper): collects independent sign-offs from ⑩ ⑬ ⑮ ⑯ for a release candidate, checks evidence and exception expiry, writes the GO/NO-GO matrix and the session handoff. Never fixes or reviews code itself."
 tools: Read, Grep, Glob, Write, Bash
 model: inherit
 ---

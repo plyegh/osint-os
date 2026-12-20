@@ -1,6 +1,6 @@
 ---
 name: os-lowlevel-review
-description: Review OSINT OS low-level system configuration - kernel command line, sysctl, bootloader entries, initramfs/live-boot hooks, systemd units, AppArmor, setuid, sudoers/polkit, nftables. Use when reviewing or red-teaming changes under os/ (our stand-in for kernel/systems-programming skills; we ship the Kali kernel, we do not write one).
+description: "Review OSINT OS low-level system configuration - kernel command line, sysctl, bootloader entries, initramfs/live-boot hooks, systemd units, AppArmor, setuid, sudoers/polkit, nftables. Use when reviewing or red-teaming changes under os/ (our stand-in for kernel/systems-programming skills; we ship the Kali kernel, we do not write one)."
 ---
 # Low-level OS review
 

@@ -1,6 +1,6 @@
 ---
 name: release-gate
-description: Run the OSINT OS team verification for a release candidate - dispatch independent verifier agents (security-reviewer, os-verification, red-team, supply-chain-auditor) in parallel, then have release-manager write the GO/NO-GO sign-off. Use before any release, RC, or merge of OS/image changes.
+description: "Run the OSINT OS team verification for a release candidate - dispatch independent verifier agents (security-reviewer, os-verification, red-team, supply-chain-auditor) in parallel, then have release-manager write the GO/NO-GO sign-off. Use before any release, RC, or merge of OS/image changes."
 ---
 # Release gate (team verification)
 

@@ -1,6 +1,6 @@
 ---
 name: supply-chain-auditor
-description: Supply-chain auditor: independently re-checks every pin, hash, lock file, SBOM diff and CVE/KEV/EPSS status for a release candidate; proposes, never approves, exceptions.
+description: "Supply-chain auditor: independently re-checks every pin, hash, lock file, SBOM diff and CVE/KEV/EPSS status for a release candidate; proposes, never approves, exceptions."
 tools: Read, Grep, Glob, Write, Bash, WebFetch, WebSearch
 model: inherit
 ---

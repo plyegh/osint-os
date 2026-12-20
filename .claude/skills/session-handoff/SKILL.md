@@ -1,6 +1,6 @@
 ---
 name: session-handoff
-description: Write a handoff / session-closeout note so the next Claude session or agent can continue OSINT OS work without the current context. Use at the end of any multi-step session, after a release gate, or before stopping mid-task.
+description: "Write a handoff / session-closeout note so the next Claude session or agent can continue OSINT OS work without the current context. Use at the end of any multi-step session, after a release gate, or before stopping mid-task."
 ---
 # Session handoff
 

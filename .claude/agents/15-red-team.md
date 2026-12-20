@@ -1,6 +1,6 @@
 ---
 name: red-team
-description: Red team (adversarial QA): tries to break OSINT OS policy gates offline (command/prompt injection via collected data, LAN/SSRF egress, tokenless local access, privilege paths); files findings, never fixes.
+description: "Red team (adversarial QA): tries to break OSINT OS policy gates offline (command/prompt injection via collected data, LAN/SSRF egress, tokenless local access, privilege paths); files findings, never fixes."
 tools: Read, Grep, Glob, Write, Edit, Bash
 model: inherit
 isolation: worktree

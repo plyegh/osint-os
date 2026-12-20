@@ -1,6 +1,6 @@
 ---
 name: iso-verify
-description: Verify an OSINT OS ISO end to end with the verify/ pipeline (static checks, BIOS and UEFI menus, QEMU boot with self-test, serial assertions) and write an evidence-backed report. Use for every ISO build, RC, or change under os/.
+description: "Verify an OSINT OS ISO end to end with the verify/ pipeline (static checks, BIOS and UEFI menus, QEMU boot with self-test, serial assertions) and write an evidence-backed report. Use for every ISO build, RC, or change under os/."
 ---
 # ISO verification (role ⑬)
 
