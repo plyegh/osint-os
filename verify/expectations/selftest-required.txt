@@ -26,3 +26,4 @@ apt.sources_kali
 coredump.core_pattern
 privacy.journald
 modules.blacklisted_not_loaded
+kernel.grub_dropin

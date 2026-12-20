@@ -32,3 +32,15 @@ if [ -d /sys/kernel/debug ] && mountpoint -q /sys/kernel/debug 2>/dev/null && [ 
 else
 	pass kernel.debugfs "not available"
 fi
+
+# Installed systems boot through their own GRUB: the drop-in written by os/build.sh must carry
+# the same list (it is what makes /proc/cmdline above correct after a reboot).
+G=/etc/default/grub.d/90-osint-hardening.cfg
+if [ -r "$G" ]; then
+	gmiss=()
+	for p in "${params[@]}"; do grep -qE "(^|[ \"])${p}([ \"]|$)" "$G" || gmiss+=("$p"); done
+	if [ "${#gmiss[@]}" -eq 0 ]; then pass kernel.grub_dropin "$G carries the hardened command line"
+	else fail kernel.grub_dropin "$G lacks: ${gmiss[*]}"; fi
+else
+	fail kernel.grub_dropin "$G missing (installed systems would boot without hardening)"
+fi

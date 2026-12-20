@@ -5,6 +5,12 @@ label live-@FLAVOUR@
         initrd @INITRD@
         append @APPEND_LIVE@
 
+label install-easy
+        menu label ^Install OSINT OS (easy: encrypted disk, 3 questions)
+        linux /install/gtk/vmlinuz
+        initrd /install/gtk/initrd.gz
+        append auto=true priority=high file=/cdrom/preseed/osint-easy.cfg vga=788 net.ifnames=0 --- quiet
+
 label live-@FLAVOUR@-failsafe
         menu label Live system (@FLAVOUR@ fail-safe mode)
         linux @LINUX@

@@ -9,7 +9,7 @@ visudo -cqf /etc/sudoers.d/osint-net
 
 for f in /usr/lib/osint-os/osint-net /usr/lib/osint-os/firstboot /usr/lib/osint-os/askpass \
 	/usr/lib/osint-os/change-password /usr/lib/osint-os/set-initial-password \
-	/usr/lib/osint-os/lan-prefixes /usr/lib/osint-os/studio-autostart \
+	/usr/lib/osint-os/lan-prefixes /usr/lib/osint-os/studio-autostart /usr/lib/osint-os/postinstall \
 	/usr/lib/osint-os/selftest/run-all /etc/NetworkManager/dispatcher.d/90-osint-lan-prefixes \
 	/usr/lib/live/config/0031-kali-user-setup /usr/lib/live/config/9990-osint-hardening; do
 	chown root:root "$f"

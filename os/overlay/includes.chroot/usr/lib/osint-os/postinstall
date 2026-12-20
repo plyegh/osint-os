@@ -1,0 +1,98 @@
+#!/bin/sh
+# OSINT OS post-install hardening (role 3). Run as root INSIDE the installed system by the
+# installer's finish script (os/overlay/includes.installer/kali-finish-install), for every
+# install from the ISO. Idempotent; safe to re-run by hand: sudo /usr/lib/osint-os/postinstall
+#
+# The live system gets these properties from live-config (9990-osint-hardening) and the boot
+# menu; an installed system has neither, so they are made permanent here:
+#   1. hardened kernel command line in the installed GRUB  (/etc/default/grub.d/90-osint-hardening.cfg
+#      ships in the image; this re-generates grub.cfg so it is in effect from the first boot)
+#   2. signed HTTPS APT source only (deb822), no cdrom / local / unsigned entries
+#   3. no passwordless root: kali-grant-root stays diverted, nobody in kali-trusted, no
+#      leftover live sudoers rule
+#   4. investigator homes 0700; no log/serial/shared-folder groups for human users
+#   5. live-only state removed
+# Verified on the installed system by the boot self-test (osint.selftest=1) and by
+# verify/install-test.sh.
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+log() { echo "osint-postinstall: $*"; }
+
+[ "$(id -u)" -eq 0 ] || { echo "osint-postinstall: run as root" >&2; exit 1; }
+if [ -d /run/live/medium ] || grep -qw 'boot=live' /proc/cmdline 2>/dev/null; then
+	echo "osint-postinstall: this is the live system; nothing to do" >&2
+	exit 0
+fi
+
+# 1. kernel command line ------------------------------------------------------------------
+if [ -f /etc/default/grub.d/90-osint-hardening.cfg ]; then
+	if command -v update-grub >/dev/null 2>&1 && [ -d /boot/grub ]; then
+		update-grub || log "WARNING: update-grub failed"
+	fi
+else
+	log "WARNING: /etc/default/grub.d/90-osint-hardening.cfg missing"
+fi
+
+# 2. APT sources --------------------------------------------------------------------------
+install -d -m 0755 /etc/apt/sources.list.d
+cat >/etc/apt/sources.list.d/kali.sources <<'END'
+# OSINT OS: Kali rolling over HTTPS, signed by the Kali archive key.
+# See https://www.kali.org/docs/general-use/kali-apt-sources/
+Types: deb
+URIs: https://http.kali.org/kali/
+Suites: kali-rolling
+Components: main contrib non-free non-free-firmware
+Signed-By: /usr/share/keyrings/kali-archive-keyring.gpg
+END
+chmod 0644 /etc/apt/sources.list.d/kali.sources
+for f in /etc/apt/sources.list.d/*; do
+	[ "$f" = /etc/apt/sources.list.d/kali.sources ] && continue
+	[ -e "$f" ] || continue
+	rm -f "$f"
+done
+if [ -e /etc/apt/sources.list ]; then
+	printf '# OSINT OS: APT sources are in /etc/apt/sources.list.d/kali.sources\n' >/etc/apt/sources.list
+fi
+rm -f /var/lib/apt/lists/*cdrom* /var/lib/apt/lists/_run_live_medium_* 2>/dev/null || true
+
+# 3. no passwordless root -----------------------------------------------------------------
+for f in /etc/sudoers.d/kali-grant-root /usr/share/polkit-1/rules.d/org.kali.pkexec.rules \
+	/usr/share/polkit-1/rules.d/sudo_on_live.rules /etc/polkit-1/rules.d/sudo_on_live.rules \
+	/etc/sudoers.d/live; do
+	[ -e "$f" ] || continue
+	log "removing $f"
+	rm -f "$f"
+done
+if getent group kali-trusted >/dev/null; then
+	for m in $(getent group kali-trusted | cut -d: -f4 | tr ',' ' '); do
+		gpasswd -d "$m" kali-trusted >/dev/null || true
+	done
+fi
+grep -rqs 'NOPASSWD:[[:space:]]*ALL' /etc/sudoers /etc/sudoers.d/ && log "WARNING: a NOPASSWD: ALL sudo rule exists"
+
+# 4. human users: private homes, no extra privileged groups ---------------------------------
+getent passwd | while IFS=: read -r name _ uid _ _ home _; do
+	if [ "$uid" -lt 1000 ] || [ "$uid" -ge 60000 ]; then continue; fi
+	if [ -d "$home" ] && [ "${home#/home/}" != "$home" ]; then
+		chmod 0700 "$home"
+	fi
+	for g in adm dialout kaboxer vboxsf wireshark; do
+		if id -nG "$name" 2>/dev/null | tr ' ' '\n' | grep -qx "$g"; then
+			gpasswd -d "$name" "$g" >/dev/null || true
+		fi
+	done
+done
+if ! getent passwd osint >/dev/null; then
+	log "NOTE: no user 'osint': the network/AI helpers (sudoers osint-net, osint-ai) and the"
+	log "      AI gateway socket are set up for user 'osint' (uid 1000) only."
+elif [ "$(id -u osint)" != 1000 ]; then
+	log "NOTE: user 'osint' is not uid 1000; the AI gateway socket directory expects 1000"
+fi
+
+# 5. live-only leftovers ------------------------------------------------------------------
+rm -rf /var/lib/live/config 2>/dev/null || true
+rm -f /run/osint-os/initial-password-pending 2>/dev/null || true
+
+log "done"

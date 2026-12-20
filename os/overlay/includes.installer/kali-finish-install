@@ -1,0 +1,38 @@
+#!/bin/sh
+# OSINT OS replacement for Kali's installer finish script (role 3).
+# Same file name, so it overrides kali-config/common/includes.installer/kali-finish-install;
+# Kali's finish-install.d/14kali-finish-install copies it into /target and runs it there with
+# in-target, for EVERY install from this ISO (easy and manual installer entries).
+#
+# Differences from Kali's version (security review of the install path, 2026-12-20):
+#   * APT source over HTTPS (still signed), no "apt-get update" (installs work offline)
+#   * the first user is NOT added to adm / dialout / kaboxer / vboxsf / wireshark, and is
+#     removed from kali-trusted (passwordless root)
+#   * OSINT OS post-install hardening: /usr/lib/osint-os/postinstall
+set -u
+
+echo "INFO: OSINT OS finish-install"
+
+get_user_list() {
+    for user in $(cd /home && ls); do
+        getent passwd "$user" >/dev/null || continue
+        echo "$user"
+    done
+    echo "root"
+}
+
+if [ -x /usr/bin/zsh ] && ! grep -q 'nozsh' /proc/cmdline; then
+    for user in $(get_user_list); do
+        chsh --shell /usr/bin/zsh "$user" || true
+    done
+fi
+
+if dpkg -s kali-desktop-xfce 2>/dev/null | grep -q "ok installed" && [ -x /usr/bin/qterminal ]; then
+    update-alternatives --set x-terminal-emulator /usr/bin/qterminal >/dev/null 2>&1 || true
+fi
+
+if [ -x /usr/lib/osint-os/postinstall ]; then
+    /usr/lib/osint-os/postinstall || echo "ERROR: /usr/lib/osint-os/postinstall failed" >&2
+else
+    echo "ERROR: /usr/lib/osint-os/postinstall missing" >&2
+fi

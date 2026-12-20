@@ -48,6 +48,15 @@ fi
 
 z() { zenity --title="$TITLE" --width=560 "$@" 2>/dev/null; }
 
+if [ -d /run/live/medium ]; then
+	SYSTEM_NOTE="This is a live system: nothing persists after shutdown unless you export it.
+   To install it on the VM disk: reboot and choose \"Install OSINT OS (easy)\"."
+	NEXT_NOTE="Next: set your own password (this enables sudo) and choose a network mode."
+else
+	SYSTEM_NOTE="This is an installed system: your data stays on the VM disk."
+	NEXT_NOTE="Next: optionally change your password and choose a network mode."
+fi
+
 # ---- 1. welcome ---------------------------------------------------------------------------
 [ "$MODE" = password ] || z --info --no-markup --text="Welcome to OSINT OS.
 
@@ -59,9 +68,9 @@ Security notes:
  - Investigations are PASSIVE by default. Direct or active collection must be
    explicitly enabled per case, and only against targets you are authorised for.
  - Collected data is untrusted: never open or run files from it outside a sandbox.
- - This is a live system: nothing persists after shutdown unless you export it.
+ - ${SYSTEM_NOTE}
 
-Next: set your own password (this enables sudo) and choose a network mode." || true
+${NEXT_NOTE}" || true
 
 # ---- 2. password --------------------------------------------------------------------------
 # Initial password: no current password needed (it is the public "osint"); the root helper

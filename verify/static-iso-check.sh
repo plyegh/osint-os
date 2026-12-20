@@ -92,6 +92,21 @@ check_entries "$ISOX/grub.cfg" grub
 if grep -qE '^\s*append .*username=kali' "$ISOX/live.cfg" 2>/dev/null; then
 	r FAIL boot.isolinux.username "isolinux/live.cfg has entries with username=kali/hostname=kali (osint expected)"
 else r PASS boot.isolinux.username "no username=kali entries"; fi
+# Easy installer: both menus offer it, it loads the shipped preseed, and the preseed never
+# contains the user's secrets or a pre-answered "erase the disk" confirmation.
+xorriso -osirrox on -indev "$ISO" -extract /boot/grub/install_start.cfg "$ISOX/install_start.cfg" \
+	-extract /preseed/osint-easy.cfg "$ISOX/osint-easy.cfg" -extract /preseed/osint-pick-disk.sh "$ISOX/osint-pick-disk.sh" \
+	>/dev/null 2>&1 || true
+if grep -q 'file=/cdrom/preseed/osint-easy.cfg' "$ISOX/live.cfg" 2>/dev/null \
+	&& grep -q 'file=/cdrom/preseed/osint-easy.cfg' "$ISOX/install_start.cfg" 2>/dev/null; then
+	r PASS install.menu "BIOS + UEFI menus have 'Install OSINT OS (easy ...)'"
+else r FAIL install.menu "easy-install entry missing from isolinux/live.cfg or boot/grub/install_start.cfg"; fi
+if [ -s "$ISOX/osint-easy.cfg" ] && [ -s "$ISOX/osint-pick-disk.sh" ]; then
+	leak="$(grep -E '^\s*d-i\s+(passwd/(user|root)-password|passwd/user-password-crypted|partman-crypto/passphrase|partman-lvm/confirm\s)' "$ISOX/osint-easy.cfg" || true)"
+	if [ -z "$leak" ]; then r PASS install.preseed "no password / passphrase / LVM-erase answer preseeded"
+	else r FAIL install.preseed "preseed answers a question the user must answer: $leak"; fi
+else r FAIL install.preseed "/preseed/osint-easy.cfg or osint-pick-disk.sh missing on ISO"; fi
+
 for f in isolinux-splash.png grub-splash.png grub-theme.txt; do
 	if [ -s "$ISOX/$f" ]; then r PASS "branding.boot.$f" "present on ISO ($(stat -c %s "$ISOX/$f") bytes)"
 	else r FAIL "branding.boot.$f" "missing on ISO"; fi
