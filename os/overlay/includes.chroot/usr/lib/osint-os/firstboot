@@ -180,7 +180,7 @@ fi
 [ "$MODE" = password ] && exit 0
 
 # ---- 3. network mode ----------------------------------------------------------------------
-choice="$(z --list --radiolist --height=300 \
+choice="$(z --list --radiolist --width=760 --height=440 \
 	--text="Choose the network mode (you can change it later with 'osint net' or in Studio):" \
 	--column="" --column="Mode" --column="Description" \
 	TRUE  direct     "Direct - normal internet access (default)" \

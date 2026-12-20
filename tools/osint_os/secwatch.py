@@ -533,6 +533,27 @@ def brief(rep: dict[str, Any]) -> str:
     return msg + " Details: osint security"
 
 
+def write_status(out_dir: Path, error: str) -> None:
+    """Last run outcome (so `osint security` can say why there is no fresh report)."""
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        st = {"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "error": error}
+        (out_dir / "status.json").write_text(json.dumps(st), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def load_status(out_dir: Path = DEFAULT_OUT) -> dict[str, str]:
+    p = out_dir / "status.json"
+    try:
+        if p.is_file() and p.stat().st_size < 64 * 1024:
+            d = json.loads(p.read_text(encoding="utf-8"))
+            return {"time": str(d.get("time", "")), "error": str(d.get("error", ""))}
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
 def load_report(out_dir: Path = DEFAULT_OUT) -> dict[str, Any] | None:
     p = out_dir / "report.json"
     if not p.is_file() or p.stat().st_size > 64 * 1024 * 1024:
@@ -549,8 +570,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         rep = run(a.out, enrich=not a.no_enrich, osv=not a.no_osv)
     except (OSError, ValueError) as e:
-        print(f"osint-secwatch: failed: {type(e).__name__}: {sanitize(str(e), 300)}", file=sys.stderr)
+        msg = f"{type(e).__name__}: {sanitize(str(e), 300)}"
+        print(f"osint-secwatch: failed: {msg}", file=sys.stderr)
+        write_status(a.out, msg)
         return 1
+    write_status(a.out, "")
     sys.stdout.write(render_text(rep, limit=15))
     return 0
 

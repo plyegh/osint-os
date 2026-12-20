@@ -357,10 +357,18 @@ def cmd_security(a: argparse.Namespace) -> int:
         if msg:
             print(msg)
         return 0
+    st = secwatch.load_status()
+    failed = ""
+    if st.get("error"):
+        failed = (f"The last security check ({st['time']}) failed: {sanitize(st['error'], 200)}\n"
+                  "Check the network mode (osint net status); in Tor-strict mode the feeds may be "
+                  "unreachable.\n")
     if rep is None:
-        print("No security report yet. It is produced weekly by osint-secwatch.timer;\n"
+        print(failed + "No security report yet. It is produced weekly by osint-secwatch.timer;\n"
               "run it now with: sudo systemctl start osint-secwatch.service")
         return 1
+    if failed and not a.json:
+        print(failed + "Showing the previous report.\n")
     if a.json:
         print(json.dumps(rep, ensure_ascii=True))
         return 0

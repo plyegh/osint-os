@@ -181,3 +181,17 @@ def test_brief(tmp_path, monkeypatch, capsys):
     assert msg.startswith("1 actively exploited and 2 likely") and "1 can be fixed now" in msg
     monkeypatch.setattr(sw.load_report, "__defaults__", (tmp_path,))
     assert cli.main(["security", "--brief"]) == 0 and capsys.readouterr().out == ""
+
+
+def test_failure_status(tmp_path, monkeypatch, capsys):
+    def boom(url, limit=0, data=None, timeout=0):
+        raise OSError("certificate verify failed \x1b[31m")
+    monkeypatch.setattr(sw, "fetch", boom)
+    monkeypatch.setattr(sw, "DPKG_STATUS", tmp_path / "missing")
+    assert sw.main(["--out", str(tmp_path)]) == 1
+    assert "Error" in sw.load_status(tmp_path)["error"]
+    monkeypatch.setattr(sw.load_report, "__defaults__", (tmp_path,))
+    monkeypatch.setattr(sw.load_status, "__defaults__", (tmp_path,))
+    assert cli.main(["security"]) == 1
+    out = capsys.readouterr().out
+    assert "last security check" in out and "\x1b" not in out
