@@ -37,3 +37,11 @@ a rebuild.
 
 grype has no Kali feed: Kali-only packages (not in Debian) are matched only by upstream
 name/version data. Kali-built Go binaries are matched by their embedded module list.
+
+## Build provenance while the repository is private
+
+GitHub refuses artifact attestations for user-owned private repositories ("Feature not
+available"), so `build-iso.yml` skips the attestation job while the repository is private and
+the draft release carries SHA256SUMS / SHA512SUMS, SPDX + CycloneDX SBOMs and the scan reports
+only. The job runs again automatically once the repository is public; the release notes say
+which case applies.
