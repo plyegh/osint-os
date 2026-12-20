@@ -47,7 +47,7 @@ def load_available(path):
 
 
 def locations(art):
-    return [loc.get("path", "") for loc in art.get("locations", [])]
+    return [str(loc.get("path") or "") for loc in (art.get("locations") or []) if isinstance(loc, dict)]
 
 
 def _has_kev(obj):
@@ -75,17 +75,18 @@ def main(argv):
         data = json.load(f)
     avail = load_available(argv[2])
     rows = collections.defaultdict(set)  # (verdict, reason) -> {line}
-    for m in data.get("matches", []):
-        v = m.get("vulnerability", {})
-        if v.get("severity") not in SEV or v.get("fix", {}).get("state") != "fixed":
+    for m in (data.get("matches") or []):
+        v = (m.get("vulnerability") or {})
+        if v.get("severity") not in SEV or (v.get("fix") or {}).get("state") != "fixed":
             continue
-        art = m.get("artifact", {})
-        name, ver, typ = art.get("name", "?"), art.get("version", "?"), art.get("type", "?")
-        fixed = ",".join(v.get("fix", {}).get("versions", [])) or "?"
+        art = (m.get("artifact") or {})
+        name, ver, typ = (str(art.get("name") or "?"), str(art.get("version") or "?"),
+                          str(art.get("type") or "?"))
+        fixed = ",".join(str(x) for x in ((v.get("fix") or {}).get("versions") or [])) or "?"
         locs = locations(art)
         where = locs[0] if locs else ""
-        line = f"{v.get('id', '?'):22} {v.get('severity'):8} {typ:10} {name} {ver} -> {fixed}  {where}"
-        if is_kev(v, m.get("relatedVulnerabilities", [])):
+        line = f"{v.get('id', '?'):22} {str(v.get('severity')):8} {typ:10} {name} {ver} -> {fixed}  {where}"
+        if is_kev(v, (m.get("relatedVulnerabilities") or [])):
             rows[("BLOCK", "known exploited (CISA KEV)")].add(line)
         elif typ == "deb":
             k = avail.get(name)
