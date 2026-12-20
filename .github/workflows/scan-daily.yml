@@ -80,10 +80,10 @@ jobs:
             echo "Daily scan $(date -u +%F) of ${GITHUB_SHA::12}"
             echo
             echo "## Hash locks (pip-audit, PyPI + OSV): ${LOCKS}"
-            echo '```'; tail -n 60 scan/locks.txt 2>/dev/null; echo '```'
+            echo '```'; tail -n 60 scan/locks.txt 2>/dev/null || true; echo '```'
             echo
             echo "## Latest release SBOM (grype, fixable High/Critical gate): ${GRYPE:-skipped}"
-            echo '```'; head -n 80 scan/grype.txt 2>/dev/null; echo '```'
+            echo '```'; head -n 80 scan/grype.txt 2>/dev/null || echo '(no release SBOM yet)'; echo '```'
           } > scan/report.md
           if [ "$LOCKS" = failure ] || [ "$GRYPE" = failure ]; then
             echo "findings=true" >> "$GITHUB_OUTPUT"

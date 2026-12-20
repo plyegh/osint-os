@@ -81,12 +81,21 @@ clipboard and drag-and-drop.
   ```
   (libvirt: NAT network, no `spicevmc`/`qemu-vdagent` channel, no virtiofs/9p shares.)
 
-### Default credentials
+### Install it on the VM disk (easy install)
 
-Live user **`osint`**, password **`osint`** (public default). The first-boot wizard asks you to
-change it immediately (PAM-enforced quality: at least 12 characters), then to pick a network
-mode; until it is changed `osint doctor` keeps warning. Change it: anyone who knows the default
-can unlock the session and use `sudo`.
+Give the VM a virtual disk of **30 GiB or more**, boot the ISO and pick
+**"Install OSINT OS (easy: encrypted disk, 3 questions)"** in the boot menu. The installer only
+asks for the password of user `osint`, a disk-encryption passphrase, and to confirm that the
+(virtual) disk is erased; everything else is preset and nothing is downloaded. After the reboot,
+detach the ISO, type the disk passphrase, log in as `osint`. Step by step (VirtualBox, VMware,
+QEMU) and what the installer sets up: [docs/INSTALL.md](docs/INSTALL.md).
+
+### Default credentials (live session)
+
+Live user **`osint`**, password **`osint`** (public default, needed for the screen lock only).
+The live session has **no sudo** until you choose your own password: the first-boot wizard asks
+for it (PAM-enforced quality: at least 12 characters), then for a network mode. An installed
+system uses the password you chose in the installer.
 
 ## Build it yourself
 
