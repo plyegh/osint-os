@@ -1,0 +1,679 @@
+[!p]104\
+Welcome to Kali GNU/Linux Rolling!
+]3008;start=f43cb1147d2a4bc9b420f9c6c81cc233;user=root;hostname=localhost.localdomain;machineid=d4863f7472d540479b68bf9913fb3d8b;bootid=93c8c70729eb4d109d146f7f84d6322c;pid=1;pidfdid=1;comm=systemd;type=boot\[  OK  ] Created slice system-getty.slice - Slice /system/getty.
+[  OK  ] Created slice system-modprobe.slice - Slice /system/modprobe.
+[  OK  ] Created slice system-serial\x2dgetty.slice - Slice /system/serial-getty.
+[  OK  ] Created slice user.slice - User and Session Slice.
+[  OK  ] Started systemd-ask-password-wall.path - Forward Password Requests to Wall Directory Watch.
+[  OK  ] Set up automount proc-sys-fs-binfmt_misc.automount - Arbitrary Executable File Formats File System Automount Point.
+         Expecting device dev-ttyS0.device - /dev/ttyS0...
+[  OK  ] Reached target imports.target - Image Downloads.
+[  OK  ] Reached target slices.target - Slice Units.
+[  OK  ] Reached target swap.target - Swaps.
+[  OK  ] Listening on dm-event.socket - Device-mapper event daemon FIFOs.
+[  OK  ] Listening on lvm2-lvmpolld.socket - LVM2 poll daemon socket.
+[  OK  ] Listening on systemd-ask-password.socket - Query the User Interactively for a Password.
+[  OK  ] Listening on systemd-creds.socket - Credential Encryption/Decryption.
+[  OK  ] Listening on systemd-factory-reset.socket - Factory Reset Management.
+[  OK  ] Listening on systemd-hostnamed.socket - Hostname Service Socket.
+[  OK  ] Listening on systemd-journald-dev-log.socket - Journal Socket (/dev/log).
+[  OK  ] Listening on systemd-journald.socket - Journal Sockets.
+[  OK  ] Listening on systemd-mute-console.socket - Console Output Muting Service Socket.
+[  OK  ] Listening on systemd-sysinstall.socket - System Install Tool.
+[  OK  ] Listening on systemd-udevd-kernel.socket - udev Kernel Socket.
+[  OK  ] Listening on systemd-udevd-varlink.socket - udev Varlink Socket.
+[  OK  ] Listening on systemd-userdbd.socket - User Database Manager Socket.
+         Mounting dev-hugepages.mount - Huge Pages File System...
+         Mounting dev-mqueue.mount - POSIX Message Queue File System...
+         Mounting sys-kernel-tracing.mount - Kernel Trace File System...
+         Starting keyboard-setup.service - Set the console keyboard layout...
+         Starting kmod-static-nodes.service - Create List of Static Device Nodes...
+         Starting modprobe@configfs.service - Load Kernel Module configfs...
+         Starting modprobe@efi_pstore.service - Load Kernel Module efi_pstore...
+         Mounting sys-fs-fuse-connections.mount - FUSE Control File System...
+         Starting nftables.service - nftables...
+         Starting systemd-journald.service - Journal Service...
+         Starting systemd-modules-load.service - Load Kernel Modules...
+         Starting systemd-remount-fs.service - Remount Root and Kernel File Systems...
+         Starting systemd-udev-load-credentials.service - Load udev Rules from Credentials...
+         Starting systemd-udev-trigger.service - Coldplug All udev Devices...
+[  OK  ] Mounted dev-hugepages.mount - Huge Pages File System.
+[  OK  ] Mounted dev-mqueue.mount - POSIX Message Queue File System.
+[  OK  ] Mounted sys-kernel-tracing.mount - Kernel Trace File System.
+[  OK  ] Finished keyboard-setup.service - Set the console keyboard layout.
+[  OK  ] Finished kmod-static-nodes.service - Create List of Static Device Nodes.
+[  OK  ] Finished modprobe@configfs.service - Load Kernel Module configfs.
+[  OK  ] Finished modprobe@efi_pstore.service - Load Kernel Module efi_pstore.
+[  OK  ] Mounted sys-fs-fuse-connections.mount - FUSE Control File System.
+[  OK  ] Finished systemd-modules-load.service - Load Kernel Modules.
+[  OK  ] Finished systemd-remount-fs.service - Remount Root and Kernel File Systems.
+[  OK  ] Finished systemd-udev-load-credentials.service - Load udev Rules from Credentials.
+         Mounting sys-kernel-config.mount - Kernel Configuration File System...
+         Starting systemd-random-seed.service - Load/Save OS Random Seed...
+         Starting systemd-sysctl.service - Apply Kernel Variables...
+         Starting systemd-tmpfiles-setup-dev-early.service - Create Static Device Nodes in /dev gracefully...
+[  OK  ] Started systemd-journald.service - Journal Service.
+[  OK  ] Finished systemd-random-seed.service - Load/Save OS Random Seed.
+[  OK  ] Mounted sys-kernel-config.mount - Kernel Configuration File System.
+[  OK  ] Finished systemd-sysctl.service - Apply Kernel Variables.
+         Starting systemd-journal-flush.service - Flush Journal to Persistent Storage...
+[  OK  ] Finished systemd-tmpfiles-setup-dev-early.service - Create Static Device Nodes in /dev gracefully.
+         Starting systemd-sysusers.service - Create System Users...
+[  OK  ] Finished systemd-journal-flush.service - Flush Journal to Persistent Storage.
+         Starting systemd-userdbd.service - User Database Manager...
+[  OK  ] Started systemd-userdbd.service - User Database Manager.
+[  OK  ] Finished systemd-sysusers.service - Create System Users.
+         Starting systemd-journalctl.socket - Journal Log Access Socket...
+         Starting systemd-timesyncd.service - Network Time Synchronization...
+         Starting systemd-tmpfiles-setup-dev.service - Create Static Device Nodes in /dev...
+[  OK  ] Listening on systemd-journalctl.socket - Journal Log Access Socket.
+[  OK  ] Finished systemd-udev-trigger.service - Coldplug All udev Devices.
+         Starting ifupdown-pre.service - Helper to synchronize boot up for ifupdown...
+[  OK  ] Finished systemd-tmpfiles-setup-dev.service - Create Static Device Nodes in /dev.
+[  OK  ] Reached target local-fs-pre.target - Preparation for Local File Systems.
+         Mounting tmp.mount - /tmp...
+         Starting systemd-udevd.service - Rule-based Manager for Device Events and Files...
+[  OK  ] Finished ifupdown-pre.service - Helper to synchronize boot up for ifupdown.
+[  OK  ] Started systemd-timesyncd.service - Network Time Synchronization.
+[  OK  ] Reached target time-set.target - System Time Set.
+[  OK  ] Mounted tmp.mount - /tmp.
+[  OK  ] Reached target local-fs.target - Local File Systems.
+[  OK  ] Listening on systemd-sysext.socket - System Extension Image Management.
+         Starting apparmor.service - Load AppArmor profiles...
+         Starting console-setup.service - Set console font and keymap...
+         Starting plymouth-read-write.service - Tell Plymouth To Write Out Runtime Data...
+         Starting rpc-statd-notify.service - Notify NFS peers of a restart...
+         Starting systemd-binfmt.service - Set Up Additional Binary Formats...
+         Starting systemd-tmpfiles-setup.service - Create System Files and Directories...
+         Starting systemd-userdb-load-credentials.service - Load JSON user/group Records from Credentials...
+[  OK  ] Finished plymouth-read-write.service - Tell Plymouth To Write Out Runtime Data.
+         Mounting proc-sys-fs-binfmt_misc.mount - Arbitrary Executable File Formats File System...
+[  OK  ] Finished nftables.service - nftables.
+[  OK  ] Started rpc-statd-notify.service - Notify NFS peers of a restart.
+[  OK  ] Finished systemd-userdb-load-credentials.service - Load JSON user/group Records from Credentials.
+[  OK  ] Reached target network-pre.target - Preparation for Network.
+[  OK  ] Finished systemd-tmpfiles-setup.service - Create System Files and Directories.
+[  OK  ] Mounted proc-sys-fs-binfmt_misc.mount - Arbitrary Executable File Formats File System.
+[  OK  ] Finished systemd-binfmt.service - Set Up Additional Binary Formats.
+         Mounting run-rpc_pipefs.mount - RPC Pipe File System...
+         Starting ldconfig.service - Rebuild Dynamic Linker Cache...
+         Starting live-config.service - live-config contains the components that configure a live system during the boot process (late userspace)....
+         Starting systemd-journal-catalog-update.service - Rebuild Journal Catalog...
+[*     ] (1 of 8) Job live-config.service/start running (18s / no limit)
+M
+[  OK  ] Mounted run-rpc_pipefs.mount - RPC Pipe File System.
+[  OK  ] Reached target rpc_pipefs.target.
+[  OK  ] Reached target nfs-client.target - NFS client services.
+[  OK  ] Reached target remote-fs-pre.target - Preparation for Remote File Systems.
+[  OK  ] Reached target remote-fs.target - Remote File Systems.
+[  OK  ] Finished systemd-journal-catalog-update.service - Rebuild Journal Catalog.
+[  OK  ] Started systemd-udevd.service - Rule-based Manager for Device Events and Files.
+         Starting plymouth-start.service - Show Plymouth Boot Screen...
+[**    ] (1 of 6) Job plymouth-start.service/start running (22s / 1min 51s)
+M
+[***   ] (1 of 6) Job plymouth-start.service/start running (22s / 1min 51s)
+M
+[  OK  ] Started plymouth-start.service - Show Plymouth Boot Screen.
+[  OK  ] Started systemd-ask-password-plymouth.path - Forward Password Requests to Plymouth Directory Watch.
+[ ***  ] (2 of 5) Job dev-ttyS0.device/start running (25s / 1min 30s)
+M
+[  *** ] (2 of 5) Job dev-ttyS0.device/start running (25s / 1min 30s)
+M
+[   ***] (2 of 5) Job dev-ttyS0.device/start running (26s / 1min 30s)
+kauditd_printk_skb: 7 callbacks suppressed
+M
+[    **] (3 of 5) Job apparmor.service/start running (26s / no limit)
+M
+[     *] (3 of 5) Job apparmor.service/start running (27s / no limit)
+M
+[    **] (3 of 5) Job apparmor.service/start running (27s / no limit)
+M
+[   ***] (4 of 5) Job console-setup.service/start running (28s / no limit)
+M
+[  *** ] (4 of 5) Job console-setup.service/start running (28s / no limit)
+M
+[ ***  ] (4 of 5) Job console-setup.service/start running (29s / no limit)
+M
+[***   ] (5 of 5) Job ldconfig.service/start running (29s / no limit)
+M
+[**    ] (5 of 5) Job ldconfig.service/start running (30s / no limit)
+M
+[*     ] (5 of 5) Job ldconfig.service/start running (30s / no limit)
+M
+[**    ] (1 of 5) Job live-config.service/start running (31s / no limit)
+M
+[***   ] (1 of 5) Job live-config.service/start running (31s / no limit)
+M
+[ ***  ] (1 of 5) Job live-config.service/start running (32s / no limit)
+M
+[  *** ] (2 of 5) Job dev-ttyS0.device/start running (32s / 1min 30s)
+kauditd_printk_skb: 3 callbacks suppressed
+M
+[   ***] (2 of 5) Job dev-ttyS0.device/start running (33s / 1min 30s)
+M
+[    **] (2 of 5) Job dev-ttyS0.device/start running (33s / 1min 30s)
+M
+[     *] (3 of 5) Job apparmor.service/start running (34s / no limit)
+M
+[    **] (3 of 5) Job apparmor.service/start running (34s / no limit)
+M
+[   ***] (3 of 5) Job apparmor.service/start running (34s / no limit)
+M
+[  *** ] (4 of 5) Job console-setup.service/start running (35s / no limit)
+M
+[ ***  ] (4 of 5) Job console-setup.service/start running (35s / no limit)
+M
+[  OK  ] Found device dev-ttyS0.device - /dev/ttyS0.
+[***   ] (1 of 4) Job live-config.service/start running (38s / no limit)
+M
+[**    ] (2 of 4) Job apparmor.service/start running (38s / no limit)
+M
+[*     ] (2 of 4) Job apparmor.service/start running (39s / no limit)
+M
+[**    ] (2 of 4) Job apparmor.service/start running (39s / no limit)
+M
+[***   ] (3 of 4) Job console-setup.service/start running (40s / no limit)
+M
+[ ***  ] (3 of 4) Job console-setup.service/start running (40s / no limit)
+M
+[  *** ] (3 of 4) Job console-setup.service/start running (41s / no limit)
+M
+[   ***] (4 of 4) Job ldconfig.service/start running (41s / no limit)
+M
+[    **] (4 of 4) Job ldconfig.service/start running (42s / no limit)
+M
+[     *] (4 of 4) Job ldconfig.service/start running (42s / no limit)
+M
+[    **] (1 of 4) Job live-config.service/start running (43s / no limit)
+M
+[   ***] (1 of 4) Job live-config.service/start running (43s / no limit)
+M
+[  *** ] (1 of 4) Job live-config.service/start running (44s / no limit)
+M
+[ ***  ] (2 of 4) Job apparmor.service/start running (44s / no limit)
+M
+[***   ] (2 of 4) Job apparmor.service/start running (45s / no limit)
+M
+[**    ] (2 of 4) Job apparmor.service/start running (45s / no limit)
+M
+[*     ] (3 of 4) Job console-setup.service/start running (46s / no limit)
+M
+[**    ] (3 of 4) Job console-setup.service/start running (46s / no limit)
+M
+[***   ] (3 of 4) Job console-setup.service/start running (47s / no limit)
+M
+[ ***  ] (4 of 4) Job ldconfig.service/start running (47s / no limit)
+M
+[  *** ] (4 of 4) Job ldconfig.service/start running (48s / no limit)
+M
+[  OK  ] Finished console-setup.service - Set console font and keymap.
+kauditd_printk_skb: 4 callbacks suppressed
+[   ***] (1 of 3) Job live-config.service/start running (50s / no limit)
+M
+[    **] (2 of 3) Job apparmor.service/start running (50s / no limit)
+M
+[     *] (2 of 3) Job apparmor.service/start running (51s / no limit)
+M
+[    **] (2 of 3) Job apparmor.service/start running (51s / no limit)
+M
+[   ***] (3 of 3) Job ldconfig.service/start running (52s / no limit)
+M
+[  *** ] (3 of 3) Job ldconfig.service/start running (52s / no limit)
+M
+[ ***  ] (3 of 3) Job ldconfig.service/start running (53s / no limit)
+M
+[***   ] (1 of 3) Job live-config.service/start running (53s / no limit)
+kauditd_printk_skb: 1 callbacks suppressed
+M
+[**    ] (1 of 3) Job live-config.service/start running (54s / no limit)
+M
+[*     ] (1 of 3) Job live-config.service/start running (54s / no limit)
+M
+[**    ] (2 of 3) Job apparmor.service/start running (55s / no limit)
+M
+[***   ] (2 of 3) Job apparmor.service/start running (55s / no limit)
+M
+[  OK  ] Finished ldconfig.service - Rebuild Dynamic Linker Cache.
+         Starting systemd-update-done.service - Update is Completed...
+[  OK  ] Finished systemd-update-done.service - Update is Completed.
+kauditd_printk_skb: 6 callbacks suppressed
+[ ***  ] (2 of 2) Job apparmor.service/start running (59s / no limit)
+M
+[  *** ] (1 of 2) Job live-config.service/start running (1min / no limit)
+M
+[   ***] (1 of 2) Job live-config.service/start running (1min / no limit)
+M
+[    **] (1 of 2) Job live-config.service/start running (1min 1s / no limit)
+M
+[     *] (2 of 2) Job apparmor.service/start running (1min 1s / no limit)
+M
+[    **] (2 of 2) Job apparmor.service/start running (1min 2s / no limit)
+M
+[   ***] (2 of 2) Job apparmor.service/start running (1min 2s / no limit)
+M
+[  *** ] (1 of 2) Job live-config.service/start running (1min 3s / no limit)
+M
+[ ***  ] (1 of 2) Job live-config.service/start running (1min 3s / no limit)
+M
+[***   ] (1 of 2) Job live-config.service/start running (1min 4s / no limit)
+M
+[**    ] (2 of 2) Job apparmor.service/start running (1min 4s / no limit)
+kauditd_printk_skb: 4 callbacks suppressed
+M
+[*     ] (2 of 2) Job apparmor.service/start running (1min 5s / no limit)
+M
+[**    ] (2 of 2) Job apparmor.service/start running (1min 5s / no limit)
+M
+[***   ] (1 of 2) Job live-config.service/start running (1min 6s / no limit)
+M
+[ ***  ] (1 of 2) Job live-config.service/start running (1min 6s / no limit)
+M
+[  *** ] (1 of 2) Job live-config.service/start running (1min 7s / no limit)
+M
+[   ***] (2 of 2) Job apparmor.service/start running (1min 7s / no limit)
+M
+[    **] (2 of 2) Job apparmor.service/start running (1min 8s / no limit)
+M
+[     *] (2 of 2) Job apparmor.service/start running (1min 8s / no limit)
+M
+[    **] (1 of 2) Job live-config.service/start running (1min 9s / no limit)
+M
+[   ***] (1 of 2) Job live-config.service/start running (1min 9s / no limit)
+kauditd_printk_skb: 13 callbacks suppressed
+M
+[  *** ] (1 of 2) Job live-config.service/start running (1min 10s / no limit)
+M
+[ ***  ] (2 of 2) Job apparmor.service/start running (1min 10s / no limit)
+M
+[***   ] (2 of 2) Job apparmor.service/start running (1min 11s / no limit)
+M
+[**    ] (2 of 2) Job apparmor.service/start running (1min 11s / no limit)
+M
+[*     ] (1 of 2) Job live-config.service/start running (1min 12s / no limit)
+M
+[**    ] (1 of 2) Job live-config.service/start running (1min 12s / no limit)
+M
+[***   ] (1 of 2) Job live-config.service/start running (1min 13s / no limit)
+M
+[ ***  ] (2 of 2) Job apparmor.service/start running (1min 13s / no limit)
+M
+[  *** ] (2 of 2) Job apparmor.service/start running (1min 14s / no limit)
+M
+[   ***] (2 of 2) Job apparmor.service/start running (1min 14s / no limit)
+kauditd_printk_skb: 6 callbacks suppressed
+M
+[    **] (1 of 2) Job live-config.service/start running (1min 15s / no limit)
+M
+[     *] (1 of 2) Job live-config.service/start running (1min 15s / no limit)
+M
+[    **] (1 of 2) Job live-config.service/start running (1min 16s / no limit)
+M
+[   ***] (2 of 2) Job apparmor.service/start running (1min 16s / no limit)
+M
+[  *** ] (2 of 2) Job apparmor.service/start running (1min 16s / no limit)
+M
+[ ***  ] (2 of 2) Job apparmor.service/start running (1min 17s / no limit)
+M
+[***   ] (1 of 2) Job live-config.service/start running (1min 17s / no limit)
+M
+[**    ] (1 of 2) Job live-config.service/start running (1min 18s / no limit)
+M
+[*     ] (1 of 2) Job live-config.service/start running (1min 18s / no limit)
+M
+[**    ] (2 of 2) Job apparmor.service/start running (1min 19s / no limit)
+M
+[***   ] (2 of 2) Job apparmor.service/start running (1min 19s / no limit)
+kauditd_printk_skb: 7 callbacks suppressed
+M
+[ ***  ] (2 of 2) Job apparmor.service/start running (1min 20s / no limit)
+M
+[  *** ] (1 of 2) Job live-config.service/start running (1min 20s / no limit)
+M
+[   ***] (1 of 2) Job live-config.service/start running (1min 21s / no limit)
+M
+[    **] (1 of 2) Job live-config.service/start running (1min 21s / no limit)
+M
+[     *] (2 of 2) Job apparmor.service/start running (1min 22s / no limit)
+M
+[    **] (2 of 2) Job apparmor.service/start running (1min 22s / no limit)
+M
+[   ***] (2 of 2) Job apparmor.service/start running (1min 23s / no limit)
+M
+[  *** ] (1 of 2) Job live-config.service/start running (1min 23s / no limit)
+M
+[  OK  ] Finished apparmor.service - Load AppArmor profiles.
+[  OK  ] Started haveged.service - Entropy Daemon based on the HAVEGE algorithm.
+[  OK  ] Reached target sysinit.target - System Initialization.
+[  OK  ] Started apt-daily.timer - Daily apt download activities.
+[  OK  ] Started apt-daily-upgrade.timer - Daily apt upgrade and clean activities.
+[  OK  ] Started apt-listchanges.timer - Try hourly to initialize apt-listchanges database for APT.
+[  OK  ] Started dpkg-db-backup.timer - Daily dpkg database backup timer.
+[  OK  ] Started e2scrub_all.timer - Periodic ext4 Online Metadata Check for All Filesystems.
+[  OK  ] Started fstrim.timer - Discard unused filesystem blocks once a week.
+[  OK  ] Started logrotate.timer - Daily rotation of log files.
+[  OK  ] Started lynis.timer - Daily timer for the Lynis security audit and vulnerability scanner.
+[  OK  ] Started man-db.timer - Daily man-db regeneration.
+[  OK  ] Started osint-lan-prefixes.timer - OSINT OS: periodic on-link prefix sync (SLAAC prefixes appear without NetworkManager events).
+[  OK  ] Started plocate-updatedb.timer - Update the plocate database daily.
+[  OK  ] Started systemd-tmpfiles-clean.timer - Daily Cleanup of Temporary Directories.
+[  OK  ] Reached target paths.target - Path Units.
+[  OK  ] Reached target timers.target - Timer Units.
+[  OK  ] Listening on dbus.socket - D-Bus System Message Bus Socket.
+         Starting pcscd.socket - PC/SC Smart Card Daemon Activation Socket...
+[  OK  ] Listening on polkit-agent-helper.socket - Authorization Manager Agent Helper.
+[  OK  ] Listening on sshd-unix-local.socket - OpenSSH Server Socket (systemd-ssh-generator, AF_UNIX Local).
+[  OK  ] Listening on systemd-logind-varlink.socket - User Login Management Varlink Socket.
+[  OK  ] Listening on uuidd.socket - UUID daemon activation socket.
+         Starting networking.service - Raise network interfaces...
+[  OK  ] Listening on pcscd.socket - PC/SC Smart Card Daemon Activation Socket.
+[  OK  ] Reached target sockets.target - Socket Units.
+kauditd_printk_skb: 15 callbacks suppressed
+[ ***  ] (1 of 2) Job live-config.service/start running (1min 26s / no limit)
+M
+[  OK  ] Finished networking.service - Raise network interfaces.
+[***   ] Job live-config.service/start running (1min 29s / no limit)
+M
+[**    ] Job live-config.service/start running (1min 29s / no limit)
+M
+[*     ] Job live-config.service/start running (1min 30s / no limit)
+M
+[**    ] Job live-config.service/start running (1min 30s / no limit)
+M
+[***   ] Job live-config.service/start running (1min 31s / no limit)
+M
+[ ***  ] Job live-config.service/start running (1min 31s / no limit)
+M
+[  *** ] Job live-config.service/start running (1min 32s / no limit)
+M
+[   ***] Job live-config.service/start running (1min 32s / no limit)
+M
+[    **] Job live-config.service/start running (1min 33s / no limit)
+M
+[     *] Job live-config.service/start running (1min 33s / no limit)
+M
+[    **] Job live-config.service/start running (1min 34s / no limit)
+M
+[   ***] Job live-config.service/start running (1min 34s / no limit)
+M
+[  *** ] Job live-config.service/start running (1min 35s / no limit)
+M
+[ ***  ] Job live-config.service/start running (1min 35s / no limit)
+M
+[***   ] Job live-config.service/start running (1min 36s / no limit)
+M
+[**    ] Job live-config.service/start running (1min 36s / no limit)
+M
+[*     ] Job live-config.service/start running (1min 37s / no limit)
+M
+[**    ] Job live-config.service/start running (1min 37s / no limit)
+M
+[***   ] Job live-config.service/start running (1min 38s / no limit)
+M
+[ ***  ] Job live-config.service/start running (1min 38s / no limit)
+M
+[  OK  ] Finished live-config.service - live-config contains the components that configure a live system during the boot process (late userspace)..
+[  OK  ] Reached target basic.target - Basic System.
+         Starting accounts-daemon.service - Accounts Service...
+[  OK  ] Started cron.service - Regular background program processing daemon.
+         Starting dbus.service - D-Bus System Message Bus...
+         Starting systemd-logind.service - User Login Management...
+[  OK  ] Started dbus.service - D-Bus System Message Bus.
+         Starting NetworkManager.service - Network Manager...
+[  OK  ] Started systemd-logind.service - User Login Management.
+         Starting polkit.service - Authorization Manager...
+         Starting systemd-hostnamed.service - Hostname Service...
+[  OK  ] Started polkit.service - Authorization Manager.
+[  OK  ] Started accounts-daemon.service - Accounts Service.
+[  OK  ] Started systemd-hostnamed.service - Hostname Service.
+         Starting NetworkManager-dispatcher.service - Network Manager Script Dispatcher Service...
+[  OK  ] Listening on systemd-rfkill.socket - Load/Save RF Kill Switch Status /dev/rfkill Watch.
+[  OK  ] Started NetworkManager.service - Network Manager.
+[  OK  ] Reached target network.target - Network.
+         Starting systemd-user-sessions.service - Permit User Sessions...
+IPv4: martian source (src=10.0.2.2, dst=255.255.255.255, dev=eth0)
+ll header: 00000000: ff ff ff ff ff ff 52 55 0a 00 02 02 08 00
+IPv4: martian source (src=10.0.2.2, dst=255.255.255.255, dev=eth0)
+ll header: 00000000: ff ff ff ff ff ff 52 55 0a 00 02 02 08 00
+[  OK  ] Started NetworkManager-dispatcher.service - Network Manager Script Dispatcher Service.
+[  OK  ] Finished systemd-user-sessions.service - Permit User Sessions.
+         Starting lightdm.service - Light Display Manager...
+         Starting plymouth-quit-wait.service - Hold until boot process finishes up...
+[!p]104\78[!p]104\78]3008;start=7fc07d050b2c4dd2919a2f836a84cb55;user=root;hostname=osint;machineid=d4863f7472d540479b68bf9913fb3d8b;bootid=93c8c70729eb4d109d146f7f84d6322c;pid=1521;pidfdid=4893;comm=(agetty);servicename=serial-getty@ttyS0.service;invocationid=6e2945318eff4a2098d11eaa6390fd84;type=service\P+q6E616D65\
+Kali GNU/Linux Rolling osint ttyS0
+osint login: PASS sysctl.kernel.kptr_restrict 2
+PASS sysctl.kernel.dmesg_restrict 1
+PASS sysctl.kernel.perf_event_paranoid 3
+PASS sysctl.kernel.unprivileged_bpf_disabled 1
+PASS sysctl.net.core.bpf_jit_harden 2
+PASS sysctl.kernel.kexec_load_disabled 1
+PASS sysctl.kernel.io_uring_disabled 2
+PASS sysctl.vm.unprivileged_userfaultfd 0
+PASS sysctl.dev.tty.ldisc_autoload 0
+PASS sysctl.dev.tty.legacy_tiocsti 0
+PASS sysctl.kernel.sysrq 0
+PASS sysctl.kernel.yama.ptrace_scope 2
+PASS sysctl.kernel.unprivileged_userns_clone 1
+PASS sysctl.kernel.randomize_va_space 2
+PASS sysctl.vm.mmap_rnd_bits 32
+PASS sysctl.vm.mmap_rnd_compat_bits 16
+PASS sysctl.fs.suid_dumpable 0
+PASS sysctl.kernel.core_pattern |/bin/false
+PASS sysctl.fs.protected_hardlinks 1
+PASS sysctl.fs.protected_symlinks 1
+PASS sysctl.fs.protected_fifos 2
+PASS sysctl.fs.protected_regular 2
+PASS sysctl.net.ipv4.ip_unprivileged_port_start 1024
+PASS sysctl.net.ipv4.ip_forward 0
+PASS sysctl.net.ipv6.conf.all.forwarding 0
+PASS sysctl.net.ipv4.conf.all.rp_filter 1
+PASS sysctl.net.ipv4.conf.default.rp_filter 1
+PASS sysctl.net.ipv4.conf.all.accept_redirects 0
+PASS sysctl.net.ipv4.conf.default.accept_redirects 0
+PASS sysctl.net.ipv4.conf.all.secure_redirects 0
+PASS sysctl.net.ipv4.conf.default.secure_redirects 0
+PASS sysctl.net.ipv4.conf.all.send_redirects 0
+PASS sysctl.net.ipv4.conf.default.send_redirects 0
+PASS sysctl.net.ipv6.conf.all.accept_redirects 0
+PASS sysctl.net.ipv6.conf.default.accept_redirects 0
+PASS sysctl.net.ipv4.conf.all.accept_source_route 0
+PASS sysctl.net.ipv4.conf.default.accept_source_route 0
+PASS sysctl.net.ipv6.conf.all.accept_source_route 0
+PASS sysctl.net.ipv6.conf.default.accept_source_route 0
+PASS sysctl.net.ipv4.conf.all.log_martians 1
+PASS sysctl.net.ipv4.conf.default.log_martians 1
+PASS sysctl.net.ipv4.tcp_syncookies 1
+PASS sysctl.net.ipv4.tcp_rfc1337 1
+PASS sysctl.net.ipv4.icmp_echo_ignore_broadcasts 1
+PASS sysctl.net.ipv4.icmp_ignore_bogus_error_responses 1
+PASS sysctl.net.ipv6.conf.all.use_tempaddr 2
+PASS sysctl.net.ipv6.conf.default.use_tempaddr 2
+PASS sysctl.user.max_user_namespaces 15305 (bubblewrap sandbox)
+PASS cmdline.slab_nomerge slab_nomerge
+PASS cmdline.init_on_alloc init_on_alloc=1
+PASS cmdline.init_on_free init_on_free=1
+PASS cmdline.page_alloc.shuffle page_alloc.shuffle=1
+PASS cmdline.randomize_kstack_offset randomize_kstack_offset=on
+PASS cmdline.vsyscall vsyscall=none
+PASS cmdline.debugfs debugfs=off
+PASS cmdline.pti pti=on
+PASS cmdline.lockdown lockdown=integrity
+PASS cmdline.apparmor apparmor=1
+PASS cmdline.security security=apparmor
+PASS kernel.lockdown integrity
+PASS kernel.debugfs not available
+PASS kernel.grub_dropin /etc/default/grub.d/90-osint-hardening.cfg carries the hardened command line
+PASS apparmor.enabled kernel LSM active
+PASS apparmor.service active
+PASS apparmor.live_dropin live-boot condition reset (/etc/systemd/system/apparmor.service.d/osint-live.conf)
+PASS apparmor.profiles 21 enforced, 94 complain
+PASS apparmor.tor system_tor enforced
+PASS apparmor.ping ping enforced
+PASS apparmor.traceroute traceroute enforced
+PASS firewall.service nftables.service active
+PASS firewall.ruleset table inet osint loaded
+PASS firewall.input_policy drop
+PASS firewall.forward_policy drop
+PASS firewall.metadata_block 169.254.169.254 dropped
+PASS firewall.lan_egress deny
+PASS firewall.lan_ranges RFC1918/CGNAT/link-local/ULA/multicast/6to4/NAT64-private in the deny sets
+PASS firewall.lan_onlink on-link prefixes of all interfaces are denied
+PASS firewall.ai_loopback osint-ai: loopback only to the DNS stub (no Tor SOCKS / local services)
+PASS firewall.mode direct/tor (no strict egress filter)
+PASS firewall.mode_consistent net-mode 'direct' matches the loaded filter
+PASS firewall.reapply_dropin nftables start/reload re-applies the network mode
+PASS firewall.extra_tables only inet osint
+PASS net.listeners only loopback listeners
+PASS service.sshd inactive (masked)
+PASS service.ssh.service masked
+PASS service.ssh.socket masked
+PASS service.xrdp.service masked
+PASS service.xrdp-sesman.service masked
+PASS service.avahi-daemon.service masked
+PASS service.avahi-daemon.socket masked
+PASS service.cups.service masked
+PASS service.cups.socket masked
+PASS service.cups.path masked
+PASS service.cups-browsed.service masked
+PASS service.bluetooth.service masked
+PASS service.ModemManager.service masked
+PASS service.rpcbind.service masked
+PASS service.rpcbind.socket masked
+PASS service.tor not started at boot (disabled)
+PASS service.rsync.service not started at boot (disabled)
+PASS service.saned.service not started at boot (masked)
+PASS service.saned.socket not started at boot (disabled)
+PASS service.regenerate-ssh-host-keys.service not started at boot (disabled)
+PASS service.exim4.service not started at boot (not-found)
+PASS coredump.rlimit hard core limit 0
+PASS coredump.limits_conf * hard core 0
+PASS coredump.systemd Storage=none
+PASS coredump.core_pattern |/bin/false
+PASS coredump.socket systemd-coredump.socket masked/absent
+PASS modules.blacklisted_not_loaded 36 modules checked
+PASS modules.blacklist_config install rules active (modprobe dccp -> /bin/false)
+PASS auth.user osint exists (uid 1000)
+PASS auth.sudo_nopasswd only the shipped osint-net (status/strict/deny) and osint-ai (launch) rules
+PASS auth.sudo_effective osint needs a password for sudo
+PASS auth.sudoers_live absent: no general sudo rule until the initial password is set
+PASS auth.perms.osint-net 440 root root
+PASS auth.perms.osint-ai 440 root root
+PASS auth.sudoers_syntax visudo -c ok
+PASS auth.default_password public default login password, but no sudo/root path
+PASS auth.sudo_group osint not in group sudo (initial password pending)
+WARN auth.initial_password not set yet: sudo is disabled until the user sets a password (menu: Set OSINT OS password)
+PASS auth.polkit_initial_password pkexec /usr/lib/osint-os/set-initial-password (active session only, one-shot)
+PASS auth.kali_trusted not a member
+PASS auth.kali_grant_root diverted
+PASS auth.polkit no passwordless polkit rules
+PASS auth.polkit_ai_denied /etc/polkit-1/rules.d/10-osint-ai.rules denies every action to osint-ai
+PASS auth.polkit_ai_order 10-osint-ai.rules is evaluated first
+PASS auth.pwquality_pam pam_pwquality enabled
+PASS auth.pwquality_minlen >= 12
+PASS auth.umask 027
+PASS firefox.policy /etc/firefox-esr/policies/policies.json valid (telemetry off, HTTPS-Only)
+PASS firefox.policy_distribution /usr/lib/firefox-esr/distribution/policies.json -> /etc/firefox-esr/policies/policies.json
+PASS apt.sources_signed no [trusted=yes] sources
+PASS apt.sources all HTTPS (https://kali.download/kali)
+PASS apt.sources_kali https://kali.download/kali
+PASS apt.no_build_proxy no APT proxy configured
+PASS apt.no_extra_ca no local CA certificates
+PASS apt.seccomp APT::Sandbox::Seccomp true
+PASS privacy.nm.wifi.scan-rand-mac-address yes
+PASS privacy.nm.wifi.cloned-mac-address random
+PASS privacy.nm.ethernet.cloned-mac-address stable
+PASS privacy.nm.ipv6.ip6-privacy 2
+PASS privacy.nm.ipv4.dhcp-send-hostname false
+PASS privacy.journald Storage=volatile, ForwardToSyslog=no
+PASS vm.vbox_clipboard not running
+PASS vm.vmware_user not running
+PASS vm.spice_vdagent not running
+PASS osint.cli osint-os 0.1.0
+PASS osint.net_tool /usr/lib/osint-os/osint-net 0755 root
+PASS osint.net_mode direct
+PASS osint.secwatch_timer osint-secwatch.timer enabled
+PASS osint.secwatch_sandbox runs as a DynamicUser
+PASS osint.secwatch_live timer skipped on live boots (manual start still possible)
+PASS osint.secwatch_apt root step is /usr/lib/osint-os/secwatch-apt-update (skips apt-get update in Tor modes)
+OSINT-SELFTEST-WARNINGS: 1
+OSINT-SELFTEST: PASS 153/153
+[!p]104\78]3008;end=7fc07d050b2c4dd2919a2f836a84cb55\[  OK  ] Unmounted run-user-1000-doc.mount - /run/user/1000/doc.
+[  OK  ] Unmounted run-user-1000-gvfs.mount - /run/user/1000/gvfs.
+[  OK  ] Started plymouth-poweroff.service - Show Plymouth Power Off Screen.
+[  OK  ] Stopped user@1000.service - User Manager for UID 1000.
+         Stopping systemd-user-sessions.service - Permit User Sessions...
+         Stopping user-runtime-dir@1000.service - User Runtime Directory /run/user/1000...
+[  OK  ] Stopped systemd-user-sessions.service - Permit User Sessions.
+[  OK  ] Stopped target network.target - Network.
+[  OK  ] Stopped target remote-fs.target - Remote File Systems.
+[  OK  ] Stopped target remote-fs-pre.target - Preparation for Remote File Systems.
+[  OK  ] Stopped target nfs-client.target - NFS client services.
+         Stopping NetworkManager.service - Network Manager...
+         Stopping networking.service - Raise network interfaces...
+[  OK  ] Stopped systemd-userdb-load-credentials.service - Load JSON user/group Records from Credentials.
+[  OK  ] Unmounted run-user-1000.mount - /run/user/1000.
+[  OK  ] Stopped NetworkManager.service - Network Manager.
+[  OK  ] Stopped user-runtime-dir@1000.service - User Runtime Directory /run/user/1000.
+[  OK  ] Removed slice user-1000.slice - User Slice of UID 1000.
+         Stopping dbus.service - D-Bus System Message Bus...
+         Stopping systemd-logind.service - User Login Management...
+[  OK  ] Stopped dbus.service - D-Bus System Message Bus.
+[  OK  ] Stopped systemd-logind.service - User Login Management.
+[  OK  ] Stopped target basic.target - Basic System.
+[  OK  ] Stopped systemd-ask-password-plymouth.path - Forward Password Requests to Plymouth Directory Watch.
+[  OK  ] Stopped target paths.target - Path Units.
+[  OK  ] Stopped systemd-ask-password-wall.path - Forward Password Requests to Wall Directory Watch.
+[  OK  ] Stopped target slices.target - Slice Units.
+[  OK  ] Removed slice user.slice - User and Session Slice.
+[  OK  ] Stopped target sockets.target - Socket Units.
+[  OK  ] Closed dbus.socket - D-Bus System Message Bus Socket.
+[  OK  ] Closed pcscd.socket - PC/SC Smart Card Daemon Activation Socket.
+[  OK  ] Closed polkit-agent-helper.socket - Authorization Manager Agent Helper.
+[  OK  ] Closed sshd-unix-local.socket - OpenSSH Server Socket (systemd-ssh-generator, AF_UNIX Local).
+[  OK  ] Closed systemd-hostnamed.socket - Hostname Service Socket.
+[  OK  ] Closed systemd-logind-varlink.socket - User Login Management Varlink Socket.
+[  OK  ] Closed systemd-mute-console.socket - Console Output Muting Service Socket.
+[  OK  ] Closed systemd-sysinstall.socket - System Install Tool.
+[  OK  ] Closed uuidd.socket - UUID daemon activation socket.
+[  OK  ] Stopped target sysinit.target - System Initialization.
+[  OK  ] Stopped target imports.target - Image Downloads.
+         Stopping haveged.service - Entropy Daemon based on the HAVEGE algorithm...
+         Stopping systemd-binfmt.service - Set Up Additional Binary Formats...
+         Stopping systemd-timesyncd.service - Network Time Synchronization...
+[  OK  ] Stopped systemd-update-done.service - Update is Completed.
+[  OK  ] Stopped ldconfig.service - Rebuild Dynamic Linker Cache.
+[  OK  ] Stopped systemd-journal-catalog-update.service - Rebuild Journal Catalog.
+[  OK  ] Stopped systemd-timesyncd.service - Network Time Synchronization.
+[  OK  ] Stopped haveged.service - Entropy Daemon based on the HAVEGE algorithm.
+[  OK  ] Stopped systemd-tmpfiles-setup.service - Create System Files and Directories.
+[  OK  ] Stopped systemd-binfmt.service - Set Up Additional Binary Formats.
+[  OK  ] Unset automount proc-sys-fs-binfmt_misc.automount - Arbitrary Executable File Formats File System Automount Point.
+[  OK  ] Stopped networking.service - Raise network interfaces.
+[  OK  ] Stopped target local-fs.target - Local File Systems.
+[  OK  ] Stopped target network-pre.target - Preparation for Network.
+         Unmounting run-live-medium.mount - /run/live/medium...
+         Unmounting run-live-overlay.mount - /run/live/overlay...
+         Unmounting run-live-rootfs-filesystem.squashfs.mount - /run/live/rootfs/filesystem.squashfs...
+         Unmounting tmp.mount - /tmp...
+         Stopping nftables.service - nftables...
+[  OK  ] Stopped systemd-sysctl.service - Apply Kernel Variables.
+[  OK  ] Stopped systemd-modules-load.service - Load Kernel Modules.
+[  OK  ] Stopped nftables.service - nftables.
+[FAILED] Failed unmounting run-live-medium.mount - /run/live/medium.
+[  OK  ] Unmounted run-live-overlay.mount - /run/live/overlay.
+[  OK  ] Unmounted run-live-rootfs-filesystem.squashfs.mount - /run/live/rootfs/filesystem.squashfs.
+[  OK  ] Unmounted tmp.mount - /tmp.
+[  OK  ] Stopped target local-fs-pre.target - Preparation for Local File Systems.
+[  OK  ] Stopped target swap.target - Swaps.
+[  OK  ] Reached target umount.target - Unmount All Filesystems.
+[  OK  ] Stopped systemd-tmpfiles-setup-dev.service - Create Static Device Nodes in /dev.
+[  OK  ] Stopped systemd-sysusers.service - Create System Users.
+[  OK  ] Stopped systemd-remount-fs.service - Remount Root and Kernel File Systems.
+[  OK  ] Stopped systemd-tmpfiles-setup-dev-early.service - Create Static Device Nodes in /dev gracefully.
+[  OK  ] Reached target shutdown.target - System Shutdown.
+[  OK  ] Reached target final.target - Late Shutdown Services.
+[  OK  ] Finished systemd-poweroff.service - System Power Off.
+[  OK  ] Reached target poweroff.target - System Power Off.
+]3008;end=f43cb1147d2a4bc9b420f9c6c81cc233\[  336.371469] (sd-umount)[3340]: Failed to unmount /run/shutdown/mounts/4eb85e0e6ff2bc32: Device or resource busy
+[  336.440531] systemd-shutdown[1]: Could not detach loopback /dev/loop0: Device or resource busy
+[  336.908867] systemd-shutdown[1]: Unable to finalize remaining file systems, loop devices, ignoring.
+[  336.928974] reboot: Power down

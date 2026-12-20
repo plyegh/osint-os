@@ -1,0 +1,5 @@
+[serial_drive     0.0s] boot
+[serial_drive    24.8s] luks prompt
+[serial_drive   146.8s] selftest summary
+[serial_drive   188.3s] logged in
+[serial_drive   280.4s] demo done
