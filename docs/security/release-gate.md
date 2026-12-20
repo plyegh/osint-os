@@ -1,0 +1,39 @@
+# Release vulnerability gate
+
+Status: **approved by 박동준 (decision card "대기 항목 표시하고 릴리스"), 2026-12-20.**
+
+
+## Why the old gate could never pass
+
+The old gate (`grype --only-fixed --fail-on high`) failed on every finding that has a fixed
+version in **Debian unstable**. Kali rolling follows Debian testing and rebuilds some packages
+itself (kernel, browsers, Go tools), so the first CI release build (run 50568992337,
+2026-12-20) stopped on ~4,600 Critical/High rows that no OSINT OS change can fix: kernel
+7.2.15-1kali1 vs Debian 7.3.x, ffmpeg 9.0.2 vs 9.1, ImageMagick, Qt5, GStreamer, Go stdlib inside
+Kali-built Go tools. One finding was different in kind: **GO-2026-6888 (CISA KEV)**, brotli
+v1.2.0 inside Kali's `subfinder` and `dnsx`.
+
+## The gate (installer/ci/release-gate.py)
+
+Only Critical/High findings with a fixed version anywhere are considered.
+
+| Verdict | Finding | What happens |
+|---|---|---|
+| **BLOCK** | listed in CISA KEV (any component) | release fails; remove or replace the component (subfinder/dnsx were removed for GO-2026-6888) |
+| **BLOCK** | Debian package, and the Kali archive at build time already has a newer version | release fails; the image is stale, rebuild |
+| **BLOCK** | component OSINT OS pins itself (`/opt/osint-os`, `/usr/share/osint-os`, `/usr/lib/osint-os`: Python wheels, npm locks) | release fails; bump the lock (`installer/update-locks.sh`) |
+| WAIT | Debian package whose fix is only in Debian so far | listed under "awaiting Kali" in `*.gate.txt` (release asset); rebuild when Kali ships it |
+| WAIT | library embedded in a Kali package (Go modules, bundled libs) | same |
+
+Approved exceptions (`docs/security/exceptions.md`, mirrored in `installer/ci/grype.yaml`) are
+applied by grype before the gate.
+
+Every release carries `*.grype.json`, `*.scan-summary.txt`, `*.gate.txt` and `*.debsecan.txt`,
+so the WAIT list is public. The daily scan (`scan-daily.yml`) re-runs the gate against the latest
+release SBOM; when a WAIT item becomes BLOCK (Kali shipped the fix), the issue it opens asks for
+a rebuild.
+
+## Not covered
+
+grype has no Kali feed: Kali-only packages (not in Debian) are matched only by upstream
+name/version data. Kali-built Go binaries are matched by their embedded module list.

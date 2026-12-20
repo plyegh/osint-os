@@ -216,7 +216,23 @@ def download_dir(uri: str, home: Path | None = None) -> Path:
 
 
 # --------------------------------------------------------------------------- GTK / WebKit
+def software_rendering_env(environ: dict[str, str]) -> dict[str, str]:
+    """WebKit settings for VMs without a usable GPU (the normal case for OSINT OS).
+
+    With WebKit's GPU paths (DMA-BUF renderer, accelerated compositing) the window stayed blank
+    in the QEMU live test: Mesa's llvmpipe crashed (GTK4 dialogs segfaulted the same way). The
+    Studio UI is light (2D canvas), so it always renders in software unless the user opts in
+    with OSINT_STUDIO_GPU=1. Values the user set explicitly are kept.
+    """
+    if environ.get("OSINT_STUDIO_GPU") == "1":
+        return {}
+    wanted = {"WEBKIT_DISABLE_COMPOSITING_MODE": "1", "WEBKIT_DISABLE_DMABUF_RENDERER": "1"}
+    return {k: v for k, v in wanted.items() if k not in environ}
+
+
 def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + WebKitGTK
+    # must be set before WebKit is loaded: the web/network processes inherit it
+    os.environ.update(software_rendering_env(dict(os.environ)))
     import gi
 
     gi.require_version("Gtk", "3.0")

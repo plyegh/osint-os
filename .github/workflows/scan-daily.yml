@@ -65,11 +65,13 @@ jobs:
           docker run --rm -v "$PWD:/src" -w /src "$KALI_IMAGE" bash -c '
             set -euo pipefail
             export DEBIAN_FRONTEND=noninteractive
-            apt-get update -q && apt-get install -y -q --no-install-recommends ca-certificates grype >/dev/null
+            apt-get update -q && apt-get install -y -q --no-install-recommends ca-certificates grype python3 >/dev/null
             grype db update
             sbom="$(ls scan/sbom/*.spdx.json | head -n 1)"
             grype "sbom:$sbom" --distro debian:unstable -c installer/ci/grype.yaml -o table > scan/grype-all.txt || true
-            grype "sbom:$sbom" --distro debian:unstable -c installer/ci/grype.yaml --only-fixed --fail-on high -o table > scan/grype.txt'
+            grype "sbom:$sbom" --distro debian:unstable -c installer/ci/grype.yaml -o json --file scan/grype.json || true
+            apt-cache dumpavail | awk "/^Package: /{p=\$2} /^Version: /{print p, \$2}" > scan/kali-available.txt
+            python3 -I installer/ci/release-gate.py scan/grype.json scan/kali-available.txt scan/grype.txt'
       - name: Result
         id: result
         env:
@@ -82,7 +84,7 @@ jobs:
             echo "## Hash locks (pip-audit, PyPI + OSV): ${LOCKS}"
             echo '```'; tail -n 60 scan/locks.txt 2>/dev/null || true; echo '```'
             echo
-            echo "## Latest release SBOM (grype, fixable High/Critical gate): ${GRYPE:-skipped}"
+            echo "## Latest release SBOM (grype + release gate, docs/security/release-gate.md): ${GRYPE:-skipped}"
             echo '```'; head -n 80 scan/grype.txt 2>/dev/null || echo '(no release SBOM yet)'; echo '```'
           } > scan/report.md
           if [ "$LOCKS" = failure ] || [ "$GRYPE" = failure ]; then

@@ -1,6 +1,6 @@
 # Security exceptions (guidelines §7.5)
 
-A fixable Critical/High finding fails the build (`installer/ci/build-in-container.sh` grype gate, CI pip-audit/npm audit).
+A blocking finding fails the build (`installer/ci/release-gate.py`, policy `docs/security/release-gate.md`; CI pip-audit/npm audit).
 The only way around that gate is an entry in this table. Each entry needs:
 
 - the advisory ID and the affected component and version,
@@ -14,6 +14,11 @@ ships. ⑩ re-checks this table at every release and in the daily-scan triage.
 | ID | Component / version | Severity (KEV?) | Reason | Mitigation | Expiry | Approved by (human) | Date |
 |---|---|---|---|---|---|---|---|
 | firefox-esr: 103 CVEs fixed in 153.9.0esr-1 | firefox-esr 153.8.0esr-2 | High | Kali rolling still ships 153.8.0esr-2 (checked 2026-12-20) | VM isolation, hardened enterprise policy, release notes warning; rebuild as soon as Kali ships ≥ 153.9.0esr | 2026-12-23 | 박동준 (decision card) | 2026-12-20 |
+
+Resolved by removal (2026-12-20): **GO-2026-6888 (Critical, CISA KEV)**, `github.com/andybalholm/brotli` v1.2.0
+(fixed in 1.2.7) embedded in Kali's `subfinder` 2.17.0-0kali1 and `dnsx` 1.3.1-0kali1. Both tools decompress untrusted
+HTTP responses, so they are no longer in the image (`os/kali-config/variant-osint/package-lists/osint.list.chroot`);
+re-add them when Kali rebuilds with a fixed brotli. The `infra.subfinder` module reports "missing subfinder" meanwhile.
 
 Resolved without exception: **CVE-2026-3909 (KEV) webkit2gtk** — the same decision approved a 14-day exception, but Kali
 shipped libwebkit2gtk-4.1-0 2.54.4-1 by 2026-12-20, so the fix is taken by rebuilding (rc3) instead.

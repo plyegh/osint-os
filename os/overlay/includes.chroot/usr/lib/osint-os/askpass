@@ -2,4 +2,5 @@
 # SUDO_ASKPASS helper for the OSINT OS desktop: prints the password on stdout (to sudo's pipe),
 # never on a command line.
 set -euo pipefail
-exec /usr/bin/zenity --password --title="OSINT OS - administrator password" 2>/dev/null
+# GSK_RENDERER=cairo: GTK4 GL renderer crashes without a GPU (see firstboot)
+GSK_RENDERER=cairo exec /usr/bin/zenity --password --title="OSINT OS - administrator password" 2>/dev/null

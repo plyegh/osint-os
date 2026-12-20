@@ -57,7 +57,7 @@ fi
 # Kali-only tools (not in Debian) are not covered at all. Python wheels in /opt/osint-os are
 # matched against GHSA/OSV. Accepted exceptions: installer/ci/grype.yaml (mirrors
 # docs/security/exceptions.md, each with reason + expiry).
-log "grype scan (gate: fixable Critical/High)"
+log "grype scan (gate: docs/security/release-gate.md)"
 grype db update
 grype "sbom:${OUT}/${NAME}.spdx.json" --distro "$GRYPE_DISTRO" -c "$GRYPE_CONFIG" \
 	-o json --file "${OUT}/${NAME}.grype.json" || true
@@ -72,13 +72,16 @@ for m in data.get("matches", []):
 for (s, fixed), n in sorted(sev.items()):
     print(f"{s:10} {'fixable' if fixed else 'no-fix ':8} {n}")
 PY
-if ! grype "sbom:${OUT}/${NAME}.spdx.json" --distro "$GRYPE_DISTRO" -c "$GRYPE_CONFIG" \
-	--only-fixed --fail-on high -q -o table > "${OUT}/${NAME}.gate.txt"; then
-	cat "${OUT}/${NAME}.gate.txt" >&2
-	GATE_FAILED=1
-else
+# Gate (docs/security/release-gate.md): block on KEV, on debs Kali already ships fixed, and on
+# components OSINT OS pins itself; Debian-only fixes are listed as "awaiting Kali" (WAIT).
+apt-cache dumpavail | awk '/^Package: /{p=$2} /^Version: /{print p, $2}' > "$WORK/kali-available.txt"
+if python3 -I "${REPO}/installer/ci/release-gate.py" "${OUT}/${NAME}.grype.json" \
+	"$WORK/kali-available.txt" "${OUT}/${NAME}.gate.txt"; then
 	GATE_FAILED=0
+else
+	GATE_FAILED=1
 fi
+head -n 200 "${OUT}/${NAME}.gate.txt" >&2
 
 log "debsecan (Debian security tracker, suite sid) on the image package list"
 debsecan --suite sid --only-fixed --format summary \
@@ -97,5 +100,5 @@ while IFS= read -r -d '' f; do
 	[ "$(stat -c %s "$f")" -le "$MAX_ASSET" ] || die "$(basename "$f") is >= 2 GiB (GitHub release limit)"
 done < <(find "$OUT" -maxdepth 1 -type f -print0)
 
-[ "$GATE_FAILED" -eq 0 ] || die "fixable Critical/High vulnerabilities found (see ${NAME}.gate.txt)"
+[ "$GATE_FAILED" -eq 0 ] || die "release gate: BLOCK findings (see ${NAME}.gate.txt)"
 log "done: $(ls "$OUT")"

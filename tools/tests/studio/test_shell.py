@@ -130,3 +130,13 @@ def test_real_backend_process() -> None:
 def test_backend_refuses_bad_token() -> None:
     with pytest.raises(RuntimeError):
         shell.spawn_backend("tooshort", python=sys.executable)
+
+
+def test_software_rendering_by_default():
+    from osint_os.studio.shell import software_rendering_env
+
+    assert software_rendering_env({}) == {"WEBKIT_DISABLE_COMPOSITING_MODE": "1",
+                                          "WEBKIT_DISABLE_DMABUF_RENDERER": "1"}
+    assert software_rendering_env({"OSINT_STUDIO_GPU": "1"}) == {}
+    assert software_rendering_env({"WEBKIT_DISABLE_COMPOSITING_MODE": "0"}) == {
+        "WEBKIT_DISABLE_DMABUF_RENDERER": "1"}

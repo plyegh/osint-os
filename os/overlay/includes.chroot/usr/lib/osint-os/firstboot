@@ -46,7 +46,10 @@ if [ "$MODE" = wizard ] && [ -e "$STAMP" ]; then
 	MODE=password
 fi
 
-z() { zenity --title="$TITLE" --width=560 "$@" 2>/dev/null; }
+# GSK_RENDERER=cairo: GTK4's GL renderer (Mesa llvmpipe in GPU-less VMs) segfaulted every
+# dialog in the QEMU live test; these dialogs are simple, software rendering is enough.
+z() { GSK_RENDERER=cairo zenity --title="$TITLE" --width=560 "$@" 2>/dev/null; }
+# zenity exit codes: 0 = OK, 1 = Cancel/closed, 5 = timeout, anything else = it failed.
 
 if [ -d /run/live/medium ]; then
 	SYSTEM_NOTE="This is a live system: nothing persists after shutdown unless you export it.
@@ -58,6 +61,7 @@ else
 fi
 
 # ---- 1. welcome ---------------------------------------------------------------------------
+rc=0
 [ "$MODE" = password ] || z --info --no-markup --text="Welcome to OSINT OS.
 
 Security notes:
@@ -70,7 +74,12 @@ Security notes:
  - Collected data is untrusted: never open or run files from it outside a sandbox.
  - ${SYSTEM_NOTE}
 
-${NEXT_NOTE}" || true
+${NEXT_NOTE}" || rc=$?
+# A dialog that cannot be shown (no display, renderer crash) must not run the rest blind.
+if [ "${rc:-0}" -gt 1 ] && [ "${rc:-0}" -ne 5 ]; then
+	logger -t osint-firstboot "zenity failed (exit ${rc}); wizard skipped this login" 2>/dev/null || true
+	exit 0
+fi
 
 # ---- 2. password --------------------------------------------------------------------------
 # Initial password: no current password needed (it is the public "osint"); the root helper
@@ -211,10 +220,11 @@ Run one of these in a terminal to connect an AI agent through the OSINT OS polic
 API keys are stored in the desktop keyring, never in plain files.
 Agents are limited to passive collection; active steps need your approval." || true
 
-if z --question --text="Show this wizard again at the next login?" \
-	--ok-label="Show again" --cancel-label="Don't show again"; then
-	:
-else
+rc=0
+z --question --text="Show this wizard again at the next login?" \
+	--ok-label="Show again" --cancel-label="Don't show again" || rc=$?
+# Only an explicit "Don't show again" (1) silences the wizard; a failed dialog must not.
+if [ "$rc" -eq 1 ]; then
 	mkdir -p "$CONF_DIR"
 	chmod 0700 "$CONF_DIR"
 	date -u +%Y-%m-%dT%H:%M:%SZ >"$STAMP"
