@@ -163,9 +163,9 @@ else r FAIL build.no_proxy_ca "$ca_hit"; fi
 # APT sources (HARDENING #27)
 cat "$R/etc/apt/sources.list" "$R"/etc/apt/sources.list.d/*.list "$R"/etc/apt/sources.list.d/*.sources 2>/dev/null >"$OUT/sources.list"
 active="$(grep -hvE '^\s*(#|$)' "$OUT/sources.list")"
-if grep -qE '^deb (\[[^]]*\] )?https://http\.kali\.org/kali kali-rolling' <<<"$active"; then
-	r PASS apt.sources_kali "$(grep -E 'https://http\.kali\.org/kali' <<<"$active" | head -1)"
-else r FAIL apt.sources_kali "no 'deb https://http.kali.org/kali kali-rolling' line"; fi
+if grep -qE '^deb (\[[^]]*\] )?https://kali\.download/kali kali-rolling' <<<"$active"; then
+	r PASS apt.sources_kali "$(grep -E 'https://kali\.download/kali' <<<"$active" | head -1)"
+else r FAIL apt.sources_kali "no 'deb https://kali.download/kali kali-rolling' line (https://http.kali.org fails TLS verification)"; fi
 plain="$(grep -E '^(deb|deb-src)( \[[^]]*\])? http://' <<<"$active")"
 if [ -z "$plain" ]; then r PASS apt.sources_https "no plain-http sources"; else r FAIL apt.sources_https "$plain"; fi
 trusted="$(grep -E 'trusted=yes' <<<"$active")"

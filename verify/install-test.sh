@@ -2,7 +2,7 @@
 # OSINT OS install test (role 13): "install from the ISO onto an empty VM disk, reboot, verify".
 #
 #   verify/install-test.sh ISO [--out DIR] [--disk-gb N] [--install-timeout S] [--boot-timeout S]
-#                              [--keep-disk] [--uefi]
+#                              [--keep-disk] [--uefi] [--boot-only DISK.qcow2]
 #
 # Phase 1 (install): boots the ISO's installer kernel (/install/gtk) with the SHIPPED
 #   "Install OSINT OS (easy ...)" command line (taken from isolinux/live.cfg, label install-easy)
@@ -15,6 +15,8 @@
 #   unlocks LUKS on the serial console, waits for "OSINT-SELFTEST: PASS|FAIL n/m",
 #   logs in on the serial console as osint and runs the CLI demo (verify/lib/install-demo.sh),
 #   then screenshots the graphical login screen.
+# --keep-disk keeps the installed disk as DIR/disk.qcow2 and its test secrets in
+#   /tmp/verify/.install-secrets (0600, outside DIR); --boot-only DISK re-runs phase 2 on it.
 # Outputs in --out: install-*.png, serial-boot.log, demo transcript, result.env.
 # The test passwords are random per run and never written to the outputs.
 # No KVM here: TCG. Networking: user-mode NAT, nothing inbound. At most 2 vCPU / 4096 MB.
@@ -25,7 +27,7 @@ HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 die() { echo "install-test: $*" >&2; exit 2; }
 log() { printf '[install-test %s] %s\n' "$(date +%H:%M:%S)" "$*" >&2; }
 
-ISO="" OUTDIR="" DISK_GB=30 ITIMEOUT=10800 BTIMEOUT=2400 KEEP=0 UEFI=0
+ISO="" OUTDIR="" DISK_GB=30 ITIMEOUT=10800 BTIMEOUT=2400 KEEP=0 UEFI=0 BOOT_ONLY=""
 while [ "$#" -gt 0 ]; do
 	case "$1" in
 		--out) OUTDIR="$2"; shift 2 ;;
@@ -34,6 +36,7 @@ while [ "$#" -gt 0 ]; do
 		--boot-timeout) BTIMEOUT="$2"; shift 2 ;;
 		--keep-disk) KEEP=1; shift ;;
 		--uefi) UEFI=1; shift ;;
+		--boot-only) BOOT_ONLY="$(readlink -f "$2")"; shift 2 ;;
 		-h|--help) sed -n '2,22p' "$0"; exit 0 ;;
 		-*) die "unknown option $1" ;;
 		*) [ -z "$ISO" ] || die "only one ISO"; ISO="$1"; shift ;;
@@ -63,8 +66,20 @@ shot() { python3 "$HERE/lib/hmp.py" --png "$MON" "$OUTDIR/$1.png" >/dev/null 2>&
 R() { echo "$1" >>"$OUTDIR/result.env"; }
 
 # Random per-run secrets (exported for serial_drive.py; never written to OUTDIR).
-OSINT_TEST_USERPW="Ot-$(openssl rand -hex 12)"
-OSINT_TEST_LUKSPW="Lk-$(openssl rand -hex 12)"
+SECRETS_FILE=/tmp/verify/.install-secrets
+if [ -n "$BOOT_ONLY" ]; then
+	[ -f "$BOOT_ONLY" ] && [ -f "$SECRETS_FILE" ] || die "--boot-only needs the disk and $SECRETS_FILE from a --keep-disk run"
+	# shellcheck disable=SC1090
+	. "$SECRETS_FILE"
+	cp "$BOOT_ONLY" "$DISK"
+	KEEP=1
+else
+	OSINT_TEST_USERPW="Ot-$(openssl rand -hex 12)"
+	OSINT_TEST_LUKSPW="Lk-$(openssl rand -hex 12)"
+	if [ "$KEEP" -eq 1 ]; then
+		( umask 077; printf 'OSINT_TEST_USERPW=%s\nOSINT_TEST_LUKSPW=%s\n' "$OSINT_TEST_USERPW" "$OSINT_TEST_LUKSPW" >"$SECRETS_FILE" )
+	fi
+fi
 export OSINT_TEST_USERPW OSINT_TEST_LUKSPW
 
 R "ISO=$ISO"; R "FW=$FW"; R "ACCEL=tcg"; R "QEMU_VERSION=$(qemu-system-x86_64 --version | head -1)"
@@ -108,7 +123,7 @@ SECRETS+=" partman-lvm/confirm=true"
 case "$APPEND" in *" --- "*|*" ---") ;; *) die "easy-install entry has no '---' separator" ;; esac
 CMDLINE="${APPEND%% ---*} $SECRETS preseed/late_command=/osint-test-late.sh ---${APPEND#* ---}"
 
-qemu-img create -q -f qcow2 "$DISK" "${DISK_GB}G"
+[ -n "$BOOT_ONLY" ] || qemu-img create -q -f qcow2 "$DISK" "${DISK_GB}G"
 # shellcheck disable=SC2054  # commas are QEMU option syntax
 BASE=(qemu-system-x86_64 -name osint-install-test -machine pc -accel tcg,thread=multi -cpu max
 	-smp 2 -m 4096 -vga std -display none -monitor "unix:$MON,server,nowait"
@@ -123,6 +138,7 @@ if [ "$UEFI" -eq 1 ]; then
 fi
 
 # --- phase 1: install --------------------------------------------------------------------
+if [ -z "$BOOT_ONLY" ]; then
 log "phase 1: installing ($FW, TCG; timeout ${ITIMEOUT}s)"
 "${BASE[@]}" -drive "file=$ISO,media=cdrom,readonly=on,if=ide,index=2" -serial "file:$OUTDIR/serial-install.log" \
 	-kernel "$EX/vmlinuz" -initrd "$WORK/initrd-test.gz" -append "$CMDLINE" & QPID=$!
@@ -138,6 +154,7 @@ R "INSTALL_RESULT=$iresult"; R "INSTALL_SECONDS=$(( $(date +%s) - t0 ))"
 log "phase 1: $iresult after $(( $(date +%s) - t0 ))s"
 if [ "$iresult" != FINISHED ]; then
 	python3 "$HERE/lib/hmp.py" "$MON" quit >/dev/null 2>&1 || true; exit 1
+fi
 fi
 
 # --- phase 2: boot the installed disk ----------------------------------------------------

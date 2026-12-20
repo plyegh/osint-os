@@ -37,10 +37,10 @@ else
 	else
 		fail apt.sources "non-HTTPS sources: ${insecure[*]}"
 	fi
-	if printf '%s\n' "${uris[@]}" | grep -qx 'https://http.kali.org/kali/\{0,1\}'; then
-		pass apt.sources_kali "https://http.kali.org/kali"
+	if printf '%s\n' "${uris[@]}" | grep -qx 'https://kali.download/kali/\{0,1\}'; then
+		pass apt.sources_kali "https://kali.download/kali"
 	else
-		warn apt.sources_kali "official mirror https://http.kali.org/kali not configured"
+		warn apt.sources_kali "official HTTPS mirror https://kali.download/kali not configured"
 	fi
 fi
 

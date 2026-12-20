@@ -65,7 +65,7 @@ What the easy install sets up, without asking:
 * the whole first disk (never the USB stick the installer runs from) as LUKS-encrypted LVM;
 * **no network during the install**: everything comes from the ISO, nothing is downloaded;
 * GRUB with the same hardened kernel command line as the live system;
-* APT source: `https://http.kali.org/kali` (signed by the Kali archive key) only;
+* APT source: `https://kali.download/kali` (Kali's official HTTPS CDN) (signed by the Kali archive key) only;
 * the user is *not* put in `adm`, `dialout`, `vboxsf`, `wireshark` or `kali-trusted`; home 0700.
 
 Want to choose the disk layout, language or user name yourself? Use **Start installer (manual)**
