@@ -1,0 +1,45 @@
+[Unit]
+Description=OSINT OS weekly security watch (Debian tracker + CISA KEV + FIRST EPSS + CVE/CWE + OSV)
+Documentation=https://github.com/plyegh/osint-os/blob/main/docs/security-watch.md
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/opt/osint-os/venv/bin/python3
+
+[Service]
+Type=oneshot
+# Refresh the signed APT indices first (root, as apt does), so "fixed in Kali" is current.
+# The leading "-" ignores failures (offline / Tor mode); "+" runs only this step as root.
+ExecStartPre=-+/usr/bin/apt-get -q -o Acquire::Retries=2 update
+ExecStart=/opt/osint-os/venv/bin/python3 -I -m osint_os.secwatch --out /var/lib/osint-secwatch
+TimeoutStartSec=30min
+Nice=10
+IOSchedulingClass=idle
+# Everything else runs as a throw-away unprivileged user with a read-only view of the system.
+DynamicUser=yes
+StateDirectory=osint-secwatch
+StateDirectoryMode=0755
+UMask=0022
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+CapabilityBoundingSet=
+MemoryMax=1G

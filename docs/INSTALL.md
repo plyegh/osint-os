@@ -81,6 +81,9 @@ install from this ISO, easy or manual, gets the hardening listed above
   `osint run example.com`, `osint report --format html`. AI agents: `osint ai setup claude`.
 * Updates: `sudo apt update && sudo apt full-upgrade` (Kali rolling), app/tool pins:
   `osint update --check`.
+* Security: a weekly security watch ranks known vulnerabilities of the installed packages
+  (CISA KEV, EPSS, CVSS/CWE) and tells you what `osint update` fixes: `osint security`.
+  See [security-watch.md](security-watch.md).
 
 ## 5. Live session instead of installing
 

@@ -23,3 +23,15 @@ case "$(head -c 16 /run/osint-os/net-mode 2>/dev/null | tr -cd '[:lower:]')" in
 	direct|tor) pass osint.net_mode "$(tr -cd '[:lower:]' </run/osint-os/net-mode)" ;;
 	*) fail osint.net_mode "/run/osint-os/net-mode missing or invalid" ;;
 esac
+
+# Weekly security watch (HARDENING #42): timer enabled, service unit sandboxed.
+st="$(unit_enabled_state osint-secwatch.timer)"
+case "$st" in
+	enabled|enabled-runtime) pass osint.secwatch_timer "osint-secwatch.timer ${st}" ;;
+	*) fail osint.secwatch_timer "osint-secwatch.timer ${st} (expected enabled)" ;;
+esac
+if [ "$(systemctl show -p DynamicUser --value osint-secwatch.service 2>/dev/null)" = "yes" ]; then
+	pass osint.secwatch_sandbox "runs as a DynamicUser"
+else
+	fail osint.secwatch_sandbox "osint-secwatch.service is not sandboxed as a DynamicUser"
+fi

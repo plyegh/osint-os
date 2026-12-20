@@ -27,3 +27,5 @@ coredump.core_pattern
 privacy.journald
 modules.blacklisted_not_loaded
 kernel.grub_dropin
+osint.secwatch_timer
+osint.secwatch_sandbox

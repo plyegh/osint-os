@@ -1,0 +1,11 @@
+#!/bin/sh
+# OSINT OS: desktop notification at login when the weekly security watch found something that
+# needs attention (P1 known exploited / P2 likely exploited). Read-only; prints nothing else.
+set -u
+msg="$(/usr/local/bin/osint security --brief 2>/dev/null)" || exit 0
+[ -n "$msg" ] || exit 0
+if command -v notify-send >/dev/null 2>&1; then
+	exec notify-send --app-name="OSINT OS" --urgency=critical --icon=security-high \
+		"Security watch" "$msg"
+fi
+exit 0

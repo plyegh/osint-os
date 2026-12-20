@@ -1,0 +1,13 @@
+[Unit]
+Description=OSINT OS weekly security watch
+
+[Timer]
+# Weekly; Persistent catches up after the VM was off. The boot trigger covers live sessions,
+# which start with an empty state directory every time.
+OnCalendar=weekly
+Persistent=true
+OnBootSec=20min
+RandomizedDelaySec=2h
+
+[Install]
+WantedBy=timers.target

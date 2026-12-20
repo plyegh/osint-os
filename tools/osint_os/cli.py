@@ -344,6 +344,31 @@ def cmd_update(a: argparse.Namespace) -> int:
     return sysc.cmd_update(a.check)
 
 
+def cmd_security(a: argparse.Namespace) -> int:
+    """Show the weekly security-watch report (osint-secwatch.timer)."""
+    from . import secwatch
+    try:
+        rep = secwatch.load_report()
+    except (OSError, ValueError) as e:
+        err(f"cannot read the security report: {type(e).__name__}")
+        return 1
+    if a.brief:
+        msg = secwatch.brief(rep) if rep else ""
+        if msg:
+            print(msg)
+        return 0
+    if rep is None:
+        print("No security report yet. It is produced weekly by osint-secwatch.timer;\n"
+              "run it now with: sudo systemctl start osint-secwatch.service")
+        return 1
+    if a.json:
+        print(json.dumps(rep, ensure_ascii=True))
+        return 0
+    sys.stdout.write(secwatch.render_text(rep, show_all=a.all))
+    print("Refresh: sudo systemctl start osint-secwatch.service | apply fixes: osint update")
+    return 0
+
+
 def cmd_ai(a: argparse.Namespace) -> int:
     if a.action == "setup":
         if not a.provider:
@@ -420,6 +445,9 @@ def build_parser() -> argparse.ArgumentParser:
     cmd("doctor", cmd_doctor, "self-test", js=True)
     cmd("update", cmd_update, "update OS, catalog and run a vulnerability scan").add_argument(
         "--check", action="store_true")
+    sp = cmd("security", cmd_security, "weekly security watch report (CVE/KEV/EPSS/CWE)", js=True)
+    sp.add_argument("--all", action="store_true", help="also list low-priority (P4) findings")
+    sp.add_argument("--brief", action="store_true", help="one line if P1/P2 findings need attention")
     sp = cmd("ai", cmd_ai, "AI provider setup / start an AI agent CLI as osint-ai")
     sp.add_argument("action", choices=["setup", "claude", "codex"])
     sp.add_argument("provider", nargs="?", choices=["claude", "codex", "grok", "ollama"])

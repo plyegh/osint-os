@@ -160,6 +160,13 @@ if [ -x "$INSTALL_TOOL" ]; then
 	fi
 fi
 
+# Refresh the weekly security-watch report (CVE/KEV/EPSS ranking) against the new package set.
+if systemctl cat osint-secwatch.service >/dev/null 2>&1; then
+	if systemctl start --no-block osint-secwatch.service 2>/dev/null; then
+		note "security watch: report refresh started (see: osint security)"
+	fi
+fi
+
 say "summary"
 printf '  - %s\n' "${summary[@]}"
 echo "Pinned Python tools change only with OSINT OS releases; see SECURITY.md for advisories."
