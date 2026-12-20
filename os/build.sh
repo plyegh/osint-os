@@ -114,7 +114,13 @@ lb config -- --variant osint \
   --bootappend-live "boot=live components quiet splash noeject hostname=osint username=osint ${HARDEN}" \
   --bootappend-live-failsafe "boot=live components noeject memtest noapic noapm nodma nomce nolapic nomodeset nosmp nosplash vga=normal hostname=osint username=osint ${HARDEN}" \
   --apt-source-archives false \
-  --cache-packages true
+  --cache-packages true \
+  --chroot-squashfs-compression-type zstd \
+  --chroot-squashfs-compression-level 19
+# zstd -19 with 1 MiB blocks: about the same size as xz with 128 KiB blocks (measured on rc9's
+# /usr/lib: 354 vs 353 MiB) but several times faster to decompress, i.e. less CPU and a faster
+# live boot / first application start on weak machines (docs/optimization.md).
+export MKSQUASHFS_OPTIONS="-b 1M"
 
 # --- 5. Build ----------------------------------------------------------------------------
 # The stages of `lb build` (bootstrap, chroot, installer, binary, source) are run one by one so

@@ -21,6 +21,6 @@ Python ≥ 3.12 (image ships Kali's python3, currently 3.14). Package name `osin
 distribution `osint-os`, source root `tools/`.
 
 Allowed runtime dependencies (anything else needs ① + ⑩ approval and an entry in
-`docs/security/deps.lock.md`): `httpx`, `socksio` (Tor mode), `dnspython`, `networkx`,
+`docs/security/deps.lock.md`): `httpx`, `socksio` (Tor mode), `dnspython`,
 `fastapi`, `starlette`, `pydantic`, `uvicorn`, `jinja2`, `mcp`. GUI shell uses Debian-packaged
 `python3-gi` + WebKitGTK only.

@@ -26,6 +26,53 @@ if [ -n "$present" ]; then
 fi
 [ ! -e /usr/sbin/exim4 ] || { echo "E: /usr/sbin/exim4 still present" >&2; exit 1; }
 
+# ---- size / RAM trim (measured on rc9: ~760 MiB installed, see docs/optimization.md) ------
+# locales-all (231 MiB): only a Depends of the kali-desktop-live metapackage. Its other
+# Depends are kept (marked manual) and only en_US / ko_KR / C.UTF-8 are generated instead.
+# mesa-vulkan-drivers (132 MiB): no GPU in a VM; GL keeps working through mesa-libgallium.
+# yelp + WebKitGTK 6.0 (~130 MiB): the help browser is the only user (Studio uses WebKit 4.1).
+# gstreamer1.0-plugins-bad + onnxruntime/dnnl (~60 MiB): ML video filters, unused.
+# kali-undercover (22 MiB): Windows look-alike theme, contrary to an honest OSINT desktop.
+# PySide6 / libclang / LLVM 21 (~200 MiB): only torbrowser-launcher needed them (removed).
+SLIM="locales-all kali-desktop-live mesa-vulkan-drivers yelp libyelp-1-0 gir1.2-webkit-6.0
+gir1.2-javascriptcoregtk-6.0 libwebkitgtk-6.0-4 libjavascriptcoregtk-6.0-1 gstreamer1.0-plugins-bad
+libonnxruntime1.23 libonnxruntime-providers libdnnl3.6 kali-undercover torbrowser-launcher
+python3-pyside6.qtwidgets python3-pyside6.qtgui python3-pyside6.qtcore libpyside6-py3-6.11
+libshiboken6-py3-6.11 libclang1-21 libllvm21"
+if dpkg-query -W -f '${db:Status-Abbrev}' kali-desktop-live 2>/dev/null | grep -q '^ii'; then
+	keep="$(dpkg-query -W -f '${Depends}' kali-desktop-live | tr ',' '\n' \
+		| sed -e 's/([^)]*)//g' -e 's/|.*//' -e 's/[[:space:]]//g' | grep -vx 'locales-all' | grep -v '^$' || true)"
+	for k in $keep; do
+		if dpkg-query -W -f '${db:Status-Abbrev}' "$k" 2>/dev/null | grep -q '^ii'; then apt-mark manual "$k" >/dev/null; fi
+	done
+fi
+present=""
+for p in $SLIM; do
+	if dpkg-query -W -f '${db:Status-Abbrev}' "$p" 2>/dev/null | grep -q '^ii'; then
+		present="$present $p"
+	fi
+done
+if [ -n "$present" ]; then
+	# shellcheck disable=SC2086 # word splitting of the package list is intended
+	plan="$(apt-get -s -o Debug::NoLocking=1 purge $present | sed -n 's/^\(Purg\|Remv\) \([^ ]*\).*/\2/p' | sort -u)"
+	# shellcheck disable=SC2086 # newline -> space normalisation
+	slim1="$(printf "%s " $SLIM)"
+	for p in $plan; do
+		case " $slim1 " in *" $p "*) ;; *) echo "E: size trim would also remove $p" >&2; exit 1 ;; esac
+	done
+	# shellcheck disable=SC2086
+	apt-get -y purge $present
+fi
+# Locales actually offered (installer: English, Korean). C.UTF-8 is built into glibc.
+if [ -f /etc/locale.gen ]; then
+	sed -i -E 's/^#[[:space:]]*(en_US\.UTF-8 UTF-8|ko_KR\.UTF-8 UTF-8)$/\1/' /etc/locale.gen
+	for l in "en_US.UTF-8 UTF-8" "ko_KR.UTF-8 UTF-8"; do
+		grep -qx "$l" /etc/locale.gen || echo "$l" >>/etc/locale.gen
+	done
+	locale-gen >/dev/null
+fi
+locale -a 2>/dev/null | grep -qix 'en_US.utf8' || { echo "E: en_US.UTF-8 locale missing" >&2; exit 1; }
+
 # ---- set-uid bits removed via dpkg-statoverride (survives package upgrades) -----------------
 #  mount.nfs (nfs-common, a Depends of kali-system-core): no NFS client use; rpcbind is masked.
 #  ntfs-3g   (Depends of udisks2): udisks mounts as root anyway; a set-uid FUSE driver with

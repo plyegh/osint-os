@@ -36,7 +36,6 @@ Hash source for every Python row: `--hash=sha256:` in the lock file, enforced by
 | markupsafe | 3.0.4 | 1 | `007e1ffd9bf65bb6…` | BSD-3-Clause | clean (OSV 2026-12-09) |
 | mcp | 2.3.0 | 1 | `8b147a50441cf059…` | MIT License | clean (OSV 2026-12-09) |
 | mcp-types | 2.3.0 | 1 | `968efdbdaedfab06…` | MIT License | clean (OSV 2026-12-09) |
-| networkx | 3.7 | 1 | `e3fd2c13a7814cee…` | BSD-3-Clause | clean (OSV 2026-12-09) |
 | opentelemetry-api | 1.46.1 | 1 | `070965952c8c5c5f…` | Apache-2.0 | clean (OSV 2026-12-09) |
 | pycparser | 3.12 | 1 | `a076f3f489b39b43…` | BSD-3-Clause | clean (OSV 2026-12-09) |
 | pydantic | 2.14.4 | 1 | `653a2ad9f6d88585…` | MIT | clean (OSV 2026-12-09) |
@@ -216,7 +215,6 @@ Hash source for every Python row: `--hash=sha256:` in the lock file, enforced by
 | mcp-types | 2.3.0 | 1 | `968efdbdaedfab06…` | MIT License | clean (OSV 2026-12-09) |
 | mdurl | 0.1.2 | 1 | `84008a41e51615a4…` | MIT License | clean (OSV 2026-12-09) |
 | msgpack | 1.2.4 | 1 | `0221748c30ace75f…` | Apache-2.0 | clean (OSV 2026-12-09) |
-| networkx | 3.7 | 1 | `e3fd2c13a7814cee…` | BSD-3-Clause | clean (OSV 2026-12-09) |
 | opentelemetry-api | 1.46.1 | 1 | `070965952c8c5c5f…` | Apache-2.0 | clean (OSV 2026-12-09) |
 | packageurl-python | 0.17.6 | 1 | `1252ce3a102372ca…` | MIT License | clean (OSV 2026-12-09) |
 | packaging | 26.4 | 1 | `81383611a09c1bc0…` | Apache-2.0 OR BSD-2-Clause | clean (OSV 2026-12-09) |
