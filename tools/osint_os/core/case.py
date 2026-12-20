@@ -58,6 +58,29 @@ def _clean_settings(kw: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
+_IMAGE_SUFFIXES = frozenset({".jpg", ".jpeg", ".png", ".gif", ".webp", ".tif", ".tiff", ".heic",
+                              ".heif", ".bmp", ".avif"})
+
+
+def local_file_entity(text: str) -> Entity | None:
+    """``osint run ./photo.jpg``: an explicit local path (``/``, ``./``, ``../``, ``~/`` or
+    ``file:`` prefix) naming an existing regular file becomes a ``file`` / ``image`` entity whose
+    ``attrs["path"]`` the media modules read (read-only, size-capped, never uploaded)."""
+    t = text.strip()
+    if t.startswith("file:"):
+        t = t[5:]
+    elif not t.startswith(("/", "./", "../", "~/")):
+        return None
+    if not t or "\x00" in t or len(t) > 4096:
+        return None
+    p = Path(os.path.realpath(os.path.expanduser(t)))
+    if not p.is_file():
+        return None
+    ent = Entity(type="image" if p.suffix.lower() in _IMAGE_SUFFIXES else "file", value=p.name)
+    ent.attrs["path"] = str(p)
+    return ent
+
+
 class Case:
     def __init__(self, path: Path, *, config: Config | None = None,
                  registry: Mapping[str, type[Module]] | None = None,
@@ -194,10 +217,12 @@ class Case:
 
     async def run(self, text: str, *, modules: list[str] | None = None, level_max: str = "passive",
                   actor: str = "cli", run_id: str | None = None) -> AsyncIterator[RunEvent]:
-        cands = detect(text)
-        if not cands:
-            raise ValueError("empty or unsupported input")
-        ent = Entity(type=cands[0]["type"], value=cands[0]["value"])
+        ent = local_file_entity(str(text))
+        if ent is None:
+            cands = detect(text)
+            if not cands:
+                raise ValueError("empty or unsupported input")
+            ent = Entity(type=cands[0]["type"], value=cands[0]["value"])
         gen = self._runtime().run(ent, input_text=str(text), modules=modules, level_max=level_max,
                                   actor=actor, run_id=run_id)
         async with contextlib.aclosing(gen):     # closing us must close (and cancel) the run

@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .. import __version__
-from .fsutil import ensure_private_dir, private_umask
+from .fsutil import ensure_parent_dir, private_umask
 
 if TYPE_CHECKING:
     from .case import Case
@@ -63,7 +63,7 @@ def export_case(case: Case, out: Path) -> Path:
         out = out / f"{case.name}-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}.tar.zst"
     if out.exists():
         raise FileExistsError(f"{out} exists")
-    ensure_private_dir(out.parent)
+    ensure_parent_dir(out)
     with tempfile.TemporaryDirectory(prefix="osint-export-") as tmp:
         snapshot = Path(tmp) / "case.db"
         case.store.backup(snapshot)

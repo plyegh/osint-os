@@ -189,7 +189,7 @@ t0=$(date +%s)
 drv=0
 python3 "$HERE/lib/serial_drive.py" "$SER" "$OUTDIR/serial-boot.log" "$DEMO_JSON" >"$OUTDIR/drive.log" 2>&1 || drv=$?
 R "BOOT_DRIVE_EXIT=$drv"; R "BOOT_SECONDS=$(( $(date +%s) - t0 ))"
-sum="$(grep -aoE 'OSINT-SELFTEST: (PASS|FAIL) [0-9]+/[0-9]+' "$OUTDIR/serial-boot.log" | tail -1 || true)"
+sum="$(grep -aoE 'OSINT-SELFTEST: (PASS|FAIL) [0-9]+/[0-9]+' "$OUTDIR/serial-boot.log" | head -1 || true)"  # the boot run; later lines are the demo's osint doctor
 R "SELFTEST=$sum"
 shot installed-screen
 # graphical login screen (lightdm) is on tty7; the serial session above did not touch it

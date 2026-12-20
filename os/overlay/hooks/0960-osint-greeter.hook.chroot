@@ -1,0 +1,18 @@
+#!/bin/sh
+# OSINT OS (role 3/14): login screen (installed systems; the live session logs in automatically)
+# uses the OSINT OS wallpaper and logo instead of Kali's. Idempotent.
+set -e
+C=/etc/lightdm/lightdm-gtk-greeter.conf
+B=/usr/share/osint-os/branding
+[ -f "$C" ] || exit 0
+[ -f "$B/wallpaper.png" ] || { echo "0960: $B/wallpaper.png missing" >&2; exit 1; }
+set_key() { # set_key key value
+	if grep -Eq "^[[:space:]]*#?[[:space:]]*$1[[:space:]]*=" "$C"; then
+		sed -i -E "s|^[[:space:]]*#?[[:space:]]*$1[[:space:]]*=.*|$1 = $2|" "$C"
+	else
+		sed -i "/^\[greeter\]/a $1 = $2" "$C"
+	fi
+}
+set_key background "$B/wallpaper.png"
+set_key default-user-image "$B/logo-256.png"
+grep -q "^background = $B/wallpaper.png" "$C"

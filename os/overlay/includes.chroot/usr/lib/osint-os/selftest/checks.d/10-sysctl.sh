@@ -62,6 +62,12 @@ for item in "${expected[@]}"; do
 	want="${item#*=}"
 	id="sysctl.${key}"
 	if ! got="$(sysctl_value "$key")"; then
+		# Some keys (net.core.bpf_jit_harden, vm.mmap_rnd_bits) are root-only (0600): a key that
+		# exists but cannot be read is "needs root", not "missing" (`osint doctor` as the user).
+		if [ -e "/proc/sys/${key//.//}" ] && ! is_root; then
+			warn "$id" "skipped: needs root (run: sudo osint doctor)"
+			continue
+		fi
 		if [ "$optional" -eq 1 ]; then warn "$id" "not supported by this kernel"; else fail "$id" "key missing"; fi
 		continue
 	fi
