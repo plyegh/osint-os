@@ -37,6 +37,10 @@ compressed, so this only affects the live session and the copy during installati
 * `osint-lan-prefixes.timer`: every 5 min instead of every 30 s (the NetworkManager
   dispatcher already reacts to link changes).
 * `osint-secwatch.timer`: installed systems only, so a live session keeps its RAM free.
+* Login session: blueman (Bluetooth applet, ~70 MiB RSS; Bluetooth is blacklisted) and xiccd
+  are no longer started. Firefox uses at most 4 content processes by default (was 8).
+* Measured (rc10, TCG, 4 GiB guest): RAM in use after login ~870 MiB with the first-boot
+  wizard open; boot to self-test 241 s -> 186 s and to the desktop 428 s -> 309 s vs rc9.
 
 ## Programming language
 

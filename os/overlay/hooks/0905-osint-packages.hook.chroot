@@ -34,11 +34,13 @@ fi
 # gstreamer1.0-plugins-bad + onnxruntime/dnnl (~60 MiB): ML video filters, unused.
 # kali-undercover (22 MiB): Windows look-alike theme, contrary to an honest OSINT desktop.
 # PySide6 / libclang / LLVM 21 (~200 MiB): only torbrowser-launcher needed them (removed).
+# blueman (70 MiB RSS per session): Bluetooth applet, but bluetooth/btusb are blacklisted.
+# xiccd: colour-profile daemon started at every login; no use in a VM.
 SLIM="locales-all kali-desktop-live mesa-vulkan-drivers yelp libyelp-1-0 gir1.2-webkit-6.0
 gir1.2-javascriptcoregtk-6.0 libwebkitgtk-6.0-4 libjavascriptcoregtk-6.0-1 gstreamer1.0-plugins-bad
 libonnxruntime1.23 libonnxruntime-providers libdnnl3.6 kali-undercover torbrowser-launcher
 python3-pyside6.qtwidgets python3-pyside6.qtgui python3-pyside6.qtcore libpyside6-py3-6.11
-libshiboken6-py3-6.11 libclang1-21 libllvm21"
+libshiboken6-py3-6.11 libclang1-21 libllvm21 blueman xiccd"
 if dpkg-query -W -f '${db:Status-Abbrev}' kali-desktop-live 2>/dev/null | grep -q '^ii'; then
 	keep="$(dpkg-query -W -f '${Depends}' kali-desktop-live | tr ',' '\n' \
 		| sed -e 's/([^)]*)//g' -e 's/|.*//' -e 's/[[:space:]]//g' | grep -vx 'locales-all' | grep -v '^$' || true)"
