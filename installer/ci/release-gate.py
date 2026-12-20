@@ -83,7 +83,8 @@ def main(argv):
         name, ver, typ = art.get("name", "?"), art.get("version", "?"), art.get("type", "?")
         fixed = ",".join(v.get("fix", {}).get("versions", [])) or "?"
         locs = locations(art)
-        line = f"{v.get('id', '?'):22} {v.get('severity'):8} {typ:10} {name} {ver} -> {fixed}  {locs[0] if locs else ''}"
+        where = locs[0] if locs else ""
+        line = f"{v.get('id', '?'):22} {v.get('severity'):8} {typ:10} {name} {ver} -> {fixed}  {where}"
         if is_kev(v, m.get("relatedVulnerabilities", [])):
             rows[("BLOCK", "known exploited (CISA KEV)")].add(line)
         elif typ == "deb":
