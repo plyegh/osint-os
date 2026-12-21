@@ -64,6 +64,17 @@ jobs:
           echo "name=$(basename "$iso" .iso)" >> "$GITHUB_OUTPUT"
           ls -l out
           cat out/*.scan-summary.txt || true
+      - name: Every checksummed file is in the upload list
+        working-directory: out
+        run: |
+          # keep in sync with the release-assets path list below
+          while read -r _ f; do
+            case "$f" in
+              *.iso|*.packages|*.spdx.json|*.cdx.json|*.grype.json|*.scan-summary.txt|*.gate.txt|\
+              *.debsecan.txt|*.payload-BUILDINFO|*.scanners.txt) ;;
+              *) echo "::error::$f is in SHA256SUMS but not uploaded"; exit 1 ;;
+            esac
+          done < SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-assets
@@ -77,6 +88,7 @@ jobs:
             out/*.gate.txt
             out/*.debsecan.txt
             out/*.payload-BUILDINFO
+            out/*.scanners.txt
             out/SHA256SUMS
             out/SHA512SUMS
           if-no-files-found: error
