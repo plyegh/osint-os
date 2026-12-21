@@ -148,3 +148,30 @@ def test_cvss_score_escalates(tmp_path):
 def test_low_without_kev_not_gated(tmp_path):
     rc, rep = run(tmp_path, [match(sev="Low")], avail="libfoo 1.2-1\n")
     assert rc == 0 and "BLOCK: 0  WAIT: 0" in rep
+
+
+def test_kev_false_positive_exact_version_only(tmp_path, monkeypatch):
+    fp = tmp_path / "fp.txt"
+    fp.write_text("# c\nCVE-2023-5217 firefox-esr 153.8.0esr-2 2099-01-01 reviewed reason\n"
+                  "CVE-2023-0001 libold 1.0-1 2000-01-01 expired\n", encoding="utf-8")
+    monkeypatch.setattr(gate, "FP_FILE", fp)
+    monkeypatch.setattr(gate.load_false_positives, "__defaults__", (fp, None))
+    ok = match(vid="CVE-2023-5217", state="not-fixed", name="firefox-esr", ver="153.8.0esr-2", kev=True)
+    rc, txt = run(tmp_path, [ok])
+    assert rc == 0 and "KEV false positive" in txt
+    other = match(vid="CVE-2023-5217", state="not-fixed", name="firefox-esr", ver="153.9.0esr-1", kev=True)
+    expired = match(vid="CVE-2023-0001", state="not-fixed", name="libold", ver="1.0-1", kev=True)
+    for m in (other, expired):
+        rc, txt = run(tmp_path, [m])
+        assert rc == 1 and "BLOCK: known exploited" in txt
+
+
+def test_kev_false_positive_file_is_strict(tmp_path):
+    fp = tmp_path / "fp.txt"
+    fp.write_text("CVE-2023-5217 firefox-esr\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        gate.load_false_positives(fp)
+
+
+def test_shipped_false_positive_list_parses():
+    assert all(len(k) == 3 for k in gate.load_false_positives())

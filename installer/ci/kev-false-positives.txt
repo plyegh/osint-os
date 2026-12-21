@@ -1,0 +1,5 @@
+# Reviewed CISA-KEV false positives for the release gate (installer/ci/release-gate.py).
+# Format: CVE PACKAGE EXACT-VERSION EXPIRES(YYYY-MM-DD) reason...
+# Each line needs human approval and a row in docs/security/exceptions.md. Exact version only:
+# a new package version, or the expiry date, makes the KEV BLOCK again.
+CVE-2023-5217 firefox-esr 153.8.0esr-2 2027-01-20 libvpx VP8 overflow. Debian builds firefox-esr against the system libvpx (Depends libvpx12 >= 1.16.0) and the image ships libvpx12 1.17.0-1 (fixed). The tracker's "unfixed" for firefox-esr is a data leftover (its note: firefox-esr uses the system libvpx from bookworm on). Approved by 박동준 2026-12-21.

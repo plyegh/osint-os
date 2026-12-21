@@ -58,3 +58,7 @@ which case applies.
   WAIT "awaiting Kali".
 * The scanner versions and grype DB status are recorded in `*.scanners.txt` (in the checksums).
 * `installer/ci/grype.yaml` ignores nothing; offline fixture tests: `installer/ci/tests/`.
+* Reviewed KEV false positives: `installer/ci/kev-false-positives.txt` (exact CVE, package and
+  version, with an expiry date; each line approved by a human and recorded in
+  `docs/security/exceptions.md`). A listed match is reported as WAIT; any other version or an
+  expired entry BLOCKs.

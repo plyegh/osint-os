@@ -20,16 +20,44 @@ findings with a fixed version are considered. Each is:
          /usr/share/osint-os, /usr/lib/osint-os)          - bump the lock
   WAIT   deb package, fix only in Debian (sid) so far      - "awaiting Kali", rebuild when it lands
   WAIT   component embedded in a Kali package (Go module, bundled library) - same
+A KEV match is downgraded to WAIT only when installer/ci/kev-false-positives.txt lists that exact
+CVE, package and version with an expiry date that has not passed (a human-approved, documented
+false positive, docs/security/exceptions.md). Any other version, or an expired entry, BLOCKs.
 Writes the report to OUT_GATE.txt and exits 1 when anything is BLOCK, else 0.
 No network, no shell; dpkg --compare-versions is run with an argument list.
 """
 import collections
+import datetime
 import json
+import pathlib
+import re
 import subprocess  # nosec B404 - only dpkg --compare-versions, fixed argv
 import sys
 
 OURS = ("/opt/osint-os", "/usr/share/osint-os", "/usr/lib/osint-os")
 SEV = ("Critical", "High")
+
+
+FP_FILE = pathlib.Path(__file__).with_name("kev-false-positives.txt")
+_FP_RE = re.compile(r"^(CVE-\d{4}-\d{4,7}) ([a-z0-9][a-z0-9+.-]*) (\S+) (\d{4}-\d{2}-\d{2}) \S.*$")
+
+
+def load_false_positives(path=FP_FILE, today=None):
+    """{(cve, package, version): expiry} for entries that have not expired."""
+    today = today or datetime.datetime.now(datetime.UTC).date()
+    out = {}
+    if not path.is_file():
+        return out
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        m = _FP_RE.match(line)
+        if not m:
+            raise ValueError(f"{path.name}: malformed entry: {line[:80]}")
+        if datetime.date.fromisoformat(m.group(4)) >= today:
+            out[(m.group(1), m.group(2), m.group(3))] = m.group(4)
+    return out
 
 
 def dpkg_cmp(a, op, b):
@@ -115,7 +143,7 @@ def fix_info(vuln):
     return fix.get("state") == "fixed", [str(x) for x in (fix.get("versions") or []) if x]
 
 
-def classify(m, avail, ignored=False):
+def classify(m, avail, ignored=False, fps=None):
     """Return (verdict, reason, line) for a grype match, or None when it is not gated."""
     if not isinstance(m, dict):
         return None
@@ -133,6 +161,10 @@ def classify(m, avail, ignored=False):
     # KEV first: a known-exploited vulnerability blocks whatever its severity, fix state or
     # ignore rule (docs/guidelines.md 7.5).
     if is_kev(v, related):
+        exp = (fps or {}).get((str(v.get("id") or ""), name, ver))
+        if exp:
+            return ("WAIT", "KEV false positive (reviewed, kev-false-positives.txt)",
+                    line + f"  [until {exp}]")
         return "BLOCK", "known exploited (CISA KEV)", line
     if ignored or sev not in SEV or not fixed:
         return None
@@ -161,10 +193,11 @@ def main(argv):
         print("release-gate: grype JSON is not an object", file=sys.stderr)
         return 65
     avail = load_available(argv[2])
+    fps = load_false_positives()
     rows = collections.defaultdict(set)  # (verdict, reason) -> {line}
     for key, ignored in (("matches", False), ("ignoredMatches", True)):
         for m in (data.get(key) or []):
-            res = classify(m, avail, ignored=ignored)
+            res = classify(m, avail, ignored=ignored, fps=fps)
             if res:
                 rows[(res[0], res[1])].add(res[2])
     nblock = sum(len(s) for (verdict, _), s in rows.items() if verdict == "BLOCK")
