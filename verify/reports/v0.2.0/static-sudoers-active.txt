@@ -1,0 +1,31 @@
+## /etc/sudoers -r--r----- 0/0
+Defaults!/usr/sbin/visudo env_keep += "SUDO_EDITOR EDITOR VISUAL"
+Defaults secure_path="/usr/sbin:/usr/bin:/sbin:/bin"
+root ALL=(ALL:ALL) ALL
+Defaults:%wheel !targetpw
+%sudo ALL=(ALL:ALL) ALL
+@includedir /etc/sudoers.d
+# ignored by sudo: /etc/sudoers.d/kali-grant-root.osint-disabled
+## /etc/sudoers.d/osint-ai -r--r----- 0/0
+Cmnd_Alias OSINT_AI_LAUNCH = /usr/lib/osint-os/ai/launch claude, \
+                             /usr/lib/osint-os/ai/launch codex
+Defaults!OSINT_AI_LAUNCH env_reset, !setenv
+osint ALL=(osint-ai) NOPASSWD: OSINT_AI_LAUNCH
+## /etc/sudoers.d/osint-net -r--r----- 0/0
+Cmnd_Alias OSINT_NET_SAFE = /usr/lib/osint-os/osint-net status, \
+                            /usr/lib/osint-os/osint-net status --json, \
+                            /usr/lib/osint-os/osint-net tor strict, \
+                            /usr/lib/osint-os/osint-net lan deny
+osint ALL=(root) NOPASSWD: OSINT_NET_SAFE
+## /etc/sudoers.d/osint-tools -r--r----- 0/0
+Cmnd_Alias OSINT_TOOLS_VERIFY = /usr/lib/osint-os/install-tool --verify
+Cmnd_Alias OSINT_TOOLS_ADMIN = /usr/lib/osint-os/install-tool ^[a-z0-9][a-z0-9._-]{0\,63}$, \
+                               /usr/lib/osint-os/install-tool ^--remove [a-z0-9][a-z0-9._-]{0\,63}$, \
+                               /usr/lib/osint-os/osint-update "", \
+                               /usr/lib/osint-os/osint-update --check, \
+                               /usr/lib/osint-os/osint-update --data, \
+                               /usr/lib/osint-os/osint-update --data --check
+Defaults!OSINT_TOOLS_VERIFY env_reset, !setenv
+Defaults!OSINT_TOOLS_ADMIN env_reset, !setenv
+osint ALL=(root) NOPASSWD: OSINT_TOOLS_VERIFY
+%sudo ALL=(root) PASSWD: OSINT_TOOLS_ADMIN
