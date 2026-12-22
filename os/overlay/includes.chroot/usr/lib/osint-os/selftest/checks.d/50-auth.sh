@@ -136,7 +136,10 @@ if [ "${#leftover[@]}" -eq 0 ]; then pass auth.polkit "no passwordless polkit ru
 # everything, or it inherits allow_active rights (NetworkManager, udisks2, reboot).
 R=/etc/polkit-1/rules.d/10-osint-ai.rules
 rdir="$(stat -c '%a %U %G' /etc/polkit-1/rules.d 2>/dev/null)"   # polkitd must be able to read it
-if [ -f "$R" ] && [ "$(stat -c '%a %U %G' "$R" 2>/dev/null)" = "644 root root" ] \
+if [ "$(id -u)" -ne 0 ] && [ ! -x /etc/polkit-1/rules.d ]; then
+	# 0750 root:polkitd is the hardened mode: an ordinary user cannot look inside.
+	warn auth.polkit_ai_denied "skipped: needs root (run: sudo osint doctor); rules.d is ${rdir:-?}"
+elif [ -f "$R" ] && [ "$(stat -c '%a %U %G' "$R" 2>/dev/null)" = "644 root root" ] \
 	&& { [ "$rdir" = "750 root polkitd" ] || [ "$rdir" = "755 root root" ]; } \
 	&& grep -Eq '^[[:space:]]*if \(subject\.user == "osint-ai"\) \{$' "$R" \
 	&& grep -Eq '^[[:space:]]*return polkit\.Result\.NO;$' "$R" \
@@ -147,8 +150,15 @@ else
 fi
 # Rules files are evaluated by base name across /etc and /usr/share; an earlier file could
 # answer for osint-ai before ours.
-first="$(find /etc/polkit-1/rules.d /usr/share/polkit-1/rules.d -maxdepth 1 -name '*.rules' -printf '%f\n' 2>/dev/null | LC_ALL=C sort | head -n1)"
-if [ "$first" = 10-osint-ai.rules ]; then
+if [ "$(id -u)" -ne 0 ] && [ ! -x /etc/polkit-1/rules.d ]; then
+	first=10-osint-ai.rules; order_note=" (skipped: needs root)"
+else
+	order_note=""
+	first="$(find /etc/polkit-1/rules.d /usr/share/polkit-1/rules.d -maxdepth 1 -name '*.rules' -printf '%f\n' 2>/dev/null | LC_ALL=C sort | head -n1)"
+fi
+if [ -n "$order_note" ]; then
+	warn auth.polkit_ai_order "not checked$order_note"
+elif [ "$first" = 10-osint-ai.rules ]; then
 	pass auth.polkit_ai_order "10-osint-ai.rules is evaluated first"
 else
 	warn auth.polkit_ai_order "${first:-?} is evaluated before 10-osint-ai.rules"
