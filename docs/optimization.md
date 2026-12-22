@@ -17,7 +17,7 @@ largest bundled tool (maigret) 233 MiB. The rest is the Kali desktop. Largest it
 | gstreamer1.0-plugins-bad + onnxruntime + dnnl | ~60 MiB | ML video filters | removed |
 | kali-undercover | 22 MiB | Windows look-alike theme | removed |
 | networkx (Python) | 19 MiB | not imported anywhere | dependency dropped |
-| firefox-esr, fonts-noto-cjk/core, amass, git | — | browser, Korean text, OSINT tools | kept |
+| firefox-esr, fonts-noto-cjk/core, git | — | browser, Korean text, OSINT tools | kept |
 
 The trim lives in `os/overlay/hooks/0905-osint-packages.hook.chroot` and fails the build if
 apt would remove anything beyond the listed packages.

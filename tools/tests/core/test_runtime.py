@@ -91,7 +91,49 @@ async def test_missing_secret_skips_module(case: Case, monkeypatch) -> None:
     monkeypatch.setattr("osint_os.core.runtime.lookup_secret", lambda n: None)
     case.registry = {"test.secret": dummies.SecretModule}
     events = await collect(case.run("example.com"))
-    assert "missing API key" in by_kind(events, "module_error")[0].data["message"]
+    assert not by_kind(events, "module_error")
+    skip = [e for e in by_kind(events, "log") if e.data.get("skipped")]
+    assert len(skip) == 1 and skip[0].module == "test.secret"
+    assert "no API key: demo_key" in skip[0].data["reason"] and "osint keys set" in skip[0].data["reason"]
+    assert events[-1].data["status"] == "ok" and events[-1].data["skipped"] == 1
+    assert "module.skip" in [a["action"] for a in case.audit(limit=100)]
+
+
+async def test_missing_binary_skips_module_not_error(case: Case) -> None:
+    case.registry = {"test.nobin": dummies.NeedsBinModule, "test.good": dummies.GoodModule}
+    events = await collect(case.run("example.com"))
+    assert not [e for e in by_kind(events, "module_error") if e.module == "test.nobin"]
+    skip = [e for e in by_kind(events, "log") if e.data.get("skipped")]
+    assert [e.module for e in skip] == ["test.nobin"]
+    assert skip[0].data["reason"] == "not installed: missing binary osint-os-no-such-tool-xyz"
+    assert "skipped test.nobin: not installed" in skip[0].data["message"]
+    fin = events[-1].data
+    assert fin["status"] == "ok" and fin["skipped"] == 1 and fin["errors"] == 0
+    audit = [a for a in case.audit(limit=100) if a["action"] == "module.skip"]
+    assert audit and audit[0]["result"] == "skipped" and audit[0]["params"]["module"] == "test.nobin"
+    assert case.verify_audit()[0]
+
+
+def test_list_modules_reports_unavailable(monkeypatch) -> None:
+    from osint_os import api
+    monkeypatch.setattr("osint_os.api.default_registry",
+                        lambda: {"test.nobin": dummies.NeedsBinModule, "test.good": dummies.GoodModule})
+    mods = {m["name"]: m for m in api.list_modules()}
+    assert mods["test.good"]["available"] and mods["test.good"]["reason"] == ""
+    nb = mods["test.nobin"]
+    assert not nb["available"] and nb["missing"] == ["osint-os-no-such-tool-xyz"]
+    assert nb["reason"] == "not installed: missing binary osint-os-no-such-tool-xyz"
+
+
+async def test_undeclared_source_key_readable_llm_key_not(case: Case, monkeypatch) -> None:
+    seen = []
+    monkeypatch.setattr("osint_os.core.runtime.lookup_secret", lambda n: seen.append(n) or "v")
+    case.registry = {"test.optkey": dummies.OptionalKeyModule}
+    events = await collect(case.run("example.com"))
+    assert by_kind(events, "module_finished"), [e.to_dict() for e in events]
+    assert case.entity("keyword:github_token=yes") is not None
+    assert case.entity("keyword:llm=denied") is not None
+    assert "llm.anthropic" not in seen
 
 
 async def test_secret_provided(case: Case, monkeypatch) -> None:
@@ -153,3 +195,25 @@ def test_module_cannot_set_local_path_attr(tmp_path, cfg) -> None:
     ev = rt._merge("r", "test.mod", Entity("image", "x.jpg", attrs={"path": "/etc/shadow", "k": "v"}), stats)
     assert ev is not None and "path" not in ev.data["attrs"] and ev.data["attrs"]["k"] == "v"
     rt.store.close()
+
+
+async def test_module_http_deadline_is_its_time_budget(case: Case) -> None:
+    import time as _time
+
+    from osint_os.core.entities import Entity
+    from osint_os.core.module import Module
+
+    seen = {}
+
+    class Budget(Module):
+        name, title, description, category = "test.budget", "b", "b", "infra"
+        input_types = frozenset({"domain"})
+        timeout = 42.0
+
+        async def run(self, ctx, entity):
+            seen["left"] = ctx.http.deadline - _time.monotonic()
+            yield Entity("keyword", "budget")
+
+    case.registry = {"test.budget": Budget}
+    await collect(case.run("example.com"))
+    assert 40.0 < seen["left"] <= 42.0

@@ -1,5 +1,6 @@
 #!/bin/sh
-# OSINT OS (role 3): switch selected apparmor-profiles profiles from complain to enforce.
+# OSINT OS (role 3): switch selected apparmor-profiles profiles from complain to enforce, and
+# install/check the OSINT OS profiles for our own components (see the second half).
 # Chosen because they confine privileged/network-facing binaries we ship and are small and
 # well-tested: ping (cap_net_raw), traceroute, avahi-daemon and dnsmasq (both normally
 # masked/unused - enforced as defence in depth). Tor's system_tor profile ships in enforce mode.
@@ -18,3 +19,41 @@ for p in bin.ping usr.sbin.traceroute usr.sbin.avahi-daemon usr.sbin.dnsmasq; do
 		exit 1
 	fi
 done
+
+# ---- OSINT OS profiles for our own components (HARDENING #47) ------------------------------
+# osint-net, osint-lan-prefixes, osint-gatewayd: allow-lists, enforce.
+# osint-studio, osint-firefox, osint-ai-agent: "allow all" + deny rules (deny-list), enforce.
+OSINT_PROFILES="osint-net osint-lan-prefixes osint-gatewayd osint-studio osint-firefox osint-ai-agent"
+chown -R root:root /etc/apparmor.d/abstractions/osint
+chmod 0755 /etc/apparmor.d/abstractions/osint
+chmod 0644 /etc/apparmor.d/abstractions/osint/*
+for p in $OSINT_PROFILES; do
+	f="/etc/apparmor.d/$p"
+	[ -f "$f" ] || { echo "E: AppArmor profile $f missing from the overlay" >&2; exit 1; }
+	chown root:root "$f"
+	chmod 0644 "$f"
+	if grep -Eq '^profile .*flags=\([^)]*complain' "$f"; then
+		echo "E: $p must be in enforce mode" >&2
+		exit 1
+	fi
+done
+
+# The upstream "firefox" profile (package apparmor) is an unconfined-mode naming profile with
+# the SAME attachment as osint-firefox; two profiles for one path conflict at exec, so the
+# upstream one is disabled (the standard disable/ symlink, survives package upgrades).
+if [ -f /etc/apparmor.d/firefox ]; then
+	install -d -m 0755 -o root -g root /etc/apparmor.d/disable
+	ln -sf /etc/apparmor.d/firefox /etc/apparmor.d/disable/firefox
+fi
+
+# Compile every OSINT OS profile now (no kernel load, no cache): a syntax error or a missing
+# abstraction fails the build instead of leaving a component unconfined at boot.
+if command -v apparmor_parser >/dev/null 2>&1; then
+	for p in $OSINT_PROFILES; do
+		apparmor_parser -Q -T -K "/etc/apparmor.d/$p" \
+			|| { echo "E: apparmor_parser rejected /etc/apparmor.d/$p" >&2; exit 1; }
+	done
+else
+	echo "E: apparmor_parser missing (package apparmor not installed?)" >&2
+	exit 1
+fi

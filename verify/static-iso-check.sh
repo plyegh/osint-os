@@ -182,7 +182,7 @@ for f in "$R/etc/sudoers" "$R"/etc/sudoers.d/*; do
 	{ echo "## ${f#"$R"} $(entry "${f#"$R"}" | awk '{print $1, $2}')"; grep -vE '^\s*(#|$)' "$f"; } >>"$OUT/sudoers-active.txt"
 	if grep -vE '^\s*#' "$f" | grep -q 'NOPASSWD'; then
 		case "$b" in
-			osint-net|osint-ai)
+			osint-net|osint-ai|osint-tools)
 				if cmp -s "$f" "$REPO/os/overlay/includes.chroot/etc/sudoers.d/$b"; then :; else nopw_bad+=" /etc/sudoers.d/$b(differs from overlay)"; fi ;;
 			*) nopw_bad+=" ${f#"$R"}" ;;
 		esac
@@ -190,7 +190,7 @@ for f in "$R/etc/sudoers" "$R"/etc/sudoers.d/*; do
 	m="$(entry "${f#"$R"}" | awk '{print $1, $2}')"
 	case "$m" in "-r--r----- 0/0") ;; *) nopw_bad+=" ${f#"$R"}(mode/owner '$m', want -r--r----- 0/0)" ;; esac
 done
-if [ -z "$nopw_bad" ]; then r PASS sudo.nopasswd "NOPASSWD only in the documented osint-net/osint-ai rules (byte-identical to os/overlay), all 0440 root (sudoers-active.txt)"
+if [ -z "$nopw_bad" ]; then r PASS sudo.nopasswd "NOPASSWD only in the documented osint-net/osint-ai/osint-tools rules (byte-identical to os/overlay), all 0440 root (sudoers-active.txt)"
 else r FAIL sudo.nopasswd "$nopw_bad"; fi
 if [ -f "$R/etc/sudoers.d/kali-grant-root" ]; then r FAIL sudo.kali_grant_root "/etc/sudoers.d/kali-grant-root active"
 else r PASS sudo.kali_grant_root "kali-grant-root not active ($(find "$R/etc/sudoers.d" -maxdepth 1 -name "*.osint-disabled" | wc -l) diverted *.osint-disabled)"; fi

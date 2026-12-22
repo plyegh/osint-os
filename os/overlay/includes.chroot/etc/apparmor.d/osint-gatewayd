@@ -1,0 +1,159 @@
+# vim:syntax=apparmor
+# OSINT OS (role 3): osint-gatewayd - the AI policy gateway (systemd user unit
+# osint-gatewayd.service, runs as the investigator). It is the component AI agents talk to, so
+# it gets an ALLOW-LIST in ENFORCE mode: the kernel then guarantees what policy.py promises
+# (no local-file reads for AI clients, only OSINT OS case data in the home directory).
+#
+# Attachment: the venv interpreter resolves to /usr/bin/python3.X, which cannot be matched by
+# path without catching every python, so the unit sets AppArmorProfile=-osint-gatewayd (systemd
+# change_onexec). No profile transitions inside: the unit has NoNewPrivileges=yes, and AppArmor
+# refuses NNP transitions to anything that is not a subset of the current profile, so bwrap,
+# the tools inside it and secret-tool all run in this profile (ix).
+#
+# Access set: python + the app venv (/opt/osint-os), read-only system files needed by python,
+# TLS, DNS and the catalogued tools; read-write only on the gateway socket directory, ~/cases,
+# the OSINT OS config/state/cache/data directories, /tmp (sandbox workdirs) and the paths
+# bubblewrap creates inside its own mount namespace (/work, /home/sandbox, /newroot, /oldroot).
+# Network: inet/inet6 for the modules (AppArmor cannot filter addresses: egress policy and the
+# loopback-only rules are nftables', HARDENING #9/#10/#38); the socket is unix-only.
+
+abi <abi/5.0>,
+
+include <tunables/global>
+
+profile osint-gatewayd flags=(attach_disconnected) {
+  include <abstractions/base>
+  include <abstractions/nameservice>
+  include <abstractions/openssl>
+  include <abstractions/ssl_certs>
+  include <abstractions/python>
+  include <abstractions/dbus-session-strict>
+
+  include <abstractions/osint/deny-credentials>
+  include <abstractions/osint/deny-persistence>
+  include <abstractions/osint/deny-escape>
+  deny /usr/bin/sudo x,
+  deny /var/lib/osint-ai/{,**} mrwlkx,
+  deny @{HOME}/.mozilla/{,**} mrwlkx,
+
+  # ---- python, app venv, OSINT OS files (read/execute only) ----------------------------------
+  /usr/bin/python3* ixr,
+  /usr/lib/python3*/{,**} r,
+  /usr/lib/python3*/**.so* mr,
+  /opt/osint-os/{,**} r,
+  /opt/osint-os/**.so* mr,
+  /opt/osint-os/venv/bin/* ixr,
+  /opt/osint-os/tools/** ixr,
+  /opt/osint-os/bin/* ixr,
+  /usr/local/bin/* ixr,
+  /usr/lib/osint-os/tool-shims/{,**} r,
+  /usr/share/osint-os/{,**} r,
+  /var/lib/osint-os/{,**} r,
+  /etc/osint-os/{,**} r,
+  /etc/maigret/{,**} r,
+  /run/osint-os/net-mode r,
+  deny /opt/osint-os/** wl,
+  deny /usr/lib/python3*/** wl,
+
+  # ---- system files the engine, python and the tools read ------------------------------------
+  /usr/share/{,**} r,
+  /usr/lib/{,**} r,
+  /usr/lib/**.so* mr,
+  /usr/libexec/{,**} r,
+  /etc/{localtime,timezone,mime.types,os-release,gai.conf,host.conf,hosts,resolv.conf} r,
+  /etc/{alternatives,ca-certificates,ssl,pki,ld.so.conf.d,python3*,fonts}/{,**} r,
+  /etc/ld.so.{cache,conf} r,
+  /usr/lib/os-release r,
+  /etc/machine-id r,
+  @{PROC}/@{pid}/{,**} r,
+  @{PROC}/@{pid}/{uid_map,gid_map,setgroups,oom_score_adj} rw,
+  @{PROC}/sys/kernel/{cap_last_cap,osrelease,ngroups_max,random/**} r,
+  @{PROC}/sys/user/max_user_namespaces r,
+  @{PROC}/sys/kernel/overflow{u,g}id r,
+  @{PROC}/{cpuinfo,meminfo,stat,filesystems,loadavg,uptime,version} r,
+  @{sys}/devices/system/cpu/{,**} r,
+  @{sys}/fs/cgroup/{,**} r,
+  /dev/{null,zero,full,random,urandom,tty} rw,
+  /dev/pts/{,*} rw,
+  /dev/ptmx rw,
+  /dev/shm/{,**} rwk,
+
+  # ---- executables: the engine runs tools only through bwrap (sandbox.py); everything
+  # inherits this profile, so a tool can never read outside the paths below either
+  /usr/bin/{bwrap,secret-tool,zstd} ixr,
+  /usr/bin/** ixr,
+  /usr/sbin/** ixr,
+
+  # ---- read-write ---------------------------------------------------------------------------
+  # gateway socket: /run/osint-gw/<uid>/gateway.sock (tmpfiles.d osint-gw.conf); dev fallback
+  # $XDG_RUNTIME_DIR/osint-os/gateway.sock; the v0.1 ACL clean-up touches $XDG_RUNTIME_DIR itself
+  /run/osint-gw/ r,
+  owner /run/osint-gw/@{uid}/ rw,
+  owner /run/osint-gw/@{uid}/** rwk,
+  owner @{run}/user/@{uid}/ rw,
+  owner @{run}/user/@{uid}/osint-os/{,**} rwk,
+  owner @{run}/user/@{uid}/.bwrap/{,**} rwkl,
+  owner @{run}/user/@{uid}/dconf/{,user} rw,
+  owner @{HOME}/.config/dconf/user r,
+  # case data, engine config/state/cache
+  owner @{HOME}/cases/{,**} rwkl,
+  owner @{HOME}/.config/osint-os/{,**} rwkl,
+  owner @{HOME}/.local/state/osint-os/{,**} rwkl,
+  owner @{HOME}/.local/share/osint-os/{,**} rwkl,
+  owner @{HOME}/.cache/osint-os/{,**} rwkl,
+  # sandbox work directories (tempfile.mkdtemp) and the paths seen inside bwrap's namespace
+  /tmp/ r,
+  owner /tmp/** rwkl,
+  /var/tmp/ r,
+  owner /var/tmp/** rwkl,
+  /work/{,**} rwkl,
+  /home/sandbox/{,**} rwkl,
+  /newroot/{,**} rwkl,
+  /oldroot/{,**} rwkl,
+  # directory listings needed by python / shutil.which / bwrap (not the home directories)
+  / r,
+  /{usr,opt,etc,run,var,var/lib}/ r,
+  /usr/{bin,sbin,local,local/bin}/ r,
+  # ensure_private_dir(parents=True) may create these parents on a fresh home (mkdir only)
+  owner @{HOME}/{.config,.cache,.local,.local/state,.local/share}/ w,
+
+  # ---- bubblewrap: user namespace, mounts, pivot_root, capabilities inside the new userns ----
+  userns,
+  mount,
+  remount,
+  umount,
+  pivot_root,
+  capability sys_admin,
+  capability sys_chroot,
+  capability setpcap,
+  capability net_admin,
+  capability setuid,
+  capability setgid,
+  capability dac_override,
+  capability dac_read_search,
+  capability fowner,
+  capability chown,
+  capability sys_ptrace,
+  capability kill,
+
+  # ---- IPC / network -----------------------------------------------------------------------
+  network inet stream,
+  network inet6 stream,
+  network inet dgram,
+  network inet6 dgram,
+  network netlink raw,
+  network netlink dgram,
+  unix,
+  # no X11: the gateway has no GUI; a reachable X server would allow input injection
+  deny /tmp/.X11-unix/* w,
+  deny unix (connect) type=stream peer=(addr="@/tmp/.X11-unix/X[0-9]*"),
+  # secret-tool -> Secret Service (gnome-keyring), API keys of modules
+  dbus send bus=session path=/org/freedesktop/secrets{,/**},
+  dbus receive bus=session,
+  signal (send, receive) peer=osint-gatewayd,
+  signal (receive) peer=unconfined,
+  ptrace (read) peer=osint-gatewayd,
+
+  # Site-specific additions and overrides.
+  include if exists <local/osint-gatewayd>
+}

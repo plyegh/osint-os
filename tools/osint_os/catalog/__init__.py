@@ -26,6 +26,8 @@ __all__ = ["DEFAULT_PATH", "RESTRICTED_FLAGS", "load", "search", "stats", "sugge
 
 DEFAULT_PATH = Path("/usr/share/osint-os/catalog/catalog.json")
 REPO_PATH = Path(__file__).resolve().parents[3] / "data" / "catalog" / "catalog.json"
+# Signed data pack installed by `osint-update --data` (preferred when present).
+PACK_PATH = Path("/var/lib/osint-os/datapack/current/catalog/catalog.json")
 MAX_CATALOG_BYTES = 32 * 1024 * 1024
 MAX_QUERY = 200
 MAX_LIMIT = 500
@@ -40,8 +42,9 @@ _cache: dict[str, tuple[float, dict]] = {}
 def _resolve(path: str | Path | None) -> Path:
     if path is not None:
         return Path(path)
-    if DEFAULT_PATH.is_file():
-        return DEFAULT_PATH
+    for p in (PACK_PATH, DEFAULT_PATH):
+        if p.is_file():
+            return p
     return REPO_PATH
 
 

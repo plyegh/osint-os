@@ -16,6 +16,8 @@ osint tools list | install <name> | verify       # external tools from /etc/osin
 osint net status | tor on|off | lan allow|deny   # (③) needs sudo; prints firewall/Tor state
 osint doctor                                     # self-test of hardening + runtime (③/⑬)
 osint update [--check]                           # apt + catalog + vulnerability scan (⑨)
+osint update --data [--check]                    # newest signed data pack (catalog, maigret DB), gpgv-verified (⑨)
+osint keys list [--json] | set NAME | rm NAME    # data-source API keys in the keyring; value from a hidden prompt or stdin, never argv or output (⑤)
 osint ai setup claude|codex|grok|ollama          # (⑪) configure provider / install pinned CLI
 osint studio                                     # start the GUI
 ```

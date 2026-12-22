@@ -6,15 +6,21 @@ from ...core.module import Module
 from .asn import CymruAsn
 from .certspotter import CertSpotter
 from .crtsh import CrtSh
+from .crtsh_cert import CrtShCertificate
 from .dns import DnsRecords
+from .dnsrecon import DnsRecon
+from .gleif import Gleif, OrgRegistryLinks
+from .hashlookup import Hashlookup
 from .http_fingerprint import HttpFingerprint
 from .otx_pdns import OtxPassiveDns
 from .ptr import ReverseDns
 from .rdap import Rdap
+from .shodan_host import ShodanHost
 from .subfinder import Subfinder
 from .theharvester import TheHarvester
 from .urlscan import Urlscan
 from .wayback import Wayback
+from .waymore import Waymore
 
 MODULES: list[type[Module]] = [
     DnsRecords,
@@ -29,4 +35,11 @@ MODULES: list[type[Module]] = [
     HttpFingerprint,
     Subfinder,
     TheHarvester,
+    CrtShCertificate,
+    Gleif,
+    OrgRegistryLinks,
+    Hashlookup,
+    ShodanHost,
+    Waymore,
+    DnsRecon,
 ]

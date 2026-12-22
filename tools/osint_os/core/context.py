@@ -12,7 +12,7 @@ from .evidence import EvidenceFiles
 from .module import BinResult, DnsResolver, EgressDenied, HttpClient, Module
 from .sandbox import SandboxLimits, run_sandboxed, tor_argv
 from .scope import in_scope
-from .secrets_store import lookup_secret
+from .secrets_store import lookup_secret, secret_allowed
 from .store import Store
 
 log = logging.getLogger("osint_os.modules")
@@ -42,8 +42,9 @@ class RunContext:
         self._secret_lookup = secret_lookup
 
     def secret(self, name: str) -> str | None:
-        if name not in self._cls.requires_secrets:
-            raise PermissionError(f"{self.module}: secret {name!r} not declared in requires_secrets")
+        if not secret_allowed(self._cls, name):
+            raise PermissionError(f"{self.module}: secret {name!r} is neither declared in "
+                                  "requires_secrets nor a known source key")
         return self._secret_lookup(name)
 
     async def save_evidence(self, data: bytes, *, url: str = "", content_type: str = "",

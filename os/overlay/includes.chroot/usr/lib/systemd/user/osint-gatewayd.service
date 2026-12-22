@@ -9,6 +9,10 @@ ConditionPathExists=/opt/osint-os/venv/bin/python3
 [Service]
 Type=exec
 ExecStart=/opt/osint-os/venv/bin/python3 -I -m osint_os.ai.gatewayd
+# AppArmor allow-list profile (role 3, /etc/apparmor.d/osint-gatewayd, enforce). The python
+# binary cannot be matched by path, so systemd attaches it on exec. "-": start unconfined if the
+# profile is not loaded; the self-test (apparmor.gatewayd) FAILs when it runs unconfined.
+AppArmorProfile=-osint-gatewayd
 Restart=on-failure
 RestartSec=2
 UMask=0077

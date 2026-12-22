@@ -43,7 +43,8 @@ theharvester
 # decompress untrusted HTTP responses. Re-add when Kali rebuilds them (osint module infra.subfinder
 # reports "missing subfinder" meanwhile). docs/security/exceptions.md.
 dnsrecon
-amass
+# amass: NOT shipped (2026-12-22). amass v5 `enum` auto-starts `amass engine`, an unauthenticated
+# listener on :4000 (all interfaces) - against CLAUDE.md rule 5. The engine has no amass wrapper.
 libimage-exiftool-perl
 yt-dlp
 gallery-dl

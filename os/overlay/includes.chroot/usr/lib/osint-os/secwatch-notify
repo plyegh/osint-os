@@ -1,11 +1,40 @@
 #!/bin/sh
-# OSINT OS: desktop notification at login when the weekly security watch found something that
-# needs attention (P1 known exploited / P2 likely exploited). Read-only; prints nothing else.
+# OSINT OS: desktop notification at login
+#   - when the weekly security watch found something that needs attention (P1 known exploited
+#     / P2 likely exploited), and
+#   - about the daily automatic security update (osint-autoupdate.service, HARDENING #44):
+#     restart needed, update failed / refused, other upgrades waiting for `osint update`.
+# Read-only; prints nothing else. The status file is root-written key=value text; only
+# whitelisted values are used.
 set -u
-msg="$(/usr/local/bin/osint security --brief 2>/dev/null)" || exit 0
-[ -n "$msg" ] || exit 0
+msgs=""
+urgency=normal
+add() { if [ -n "$msgs" ]; then msgs="$msgs
+$1"; else msgs="$1"; fi; }
+
+sec="$(/usr/local/bin/osint security --brief 2>/dev/null)" || sec=""
+if [ -n "$sec" ]; then add "$sec"; urgency=critical; fi
+
+S=/var/lib/osint-autoupdate/status
+val() { sed -n "s/^$1=//p" "$S" 2>/dev/null | head -n 1; }
+if [ -r "$S" ]; then
+	result="$(val result | tr -cd 'a-z-')"
+	pending="$(val pending | tr -cd '0-9' | cut -c1-6)"
+	case "$result" in
+		install-failed) add "The automatic security update failed: run 'osint update' in a terminal."; urgency=critical ;;
+		plan-refused) add "Security updates are waiting but need your review: run 'osint update'."; urgency=critical ;;
+	esac
+	if [ -n "$pending" ] && [ "$pending" -gt 0 ] 2>/dev/null; then
+		add "$pending other package update(s) are downloaded: install them with 'osint update'."
+	fi
+fi
+if [ -e /run/reboot-required ]; then
+	add "Security updates were installed (kernel / C library / systemd / OpenSSL): restart OSINT OS to apply them."
+fi
+
+[ -n "$msgs" ] || exit 0
 if command -v notify-send >/dev/null 2>&1; then
-	exec notify-send --app-name="OSINT OS" --urgency=critical --icon=security-high \
-		"Security watch" "$msg"
+	exec notify-send --app-name="OSINT OS" --urgency="$urgency" --icon=security-high \
+		"Security" "$msgs"
 fi
 exit 0

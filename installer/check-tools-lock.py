@@ -42,6 +42,38 @@ def parse_lock(path: Path) -> dict[str, tuple[str, set[str]]]:
     return pins
 
 
+URL_RE = re.compile(r"^https://[A-Za-z0-9][A-Za-z0-9.-]{0,252}(:[0-9]{1,5})?/[A-Za-z0-9._~%/+-]{1,1024}$")
+_SEG = r"[A-Za-z0-9_][A-Za-z0-9._+-]{0,127}"
+BIN_DIR_RE = re.compile(rf"^(\.|{_SEG}(/{_SEG}){{0,7}})$")
+ARCHIVES = ("tar.gz", "tar.xz", "tar", "zip", "raw")
+
+
+def check_binary(name: str, t: dict) -> list[str]:
+    """Same rules as install-tool's lock_field for kind=binary (keep in sync)."""
+    errs = []
+    url = t.get("url")
+    if t.get("source") != "github-release":
+        errs.append(f"{name}: binary tools must have source github-release")
+    if not isinstance(url, str) or not URL_RE.fullmatch(url) or "/../" in url + "/" or "/./" in url + "/":
+        errs.append(f"{name}: url must be a plain https URL (no query, credentials or '..')")
+    if not isinstance(t.get("sha256"), str) or not re.fullmatch(r"[0-9a-f]{64}", t["sha256"]):
+        errs.append(f"{name}: sha256 must be 64 lowercase hex")
+    size = t.get("size")
+    if not isinstance(size, int) or isinstance(size, bool) or not 0 < size <= 1024**3:
+        errs.append(f"{name}: size must be an integer byte count (<= 1 GiB)")
+    if t.get("archive") not in ARCHIVES:
+        errs.append(f"{name}: archive must be one of {', '.join(ARCHIVES)}")
+    if not BIN_DIR_RE.fullmatch(str(t.get("bin_dir", "."))):
+        errs.append(f"{name}: bin_dir must be a relative path without '..'")
+    if t.get("archive") == "raw" and len(t.get("entrypoints", [])) != 1:
+        errs.append(f"{name}: archive=raw needs exactly one entrypoint")
+    if not t.get("version"):
+        errs.append(f"{name}: version missing")
+    if t.get("shim"):
+        errs.append(f"{name}: shims are for python tools only")
+    return errs
+
+
 def main() -> int:
     errors: list[str] = []
     data = json.loads((ROOT / "installer" / "tools.lock.json").read_text(encoding="utf-8"))
@@ -69,8 +101,11 @@ def main() -> int:
             if t.get("preinstalled"):
                 errors.append(f"{name}: planned tool cannot be preinstalled")
             continue
-        if t.get("kind") != "python" or t.get("source") != "pypi":
-            errors.append(f"{name}: only pypi python tools are installable in this release")
+        if t.get("kind") == "binary":
+            errors.extend(check_binary(name, t))
+            continue
+        if t.get("source") != "pypi":
+            errors.append(f"{name}: python tools must come from pypi")
             continue
         req = ROOT / str(t.get("requirements"))
         if req.name != f"{name}.txt" or not req.is_file():

@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "notes": "Inputs of the signed data pack (role 9; .github/workflows/datapack.yml). Every input is pinned by commit + sha256 (CLAUDE.md rule 7): bump a pin only in a reviewed PR after reading the upstream diff. maigret: data.json and db_meta.json together; min_maigret_version must stay <= the maigret version in installer/tools.lock.json. cipher387: README.md at the pinned commit.",
+  "cipher387": {
+    "repo": "https://github.com/cipher387/osint_stuff_tool_collection",
+    "license": "GPL-3.0",
+    "commit": "cf75a41891871203c041b4766729f31529e3326e",
+    "committed": "2026-12-22",
+    "readme_sha256": "27e6034ccc83a6e7890709729905bb9a8e3d3d771f43a617839725423088d72f",
+    "readme_size": 392202
+  },
+  "maigret": {
+    "repo": "soxoj/maigret",
+    "commit": "d4bccd95ab9a97b78dfc85afbf0da1ad07d64d61",
+    "committed": "2026-12-21",
+    "data_sha256": "77e1d11afbd765fda8851753723bbd8b1ba1814d3720d9a37331864ea84bcfc2",
+    "data_size": 10080916,
+    "db_meta_sha256": "18ea43dad17211e8cbc27c55269828f6196bd3c8a76f64389024d1e54398827e",
+    "license": "MIT"
+  }
+}

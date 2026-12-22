@@ -427,7 +427,7 @@ Version is from the test-build manifest. The hash source is APT (signed `InRelea
 | subfinder | 2.17.0-0kali1 | MIT | 0 | clean (tracker) |
 | dnsx | 1.3.1-0kali1 | MIT | 0 | clean (tracker) |
 | dnsrecon | 1.6.3-1 | GPL-2.0 | 0 | clean (tracker) |
-| amass | 5.1.3-0kali1 | Apache-2.0 | 0 | clean (tracker) |
+| ~~amass~~ (removed 2026-12-22) | 5.1.3-0kali1 | Apache-2.0 | 0 | not shipped: `amass enum` starts an unauthenticated engine on :4000 (CLAUDE.md rule 5) |
 | libimage-exiftool-perl | 13.55+dfsg-1 | Artistic/GPL | 0 | clean (tracker) |
 | yt-dlp | 2026.11.23-1 | Unlicense | 0 | clean (tracker) |
 | gallery-dl | 1.32.21-1 | GPL-2.0 | 0 | clean (tracker) |
@@ -453,3 +453,14 @@ Notes:
 - `torbrowser-launcher` was removed on 2026-12-20 (it downloaded an unpinned Tor Browser at runtime, review finding L-12).
 - `nodejs`/`npm` are not in the image, so `install-cli` cannot work offline. If a user runs `apt install npm`, the npm version they get is not pinned (review finding I-4).
 - Base image for CI: `docker.io/kalilinux/kali-rolling@sha256:007d88a0…` (index digest, `.github/workflows/build-iso.yml`). Upstream live-build-config: commit `adb2e389…` (`os/live-build-config.lock`).
+
+## Data pins (signed data packs, `installer/datapack/sources.json`, added 2026-12-22)
+Data only (no code is executed). Bump a pin only in a reviewed PR after reading the upstream diff.
+
+| Input | Pin | sha256 | Notes |
+|---|---|---|---|
+| maigret site DB `maigret/resources/data.json` | soxoj/maigret `d4bccd95ab9a97b78dfc85afbf0da1ad07d64d61` | `77e1d11afbd765fda8851753723bbd8b1ba1814d3720d9a37331864ea84bcfc2` (10,080,916 B) | `db_meta.json` `18ea43da…827e`, min_maigret_version 0.5.0; loads with the pinned maigret 0.6.7 |
+| cipher387 `README.md` | `cf75a41891871203c041b4766729f31529e3326e` | `27e6034ccc83a6e7890709729905bb9a8e3d3d771f43a617839725423088d72f` (392,202 B) | GPL-3.0; parsed only by our catalog parser |
+| Data-pack signing key | not yet created (user action) | — | `osint-update --data` refuses every pack until `/usr/share/osint-os/keys/datapack.gpg` ships; record the fingerprint here |
+
+P1 batch (v0.2.0) added no packages or Python dependencies. Newly wrapped Kali tools were checked on 2026-12-22 (OSV/GHSA, Debian tracker, CISA KEV catalog 2026.12.18): yt-dlp 2026.11.23-1 (all 12 advisories fixed in ≤ 2026.07.04), gallery-dl 1.32.21-1, gitxray 1.0.20-0kali1, dnsrecon 1.6.3-1, waymore 6.1-1, python3-shodan 1.31.0-3 (the module uses the REST API, not the CLI): none open, none in KEV. sudo in the image is 1.9.17p2-12 (CVE-2025-32463 KEV / CVE-2025-32462 fixed in 1.9.17p1).

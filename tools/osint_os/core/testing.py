@@ -28,6 +28,7 @@ from .egress import EgressPolicy
 from .entities import Entity, Evidence, Finding, Level
 from .module import BinResult, EgressDenied, HttpResponse, Module, ModuleError
 from .scope import in_scope
+from .secrets_store import secret_allowed
 
 Fixture = tuple[int, Mapping[str, str], bytes]
 
@@ -129,8 +130,9 @@ class FakeContext:
         self.bin_calls: list[list[str]] = []
 
     def secret(self, name: str) -> str | None:
-        if name not in self._cls.requires_secrets:
-            raise PermissionError(f"{self.module}: secret {name!r} not declared in requires_secrets")
+        if not secret_allowed(self._cls, name):
+            raise PermissionError(f"{self.module}: secret {name!r} is neither declared in "
+                                  "requires_secrets nor a known source key")
         return self._secrets.get(name)
 
     async def save_evidence(self, data: bytes, *, url: str = "", content_type: str = "",

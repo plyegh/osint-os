@@ -1,0 +1,16 @@
+[+] MAIGRET 0.6.7 - collect a dossier by username from thousands of sites
+[♥] Support Maigret — sites database & development
+[♥] Donate on Patreon: https://www.patreon.com/soxoj
+[+] Using sites database: /usr/lib/python3/dist-packages/maigret/resources/data.json (3141 sites)
+[*] Checking username johndoe on:
+[+] GitHub: https://github.com/johndoe
+[+] Reddit: https://www.reddit.com/user/johndoe
+ ├─fullname: John Doe
+ └─links: 
+   └─ https://johndoe.example/
+[++] Docker Hub: https://hub.docker.com/u/johndoe/
+[?] SimilarSite: https://similar.example/johndoe
+[-] Short text report:
+[*] Short text report:
+Search by username johndoe returned 3 accounts.
+Countries: us

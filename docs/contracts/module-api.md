@@ -21,7 +21,15 @@ importing each category package's `MODULES` list).
 3. **Subprocesses only through `ctx.run_bin`** (no shell, bubblewrap sandbox). Binaries must be
    listed in `requires_bins`. Never let an untrusted value become an option (`--` separator, or
    reject values starting with `-`).
-4. **No secrets in findings, logs or evidence.** Keys come from `ctx.secret(name)`.
+4. **No secrets in findings, logs or evidence.** Keys come from `ctx.secret(name)`. A module may read names in its
+   `requires_secrets` (required: the module is skipped without them) or any shared data-source key in
+   `osint_os.core.secrets_store.SOURCE_KEYS` (optional). AI provider keys (`llm.*`) are never readable by modules.
+   New source keys must be added to `SOURCE_KEYS`. (Residual: modules can read every SOURCE_KEYS key, though they
+   can only send it to their declared hosts; a per-module `optional_secrets` declaration is the planned tightening.)
+   Runtime guarantees (v0.2.0): a module whose `requires_bins` are not installed, or whose `requires_secrets` are not
+   in the keyring, is skipped (RunEvent `log` with `skipped: true, reason`; audit `module.skip`; not an error;
+   `finished.data.skipped`). `ctx.http` retries 429/503 at most twice, honouring Retry-After (<= 30 s) within the
+   module's timeout; otherwise it returns the response.
 5. Yield findings as you go (streaming), keep each module < `timeout` seconds, raise
    `ModuleError` for expected failures (it is shown to the user, not a traceback).
 6. **Excluded by policy (§6):** breach/leak-database lookups, face recognition, credential

@@ -97,13 +97,21 @@ def sandbox_available() -> bool:
     return bwrap_path() is not None
 
 
-def resolve_binary(name: str, allowed: tuple[str, ...] | frozenset[str]) -> str:
-    if not name or "/" in name or name.startswith("-") or name not in allowed:
-        raise PermissionError(f"binary {name!r} is not declared in Module.requires_bins")
-    # Only system locations (visible inside the sandbox); the caller's PATH is not trusted.
+def find_binary(name: str) -> str | None:
+    """Path of an external tool, or None. Only system locations (visible inside the sandbox);
+    the caller's PATH is not trusted (except in the OSINT_DEV_NO_SANDBOX developer mode)."""
+    if not name or "/" in name or name.startswith("-"):
+        return None
     path = shutil.which(name, path=SAFE_PATH + ":/opt/osint-os/bin")
     if path is None and dev_no_sandbox():
         path = shutil.which(name)
+    return path
+
+
+def resolve_binary(name: str, allowed: tuple[str, ...] | frozenset[str]) -> str:
+    if not name or "/" in name or name.startswith("-") or name not in allowed:
+        raise PermissionError(f"binary {name!r} is not declared in Module.requires_bins")
+    path = find_binary(name)
     if path is None:
         raise FileNotFoundError(f"required binary {name!r} not found")
     return path

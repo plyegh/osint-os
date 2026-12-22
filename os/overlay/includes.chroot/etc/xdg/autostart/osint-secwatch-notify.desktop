@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=OSINT OS security watch notification
-Comment=Show a notification when the weekly security watch found exploited vulnerabilities
+Comment=Show a notification about exploited vulnerabilities and automatic security updates
 Exec=/usr/lib/osint-os/secwatch-notify
 TryExec=/usr/bin/notify-send
 Terminal=false

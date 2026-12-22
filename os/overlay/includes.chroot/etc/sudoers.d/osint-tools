@@ -1,0 +1,22 @@
+# OSINT OS (role 3): root helpers behind `osint tools verify|install|remove` and `osint update`
+# (security review I-1). Exact argv only; sudo's env_reset applies and VAR=value is refused.
+#  - `install-tool --verify` (bare form only) re-hashes the installed tools against their
+#    manifests and changes nothing: no password, so `osint tools verify` / `osint doctor` work
+#    from the GUI and scripts (sudo -n).
+#  - Installing / removing a tool and updating the OS need the user's password. The rule is for
+#    group sudo, which the live user joins only after it chose its own password (review H-1;
+#    set-initial-password), so the public default password never reaches these helpers.
+#    (Group sudo also has Debian's general rule; these lines keep the helpers usable if that
+#    rule is ever narrowed, and document the exact forms.)
+# Tool names: same regex as install-tool's NAME_RE; "" = no arguments.
+Cmnd_Alias OSINT_TOOLS_VERIFY = /usr/lib/osint-os/install-tool --verify
+Cmnd_Alias OSINT_TOOLS_ADMIN = /usr/lib/osint-os/install-tool ^[a-z0-9][a-z0-9._-]{0\,63}$, \
+                               /usr/lib/osint-os/install-tool ^--remove [a-z0-9][a-z0-9._-]{0\,63}$, \
+                               /usr/lib/osint-os/osint-update "", \
+                               /usr/lib/osint-os/osint-update --check, \
+                               /usr/lib/osint-os/osint-update --data, \
+                               /usr/lib/osint-os/osint-update --data --check
+Defaults!OSINT_TOOLS_VERIFY env_reset, !setenv
+Defaults!OSINT_TOOLS_ADMIN env_reset, !setenv
+osint ALL=(root) NOPASSWD: OSINT_TOOLS_VERIFY
+%sudo ALL=(root) PASSWD: OSINT_TOOLS_ADMIN

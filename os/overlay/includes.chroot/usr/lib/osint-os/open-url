@@ -1,0 +1,14 @@
+#!/bin/bash
+# OSINT OS: open one http(s) URL in Firefox ESR (used by OSINT Studio's "open externally").
+# The Studio AppArmor profile may exec only this wrapper unconfined (PUx); Firefox then
+# attaches to the osint-firefox profile. Never xdg-open: that would let a compromised Studio
+# start any handler with any file. The URL is re-validated here, independent of Studio.
+set -euo pipefail
+[ "$#" -eq 1 ] || { echo "usage: open-url https://..." >&2; exit 2; }
+url="$1"
+[ "${#url}" -le 8192 ] || { echo "open-url: URL too long" >&2; exit 2; }
+if ! [[ "$url" =~ ^https?://[^[:space:][:cntrl:]]+$ ]]; then
+	echo "open-url: only http(s) URLs without spaces or control characters" >&2
+	exit 2
+fi
+exec /usr/bin/firefox-esr --new-tab "$url"

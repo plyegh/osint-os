@@ -34,7 +34,8 @@ visudo -cq || fail "sudoers syntax check failed"
 for f in /etc/sudoers /etc/sudoers.d/*; do
 	[ -f "$f" ] || continue
 	case "$(basename "$f")" in *.*|*~) continue ;; esac
-	if grep -v '^[[:space:]]*#' "$f" | grep -q 'NOPASSWD' && [ "$f" != /etc/sudoers.d/osint-net ] && [ "$f" != /etc/sudoers.d/osint-ai ]; then
+	if grep -v '^[[:space:]]*#' "$f" | grep -q 'NOPASSWD' && [ "$f" != /etc/sudoers.d/osint-net ] && [ "$f" != /etc/sudoers.d/osint-ai ] \
+		&& [ "$f" != /etc/sudoers.d/osint-tools ]; then
 		fail "NOPASSWD rule in $f"
 	fi
 done
@@ -52,6 +53,12 @@ if [ -e /etc/sudoers.d/osint-ai ]; then
 	grep -qx 'osint ALL=(osint-ai) NOPASSWD: OSINT_AI_LAUNCH' /etc/sudoers.d/osint-ai || fail "osint-ai NOPASSWD rule changed"
 	[ "$(grep -c 'NOPASSWD' /etc/sudoers.d/osint-ai)" -eq 1 ] || fail "osint-ai must contain exactly one NOPASSWD rule"
 fi
+# osint-tools (review I-1): the only NOPASSWD form is the read-only `install-tool --verify`.
+[ "$(stat -c '%a %U %G' /etc/sudoers.d/osint-tools)" = "440 root root" ] || fail "/etc/sudoers.d/osint-tools must be 0440 root:root"
+grep -qx 'osint ALL=(root) NOPASSWD: OSINT_TOOLS_VERIFY' /etc/sudoers.d/osint-tools || fail "osint-tools NOPASSWD rule changed"
+[ "$(grep -c 'NOPASSWD' /etc/sudoers.d/osint-tools)" -eq 1 ] || fail "osint-tools must contain exactly one NOPASSWD rule"
+grep -qx 'Cmnd_Alias OSINT_TOOLS_VERIFY = /usr/lib/osint-os/install-tool --verify' /etc/sudoers.d/osint-tools \
+	|| fail "osint-tools NOPASSWD alias must be exactly 'install-tool --verify'"
 [ -s /usr/lib/osint-os/selftest/sudoers.sha256 ] || fail "sudoers sha256 manifest missing (hook 0950)"
 (cd / && sha256sum --quiet --strict -c /usr/lib/osint-os/selftest/sudoers.sha256) || fail "sudoers manifest does not match"
 [ ! -e /usr/share/polkit-1/rules.d/org.kali.pkexec.rules ] || fail "kali pkexec rule still active"
@@ -92,6 +99,12 @@ case "$(systemctl is-enabled tor.service 2>/dev/null || true)" in
 	enabled*) fail "tor.service enabled at boot" ;;
 esac
 for u in ssh.service avahi-daemon.service cups.service bluetooth.service ModemManager.service rpcbind.service; do
+	[ "$(readlink "/etc/systemd/system/$u")" = /dev/null ] || fail "$u not masked"
+done
+
+# Automatic security updates (HARDENING #44): our timer on, apt's own periodic jobs off.
+[ "$(systemctl is-enabled osint-autoupdate.timer 2>/dev/null)" = enabled ] || fail "osint-autoupdate.timer not enabled"
+for u in apt-daily.timer apt-daily-upgrade.timer pcscd.socket pcscd.service nfs-client.target; do
 	[ "$(readlink "/etc/systemd/system/$u")" = /dev/null ] || fail "$u not masked"
 done
 

@@ -13,7 +13,7 @@ Contract: `docs/contracts/studio-api.md`. UX rules: `docs/design/ux.md` §6.2, �
 | Malicious collected data (XSS, spoofing) | everything rendered as React text nodes (no `innerHTML` / `dangerouslySetInnerHTML`), strict CSP (`script-src 'self'`, `style-src 'self'`, no inline anything, `object-src 'none'`, `form-action 'none'`, `frame-ancestors 'none'`, `base-uri 'none'`), control/bidi characters shown as `⟨U+202E⟩`, IDN shown with punycode + mixed-script warning, URLs never live links, evidence only ever served as `application/octet-stream` + `Content-Disposition: attachment` |
 | Prompt-injected AI asking to do risky things | the AI cannot resolve approvals (backend resolves only as actor `gui` from the human path); approval cards per ux.md §6.2: Deny is default and focused, Esc = Deny, Approve only by a *trusted* click (`event.isTrusted`, so script `click()` never approves), 1.5 s arm delay on the client **and** on the server (confirm nonce must be ≥ 1.5 s old, single use, 15 min TTL), out-of-scope targets cannot be approved, ACTIVE needs an in-scope target + the "I am authorised" tick + a native zenity confirmation (outside the web content; refuses if no dialog can be shown) |
 | A compromised web renderer | WebKit web-process sandbox (bubblewrap), ephemeral context (no disk cache/cookies/local storage), no plugins/WebGL/WebAudio/WebRTC/media/clipboard access/devtools, permission requests auto-denied, context menu disabled, navigation restricted to the backend origin, new windows never created, external URLs only after a **native** GTK confirmation → `xdg-open` |
-| Secrets leaking | API keys are write-only (`POST /api/ai/keys/{p}` → libsecret via ⑪; never returned, provider listings are field-whitelisted), token never in argv/env/URL/disk, uvicorn access log disabled (no query strings such as `?q=<target>` in logs), `Cache-Control: no-store`, `Referrer-Policy: no-referrer` |
+| Secrets leaking | API keys are write-only (`POST /api/ai/keys/{p}` → libsecret via ⑪; collection-source keys `PUT`/`DELETE /api/sources/keys/{name}` → libsecret via `core.secrets_store`, names limited to `SOURCE_KEYS`, `GET /api/sources/keys` returns name/description/set only; never returned, provider listings are field-whitelisted, store exception texts are not forwarded, 422 bodies never echo the rejected input), token never in argv/env/URL/disk, uvicorn access log disabled (no query strings such as `?q=<target>` in logs), `Cache-Control: no-store`, `Referrer-Policy: no-referrer` |
 | Resource exhaustion | 1 MiB request body limit (Content-Length and streamed), chunked bodies refused, pydantic models with length limits and `extra="forbid"`, max 4 concurrent runs, SSE per-subscriber bounded queues (slow consumers are dropped and resume via `Last-Event-ID` from a 5 000-event ring), heartbeat every 15 s, `limit_concurrency=64` |
 | Path traversal | evidence: `^[0-9a-f]{64}$` before touching the disk, resolved path must stay inside `<case>/evidence`, symlinks refused; reports: name regex + resolved-path check; case names validated by the engine |
 
@@ -62,3 +62,18 @@ page:   /auth (static, own JS file): read fragment, history.replaceState('/auth'
   without the user typing the password into the system dialog.
 * The shell was written against WebKit2GTK 4.1 / GTK 3 APIs and unit-tested without a
   display; the GTK part must be smoke-tested in the built ISO by ⑬ (`verify/`).
+
+## Tests
+
+* Backend: `tools/.venv/bin/pytest -q tools/tests/studio` (offline; `test_sources.py` fakes
+  `core.secrets_store`).
+* Frontend unit (jsdom): `cd gui && npx --no-install vitest run`.
+* Offline headless e2e smoke (not part of pytest/CI; needs Node >= 22 and a `playwright`
+  package with Chromium resolvable by `require`): `node gui/scripts/e2e-smoke.cjs`
+  (or `cd gui && npm run e2e`). It starts the real backend through
+  `gui/scripts/e2e_backend.py` with a random token on an inherited pipe, a temp
+  `OSINT_CASES_DIR`/`XDG_CONFIG_HOME`/`HOME`, a seeded fixture case and an in-memory fake key
+  store (the real keyring is never touched), then checks the token/Host/Origin guards, the
+  one-time code exchange (HttpOnly + SameSite=Strict cookie, code stripped, replay refused),
+  CSP, and that Settings → Source API keys renders, saves and removes a key without the value
+  ever reaching the DOM; any page error, CSP violation or off-origin request fails it.

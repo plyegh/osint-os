@@ -6,17 +6,33 @@
 #   osint-update                as --check, then apt full-upgrade after confirmation
 #   osint-update --yes          no confirmation prompt (unattended)
 #   add --no-osv to skip the OSV query for the Python environments
+#   osint-update --data         install the newest signed data pack (tool catalog, maigret
+#                               site DB) published between releases; nothing else is touched
+#   osint-update --data --check show the newest signed data pack without installing it
 #
 # What it never does: download or run code outside APT (whose archive signatures are
-# verified), refresh the tool catalog online (the catalog ships with OSINT OS releases), or
-# upgrade pinned Python tools (they change only with a release; see /etc/osint-os/tools.lock.json).
+# verified), or upgrade pinned Python tools (they change only with a release; see
+# /etc/osint-os/tools.lock.json). Data packs are DATA (JSON) only: a pack is accepted only if
+# its manifest carries a valid detached OpenPGP signature by the key in
+# /usr/share/osint-os/keys/datapack.gpg (checked with gpgv; no key in the image = refused),
+# its version is higher than the installed one (no rollback), and every file matches the
+# size + SHA-256 in the signed manifest. The pack is then swapped in atomically under
+# /var/lib/osint-os/datapack/current (previous pack kept for one generation).
 #
 # Network: the configured APT mirror; security-tracker.debian.org (debsecan data);
-# api.osv.dev (only package names + versions of the hash-locked Python environments).
+# api.osv.dev (only package names + versions of the hash-locked Python environments);
+# --data: api.github.com (release list) and github.com release downloads (https only).
+#
+# Test harness (installer/ci/tests/test_datapack.py): OSINT_OS_TEST_ROOT + OSINT_OS_TEST_MODE=1
+# prefix the data-pack paths and allow OSINT_OS_TEST_DATAPACK_URL / OSINT_OS_TEST_CACERT; they
+# are honoured only for --data and only when NOT running as root (refused for root, and sudo's
+# env_reset drops them), so they cannot redirect a real update.
 set -euo pipefail
+shopt -s inherit_errexit
 umask 022
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH LC_ALL=C DEBIAN_FRONTEND=noninteractive
+unset CURL_CA_BUNDLE CURL_HOME SSL_CERT_FILE SSL_CERT_DIR GNUPGHOME || true
 
 readonly LOCK_DIR=/usr/share/osint-os/locks
 readonly TOOLS_DIR=/opt/osint-os/tools
@@ -26,18 +42,245 @@ readonly CATALOG=/usr/share/osint-os/catalog/catalog.json
 
 die() { printf 'osint-update: %s\n' "$*" >&2; exit 2; }
 say() { printf '\n== %s\n' "$*"; }
-usage() { printf 'usage: osint-update [--check] [--yes] [--no-osv]\n' >&2; exit 1; }
+usage() { printf 'usage: osint-update [--check] [--yes] [--no-osv] | --data [--check]\n' >&2; exit 1; }
 
-CHECK=0 YES=0 OSV=1
+CHECK=0 YES=0 OSV=1 DATA=0
 for arg in "$@"; do
 	case "$arg" in
 		--check) CHECK=1 ;;
 		--yes) YES=1 ;;
 		--no-osv) OSV=0 ;;
+		--data) DATA=1 ;;
 		*) usage ;;
 	esac
 done
-[ "$(id -u)" -eq 0 ] || die "must run as root (use: osint update)"
+[ "$DATA" -eq 0 ] || { [ "$YES" -eq 0 ] && [ "$OSV" -eq 1 ]; } || usage
+
+# ---- test mode (see header; --data only) ----------------------------------------------------
+R="" TEST=0 TEST_CACERT="" TEST_URL=""
+if [ -n "${OSINT_OS_TEST_ROOT:-}" ] || [ -n "${OSINT_OS_TEST_MODE:-}" ]; then
+	[ "$(id -u)" -ne 0 ] || die "OSINT_OS_TEST_ROOT/OSINT_OS_TEST_MODE are refused for root"
+	[ "$DATA" -eq 1 ] || die "test mode is only available with --data"
+	[ "${OSINT_OS_TEST_MODE:-}" = 1 ] && [ -n "${OSINT_OS_TEST_ROOT:-}" ] \
+		|| die "test mode needs both OSINT_OS_TEST_ROOT and OSINT_OS_TEST_MODE=1"
+	case "$OSINT_OS_TEST_ROOT" in /*) ;; *) die "OSINT_OS_TEST_ROOT must be absolute" ;; esac
+	[ -d "$OSINT_OS_TEST_ROOT" ] || die "OSINT_OS_TEST_ROOT missing"
+	R="${OSINT_OS_TEST_ROOT%/}" TEST=1 TEST_CACERT="${OSINT_OS_TEST_CACERT:-}"
+	TEST_URL="${OSINT_OS_TEST_DATAPACK_URL:-}"
+	[[ "$TEST_URL" =~ ^https://127\.0\.0\.1:[0-9]{1,5}$ ]] || die "OSINT_OS_TEST_DATAPACK_URL must be https://127.0.0.1:<port>"
+fi
+unset OSINT_OS_TEST_ROOT OSINT_OS_TEST_MODE OSINT_OS_TEST_CACERT OSINT_OS_TEST_DATAPACK_URL
+
+[ "$TEST" -eq 1 ] || [ "$(id -u)" -eq 0 ] || die "must run as root (use: osint update)"
+
+# ---- signed data packs ------------------------------------------------------------------------
+readonly DP_REPO=plyegh/osint-os
+readonly DP_KEYRING=$R/usr/share/osint-os/keys/datapack.gpg
+readonly DP_DIR=$R/var/lib/osint-os/datapack
+readonly DP_LOCK=$R/run/osint-os-datapack.lock
+readonly DP_TOOLS_LOCK=$R/etc/osint-os/tools.lock.json
+if [ "$TEST" -eq 1 ]; then
+	DP_API="$TEST_URL/releases" DP_DL="$TEST_URL/download"
+else
+	DP_API="https://api.github.com/repos/$DP_REPO/releases?per_page=50"
+	DP_DL="https://github.com/$DP_REPO/releases/download"
+fi
+readonly DP_API DP_DL
+
+# curl over https only (also on redirects), TLS >= 1.2, capped size and time; ~/.curlrc ignored
+dp_fetch() { # <url> <out> <max-bytes>
+	local ca=()
+	[ -z "$TEST_CACERT" ] || ca=(--cacert "$TEST_CACERT")
+	curl -q -sS --fail --location --max-redirs 5 --proto =https --proto-redir =https --tlsv1.2 \
+		--max-filesize "$3" --connect-timeout 20 --max-time 600 \
+		-A osint-os-update \
+		"${ca[@]}" -o "$2" -- "$1"
+}
+
+do_data() {
+	local work cur=0 tag role name sha size got pack new fpr
+	[ -s "$DP_KEYRING" ] || die "no data-pack signing key in this image ($DP_KEYRING); refusing to install unsigned data"
+	command -v gpgv >/dev/null || die "gpgv missing"
+	command -v curl >/dev/null || die "curl missing"
+	mkdir -p "${DP_LOCK%/*}"
+	exec 9>"$DP_LOCK"
+	flock -n 9 || die "another data-pack update is in progress"
+	work="$(mktemp -d)"
+	# shellcheck disable=SC2064  # expand $work now
+	trap "rm -rf -- '$work'" EXIT
+	mkdir -m 0700 "$work/gnupg"
+
+	if [ -f "$DP_DIR/current/manifest.json" ]; then
+		# An installed manifest that cannot be read must not reset the rollback floor to 0.
+		cur="$(python3 -I - "$DP_DIR/current/manifest.json" <<'PY'
+import json, sys
+with open(sys.argv[1], "rb") as f:
+    m = json.loads(f.read(262144))
+v = m.get("version")
+if not (isinstance(v, int) and not isinstance(v, bool) and v > 0):
+    sys.exit(1)
+print(v)
+PY
+)" || die "installed data pack manifest is unreadable ($DP_DIR/current/manifest.json); refusing (rollback check)"
+	fi
+
+	say "data pack: looking up the newest signed pack (installed version: ${cur})"
+	dp_fetch "$DP_API" "$work/releases.json" 4194304 \
+		|| die "could not fetch the release list (offline? in tor-strict mode root has no egress)"
+	tag="$(python3 -I - "$work/releases.json" <<'PY'
+import json, re, sys
+with open(sys.argv[1], "rb") as f:
+    data = json.loads(f.read(4194304))
+tags = sorted(r["tag_name"] for r in data if isinstance(r, dict) and not r.get("draft")
+              and not r.get("prerelease") and isinstance(r.get("tag_name"), str)
+              and re.fullmatch(r"datapack-[0-9]{8}", r["tag_name"]))
+print(tags[-1] if tags else "")
+PY
+)"
+	[ -n "$tag" ] || die "no data pack has been published yet"
+	dp_fetch "$DP_DL/$tag/manifest.json" "$work/manifest.json" 262144 || die "$tag: manifest download failed"
+	dp_fetch "$DP_DL/$tag/manifest.json.sig" "$work/manifest.json.sig" 65536 || die "$tag: signature download failed"
+
+	# 1. signature (before the manifest is parsed)
+	if ! gpgv --homedir "$work/gnupg" --keyring "$DP_KEYRING" --status-fd 1 \
+		"$work/manifest.json.sig" "$work/manifest.json" > "$work/gpgv.status" 2> "$work/gpgv.err"; then
+		sed 's/^/  /' "$work/gpgv.err" >&2
+		die "$tag: BAD or unknown signature on manifest.json; refused"
+	fi
+	grep -q '^\[GNUPG:\] VALIDSIG ' "$work/gpgv.status" || die "$tag: no valid signature; refused"
+	fpr="$(awk '/^\[GNUPG:\] VALIDSIG /{print $3; exit}' "$work/gpgv.status")"
+	echo "signature: good (key $fpr)"
+
+	# 2. manifest content: version > installed (no rollback), known roles, sane names/sizes
+	local maigret_ver=""
+	if [ -f "$DP_TOOLS_LOCK" ]; then
+		maigret_ver="$(python3 -I - "$DP_TOOLS_LOCK" <<'PY'
+import json, re, sys
+with open(sys.argv[1], "rb") as f:
+    d = json.loads(f.read(5_000_000))
+v = [t.get("version") for t in d.get("tools", []) if isinstance(t, dict) and t.get("name") == "maigret"]
+print(v[0] if v and isinstance(v[0], str) and re.fullmatch(r"[0-9]+(\.[0-9]+){0,3}", v[0]) else "")
+PY
+)"
+	fi
+	if ! python3 -I - "$work/manifest.json" "$tag" "$cur" "$maigret_ver" > "$work/plan" <<'PY'
+import json, re, sys
+path, tag, cur, maigret_ver = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
+ROLES = {"catalog": 32 * 1024**2, "maigret-db": 64 * 1024**2}
+with open(path, "rb") as f:
+    m = json.loads(f.read(262144))
+def bad(msg):
+    sys.exit(f"manifest: {msg}")
+if not isinstance(m, dict) or m.get("schema") != 1 or m.get("kind") != "osint-os-datapack":
+    bad("not an OSINT OS data-pack manifest")
+v = m.get("version")
+if not isinstance(v, int) or isinstance(v, bool) or v <= 0:
+    bad("bad version")
+if m.get("tag") != tag:
+    bad(f"tag {m.get('tag')!r} does not match release {tag!r}")
+if not isinstance(m.get("date"), str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", m["date"]):
+    bad("bad date")
+if v < cur:
+    bad(f"version {v} is OLDER than the installed {cur}: rollback refused")
+files = m.get("files")
+if not isinstance(files, list) or not files or len(files) > len(ROLES):
+    bad("bad file list")
+seen = set()
+def ver(s):
+    return tuple(int(x) for x in s.split("."))
+min_mv = ((m.get("sources") or {}).get("maigret") or {}).get("min_maigret_version")
+for e in files:
+    if not isinstance(e, dict):
+        bad("bad file entry")
+    role, name, sha, size = e.get("role"), e.get("name"), e.get("sha256"), e.get("size")
+    if role not in ROLES or role in seen:
+        bad(f"unknown or duplicate role {role!r}")
+    seen.add(role)
+    if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", name):
+        bad("bad file name")
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha):
+        bad("bad sha256")
+    if not isinstance(size, int) or isinstance(size, bool) or not 0 < size <= ROLES[role]:
+        bad(f"{name}: size out of range")
+    if role == "maigret-db":
+        if not maigret_ver or not isinstance(min_mv, str) or not re.fullmatch(r"[0-9]+(\.[0-9]+){0,3}", min_mv) \
+                or ver(maigret_ver) < ver(min_mv):
+            print(f"# skip maigret-db: needs maigret >= {min_mv}, image has {maigret_ver or 'none'}", file=sys.stderr)
+            continue
+    print(f"{role} {name} {sha} {size}")
+print(f"version {v} {m['date']}")
+PY
+	then
+		die "$tag: manifest rejected"
+	fi
+	local version date
+	read -r _ version date < <(tail -n 1 "$work/plan")
+	if [ "$version" -eq "$cur" ]; then
+		echo "data pack: version $version ($date) is already installed"
+		return 0
+	fi
+	echo "data pack: $tag version $version ($date) is available (installed: $cur)"
+	[ "$CHECK" -eq 0 ] || return 0
+
+	# 3. files: download with the signed size as cap, then size + SHA-256
+	pack="$work/pack"
+	mkdir -p "$pack" "$work/dl"   # downloads in their own dir: a signed name can't clobber plan/manifest
+	while read -r role name sha size; do
+		[ "$role" != version ] || continue
+		dp_fetch "$DP_DL/$tag/$name" "$work/dl/$name" "$size" || die "$name: download failed"
+		got="$(stat -c %s -- "$work/dl/$name")"
+		[ "$got" = "$size" ] || die "$name: $got bytes, signed manifest says $size; refused"
+		got="$(sha256sum -- "$work/dl/$name")"; got="${got%% *}"
+		[ "$got" = "$sha" ] || die "$name: SHA-256 mismatch; refused"
+		case "$role" in
+			catalog) mkdir -p "$pack/catalog"; mv -- "$work/dl/$name" "$pack/catalog/catalog.json" ;;
+			maigret-db) mkdir -p "$pack/maigret"; mv -- "$work/dl/$name" "$pack/maigret/data.json" ;;
+		esac
+	done < "$work/plan"
+	# 4. the files must at least be the JSON the consumers expect
+	python3 -I - "$pack" <<'PY' || die "pack content rejected"
+import json, os, sys
+root = sys.argv[1]
+c = os.path.join(root, "catalog", "catalog.json")
+if os.path.exists(c):
+    with open(c, "rb") as f:
+        d = json.loads(f.read())
+    if not isinstance(d, dict) or not isinstance(d.get("items"), list) or not d["items"]:
+        sys.exit("catalog.json: no items")
+mdb = os.path.join(root, "maigret", "data.json")
+if os.path.exists(mdb):
+    with open(mdb, "rb") as f:
+        d = json.loads(f.read())
+    if not isinstance(d, dict) or not isinstance(d.get("sites"), dict) or not d["sites"]:
+        sys.exit("maigret data.json: no sites")
+PY
+	cp -- "$work/manifest.json" "$work/manifest.json.sig" "$pack/"
+	[ "$TEST" -eq 1 ] || chown -R root:root "$pack"
+	chmod -R u=rwX,go=rX "$pack"
+
+	# 5. atomic swap: packs/<version> fully written, then one rename() of the "current" symlink
+	mkdir -p "$DP_DIR/packs"; chmod 0755 "$DP_DIR" "$DP_DIR/packs"
+	new="$DP_DIR/packs/$version"
+	rm -rf -- "$new" "$DP_DIR/packs/.incoming"
+	mv -- "$pack" "$DP_DIR/packs/.incoming"
+	mv -T -- "$DP_DIR/packs/.incoming" "$new"
+	rm -f -- "$DP_DIR/.current.new"
+	ln -s "packs/$version" "$DP_DIR/.current.new"
+	mv -T -- "$DP_DIR/.current.new" "$DP_DIR/current"
+	# keep the new and the previous pack
+	local d keep_prev="$cur"
+	for d in "$DP_DIR"/packs/*/; do
+		d="${d%/}"; d="${d##*/}"
+		[[ "$d" =~ ^[0-9]+$ ]] || continue
+		[ "$d" = "$version" ] || [ "$d" = "$keep_prev" ] || rm -rf -- "${DP_DIR:?}/packs/$d"
+	done
+	echo "data pack: version $version ($date) installed into $DP_DIR/current"
+}
+
+if [ "$DATA" -eq 1 ]; then
+	do_data
+	exit 0
+fi
 
 summary=()
 note() { summary+=("$*"); }
@@ -77,8 +320,10 @@ if [ "$CHECK" -eq 0 ] && [ "${#pending[@]}" -gt 0 ]; then
 fi
 
 # ---- 2. catalog ------------------------------------------------------------------------------
-if [ -f "$CATALOG" ]; then
-	note "catalog: shipped with this release (no online refresh; updates arrive with new OSINT OS releases)"
+if [ -L /var/lib/osint-os/datapack/current ]; then
+	note "data pack: $(readlink /var/lib/osint-os/datapack/current) installed (refresh: osint-update --data)"
+elif [ -f "$CATALOG" ]; then
+	note "catalog: shipped with this release (signed data packs between releases: osint-update --data)"
 fi
 
 # ---- 3. Debian/Kali package vulnerabilities ----------------------------------------------------

@@ -1,0 +1,36 @@
+# vim:syntax=apparmor
+# OSINT OS (role 3): Firefox ESR - permissive "deny-list" profile, ENFORCE mode.
+#
+# Why not the upstream profile: apparmor ships "firefox" with flags=(unconfined) (a naming
+# profile; unconfined-mode profiles cannot carry deny rules) and the restrictive
+# apparmor-profiles one breaks the browser's own seccomp/user-namespace sandbox. Hook 0920
+# disables the upstream "firefox" profile (same attachment; two profiles for one path
+# conflict at exec) and this one takes its place.
+#
+# Design: "allow all" keeps every mediation class open (userns + chroot for the content
+# sandbox, D-Bus, GPU, audio, downloads ...), children inherit (ix), and explicit deny rules
+# carve out what a compromised or misused browser must never reach: credentials, OSINT OS case
+# data, login-persistence files, set-uid helpers, unconfined command launchers. Deny rules win
+# over "allow all". "default_allow" mode would express the same, but needs kernel support that
+# cannot be checked before boot; "allow all" + deny works with the apparmor 5.0 policy ABI.
+# Evidence capture goes through OSINT Studio, not through the browser.
+
+abi <abi/5.0>,
+
+include <tunables/global>
+
+profile osint-firefox /{usr/lib/firefox{,-esr,-beta,-devedition,-nightly},opt/firefox}/firefox{,-esr,-bin} flags=(attach_disconnected) {
+  allow all,
+
+  include <abstractions/osint/deny-credentials>
+  include <abstractions/osint/deny-casedata>
+  include <abstractions/osint/deny-persistence>
+  include <abstractions/osint/deny-escape>
+  deny /usr/bin/sudo x,
+  # the AI agent's home and the OSINT OS state directories (DAC already blocks most of it)
+  deny /var/lib/osint-ai/{,**} mrwlkx,
+  deny /run/osint-gw/{,**} mrwlkx,
+
+  # Site-specific additions and overrides.
+  include if exists <local/osint-firefox>
+}

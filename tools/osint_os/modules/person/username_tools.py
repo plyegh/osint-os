@@ -5,9 +5,12 @@ parse (their file reports are written into the sandbox workdir, which ``Context.
 not hand back). argv is built from a normalised ``username`` entity (``[\\w.-]{1,64}``, never
 starting with '-' — re-checked by ``safe_arg``) placed after ``--``.
 
-* maigret (pinned via installer/tools.lock.json, flags verified against v0.5.0 ``maigret.py``):
-  ``maigret --no-color --no-progressbar --no-recursion --no-extracting --top-sites N
-  --timeout T --retries 0 -- <user>`` — no recursive search, no page-content extraction.
+* maigret (pinned 0.6.7 via installer/tools.lock.json; flags and console format re-verified
+  against the pinned wheel's ``maigret.py`` / ``notify.py``, sha256 70ab6801…):
+  ``maigret --no-color --no-progressbar --no-recursion --no-extracting --no-autoupdate
+  --top-sites N --timeout T --retries 0 -- <user>`` — no recursive search, no page-content
+  extraction, no site-database download at run time. Found lines are ``[+] Site: URL`` and, for
+  keyword matches, ``[++] Site: URL``; extracted ids follow as indented tree lines (ignored).
 * sherlock (Kali 0.16.0, flags verified against v0.16.0 ``sherlock.py``):
   ``sherlock --no-color --print-found --local --no-txt --timeout T -- <user>`` — ``--local`` uses
   the packaged site list instead of downloading an unpinned data.json at run time.
@@ -17,7 +20,9 @@ Both only request public profile URLs (like a visitor); no logins, no credential
 
 from __future__ import annotations
 
+import os
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
@@ -57,6 +62,9 @@ class _UsernameTool(Module):
             yield rel(entity, acc, "has_account", n, site=acc.attrs.get("site"), via=self.bin)
 
 
+MAIGRET_PACK_DB = "/var/lib/osint-os/datapack/current/maigret/data.json"
+
+
 class Maigret(_UsernameTool):
     name = "person.maigret"
     title = "Maigret username search"
@@ -81,9 +89,18 @@ class Maigret(_UsernameTool):
             str(t),
             "--retries",
             "0",
+            *_pack_db_args(),
             "--",
             user,
         ]
+
+
+def _pack_db_args() -> list[str]:
+    """Use the signed data pack's maigret site DB when one is installed (osint-update --data)."""
+    pack = Path(MAIGRET_PACK_DB)
+    if pack.is_file():
+        return ["--db", os.path.realpath(pack)]
+    return []
 
 
 class Sherlock(_UsernameTool):

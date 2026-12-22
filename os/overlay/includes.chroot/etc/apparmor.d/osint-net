@@ -1,0 +1,69 @@
+# vim:syntax=apparmor
+# OSINT OS (role 3): /usr/lib/osint-os/osint-net - root network-mode / firewall helper
+# (HARDENING #11/#12). Reached through sudo (exact argv whitelist, sudoers.d/osint-net),
+# nftables.service (ExecStartPost/ExecReload "reapply") and the self-test. ENFORCE mode: the
+# script is short and every command it runs is listed here.
+#
+# Everything runs in this one profile (ix), including lan-prefixes and systemctl: a profile
+# transition (Px/Cx) would be refused by the kernel whenever the caller has no_new_privs set
+# (AppArmor only allows NNP transitions to a subset of the current confinement), and splitting
+# would not reduce what a subverted script can do (it could run the child with any argv).
+# What confinement buys: the root helper cannot read or write anything outside the firewall,
+# /run/osint-os and the Tor unit control path - no home directories, no /etc writes, no
+# arbitrary binaries, no inet sockets of its own.
+
+abi <abi/5.0>,
+
+include <tunables/global>
+
+profile osint-net /usr/lib/osint-os/osint-net {
+  include <abstractions/osint/root-helper-base>
+  include <abstractions/osint/deny-credentials>
+
+  /usr/lib/osint-os/osint-net r,
+  /usr/lib/osint-os/lan-prefixes rix,
+
+  # install -d -o root -g root, chmod, mv in /run/osint-os
+  capability chown,
+  capability fowner,
+  capability dac_override,
+  capability dac_read_search,
+
+  # ss -H -ltn (Tor SOCKS port check): sock_diag over netlink, /proc/net fallback
+  /usr/bin/ss ixr,
+
+  # systemctl start|stop|is-active tor.service (root -> systemd's private socket; the system
+  # bus is the fallback). The tty password agent is spawned when stdin is a terminal.
+  /usr/bin/systemctl ixr,
+  /usr/bin/systemd-tty-ask-password-agent ixr,
+  /etc/systemd/{,**} r,
+  /usr/lib/systemd/{,**} r,
+  /run/systemd/ r,
+  /run/systemd/** r,
+  /run/systemd/private rw,
+  /run/systemd/ask-password/{,**} rw,
+  /run/systemd/ask-password-block/{,**} rw,
+  /run/dbus/system_bus_socket rw,
+  unix (create, connect, send, receive, getattr, getopt, setopt, shutdown) type=stream,
+  unix (create, connect, send, receive, getattr, getopt, setopt) type=dgram,
+  dbus (send, receive) bus=system peer=(name=org.freedesktop.systemd1),
+  dbus send bus=system path=/org/freedesktop/DBus interface=org.freedesktop.DBus
+       member={Hello,AddMatch,RemoveMatch,GetNameOwner,NameHasOwner} peer=(name=org.freedesktop.DBus),
+  dbus receive bus=system,
+  /etc/machine-id r,
+  @{PROC}/@{pids}/{cgroup,comm,cmdline,environ,stat,status,mountinfo,mounts,loginuid,sessionid} r,
+  @{PROC}/sys/kernel/{cap_last_cap,osrelease,random/boot_id} r,
+  @{PROC}/cmdline r,
+  @{PROC}/1/{,**} r,
+  @{sys}/fs/cgroup/{,**} r,
+  ptrace (read) peer=unconfined,
+
+  signal (send, receive) peer=osint-net,
+
+  # Never: the firewall configuration and sudoers are not writable from here
+  deny /etc/** w,
+  deny @{HOME}/** rwlkmx,
+
+  # Site-specific additions and overrides.
+  include if exists <local/osint-net>
+}

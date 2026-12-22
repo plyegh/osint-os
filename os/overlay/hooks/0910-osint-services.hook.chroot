@@ -10,16 +10,24 @@ systemctl enable osint-selftest.service
 systemctl enable osint-lan-prefixes.timer
 # Weekly security watch (CVE / KEV / EPSS / CWE / OSV report; osint security).
 systemctl enable osint-secwatch.timer
+# Daily automatic security updates, installed systems only (HARDENING #44).
+systemctl enable osint-autoupdate.timer
 
 # Tor: installed but not started at boot.
 systemctl disable tor.service >/dev/null 2>&1 || true
 
+# apt-daily(-upgrade).timer: replaced by osint-autoupdate.timer, which respects the network
+# mode and installs only security-critical packages (HARDENING #44; APT::Periodic is off too).
+# pcscd (smart-card daemon, root, socket-activated) and nfs-client.target (NFS client
+# daemons): nothing in OSINT OS uses smart cards or NFS (HARDENING #45).
 # Masked with a direct /dev/null link (works for units that are not installed too, so a
 # later package install cannot start them either).
 for u in ssh.service ssh.socket sshd.service xrdp.service xrdp-sesman.service \
 	avahi-daemon.service avahi-daemon.socket cups.service cups.socket cups.path \
 	cups-browsed.service bluetooth.service ModemManager.service rpcbind.service \
-	rpcbind.socket systemd-coredump.socket; do
+	rpcbind.socket systemd-coredump.socket \
+	apt-daily.timer apt-daily-upgrade.timer \
+	pcscd.socket pcscd.service nfs-client.target; do
 	ln -sfn /dev/null "/etc/systemd/system/$u"
 done
 

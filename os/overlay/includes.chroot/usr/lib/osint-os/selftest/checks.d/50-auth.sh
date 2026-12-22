@@ -15,6 +15,7 @@ fi
 # ones (sha256 manifest written at build time by hook 0950-osint-integrity).
 EXPECT_NET='osint ALL=(root) NOPASSWD: OSINT_NET_SAFE'
 EXPECT_AI='osint ALL=(osint-ai) NOPASSWD: OSINT_AI_LAUNCH'
+EXPECT_TOOLS='osint ALL=(root) NOPASSWD: OSINT_TOOLS_VERIFY'
 MANIFEST=/usr/lib/osint-os/selftest/sudoers.sha256
 PENDING=/run/osint-os/initial-password-pending
 
@@ -43,16 +44,17 @@ if needs_root auth.sudo_nopasswd; then
 			case "$l" in \#*|"") continue ;; esac
 			if [ "$f" = /etc/sudoers.d/osint-net ] && [ "$l" = "$EXPECT_NET" ]; then continue; fi
 			if [ "$f" = /etc/sudoers.d/osint-ai ] && [ "$l" = "$EXPECT_AI" ]; then continue; fi
+			if [ "$f" = /etc/sudoers.d/osint-tools ] && [ "$l" = "$EXPECT_TOOLS" ]; then continue; fi
 			bad+=("${f}: ${l}")
 		done < <(grep -h 'NOPASSWD' "$f" 2>/dev/null | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
 	done
 	if [ ! -r "$MANIFEST" ]; then
 		bad+=("${MANIFEST} missing")
 	elif ! (cd / && sha256sum --quiet --strict -c "$MANIFEST" >/dev/null 2>&1); then
-		bad+=("sudoers.d/osint-net or osint-ai differs from the shipped file")
+		bad+=("sudoers.d/osint-net, osint-ai or osint-tools differs from the shipped file")
 	fi
 	if [ "${#bad[@]}" -eq 0 ]; then
-		pass auth.sudo_nopasswd "only the shipped osint-net (status/strict/deny) and osint-ai (launch) rules"
+		pass auth.sudo_nopasswd "only the shipped osint-net (status/strict/deny), osint-ai (launch) and osint-tools (install-tool --verify) rules"
 	else
 		fail auth.sudo_nopasswd "${bad[*]}"
 	fi
@@ -73,7 +75,18 @@ if needs_root auth.sudo_nopasswd; then
 	else
 		pass auth.sudoers_live "absent: no general sudo rule"
 	fi
-	for f in /etc/sudoers.d/osint-net /etc/sudoers.d/osint-ai /etc/sudoers.d/live; do
+	# osint-tools (review I-1): verify without password, install/remove/update only for group
+	# sudo with a password (exact argv); missing = osint tools/update cannot work.
+	T=/etc/sudoers.d/osint-tools
+	if [ ! -e "$T" ]; then
+		fail auth.sudoers_tools "$T missing (osint tools install|verify / osint update cannot reach their helpers)"
+	elif grep -qx 'Cmnd_Alias OSINT_TOOLS_VERIFY = /usr/lib/osint-os/install-tool --verify' "$T" \
+		&& grep -qx '%sudo ALL=(root) PASSWD: OSINT_TOOLS_ADMIN' "$T"; then
+		pass auth.sudoers_tools "install-tool --verify without password; install/remove/osint-update need the password"
+	else
+		fail auth.sudoers_tools "$T is not the shipped rule set"
+	fi
+	for f in /etc/sudoers.d/osint-net /etc/sudoers.d/osint-ai /etc/sudoers.d/osint-tools /etc/sudoers.d/live; do
 		[ -e "$f" ] || continue
 		m="$(stat -c '%a %U %G' "$f")"
 		if [ "$m" = "440 root root" ]; then pass "auth.perms.$(basename "$f")" "$m"; else fail "auth.perms.$(basename "$f")" "$m"; fi

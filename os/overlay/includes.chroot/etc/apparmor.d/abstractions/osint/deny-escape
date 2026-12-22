@@ -1,0 +1,26 @@
+# vim:syntax=apparmor
+# OSINT OS (role 3): close the obvious ways for a confined desktop program to have an
+# UNconfined process run a command for it. Not complete (X11 lets any client type into another
+# window); the goal is to stop file-read/write primitives and naive payloads, see HARDENING.md.
+# The D-Bus rules are enforced by dbus-daemon's AppArmor mediation (Debian default: enabled).
+
+  abi <abi/5.0>,
+
+  # systemd user manager: transient units (systemd-run --user) would run outside the profile
+  deny @{run}/user/*/systemd/private rw,
+  deny /usr/bin/systemd-run x,
+  deny dbus send bus=session path=/org/freedesktop/systemd1{,/**},
+  # XFCE terminal server and Thunar can start commands for D-Bus callers
+  deny dbus send bus=session path=/org/xfce/Terminal5{,/**},
+  deny dbus send bus=session path=/org/xfce/FileManager{,/**},
+  # set-uid / set-gid programs (verify/expectations/setuid-baseline.txt) except sudo, which
+  # profiles handle themselves (deny or PUx); fewer paths to a set-uid 1-day (cf. PwnKit)
+  deny /usr/bin/{su,pkexec,passwd,chfn,chsh,gpasswd,newgrp,chage,mount,umount,fusermount3,crontab,dotlockfile,plocate,ssh-agent} x,
+  deny /usr/sbin/unix_chkpwd x,
+  deny /usr/lib/openssh/ssh-keysign x,
+  deny /usr/lib/xorg/Xorg.wrap x,
+  deny /usr/lib/dbus-1.0/dbus-daemon-launch-helper x,
+  # no debugger-style access to other processes (ptrace_scope=2 already limits this to root)
+  deny ptrace (trace),
+
+  include if exists <abstractions/osint/deny-escape.d>

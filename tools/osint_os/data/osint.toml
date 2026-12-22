@@ -30,7 +30,7 @@ use_env_proxy = false
 [sandbox]
 max_stdout_bytes = 50000000
 max_stderr_bytes = 5000000
-extra_ro_binds = ["/opt/osint-os/tools"]
+extra_ro_binds = ["/opt/osint-os/tools", "/var/lib/osint-os/datapack"]
 
 [evidence]
 max_bytes = 100000000

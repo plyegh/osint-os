@@ -10,8 +10,10 @@ per-host token bucket, global semaphore, fixed OSINT OS User-Agent.
 from __future__ import annotations
 
 import asyncio
+import email.utils
 import http.cookiejar
 import ssl
+import time
 import zlib
 from collections.abc import Mapping
 from typing import Any
@@ -30,6 +32,10 @@ from .netguard import GuardedBackend, Resolver, guarded_transport, system_resolv
 from .ratelimit import HostRateLimiter
 
 _REDIRECTS = {301, 302, 303, 307, 308}
+RETRY_STATUSES = frozenset({429, 503})
+MAX_RETRIES = 2              # at most 3 attempts per request
+MAX_RETRY_WAIT = 30.0        # never sleep longer than this for one retry (seconds)
+_BUDGET_MARGIN = 5.0         # keep this much of the module time budget after a retry wait
 _FORBIDDEN_HEADERS = {"host", "user-agent", "accept-encoding", "content-length", "transfer-encoding",
                       "connection", "proxy-authorization", "te", "upgrade"}
 _SAFE_CROSS_HOST_HEADERS = {"accept", "accept-language"}
@@ -126,13 +132,40 @@ async def _read_capped(resp: httpx.Response, max_bytes: int) -> tuple[bytes, boo
     return bytes(out), False
 
 
-class PolicyHttpClient:
-    """Implements module.HttpClient for one module in one run."""
+def retry_after_seconds(value: str | None, *, attempt: int, now: float | None = None) -> float:
+    """Seconds to wait before retry ``attempt`` (1-based): the server's ``Retry-After``
+    (delta-seconds or HTTP-date) when valid, else exponential back-off 1 s, 2 s, ...
+    Negative/garbage values fall back to the back-off; the result is not capped here."""
+    default = float(2 ** (attempt - 1))
+    v = (value or "").strip()
+    if not v or len(v) > 64:
+        return default
+    if v.isascii() and v.isdigit():
+        return float(int(v[:10]))
+    try:
+        when = email.utils.parsedate_to_datetime(v)
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return default
+    if when is None or when.tzinfo is None:
+        return default
+    return max(0.0, when.timestamp() - (time.time() if now is None else now))
 
-    def __init__(self, shared: SharedNet, policy: EgressPolicy, rate_per_host: float) -> None:
+
+class PolicyHttpClient:
+    """Implements module.HttpClient for one module in one run.
+
+    429/503 answers are retried at most ``MAX_RETRIES`` times, honouring ``Retry-After`` up to
+    ``MAX_RETRY_WAIT`` seconds, and only while the wait still fits in the module's time budget
+    (``deadline``, a ``time.monotonic()`` value set by the runtime when the module starts).
+    Otherwise the 429/503 response is returned to the module unchanged."""
+
+    def __init__(self, shared: SharedNet, policy: EgressPolicy, rate_per_host: float,
+                 *, deadline: float | None = None) -> None:
         self._shared = shared
         self.policy = policy
         self._rate = rate_per_host
+        self.deadline = deadline
+        self._sleep = asyncio.sleep
 
     async def get(self, url: str, *, params: Mapping[str, str] | None = None,
                   headers: Mapping[str, str] | None = None, max_bytes: int = 10_000_000,
@@ -167,13 +200,30 @@ class PolicyHttpClient:
         if params:
             u = u.copy_merge_params(dict(params))
         hdrs = self._headers(headers)
-        try:
-            async with asyncio.timeout(timeout), self._shared.semaphore:
-                return await self._follow(method, u, hdrs, data, json, max_bytes, timeout)
-        except TimeoutError as e:
-            raise ModuleError(f"request to {u.host} timed out after {timeout:.0f}s") from e
-        except httpx.HTTPError as e:
-            raise ModuleError(f"request to {u.host} failed: {type(e).__name__}") from e
+        attempt = 0
+        while True:
+            try:
+                async with asyncio.timeout(timeout), self._shared.semaphore:
+                    resp = await self._follow(method, u, dict(hdrs), data, json, max_bytes, timeout)
+            except TimeoutError as e:
+                raise ModuleError(f"request to {u.host} timed out after {timeout:.0f}s") from e
+            except httpx.HTTPError as e:
+                raise ModuleError(f"request to {u.host} failed: {type(e).__name__}") from e
+            attempt += 1
+            wait = self._retry_wait(resp, attempt)
+            if wait is None:
+                return resp
+            await self._sleep(wait)      # outside the global semaphore
+
+    def _retry_wait(self, resp: HttpResponse, attempt: int) -> float | None:
+        if resp.status not in RETRY_STATUSES or attempt > MAX_RETRIES:
+            return None
+        wait = retry_after_seconds(resp.headers.get("retry-after"), attempt=attempt)
+        if wait > MAX_RETRY_WAIT:
+            return None                  # the server asks for longer than we are willing to wait
+        if self.deadline is not None and time.monotonic() + wait + _BUDGET_MARGIN > self.deadline:
+            return None                  # would eat the module's time budget
+        return wait
 
     async def _follow(self, method: str, u: httpx.URL, hdrs: dict[str, str], data: Any, json: Any,
                       max_bytes: int, timeout: float) -> HttpResponse:

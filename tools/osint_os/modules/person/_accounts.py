@@ -13,9 +13,11 @@ from typing import Any
 from ...core.entities import Entity, InvalidEntity, normalize
 from ._common import clip, mk, strip_ansi
 
-# "[+] GitHub: https://github.com/user" (maigret and sherlock console format, no colour)
+# "[+] GitHub: https://github.com/user" (maigret and sherlock console format, no colour).
+# maigret 0.6.x prints "[++] Site: URL" for a claimed profile that also matched --keywords
+# (notify.py QueryNotifyPrint.update); "[?]" (similar-name search hits) stays excluded.
 _FOUND_RE = re.compile(
-    r"^\[\+\](?:\s*\[\d+ms\])?\s+(?P<site>[^:\[\]]{1,100}?):\s+(?P<url>https?://[^\s\x00-\x1f\x7f]{1,2000})\s*$"
+    r"^\[\+\+?\](?:\s*\[\d+ms\])?\s+(?P<site>[^:\[\]]{1,100}?):\s+(?P<url>https?://[^\s\x00-\x1f\x7f]{1,2000})\s*$"
 )
 
 

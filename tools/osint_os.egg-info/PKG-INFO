@@ -1,13 +1,12 @@
 Metadata-Version: 2.4
 Name: osint-os
-Version: 0.1.0
+Version: 0.2.0
 Summary: OSINT OS engine, CLI, Studio GUI backend and AI gateway
 License-Expression: GPL-3.0-or-later
 Requires-Python: >=3.12
 Requires-Dist: httpx>=0.28
 Requires-Dist: socksio>=1.0
 Requires-Dist: dnspython>=2.7
-Requires-Dist: networkx>=3.4
 Requires-Dist: jinja2>=3.1.6
 Requires-Dist: fastapi>=0.115
 Requires-Dist: uvicorn>=0.34

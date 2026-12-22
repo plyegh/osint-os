@@ -123,7 +123,8 @@ def cmd_modules(a: argparse.Namespace) -> int:
         if a.json:
             out_json(m)
         else:
-            avail = "ok" if m["available"] else "missing " + ",".join(m["missing"])
+            reason = m.get("reason") or "missing " + ",".join(m["missing"])
+            avail = "ok" if m["available"] else f"unavailable ({reason})"
             out(f"{m['name']:28} {m['level']:8} {','.join(m['input_types']):30} {avail}")
     return EXIT_OK
 
@@ -351,7 +352,7 @@ def cmd_doctor(a: argparse.Namespace) -> int:
 
 
 def cmd_update(a: argparse.Namespace) -> int:
-    return sysc.cmd_update(a.check)
+    return sysc.cmd_update(a.check, getattr(a, "data", False))
 
 
 def cmd_security(a: argparse.Namespace) -> int:
@@ -398,6 +399,59 @@ def cmd_ai(a: argparse.Namespace) -> int:
     # `osint ai claude|codex`: start the pinned CLI as the unprivileged osint-ai user
     from .ai import launch
     return launch.main([a.action])
+
+
+def _read_key_value(name: str) -> str:
+    """The key value from a hidden prompt (TTY) or stdin (pipe). Never from argv."""
+    from .core.secrets_store import MAX_SECRET_BYTES
+    if sys.stdin is not None and sys.stdin.isatty():
+        import getpass
+        return getpass.getpass(f"value for {name} (input hidden): ")
+    raw = sys.stdin.buffer.read(MAX_SECRET_BYTES + 2) if sys.stdin is not None else b""
+    if len(raw) > MAX_SECRET_BYTES + 1:      # allow one trailing newline
+        raise ValueError(f"secret value is longer than {MAX_SECRET_BYTES} bytes")
+    try:
+        return raw.decode("utf-8").rstrip("\r\n")
+    except UnicodeDecodeError:
+        raise ValueError("secret value is not valid UTF-8") from None
+
+
+def cmd_keys(a: argparse.Namespace) -> int:
+    """Data-source API keys in the OS keyring. Values are never printed, logged or taken from argv."""
+    from .core import secrets_store as ss
+    if a.action == "list":
+        have_tool = ss.keyring_available()
+        for name in sorted(ss.SOURCE_KEYS):
+            state = ("set" if ss.has_secret(name) else "unset") if have_tool else "unknown"
+            if a.json:
+                out_json({"name": name, "description": ss.SOURCE_KEYS[name], "state": state})
+            else:
+                out(f"{name:24} {state:8} {ss.SOURCE_KEYS[name]}")
+        if not have_tool:
+            err("secret-tool (libsecret-tools) is not installed; keys cannot be read or stored")
+        return EXIT_OK
+    if not a.name:
+        err(f"keys {a.action}: missing key name (see `osint keys list`)")
+        return EXIT_USAGE
+    if a.name not in ss.SOURCE_KEYS:
+        err(f"unknown key {a.name!r}; known: {', '.join(sorted(ss.SOURCE_KEYS))}")
+        return EXIT_NOT_FOUND
+    try:
+        if a.action == "set":
+            ss.store_secret(a.name, _read_key_value(a.name))
+            out(f"stored {a.name} in the keyring")
+            return EXIT_OK
+        if ss.delete_secret(a.name):
+            out(f"removed {a.name} from the keyring")
+            return EXIT_OK
+        out(f"{a.name} was not set")
+        return EXIT_NOT_FOUND
+    except RuntimeError as e:
+        err(str(e))
+        return EXIT_USAGE
+    except EOFError:
+        err("no value given")
+        return EXIT_USAGE
 
 
 def cmd_studio(a: argparse.Namespace) -> int:
@@ -463,14 +517,18 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("action", choices=["status", "tor", "lan"])
     sp.add_argument("value", nargs="?")
     cmd("doctor", cmd_doctor, "self-test", js=True)
-    cmd("update", cmd_update, "update OS, catalog and run a vulnerability scan").add_argument(
-        "--check", action="store_true")
+    sp = cmd("update", cmd_update, "update OS, catalog and run a vulnerability scan")
+    sp.add_argument("--check", action="store_true")
+    sp.add_argument("--data", action="store_true", help="install the latest signed data pack")
     sp = cmd("security", cmd_security, "weekly security watch report (CVE/KEV/EPSS/CWE)", js=True)
     sp.add_argument("--all", action="store_true", help="also list low-priority (P4) findings")
     sp.add_argument("--brief", action="store_true", help="one line if P1/P2 findings need attention")
     sp = cmd("ai", cmd_ai, "AI provider setup / start an AI agent CLI as osint-ai")
     sp.add_argument("action", choices=["setup", "claude", "codex"])
     sp.add_argument("provider", nargs="?", choices=["claude", "codex", "grok", "ollama"])
+    sp = cmd("keys", cmd_keys, "data-source API keys in the OS keyring (list / set / rm)", js=True)
+    sp.add_argument("action", choices=["list", "set", "rm"])
+    sp.add_argument("name", nargs="?", help="key name (the value is read from a prompt or stdin)")
     cmd("studio", cmd_studio, "start the GUI")
     return p
 

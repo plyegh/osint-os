@@ -271,6 +271,12 @@ details summary { cursor: pointer; color: var(--color-text-secondary); }
 .summary { display: flex; gap: var(--space-2); align-items: center; font-weight: var(--font-weight-medium); }
 .provider-cards { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: var(--space-4); }
 .provider-card { display: flex; flex-direction: column; gap: var(--space-1); }
+.source-keys { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: var(--space-4); }
+.source-key { display: flex; flex-direction: column; gap: var(--space-1); }
+.key-badge { display: inline-block; border-radius: var(--radius-pill); padding: 0 var(--space-2); font-size: var(--font-size-sm); border: 1px solid currentColor; }
+.key-badge.key-set { color: var(--color-status-success); background: var(--color-status-success-subtle); }
+.key-badge.key-unset { color: var(--color-text-muted); background: var(--color-bg-inset); border-style: dotted; }
+.key-badge.key-unknown { color: var(--color-status-warning); background: var(--color-status-warning-subtle); }
 
 /* ---------- AI panel & approvals (ux.md §6) ---------- */
 .ai-panel { display: flex; flex-direction: column; height: 100%; padding: var(--space-3); gap: var(--space-2); }

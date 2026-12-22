@@ -1,0 +1,14 @@
+# vim:syntax=apparmor
+# OSINT OS (role 3): OSINT OS case data, engine state and configuration in the investigator's
+# home. For programs that must never touch it (Firefox, AI agent). Default case directory is
+# ~/cases (osint_os.core.case); a custom OSINT_CASES_DIR / cases_dir is NOT covered.
+
+  abi <abi/5.0>,
+
+  deny @{HOME}/cases/{,**} mrwlkx,
+  deny @{HOME}/.local/share/osint-os/{,**} mrwlkx,
+  deny @{HOME}/.local/state/osint-os/{,**} mrwlkx,
+  deny @{HOME}/.config/osint-os/{,**} mrwlkx,
+  deny @{HOME}/.cache/osint-os/{,**} mrwlkx,
+
+  include if exists <abstractions/osint/deny-casedata.d>

@@ -1,0 +1,51 @@
+# vim:syntax=apparmor
+# OSINT OS (role 3): common base of the root shell helpers osint-net and lan-prefixes
+# (strict bash scripts; fixed PATH=/usr/sbin:/usr/bin:/sbin:/bin; Kali is merged-/usr, so
+# executables resolve to /usr/{s,}bin). Only the tools the scripts call are executable.
+
+  abi <abi/5.0>,
+
+  include <abstractions/base>
+  include <abstractions/consoles>
+  include <abstractions/nameservice>
+
+  # the interpreter (the profile attaches to the script; the kernel then maps the interpreter)
+  /usr/bin/bash ixr,
+  /usr/bin/{,ba,da}sh ixr,
+
+  # coreutils / util-linux / text tools used by the scripts
+  /usr/bin/{install,flock,id,mktemp,chmod,mv,head,tr,seq,sleep,sort,cat,getent,sed} ixr,
+  /usr/bin/{awk,mawk,gawk,original-awk} ixr,
+  /etc/alternatives/awk r,
+
+  # nft / ip: netlink only (no inet sockets)
+  /usr/sbin/nft ixr,
+  /usr/{s,}bin/ip ixr,
+  capability net_admin,
+  network netlink raw,
+  /etc/iproute2/{,**} r,
+  /usr/share/iproute2/{,**} r,
+  /usr/lib/iproute2/{,**} r,
+  /etc/{protocols,services,ethertypes} r,
+  /etc/nftables.conf r,
+  @{PROC}/@{pid}/net/{,**} r,
+  @{sys}/class/net/{,**} r,
+  @{sys}/devices/**/net/** r,
+
+  # bash here-documents / process substitution (temp file when larger than a pipe)
+  /tmp/ r,
+  owner /tmp/sh-thd* rw,
+  /dev/fd/ r,
+  @{PROC}/@{pid}/fd/ r,
+
+  # state and locks (tmpfiles.d: /run/osint-os 0755 root)
+  /run/osint-os/ rw,
+  /run/osint-os/** rwk,
+
+  # inherited stdout/stderr may be a journald stream socket or sudo's pty
+  unix (send, receive, getattr, getopt, shutdown) type=stream,
+
+  # sudo (forwards signals) and systemd (stops the unit) are unconfined
+  signal (receive) peer=unconfined,
+
+  include if exists <abstractions/osint/root-helper-base.d>

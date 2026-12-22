@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
@@ -53,6 +54,7 @@ SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 REPORT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 APPROVAL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$")
 PROVIDER_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
+SOURCE_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}$")   # same shape as core.secrets_store names
 RUN_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 ARM_DELAY = 1.5            # seconds: approve refused if the confirm nonce is younger (ux.md §6.2)
 NONCE_TTL = 900.0
@@ -119,6 +121,10 @@ class ProviderPatch(_Model):
 
 class KeyRequest(_Model):
     key: str = Field(min_length=1, max_length=4096)
+
+
+class SourceKeyRequest(_Model):
+    value: str = Field(min_length=1, max_length=4096)
 
 
 class ChatMessage(_Model):
@@ -702,6 +708,71 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
             mod.delete_key(_provider(provider))
         return Response(status_code=204)
 
+    # -------------------------------------------------------------- collection-source API keys
+    # Write-only: values go to the OS keyring through core.secrets_store and are never returned,
+    # logged or echoed in error messages (exception texts from the store are not forwarded).
+    def _source_store() -> Any:
+        try:
+            from ..core import secrets_store as store
+        except ImportError as e:
+            raise _err(503, "source key store not available") from e
+        if not all(hasattr(store, a) for a in ("SOURCE_KEYS", "store_secret", "delete_secret",
+                                                 "has_secret")):
+            raise _err(503, "source key store not available")
+        return store
+
+    def _source_name(store: Any, name: str) -> str:
+        if not SOURCE_KEY_RE.fullmatch(name):
+            raise _err(400, "invalid source key name")
+        if name not in store.SOURCE_KEYS:
+            raise _err(404, "unknown source key")
+        return name
+
+    _KEYRING_FAILED = "could not access the OS keyring (is it unlocked?)"
+
+    @app.get("/api/sources/keys", dependencies=authed)
+    def source_keys() -> list[dict[str, Any]]:
+        store = _source_store()
+        avail = getattr(store, "keyring_available", None)
+        keyring = bool(avail()) if callable(avail) else True
+        out: list[dict[str, Any]] = []
+        for name, desc in sorted(store.SOURCE_KEYS.items()):
+            if not isinstance(name, str) or not SOURCE_KEY_RE.fullmatch(name):
+                continue
+            try:
+                state: bool | None = bool(store.has_secret(name)) if keyring else None
+            except (RuntimeError, OSError, ValueError):
+                state = None                       # keyring locked/unavailable: "unknown"
+            out.append({"name": name, "description": str(desc)[:300], "set": state})
+        return out
+
+    @app.put("/api/sources/keys/{name}", dependencies=authed, status_code=204)
+    def source_key_store(name: str, body: SourceKeyRequest) -> Response:
+        store = _source_store()
+        name = _source_name(store, name)
+        try:
+            store.store_secret(name, body.value)
+        except ValueError:
+            raise _err(400, "key rejected: it must be a single non-empty line of at most "
+                            "4096 bytes") from None
+        except (RuntimeError, OSError):
+            raise _err(503, _KEYRING_FAILED) from None
+        log.info("source key stored: %s", name)          # name only, never the value
+        return Response(status_code=204)
+
+    @app.delete("/api/sources/keys/{name}", dependencies=authed, status_code=204)
+    def source_key_delete(name: str) -> Response:
+        store = _source_store()
+        name = _source_name(store, name)
+        try:
+            store.delete_secret(name)
+        except ValueError:
+            raise _err(400, "invalid source key name") from None
+        except (RuntimeError, OSError):
+            raise _err(503, _KEYRING_FAILED) from None
+        log.info("source key removed: %s", name)
+        return Response(status_code=204)
+
     @app.post("/api/ai/chat", dependencies=authed)
     async def ai_chat(body: ChatRequest) -> StreamingResponse:
         chat = _ai("chat")
@@ -716,6 +787,15 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
     @app.exception_handler(HTTPException)
     async def http_error(_: Request, exc: HTTPException) -> JSONResponse:
         return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
+        # FastAPI's default 422 body echoes the offending input (it could be an API key or a
+        # collected value): keep only where and why, never what.
+        detail = [{"type": str(e.get("type", ""))[:80],
+                   "loc": [str(x)[:80] for x in e.get("loc", ())][:10],
+                   "msg": str(e.get("msg", ""))[:300]} for e in exc.errors()[:20]]
+        return JSONResponse({"detail": detail}, status_code=422)
 
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
                    dependencies=authed)

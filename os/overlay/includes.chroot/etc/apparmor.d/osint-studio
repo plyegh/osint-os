@@ -1,0 +1,46 @@
+# vim:syntax=apparmor
+# OSINT OS (role 3): OSINT Studio - launcher /usr/local/bin/osint-studio, the GTK/WebKitGTK
+# shell (system python3), the FastAPI backend (app venv python, 127.0.0.1 + token) and the
+# tools it runs through bubblewrap (osint_os.core.sandbox). ENFORCE mode, deny-list design.
+#
+# Why a deny-list and not an allow-list: the process tree is GTK + WebKitGTK (web/network
+# processes in WebKit's own bwrap sandbox, xdg-dbus-proxy, Mesa/llvmpipe), python, bwrap with
+# user namespaces, mounts and pivot_root, and arbitrary catalogued tools inside it. An
+# allow-list for that cannot be validated before a real boot and a single miss breaks the GUI;
+# "allow all" + deny rules cannot break anything except what is denied on purpose.
+#
+# What it buys: a file-read/-write primitive in Studio, WebKit or a tool (path traversal,
+# file:// read, malicious parser input) cannot reach SSH/GPG keys, keyring files, agent
+# sockets, the browser profile, or plant login persistence; no set-uid helper but sudo; no
+# unconfined command launcher (systemd-run, terminal/Thunar D-Bus). Case data stays allowed
+# (Studio owns it). Network: AppArmor cannot filter by address - the 127.0.0.1-only bind is
+# enforced by the backend and nftables (no inbound at all, HARDENING #9/#38).
+#
+# Transitions (exec rules below win over the inherited "allow all" exec):
+#  * sudo PUx  - sudo runs as it would from the desktop, so osint-net gets its own profile
+#  * open-url PUx - Studio's "open externally": the wrapper re-checks http(s) and execs Firefox under
+#    osint-firefox instead of this profile (which may read case data)
+# Everything else is inherited (ix): python, bwrap and the tools inside it, zenity, secret-tool.
+
+abi <abi/5.0>,
+
+include <tunables/global>
+
+profile osint-studio /usr/local/bin/osint-studio flags=(attach_disconnected) {
+  allow all,
+
+  include <abstractions/osint/deny-credentials>
+  include <abstractions/osint/deny-persistence>
+  include <abstractions/osint/deny-escape>
+
+  /usr/bin/sudo PUx,
+  /usr/lib/osint-os/open-url PUx,
+
+  # the browser's live profile (cookies, sessions) and the AI agent's home
+  deny @{HOME}/.mozilla/{,**} mrwlkx,
+  deny @{HOME}/.cache/mozilla/{,**} mrwlkx,
+  deny /var/lib/osint-ai/{,**} mrwlkx,
+
+  # Site-specific additions and overrides.
+  include if exists <local/osint-studio>
+}

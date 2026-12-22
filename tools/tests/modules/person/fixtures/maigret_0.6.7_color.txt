@@ -1,0 +1,16 @@
+[1m[37m[[32m+[37m][0m [1m[32mMAIGRET 0.6.7 - collect a dossier by username from thousands of sites[0m
+[1m[37m[[31m♥[37m][0m [1m[37mSupport Maigret — sites database & development[0m
+[1m[37m[[31m♥[37m][0m [1m[37mDonate on Patreon:[0m [1m[31mhttps://www.patreon.com/soxoj[0m
+[+] Using sites database: /usr/lib/python3/dist-packages/maigret/resources/data.json (3141 sites)
+[*] Checking username johndoe on:
+[+] GitHub: https://github.com/johndoe
+[+] Reddit: https://www.reddit.com/user/johndoe
+ ├─fullname: John Doe
+ └─links: 
+   └─ https://johndoe.example/
+[++] Docker Hub: https://hub.docker.com/u/johndoe/
+[?] SimilarSite: https://similar.example/johndoe
+[-] Short text report:
+[*] Short text report:
+Search by username johndoe returned 3 accounts.
+Countries: us

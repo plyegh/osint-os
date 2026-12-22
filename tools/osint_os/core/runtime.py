@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import shutil
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable, Mapping
@@ -19,7 +18,7 @@ from .entities import LEVEL_ORDER, Entity, Evidence, InvalidEntity, Level, LogEv
 from .evidence import EvidenceFiles
 from .module import EgressDenied, Module, ModuleError, RunEvent
 from .net import PolicyDnsResolver, PolicyHttpClient, SharedNet
-from .sandbox import SAFE_PATH, SandboxLimits
+from .sandbox import SandboxLimits, find_binary
 from .scope import in_scope
 from .secrets_store import lookup_secret
 from .store import Store
@@ -34,7 +33,18 @@ def default_registry() -> Mapping[str, type[Module]]:
 
 
 def missing_bins(cls: type[Module]) -> list[str]:
-    return [b for b in cls.requires_bins if shutil.which(b, path=SAFE_PATH + ":/opt/osint-os/bin") is None]
+    """Binaries in ``Module.requires_bins`` that the sandbox's resolver cannot find."""
+    return [b for b in cls.requires_bins if find_binary(b) is None]
+
+
+def unavailable_reason(missing: list[str], no_keys: list[str] | None = None) -> str:
+    """User-facing reason a module cannot run ("" if it can)."""
+    parts = []
+    if missing:
+        parts.append(f"not installed: missing binary {', '.join(missing)}")
+    if no_keys:
+        parts.append(f"no API key: {', '.join(no_keys)} (set it with `osint keys set NAME`)")
+    return "; ".join(parts)
 
 
 def check_level(level_max: str) -> Level:
@@ -115,7 +125,7 @@ class Runtime:
         self.store.audit_append(actor, "run.start", {"run_id": run_id, "input": input_text[:1000],
                                                      "entity": entity.id, "level_max": lvl,
                                                      "modules": names})
-        stats: dict[str, Any] = {"modules": len(selected), "errors": 0, "entities": 0,
+        stats: dict[str, Any] = {"modules": len(selected), "errors": 0, "skipped": 0, "entities": 0,
                                  "relations": 0, "evidence": 0}
         status = "cancelled"
         queue: asyncio.Queue[tuple[str, str, Any]] = asyncio.Queue()
@@ -127,7 +137,14 @@ class Runtime:
             runnable = []
             for cls in selected:
                 reason = self._unrunnable(cls, lvl)
-                if reason:
+                if reason and reason[0] == "module_skipped":
+                    stats["skipped"] += 1
+                    self.store.audit_append(actor, "module.skip", {"run_id": run_id, "module": cls.name,
+                                                                   "reason": reason[1]}, "skipped")
+                    yield self._ev("log", run_id, cls.name, {
+                        "level": "warning", "message": f"skipped {cls.name}: {reason[1]}",
+                        "skipped": True, "reason": reason[1]})
+                elif reason:
                     ev = self._handle(run_id, actor, reason[0], cls.name, {"message": reason[1]}, stats)
                     if ev is not None:
                         yield ev
@@ -165,11 +182,10 @@ class Runtime:
         if LEVEL_ORDER[cls.level] > LEVEL_ORDER[lvl]:
             return "log", f"skipped {cls.name}: level {cls.level} above run level {lvl}"
         missing = missing_bins(cls)
-        if missing:
-            return "module_error", f"unavailable: missing binaries {', '.join(missing)}"
-        no_keys = [s for s in cls.requires_secrets if not self.secret_lookup(s)]
-        if no_keys:
-            return "module_error", f"unavailable: missing API key(s) {', '.join(no_keys)} in keyring"
+        no_keys = [] if missing else [s for s in cls.requires_secrets if not self.secret_lookup(s)]
+        if missing or no_keys:
+            # not a failure of the run: the module is simply not usable on this system
+            return "module_skipped", unavailable_reason(missing, no_keys)
         return None
 
     def _context(self, cls: type[Module], entity: Entity, lvl: Level, shared: SharedNet,
@@ -195,6 +211,8 @@ class Runtime:
         try:
             async with sem:
                 sink("module_started", name, {"level": cls.level, "timeout": cls.timeout})
+                if isinstance(ctx.http, PolicyHttpClient):   # retry waits must fit the budget
+                    ctx.http.deadline = time.monotonic() + cls.timeout
                 try:
                     async with asyncio.timeout(cls.timeout):
                         agen = cls().run(ctx, entity)

@@ -3,37 +3,42 @@
 # (role 9; docs/contracts/tools-lock.md). Root only; reached from `osint tools install|verify`
 # through `sudo -n`.
 #
-#   install-tool <name>                 install (or reinstall) an on-demand Python tool from PyPI
+#   install-tool <name>                 install (or reinstall) an on-demand tool
 #   install-tool --verify [<name>]      re-hash installed files against the recorded manifests
 #   install-tool --remove <name>        uninstall an on-demand tool
 #   install-tool --offline <dir> <name> build-time only (hook 0500): install from staged wheels
+#                                       (python) or a staged release asset (binary)
 #   install-tool --seal-app             build-time only (hook 0500): record the app venv manifest
 #
-# Every tool lives in its own venv /opt/osint-os/tools/<name>/, installed with
+# kind=python: every tool lives in its own venv /opt/osint-os/tools/<name>/, installed with
 # `pip --require-hashes --only-binary :all: --no-deps` from the hash-locked requirement file
 # /usr/share/osint-os/locks/<name>.txt (complete dependency closure, so --no-deps is safe).
 # No sdist is ever built, nothing is fetched that is not hash-pinned, no shell evaluation of
-# lock contents. A manifest of every installed file is kept OUTSIDE the tool tree in
-# /var/lib/osint-os/manifests/ so a modified tool is detected by --verify.
+# lock contents.
+# kind=binary: one release asset (lock fields url/sha256/size/archive[/bin_dir]) is downloaded
+# over https only (TLS >= 1.2, size-capped), its SHA-256 is checked BEFORE it is opened, and it
+# is unpacked by a strict extractor (no absolute paths, no "..", no links leaving the tree, no
+# device files, no set-uid bits) into /opt/osint-os/tools/<name>/ (root:root, go-w).
+# Both kinds: a manifest of every installed file is kept OUTSIDE the tool tree in
+# /var/lib/osint-os/manifests/ so a modified tool is detected by --verify; a failed install
+# puts the previous version back; install/remove are serialised by a non-blocking flock.
+#
+# Test harness (installer/ci/tests/test_install_tool.py): OSINT_OS_TEST_ROOT=<dir> together with
+# OSINT_OS_TEST_MODE=1 prefixes every path with <dir>. It is honoured ONLY when the script does
+# NOT run as root (and refused when it does), so it cannot be used through sudo (which also
+# drops both variables with env_reset) or by root; a non-root caller can only touch files it
+# could already write. In that mode chown is skipped and OSINT_OS_TEST_CACERT may name the CA
+# of the harness's local https server.
 set -Eeuo pipefail
+shopt -s inherit_errexit
 umask 022
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH LC_ALL=C
-# Do not let the caller's environment steer pip or Python (sudo resets most of it anyway).
+# Do not let the caller's environment steer pip, Python or curl (sudo resets most of it anyway).
 unset PYTHONPATH PYTHONHOME PYTHONSTARTUP PIP_INDEX_URL PIP_EXTRA_INDEX_URL PIP_FIND_LINKS \
-	PIP_TRUSTED_HOST PIP_REQUIRE_VIRTUALENV PIP_CERT PIP_CLIENT_CERT || true
+	PIP_TRUSTED_HOST PIP_REQUIRE_VIRTUALENV PIP_CERT PIP_CLIENT_CERT \
+	CURL_CA_BUNDLE CURL_HOME SSL_CERT_FILE SSL_CERT_DIR || true
 export PIP_CONFIG_FILE=/dev/null PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_INPUT=1 PIP_NO_CACHE_DIR=1
-
-readonly LOCK_JSON=/etc/osint-os/tools.lock.json
-readonly LOCK_DIR=/usr/share/osint-os/locks
-readonly SHIM_DIR=/usr/lib/osint-os/tool-shims
-readonly TOOLS_DIR=/opt/osint-os/tools
-readonly APP_VENV=/opt/osint-os/venv
-readonly MANIFEST_DIR=/var/lib/osint-os/manifests
-readonly BIN_DIR=/usr/local/bin
-readonly INDEX_URL=https://pypi.org/simple
-readonly WRAPPER_MARK="# osint-os install-tool wrapper"
-readonly NAME_RE='^[a-z0-9][a-z0-9._-]{0,63}$'
 
 die() { printf 'install-tool: %s\n' "$*" >&2; exit 2; }
 info() { printf 'install-tool: %s\n' "$*" >&2; }
@@ -42,13 +47,46 @@ usage() {
 	exit 1
 }
 
-[ "$(id -u)" -eq 0 ] || die "must run as root (use: osint tools install <name>)"
+# ---- test mode (see header) ---------------------------------------------------------------
+R="" TEST=0 TEST_CACERT=""
+if [ -n "${OSINT_OS_TEST_ROOT:-}" ] || [ -n "${OSINT_OS_TEST_MODE:-}" ]; then
+	[ "$(id -u)" -ne 0 ] || die "OSINT_OS_TEST_ROOT/OSINT_OS_TEST_MODE are refused for root"
+	[ "${OSINT_OS_TEST_MODE:-}" = 1 ] && [ -n "${OSINT_OS_TEST_ROOT:-}" ] \
+		|| die "test mode needs both OSINT_OS_TEST_ROOT and OSINT_OS_TEST_MODE=1"
+	case "$OSINT_OS_TEST_ROOT" in /*) ;; *) die "OSINT_OS_TEST_ROOT must be absolute" ;; esac
+	[ -d "$OSINT_OS_TEST_ROOT" ] || die "OSINT_OS_TEST_ROOT missing"
+	R="${OSINT_OS_TEST_ROOT%/}" TEST=1 TEST_CACERT="${OSINT_OS_TEST_CACERT:-}"
+fi
+unset OSINT_OS_TEST_ROOT OSINT_OS_TEST_MODE OSINT_OS_TEST_CACERT
+
+readonly LOCK_JSON=$R/etc/osint-os/tools.lock.json
+readonly LOCK_DIR=$R/usr/share/osint-os/locks
+readonly SHIM_DIR=$R/usr/lib/osint-os/tool-shims
+readonly TOOLS_DIR=$R/opt/osint-os/tools
+readonly APP_VENV=$R/opt/osint-os/venv
+readonly MANIFEST_DIR=$R/var/lib/osint-os/manifests
+readonly BIN_DIR=$R/usr/local/bin
+readonly RUN_LOCK=$R/run/osint-os-install-tool.lock
+readonly INDEX_URL=https://pypi.org/simple
+readonly WRAPPER_MARK="# osint-os install-tool wrapper"
+readonly NAME_RE='^[a-z0-9][a-z0-9._-]{0,63}$'
+readonly MAX_ASSET=$((1024 * 1024 * 1024))     # 1 GiB download cap, whatever the lock says
+
+[ "$TEST" -eq 1 ] || [ "$(id -u)" -eq 0 ] || die "must run as root (use: osint tools install <name>)"
 [ -f "$LOCK_JSON" ] || die "$LOCK_JSON missing"
 
 valid_name() { [[ "$1" =~ $NAME_RE ]]; }
 
+# Only one install/remove at a time (two sudo calls racing on the same venv or wrappers would
+# leave a mixed tree). Non-blocking: a second caller is told and stops.
+take_lock() {
+	mkdir -p "${RUN_LOCK%/*}"
+	exec 9>"$RUN_LOCK"
+	flock -n 9 || die "another install-tool run is in progress (lock $RUN_LOCK); try again when it has finished"
+}
+
 # Print one field of a tool entry; lists are printed one item per line. Values are validated
-# here so that nothing unexpected reaches the shell.
+# here (per field) so that nothing unexpected reaches the shell.
 lock_field() { # <tool> <field>
 	python3 -I - "$LOCK_JSON" "$1" "$2" <<'PY'
 import json, re, sys
@@ -63,20 +101,34 @@ if len(tools) != 1:
     sys.exit(f"tool {name!r} is not in tools.lock.json")
 v = tools[0].get(field)
 ok = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
+special = {
+    # https only, no credentials/query/fragment/spaces/"..": the URL goes to curl as one argv item
+    "url": re.compile(r"^https://[A-Za-z0-9][A-Za-z0-9.-]{0,252}(:[0-9]{1,5})?/[A-Za-z0-9._~%/+-]{1,1024}$"),
+    "sha256": re.compile(r"^[0-9a-f]{64}$"),
+    "size": re.compile(r"^[1-9][0-9]{0,9}$"),
+    "archive": re.compile(r"^(tar\.gz|tar\.xz|tar|zip|raw)$"),
+    # relative directory inside the unpacked asset, no "..", no leading "/"
+    "bin_dir": re.compile(r"^(\.|[A-Za-z0-9_][A-Za-z0-9._+-]{0,127}(/[A-Za-z0-9_][A-Za-z0-9._+-]{0,127}){0,7})$"),
+}
 if isinstance(v, list):
     for item in v:
         if not isinstance(item, str) or not ok.fullmatch(item):
             sys.exit(f"invalid {field} entry in tools.lock.json")
         print(item)
 elif isinstance(v, bool):
+    if field in special:
+        sys.exit(f"invalid {field} in tools.lock.json")
     print("true" if v else "false")
 elif v is None:
     print("")
 else:
+    if field == "size" and (not isinstance(v, int) or isinstance(v, bool)):
+        sys.exit("invalid size in tools.lock.json (integer expected)")
     s = str(v)
     if field == "requirements":
         s = s.rsplit("/", 1)[-1]
-    if not ok.fullmatch(s):
+    rx = special.get(field, ok)
+    if not rx.fullmatch(s) or (field == "url" and "/../" in s + "/") or (field == "url" and "/./" in s + "/"):
         sys.exit(f"invalid {field} in tools.lock.json")
     print(s)
 PY
@@ -143,21 +195,43 @@ do_verify() { # [name]
 	return "$rc"
 }
 
-link_entrypoints() { # <name>
-	local name="$1" ep eps target shim="$SHIM_DIR/$1.py" tmp
+# Path of an entrypoint inside the installed tree (relative to $TOOLS_DIR/<name>).
+entry_rel() { # <name> <kind> <ep>
+	if [ "$2" = binary ]; then
+		local bd
+		bd="$(lock_field "$1" bin_dir)"
+		[ -n "$bd" ] || bd=.
+		printf '%s/%s\n' "$bd" "$3"
+	else
+		printf 'bin/%s\n' "$3"
+	fi
+}
+
+link_entrypoints() { # <name> <kind>
+	local name="$1" kind="$2" ep eps target shim="$SHIM_DIR/$1.py" tmp rel
 	eps="$(lock_field "$name" entrypoints)"
+	[ -n "$eps" ] || die "$name: no entrypoints in tools.lock.json"
+	mkdir -p "$BIN_DIR"
+	# check everything first, so that a failure does not leave half of the wrappers behind
 	while IFS= read -r ep; do
-		[ -n "$ep" ] || continue
 		target="$BIN_DIR/$ep"
 		if [ -e "$target" ] && ! grep -qxF "$WRAPPER_MARK" "$target" 2>/dev/null; then
 			die "$target exists and was not created by install-tool; refusing to overwrite"
 		fi
-		[ -x "$TOOLS_DIR/$name/bin/$ep" ] || die "entrypoint $ep not found in $name venv"
+		rel="$(entry_rel "$name" "$kind" "$ep")"
+		[ -f "$TOOLS_DIR/$name/$rel" ] && [ -x "$TOOLS_DIR/$name/$rel" ] \
+			|| die "entrypoint $ep not found in $name ($rel)"
+	done <<<"$eps"
+	while IFS= read -r ep; do
+		target="$BIN_DIR/$ep"
+		rel="$(entry_rel "$name" "$kind" "$ep")"
 		tmp="$(mktemp "${target}.XXXXXX")"
 		{
 			echo '#!/bin/sh'
 			echo "$WRAPPER_MARK"
-			if [ -f "$shim" ]; then
+			if [ "$kind" = binary ]; then
+				echo "exec $TOOLS_DIR/$name/$rel \"\$@\""
+			elif [ -f "$shim" ]; then
 				# security shim (see the file): runs the tool with a hardening patch applied
 				echo "exec $TOOLS_DIR/$name/bin/python -I $shim $ep \"\$@\""
 			else
@@ -178,27 +252,189 @@ unlink_entrypoints() { # <name>
 	done <<<"$eps"
 }
 
-do_install() { # <name> [offline-wheel-dir]
-	local name="$1" wheels="${2:-}" kind status req lock dest old=""
-	kind="$(lock_field "$name" kind)"
-	status="$(lock_field "$name" status)"
-	[ "$kind" = python ] || die "$name: kind '$kind' is not installable by this helper"
-	[ "$status" = available ] || die "$name: status '$status' (not installable in this release)"
+# Strict extractor for release assets. Runs on a file whose SHA-256 already matched the lock.
+# Refuses: absolute names, "..", backslashes/NUL, duplicate names, device/fifo members, symlinks
+# that are absolute or contain "..", anything written through a symlink, hardlinks to anything
+# but an earlier regular member (materialised as a copy), > 20000 members, > 2 GiB unpacked.
+# Modes are normalised (0755 if any x bit, else 0644; no set-uid/gid/sticky); owners ignored.
+extract_asset() { # <file> <format> <dest> <single-entrypoint-name-for-raw>
+	python3 -I - "$@" <<'PY'
+import os, posixpath, shutil, stat, sys, tarfile, zipfile
+src, fmt, dest, raw_name = sys.argv[1:5]
+MAX_MEMBERS, MAX_TOTAL = 20000, 2 * 1024**3
+total = 0
+seen = {}
+
+def fail(msg):
+    sys.exit(f"refusing archive: {msg}")
+
+def clean(name, is_dir=False):
+    if not name or "\x00" in name or "\\" in name:
+        fail(f"bad member name {name!r}")
+    if name.startswith("/"):
+        fail(f"absolute path {name!r}")
+    parts = [p for p in name.split("/") if p not in ("", ".")]
+    if not parts and is_dir:
+        return ""
+    if not parts or any(p == ".." for p in parts):
+        fail(f"path traversal {name!r}")
+    return "/".join(parts)
+
+def safe_parent(rel):
+    # every existing ancestor must be a real directory, never a symlink
+    cur = dest
+    for p in rel.split("/")[:-1]:
+        cur = os.path.join(cur, p)
+        if os.path.islink(cur):
+            fail(f"{rel!r} would be written through a symlink")
+        if os.path.exists(cur) and not os.path.isdir(cur):
+            fail(f"{rel!r}: parent is not a directory")
+        os.makedirs(cur, mode=0o755, exist_ok=True)
+    out = os.path.join(dest, rel)
+    if os.path.lexists(out):
+        fail(f"duplicate member {rel!r}")
+    return out
+
+def account(n):
+    global total
+    total += n
+    if total > MAX_TOTAL:
+        fail("unpacked size over the 2 GiB cap")
+
+def mode_of(m):
+    return 0o755 if m & 0o111 else 0o644
+
+def write_stream(rel, fobj, mode, size):
+    out = safe_parent(rel)
+    account(size)
+    written = 0
+    fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        while True:
+            chunk = fobj.read(1 << 20)
+            if not chunk:
+                break
+            written += len(chunk)
+            if written > size:
+                fail(f"{rel!r} larger than declared")
+            f.write(chunk)
+    os.chmod(out, mode_of(mode))
+    seen[rel] = "file"
+
+def make_dir(rel):
+    if not rel:
+        return
+    out = os.path.join(dest, rel)
+    safe_parent(rel + "/x")
+    if os.path.islink(out) or (os.path.exists(out) and not os.path.isdir(out)):
+        fail(f"{rel!r} is not a directory")
+    os.makedirs(out, mode=0o755, exist_ok=True)
+    seen.setdefault(rel, "dir")
+
+def make_symlink(rel, target):
+    if not target or "\x00" in target or "\\" in target or target.startswith("/"):
+        fail(f"symlink {rel!r} -> {target!r} is absolute or malformed")
+    if any(p == ".." for p in target.split("/")):
+        fail(f"symlink {rel!r} -> {target!r} leaves its directory")
+    out = safe_parent(rel)
+    os.symlink(target, out)
+    seen[rel] = "link"
+
+os.makedirs(dest, mode=0o755, exist_ok=True)
+if fmt == "raw":
+    with open(src, "rb") as f:
+        write_stream(clean(raw_name), f, 0o755, os.path.getsize(src))
+elif fmt == "zip":
+    with zipfile.ZipFile(src) as z:
+        infos = z.infolist()
+        if len(infos) > MAX_MEMBERS:
+            fail("too many members")
+        for i in infos:
+            unix_mode = (i.external_attr >> 16) & 0xFFFF
+            ftype = stat.S_IFMT(unix_mode)
+            if i.is_dir():
+                make_dir(clean(i.filename, True))
+            elif ftype in (0, stat.S_IFREG):
+                if i.flag_bits & 0x1:
+                    fail("encrypted member")
+                rel = clean(i.filename)
+                with z.open(i) as f:
+                    write_stream(rel, f, unix_mode or 0o644, i.file_size)
+            else:
+                fail(f"{i.filename!r}: links/special files are not allowed in zip assets")
+else:
+    mode = {"tar.gz": "r:gz", "tar.xz": "r:xz", "tar": "r:"}[fmt]
+    with tarfile.open(src, mode) as t:
+        count = 0
+        for m in t:
+            count += 1
+            if count > MAX_MEMBERS:
+                fail("too many members")
+            if m.type in (tarfile.XHDTYPE, tarfile.XGLTYPE):
+                continue
+            if m.isdir():
+                make_dir(clean(m.name, True))
+            elif m.isreg():
+                f = t.extractfile(m)
+                write_stream(clean(m.name), f, m.mode, m.size)
+            elif m.issym():
+                make_symlink(clean(m.name), m.linkname)
+            elif m.islnk():
+                rel, tgt = clean(m.name), clean(m.linkname)
+                if seen.get(tgt) != "file":
+                    fail(f"hardlink {rel!r} -> {tgt!r} does not point at an earlier regular file")
+                out = safe_parent(rel)
+                srcf = os.path.join(dest, tgt)
+                account(os.path.getsize(srcf))
+                shutil.copyfile(srcf, out, follow_symlinks=False)
+                os.chmod(out, os.stat(srcf).st_mode & 0o777)
+                seen[rel] = "file"
+            else:
+                fail(f"{m.name!r}: device/fifo members are not allowed")
+if not seen:
+    fail("empty archive")
+PY
+}
+
+# Download the pinned release asset to <out> (or take it from an offline directory), then
+# check size + SHA-256 before anything parses it.
+fetch_asset() { # <name> <out> [offline-dir]
+	local name="$1" out="$2" offdir="${3:-}" url sha size got
+	url="$(lock_field "$name" url)"
+	sha="$(lock_field "$name" sha256)"
+	size="$(lock_field "$name" size)"
+	[ -n "$url" ] && [ -n "$sha" ] && [ -n "$size" ] || die "$name: binary tools need url, sha256 and size in tools.lock.json"
+	[ "$size" -le "$MAX_ASSET" ] || die "$name: asset size $size over the $MAX_ASSET byte cap"
+	if [ -n "$offdir" ]; then
+		local f="$offdir/${url##*/}"
+		[ -f "$f" ] && [ ! -L "$f" ] || die "$name: staged asset $f missing"
+		cp -- "$f" "$out"
+	else
+		local ca=()
+		command -v curl >/dev/null || die "curl is not installed; cannot download $name"
+		[ -z "$TEST_CACERT" ] || ca=(--cacert "$TEST_CACERT")
+		info "downloading $url"
+		# -q: ignore ~/.curlrc; https only, also for redirects; size and time caps
+		if ! curl -q -sS --fail --location --max-redirs 5 --proto =https --proto-redir =https \
+			--tlsv1.2 --max-filesize "$size" --connect-timeout 20 --max-time 900 \
+			"${ca[@]}" -o "$out" -- "$url"; then
+			die "$name: download failed (offline, blocked or asset changed?); nothing was changed"
+		fi
+	fi
+	got="$(stat -c %s -- "$out")"
+	[ "$got" = "$size" ] || die "$name: asset is $got bytes, tools.lock.json says $size; refused"
+	got="$(sha256sum -- "$out")"; got="${got%% *}"
+	[ "$got" = "$sha" ] || die "$name: SHA-256 mismatch (got $got, pinned $sha); refused"
+	info "asset SHA-256 verified ($sha)"
+}
+
+install_python() { # <name> <dest> [offline-wheel-dir]
+	local name="$1" dest="$2" wheels="${3:-}" req lock
 	req="$(lock_field "$name" requirements)"
 	lock="$LOCK_DIR/$req"
 	[ -f "$lock" ] || die "$name: hash lock $lock missing"
 	grep -q -- '--hash=sha256:' "$lock" || die "$name: $lock is not hash-locked"
 	[ -x "$APP_VENV/bin/python" ] || die "$APP_VENV missing (pip comes from the app venv)"
-
-	dest="$TOOLS_DIR/$name"
-	mkdir -p "$TOOLS_DIR"; chmod 0755 "$TOOLS_DIR"
-	if [ -e "$dest" ]; then
-		old="$TOOLS_DIR/.$name.old.$$"
-		mv "$dest" "$old"
-	fi
-	# on any failure: drop the half-built venv and put the previous install back
-	RESTORE_DEST="$dest" RESTORE_OLD="$old"
-	trap 'rm -rf "$RESTORE_DEST"; if [ -n "$RESTORE_OLD" ] && [ -e "$RESTORE_OLD" ]; then mv "$RESTORE_OLD" "$RESTORE_DEST"; info "previous install restored"; fi' EXIT
 
 	info "creating venv $dest"
 	python3 -m venv --without-pip "$dest"
@@ -206,7 +442,8 @@ do_install() { # <name> [offline-wheel-dir]
 	[ -n "$wheels" ] && src=(--no-index --find-links "$wheels")
 	info "installing $name (hash-locked, binary wheels only)"
 	"$APP_VENV/bin/python" -I -m pip --python "$dest/bin/python" install \
-		--require-hashes --only-binary :all: --no-deps --no-compile "${src[@]}" -r "$lock"
+		--require-hashes --only-binary :all: --no-deps --no-compile "${src[@]}" -r "$lock" \
+		|| die "$name: pip install failed (offline, hash mismatch or missing wheel)"
 	# pip check, except for dependency caps deliberately overridden for security reasons
 	# (tools.lock.json "overrides", e.g. maigret's soupsieve<3.0)
 	local ov chk
@@ -218,10 +455,57 @@ do_install() { # <name> [offline-wheel-dir]
 	fi
 	[ -z "$chk" ] || { printf '%s\n' "$chk" >&2; die "$name: pip check failed"; }
 	"$dest/bin/python" -I -m compileall -q -f --invalidation-mode checked-hash "$dest/lib" >/dev/null
-	chown -R root:root "$dest"
+}
+
+install_binary() { # <name> <dest> [offline-asset-dir]
+	local name="$1" dest="$2" offdir="${3:-}" fmt work eps
+	fmt="$(lock_field "$name" archive)"
+	[ -n "$fmt" ] || die "$name: binary tools need 'archive' (tar.gz|tar.xz|tar|zip|raw)"
+	eps="$(lock_field "$name" entrypoints)"
+	# validate every field before anything touches the network or the disk
+	local f
+	for f in bin_dir url sha256 size; do lock_field "$name" "$f" >/dev/null; done
+	if [ "$fmt" = raw ] && [ "$(grep -c . <<<"$eps")" -ne 1 ]; then
+		die "$name: archive=raw needs exactly one entrypoint"
+	fi
+	work="$(mktemp -d "$TOOLS_DIR/.$name.dl.XXXXXX")"
+	RESTORE_WORK="$work"
+	fetch_asset "$name" "$work/asset" "$offdir"
+	info "unpacking ($fmt) into $dest"
+	extract_asset "$work/asset" "$fmt" "$dest" "$(head -n 1 <<<"$eps")" \
+		|| die "$name: asset rejected by the extractor"
+	rm -rf -- "$work"; RESTORE_WORK=""
+	chmod -R u-s,g-s,o-t "$dest"
+}
+
+do_install() { # <name> [offline-dir]
+	local name="$1" offdir="${2:-}" kind status dest old=""
+	kind="$(lock_field "$name" kind)"
+	status="$(lock_field "$name" status)"
+	case "$kind" in python|binary) ;; *) die "$name: kind '$kind' is not installable by this helper" ;; esac
+	[ "$status" = available ] || die "$name: status '$status' (not installable in this release)"
+
+	dest="$TOOLS_DIR/$name"
+	mkdir -p "$TOOLS_DIR"; chmod 0755 "$TOOLS_DIR"
+	if [ -e "$dest" ]; then
+		old="$TOOLS_DIR/.$name.old.$$"
+		mv "$dest" "$old"
+	fi
+	# on any failure: drop the half-built tree and put the previous install back
+	RESTORE_DEST="$dest" RESTORE_OLD="$old" RESTORE_WORK=""
+	trap 'rm -rf "$RESTORE_DEST"; [ -z "$RESTORE_WORK" ] || rm -rf "$RESTORE_WORK"; if [ -n "$RESTORE_OLD" ] && [ -e "$RESTORE_OLD" ]; then mv "$RESTORE_OLD" "$RESTORE_DEST"; info "previous install restored"; fi' EXIT
+
+	if [ "$kind" = python ]; then
+		install_python "$name" "$dest" "$offdir"
+	else
+		install_binary "$name" "$dest" "$offdir"
+	fi
+	[ "$TEST" -eq 1 ] || chown -R root:root "$dest"
 	chmod -R u+rwX,go+rX,go-w "$dest"
+	link_entrypoints "$name" "$kind"
+	# the manifest is written last: a failure above leaves the previous manifest matching the
+	# restored previous tree
 	write_manifest "$dest" "$MANIFEST_DIR/tool-$name.sha256"
-	link_entrypoints "$name"
 	trap - EXIT
 	[ -z "$old" ] || rm -rf "$old"
 	info "installed $name $(lock_field "$name" version) into $dest"
@@ -244,22 +528,24 @@ case "$#" in
 			--seal-app)
 				# build-time only (hook 0500): record the app venv manifest
 				[ -z "${SUDO_UID:-}" ] || die "--seal-app is not available via sudo"
+				take_lock
 				write_manifest "$APP_VENV" "$MANIFEST_DIR/osint-os-venv.sha256" ;;
 			-*) usage ;;
-			*) valid_name "$1" || die "invalid tool name"; do_install "$1" ;;
+			*) valid_name "$1" || die "invalid tool name"; take_lock; do_install "$1" ;;
 		esac ;;
 	2)
 		case "$1" in
 			--verify) valid_name "$2" || die "invalid tool name"; do_verify "$2"; exit $? ;;
-			--remove) valid_name "$2" || die "invalid tool name"; do_remove "$2" ;;
+			--remove) valid_name "$2" || die "invalid tool name"; take_lock; do_remove "$2" ;;
 			*) usage ;;
 		esac ;;
 	3)
 		[ "$1" = --offline ] || usage
 		# build-time path only: refuse when reached through sudo from a user session
 		[ -z "${SUDO_UID:-}" ] || die "--offline is not available via sudo"
-		[ -d "$2" ] || die "wheel directory $2 missing"
+		[ -d "$2" ] || die "offline directory $2 missing"
 		valid_name "$3" || die "invalid tool name"
+		take_lock
 		do_install "$3" "$2" ;;
 	*) usage ;;
 esac

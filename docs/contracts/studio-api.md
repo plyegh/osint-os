@@ -38,5 +38,9 @@ GET  /api/cases/{name}/evidence/{sha256}                    -> download
 POST /api/cases/{name}/report {format}                      -> {path, url}
 GET  /api/approvals?case= | POST /api/approvals/{id}/approve | /deny
 GET  /api/ai/providers | PUT /api/ai/providers/{p} {model, enabled} (keys via POST /api/ai/keys/{p} -> libsecret)
+GET    /api/sources/keys                -> [{name, description, set: true|false|null}]  (never values)
+PUT    /api/sources/keys/{name} {value} -> 204 (name must be in core.secrets_store.SOURCE_KEYS; 400/404/503)
+DELETE /api/sources/keys/{name}         -> 204
+(A 422 never echoes the rejected input.)
 POST /api/ai/chat {case, provider, messages[]}              -> text/event-stream (assistant deltas, tool_call, approval_required)
 ```

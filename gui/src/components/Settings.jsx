@@ -6,7 +6,7 @@ import { LEVELS } from '../lib/visual.js';
 import { ScopeEditor } from './Cases.jsx';
 import { ConfirmDialog, LevelBadge, StateIcon, Switch } from './common.jsx';
 
-const SECTIONS = ['security', 'network', 'ai', 'case', 'appearance', 'about'];
+const SECTIONS = ['security', 'network', 'ai', 'sources', 'case', 'appearance', 'about'];
 
 export function SettingsPage({ section, setSection, system, systemError, refreshSystem, caseInfo, onCaseSaved, prefs,
   setPrefs, ceiling, setCeiling, running, version, utc }) {
@@ -28,6 +28,7 @@ export function SettingsPage({ section, setSection, system, systemError, refresh
         {cur === 'security' && <SecuritySection system={system} error={systemError} refresh={refreshSystem} utc={utc} />}
         {cur === 'network' && <NetworkSection net={system?.net} refresh={refreshSystem} running={running} />}
         {cur === 'ai' && <ProvidersSection />}
+        {cur === 'sources' && <SourcesSection />}
         {cur === 'case' && <CaseSection info={caseInfo} onSaved={onCaseSaved} ceiling={ceiling} setCeiling={setCeiling} />}
         {cur === 'appearance' && (
           <div className="form">
@@ -177,6 +178,78 @@ function ProviderCard({ p, onChange }) {
         </>
       )}
       {msg && <p className="small" role="status">{visible(msg)}</p>}
+    </li>
+  );
+}
+
+// Collection-source API keys (GitHub, urlscan, OTX, ...). Write-only: the backend only ever
+// reports set / unset / unknown; the value lives in this component just until it is sent.
+export function SourcesSection() {
+  const { t } = useT();
+  const [list, setList] = useState(null);
+  const [err, setErr] = useState(null);
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    let live = true;
+    api.get('/api/sources/keys')
+      .then((l) => { if (live) { setList(Array.isArray(l) ? l : []); setErr(null); } })
+      .catch((e) => { if (live) setErr(e.status === 503 ? t('src.unavailable') : e.message); });
+    return () => { live = false; };
+  }, [n, t]);
+  if (err) return <p className="inline-error" role="alert">{visible(err)}</p>;
+  if (!list) return <p className="muted">{t('common.loading')}</p>;
+  return (
+    <div>
+      <p className="muted">{t('src.intro')}</p>
+      {list.length === 0 && <p className="muted">{t('src.none')}</p>}
+      <ul className="source-keys">
+        {list.map((k) => <SourceKeyRow key={k.name} k={k} onChange={() => setN((x) => x + 1)} />)}
+      </ul>
+      <p className="muted small">{t('set.keyNever')}</p>
+    </div>
+  );
+}
+
+function SourceKeyRow({ k, onChange }) {
+  const { t } = useT();
+  const [value, setValue] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const id = `srckey-${k.name}`;
+  const state = k.set === true ? 'set' : k.set === false ? 'unset' : 'unknown';
+  const url = `/api/sources/keys/${encodeURIComponent(k.name)}`;
+  const run = async (fn, ok) => {
+    setBusy(true);
+    setMsg(null);
+    try { await fn(); setMsg({ ok: true, text: ok }); onChange(); }
+    catch (x) { setMsg({ ok: false, text: x.message }); }
+    finally { setBusy(false); }
+  };
+  const save = (e) => {
+    e.preventDefault();
+    const v = value;
+    setValue('');                     // never keep the key in UI state longer than needed
+    if (v) run(() => api.put(url, { value: v }), t('set.saved'));
+  };
+  return (
+    <li className="card source-key" data-source={k.name}>
+      <div className="row">
+        <strong className="mono">{visible(k.name)}</strong>
+        <span className={`key-badge key-${state}`}>{t(`src.${state}`)}</span>
+      </div>
+      <p className="muted small">{visible(k.description)}</p>
+      <form onSubmit={save} className="row">
+        <label className="sr-only" htmlFor={id}>{t('src.label', { name: k.name })}</label>
+        <input id={id} className="input mono" type="password" autoComplete="off" spellCheck={false}
+          placeholder={state === 'set' ? t('src.replace') : t('src.enter')}
+          value={value} maxLength={4096} onChange={(e) => setValue(e.target.value)} disabled={busy} />
+        <button type="submit" className="btn primary small" disabled={busy || !value}>{t('common.save')}</button>
+        {state !== 'unset' && (
+          <button type="button" className="btn ghost small" disabled={busy}
+            onClick={() => run(() => api.del(url), t('src.removed'))}>{t('set.removeKey')}</button>
+        )}
+      </form>
+      {msg && <p className={`small ${msg.ok ? '' : 'inline-error'}`} role="status">{visible(msg.text)}</p>}
     </li>
   );
 }

@@ -1,0 +1,23 @@
+# vim:syntax=apparmor
+# OSINT OS (role 3): /usr/lib/osint-os/lan-prefixes - root, no arguments; copies on-link
+# prefixes into the nftables sets lan4_onlink/lan6_onlink (HARDENING #39). Started by
+# osint-lan-prefixes.service (already systemd-sandboxed: CAP_NET_ADMIN only, AF_NETLINK/AF_UNIX,
+# ProtectSystem=strict), the NetworkManager dispatcher and osint-net (inside osint-net's own
+# profile, which contains this access set). ENFORCE mode: small, fully known access set
+# (bash + ip/nft over netlink + sed/sort/head/awk + a lock file in /run/osint-os).
+
+abi <abi/5.0>,
+
+include <tunables/global>
+
+profile osint-lan-prefixes /usr/lib/osint-os/lan-prefixes {
+  include <abstractions/osint/root-helper-base>
+  include <abstractions/osint/deny-credentials>
+
+  /usr/lib/osint-os/lan-prefixes r,
+
+  signal (send, receive) peer=osint-lan-prefixes,
+
+  # Site-specific additions and overrides.
+  include if exists <local/osint-lan-prefixes>
+}

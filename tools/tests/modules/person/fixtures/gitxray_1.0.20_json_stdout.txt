@@ -1,0 +1,68 @@
+
+           ███   █████                                              
+          ░░░   ░░███                                               
+  ███████ ████  ███████   █████ █████ ████████   ██████   █████ ████
+ ███░░███░░███ ░░░███░   ░░███ ░░███ ░░███░░███ ░░░░░███ ░░███ ░███ 
+░███ ░███ ░███   ░███     ░░░█████░   ░███ ░░░   ███████  ░███ ░███ 
+░███ ░███ ░███   ░███ ███  ███░░░███  ░███      ███░░███  ░███ ░███ 
+░░███████ █████  ░░█████  █████ █████ █████    ░░████████ ░░███████ 
+ ░░░░░███░░░░░    ░░░░░  ░░░░░ ░░░░░ ░░░░░      ░░░░░░░░   ░░░░░███ 
+ ███ ░███                                                  ███ ░███ 
+░░██████                                                  ░░██████  
+ ░░░░░░                                                    ░░░░░░   
+gitxray: X-Ray and analyze GitHub Repositories and their Contributors. Trust no one!
+v1.0.20 - Developed by Kulkan Security [www.kulkan.com] - Penetration testing by creative minds.
+####################################################################################################
+{
+    "repositories": [
+        {
+            "name": "octo-org/demo",
+            "contributors": [
+                {
+                    "name": "alice-dev",
+                    "results": {
+                        "profiling": [
+                            "Contributor URL: https://github.com/alice-dev"
+                        ],
+                        "personal": [
+                            "[Name: Alice Example] obtained from the user's profile.",
+                            "[Location: Berlin] obtained from the user's profile."
+                        ],
+                        "emails": [
+                            "[alice@example.org] obtained from the user's profile.",
+                            "[alice.work@example.net] obtained from commit author field.",
+                            "[123+alice-dev@users.noreply.github.com] obtained from commit author field.",
+                            "[bob@example.com] obtained from Co-authored-by in commit message."
+                        ]
+                    }
+                },
+                {
+                    "name": "b0b",
+                    "results": {
+                        "profiling": [
+                            "Contributor URL: https://github.com/b0b"
+                        ],
+                        "emails": [
+                            "[<script>x</script>@evil] obtained from the user's profile."
+                        ]
+                    }
+                }
+            ],
+            "anonymous_contributors": [
+                {
+                    "emails": [
+                        "[anon@example.com] obtained from commit author field."
+                    ]
+                }
+            ],
+            "results": {
+                "metrics": [
+                    "Repository created at 2019-03-01T10:00:00Z"
+                ],
+                "contributors": [
+                    "2 contributors were found."
+                ]
+            }
+        }
+    ]
+}

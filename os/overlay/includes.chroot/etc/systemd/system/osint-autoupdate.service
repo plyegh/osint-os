@@ -1,0 +1,48 @@
+[Unit]
+Description=OSINT OS automatic security updates (security-critical packages only)
+Documentation=file:///usr/lib/osint-os/autoupdate
+Wants=network-online.target
+After=network-online.target osint-secwatch.service
+# Installed systems only (a live system loses every update at shutdown and has no room for the
+# downloads in its RAM overlay). Same condition as osint-secwatch.timer.
+ConditionPathExists=!/run/live/medium
+ConditionACPower=true
+
+[Service]
+Type=oneshot
+# The helper takes no arguments; it skips everything unless /run/osint-os/net-mode is "direct",
+# installs only allowlisted / KEV packages with --only-upgrade, never removes packages and
+# never reboots (HARDENING #44).
+ExecStart=/usr/lib/osint-os/autoupdate
+StateDirectory=osint-autoupdate
+StateDirectoryMode=0755
+UMask=0022
+TimeoutStartSec=3h
+# Do not kill dpkg half-way at shutdown (as apt-daily-upgrade.service).
+KillMode=process
+TimeoutStopSec=15min
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+# Sandbox. dpkg runs maintainer scripts as root that write /usr, /etc, /var, /boot, create
+# set-uid files, reload AppArmor profiles, run update-initramfs/update-grub (block devices)
+# and sysctl, so ProtectSystem / PrivateDevices / ProtectKernelModules (hides /usr/lib/modules)
+# / ProtectKernelTunables / RestrictSUIDSGID / MemoryDenyWriteExecute are NOT set on purpose.
+# What is denied below is never needed to install packages: home directories, module loading,
+# reboot/kexec, clock, raw I/O, ptrace, namespaces, network administration, raw sockets.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectKernelLogs=yes
+# ProtectClock= is NOT set: it implies DeviceAllow=char-rtc, which hides block devices from
+# grub-probe in kernel postinst (update-grub). SystemCallFilter=~@clock + dropped CAP_SYS_TIME cover the clock.
+ProtectHostname=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=~@clock @cpu-emulation @debug @module @obsolete @raw-io @reboot @swap
+SystemCallErrorNumber=EPERM
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+CapabilityBoundingSet=~CAP_SYS_MODULE CAP_SYS_BOOT CAP_SYS_TIME CAP_WAKE_ALARM CAP_BPF CAP_PERFMON CAP_SYS_PACCT CAP_SYSLOG CAP_SYS_PTRACE CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE CAP_BLOCK_SUSPEND CAP_LEASE CAP_SYS_TTY_CONFIG

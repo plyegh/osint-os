@@ -111,6 +111,36 @@ class SecretModule(Module):
         yield Entity("keyword", "has key" if ctx.secret("demo_key") else "no key")
 
 
+class NeedsBinModule(Module):
+    name = "test.nobin"
+    title = "Needs a binary"
+    description = "wraps a tool that is not installed"
+    category = "infra"
+    input_types = frozenset({"domain"})
+    requires_bins = ("osint-os-no-such-tool-xyz",)
+
+    async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
+        raise AssertionError("must not run without its binary")
+        yield  # pragma: no cover
+
+
+class OptionalKeyModule(Module):
+    """Reads an optional source key without declaring it (like person.github)."""
+    name = "test.optkey"
+    title = "Optional key"
+    description = "optional github_token"
+    category = "infra"
+    input_types = frozenset({"domain"})
+
+    async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
+        yield Entity("keyword", "github_token=" + ("yes" if ctx.secret("github_token") else "no"))
+        try:
+            ctx.secret("llm.anthropic")
+            yield Entity("keyword", "llm=leaked")
+        except PermissionError:
+            yield Entity("keyword", "llm=denied")
+
+
 class EmailOnly(Module):
     name = "test.emailonly"
     title = "Email"

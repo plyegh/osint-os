@@ -1,0 +1,16 @@
+[Unit]
+Description=OSINT OS daily automatic security updates
+# Installed systems only (see osint-autoupdate.service). Manual run:
+#   sudo systemctl start osint-autoupdate.service
+ConditionPathExists=!/run/live/medium
+
+[Timer]
+# Daily; Persistent catches up after the VM was off; the boot trigger covers machines that are
+# only up for short sessions. RandomizedDelaySec spreads the load on the Kali mirrors.
+OnCalendar=daily
+Persistent=true
+OnBootSec=30min
+RandomizedDelaySec=2h
+
+[Install]
+WantedBy=timers.target

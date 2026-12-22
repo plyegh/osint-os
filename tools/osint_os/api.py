@@ -13,7 +13,7 @@ from .core.case import cases_root as _cases_root
 from .core.detect import detect as _detect
 from .core.errors import CaseNotFound, InvalidCaseName
 from .core.module import RunEvent
-from .core.runtime import default_registry, missing_bins
+from .core.runtime import default_registry, missing_bins, unavailable_reason
 
 __all__ = ["Case", "CaseNotFound", "InvalidCaseName", "RunEvent", "cases_root", "create_case",
            "detect", "list_cases", "list_modules", "open_case", "suggest"]
@@ -31,7 +31,11 @@ def list_modules() -> list[dict[str, Any]]:
     for name in sorted(registry):
         cls = registry[name]
         missing = missing_bins(cls)
-        out.append({**cls.info(), "available": not missing, "missing": missing})
+        # "reason" is "" when available, e.g. "not installed: missing binary sherlock" otherwise.
+        # Required API keys are not checked here (one keyring lookup per module); a run reports
+        # them as a skip with the same wording.
+        out.append({**cls.info(), "available": not missing, "missing": missing,
+                    "reason": unavailable_reason(missing)})
     return out
 
 

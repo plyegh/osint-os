@@ -1,0 +1,211 @@
+#!/bin/bash
+# autoupdate - OSINT OS automatic SECURITY updates for installed systems (role 3). Root only,
+# no arguments. Run daily by osint-autoupdate.timer (osint-autoupdate.service, sandboxed).
+#
+# Kali rolling has no separate security suite, so a blind daily full-upgrade would pull in
+# every rolling transition unattended. Instead:
+#   1. skip on live systems (/run/live/medium) and unless /run/osint-os/net-mode is "direct"
+#      (same rule as secwatch-apt-update: no clear-net APT traffic in Tor / Tor-strict mode;
+#      unknown or missing mode = skip, fail closed)
+#   2. apt-get update (signed indices), then DOWNLOAD every pending upgrade (apt-get -d), so a
+#      later `osint update` is fast and works offline
+#   3. INSTALL only already-installed packages that have an upgrade AND are on the
+#      security-critical allowlist below (browser engines, TLS, SSH, sudo/polkit, systemd,
+#      libc, kernel meta) or are listed as P1 (CISA KEV) "update now" in the last
+#      osint-secwatch report: apt-get install --only-upgrade with an argv list of
+#      regex-checked package names (no shell evaluation of any package data)
+#   4. refuse the install if apt's plan would REMOVE any package or is unusually large
+#      (a rolling transition): then nothing is installed and the user is told to run
+#      `osint update`
+#   5. never reboot; write /run/reboot-required(.pkgs) when a kernel / libc / systemd /
+#      OpenSSL update needs one, and a status file read by secwatch-notify at login
+# Everything else stays downloaded-but-not-installed until `osint update`.
+set -euo pipefail
+umask 022
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH LC_ALL=C DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none \
+	NEEDRESTART_MODE=l UCF_FORCE_CONFFOLD=1
+
+readonly STATE_DIR=/var/lib/osint-autoupdate
+readonly STATUS="$STATE_DIR/status"
+readonly NET_MODE=/run/osint-os/net-mode
+readonly SECWATCH_REPORT=/var/lib/osint-secwatch/report.json
+readonly NAME_RE='^[a-z0-9][a-z0-9+.-]{0,99}$'
+# More planned package operations than this = probably a library transition: leave it to the
+# user (osint update), who sees the full plan.
+readonly MAX_PLAN=150
+APT_OPTS=(-q -o Acquire::Retries=2 -o DPkg::Lock::Timeout=600
+	-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
+
+log() { printf 'osint-autoupdate: %s\n' "$*"; }
+
+if [ "$#" -ne 0 ]; then
+	echo "usage: autoupdate" >&2
+	exit 64
+fi
+if [ "$(id -u)" -ne 0 ]; then
+	echo "osint-autoupdate: must run as root" >&2
+	exit 77
+fi
+
+install -d -m 0755 "$STATE_DIR"
+
+# write_status <result> <installed-count> <pending-count> <reboot yes|no>
+write_status() {
+	local tmp
+	tmp="$(mktemp "$STATE_DIR/.status.XXXXXX")"
+	printf 'time=%s\nresult=%s\ninstalled=%s\npending=%s\nreboot=%s\n' \
+		"$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$2" "$3" "$4" >"$tmp"
+	chmod 0644 "$tmp"
+	mv -f "$tmp" "$STATUS"
+}
+
+if [ -e /run/live/medium ]; then
+	log "live system: nothing to do (updates are not kept across reboots)"
+	exit 0
+fi
+mode="$(head -c 16 "$NET_MODE" 2>/dev/null | tr -cd 'a-z-')" || mode=""
+if [ "$mode" != direct ]; then
+	log "network mode '${mode:-unknown}': skipping (no clear-net APT traffic outside direct mode)"
+	write_status skipped-netmode 0 0 no
+	exit 0
+fi
+
+# 0 if $1 is on the security-critical allowlist.
+is_security_pkg() {
+	case "$1" in
+		linux-image-amd64|linux-image-[0-9]*) return 0 ;;
+		firefox-esr|firefox-esr-l10n-*) return 0 ;;
+		libwebkit2gtk-*|libwebkitgtk-*|libjavascriptcoregtk-*|gir1.2-webkit*|gir1.2-javascriptcore*|webkit2gtk-driver) return 0 ;;
+		openssl|openssl-provider-*|libssl[0-9]*|libssl-dev) return 0 ;;
+		openssh-client|openssh-server|openssh-sftp-server|openssh-client-*) return 0 ;;
+		sudo|sudo-ldap) return 0 ;;
+		polkitd|pkexec|policykit-1|libpolkit-*|gir1.2-polkit-*) return 0 ;;
+		systemd|systemd-*|libsystemd[0-9]*|libsystemd-shared|libudev1|udev|libnss-systemd|libpam-systemd|libnss-myhostname|libnss-resolve) return 0 ;;
+		libc6|libc6-dev|libc-bin|libc-l10n|libc-dev-bin|locales|locales-all) return 0 ;;
+	esac
+	return 1
+}
+# 0 if the update of $1 needs a reboot to take effect.
+needs_reboot() {
+	case "$1" in
+		linux-image-*|libc6|libc-bin|systemd|libsystemd[0-9]*|libsystemd-shared|udev|libudev1|openssl|libssl[0-9]*) return 0 ;;
+	esac
+	return 1
+}
+is_installed() {
+	[ "$(dpkg-query -W -f='${db:Status-Abbrev}' -- "$1" 2>/dev/null)" = "ii " ]
+}
+
+# P1 (CISA KEV) findings that Kali can fix now, from the last weekly osint-secwatch report.
+# The report is data written by an unprivileged sandboxed service from untrusted feeds: it is
+# size-capped, parsed as JSON only, and only names matching NAME_RE are returned. A name from it
+# can only cause an --only-upgrade of an already installed package from the signed archive.
+secwatch_p1() {
+	[ -f "$SECWATCH_REPORT" ] || return 0
+	# stale reports (older than 8 days) are ignored
+	[ -n "$(find "$SECWATCH_REPORT" -maxdepth 0 -mtime -8 2>/dev/null)" ] || return 0
+	/usr/bin/python3 -I - "$SECWATCH_REPORT" <<'PY' || true
+import json, re, sys
+ok = re.compile(r"^[a-z0-9][a-z0-9+.-]{0,99}$")
+limit = 64 * 1024 * 1024
+with open(sys.argv[1], "rb") as f:
+    raw = f.read(limit + 1)
+if len(raw) > limit:
+    sys.exit(0)
+try:
+    rep = json.loads(raw)
+except ValueError:
+    sys.exit(0)
+out = set()
+for fnd in (rep.get("findings") or []) if isinstance(rep, dict) else []:
+    if not isinstance(fnd, dict) or fnd.get("priority") != "P1" or fnd.get("action") != "update now":
+        continue
+    for p in fnd.get("packages") or []:
+        if isinstance(p, str) and ok.fullmatch(p):
+            out.add(p)
+print("\n".join(sorted(out)[:200]))
+PY
+}
+
+# ---- 1. indices + download ----------------------------------------------------------------
+if ! apt-get -q -o Acquire::Retries=2 update; then
+	log "apt-get update failed (offline or mirror problem)"
+	write_status apt-update-failed 0 0 no
+	exit 1
+fi
+mapfile -t pending < <(apt-get -s -q dist-upgrade | awk '$1 == "Inst" { print $2 }')
+if [ "${#pending[@]}" -eq 0 ]; then
+	log "system is up to date"
+	write_status up-to-date 0 0 "$([ -e /run/reboot-required ] && echo yes || echo no)"
+	exit 0
+fi
+log "${#pending[@]} package(s) have upgrades; downloading them"
+apt-get "${APT_OPTS[@]}" -d -y dist-upgrade >/dev/null || log "WARNING: download of some upgrades failed"
+
+# ---- 2. select the security-critical subset ---------------------------------------------
+declare -A want=()
+for p in "${pending[@]}"; do
+	p="${p%%:*}"
+	[[ "$p" =~ $NAME_RE ]] || continue
+	is_security_pkg "$p" && want["$p"]=1
+done
+declare -A upg=()
+for p in "${pending[@]}"; do upg["${p%%:*}"]=1; done
+while IFS= read -r p; do
+	[ -n "$p" ] || continue
+	[[ "$p" =~ $NAME_RE ]] || continue
+	if [ -n "${upg[$p]:-}" ]; then want["$p"]=1; fi
+done < <(secwatch_p1)
+
+sel=()
+for p in "${!want[@]}"; do
+	is_installed "$p" && sel+=("$p")
+done
+if [ "${#sel[@]}" -eq 0 ]; then
+	log "no security-critical upgrade pending; ${#pending[@]} other upgrade(s) downloaded for 'osint update'"
+	write_status downloaded 0 "${#pending[@]}" "$([ -e /run/reboot-required ] && echo yes || echo no)"
+	exit 0
+fi
+mapfile -t sel < <(printf '%s\n' "${sel[@]}" | sort)
+log "security-critical upgrades: ${sel[*]}"
+
+# ---- 3. check the plan, then install ------------------------------------------------------
+plan="$(apt-get -s "${APT_OPTS[@]}" install --only-upgrade -- "${sel[@]}")" || {
+	log "apt cannot plan the security upgrade; leaving it to 'osint update'"
+	write_status plan-refused 0 "${#pending[@]}" no
+	exit 1
+}
+nremv="$(grep -c '^Remv ' <<<"$plan" || true)"
+ninst="$(grep -c '^Inst ' <<<"$plan" || true)"
+if [ "$nremv" -gt 0 ] || [ "$ninst" -gt "$MAX_PLAN" ]; then
+	log "refusing unattended install: plan removes ${nremv} and installs ${ninst} package(s); run 'osint update'"
+	write_status plan-refused 0 "${#pending[@]}" no
+	exit 0
+fi
+mapfile -t planned < <(awk '$1 == "Inst" { print $2 }' <<<"$plan")
+
+if ! apt-get "${APT_OPTS[@]}" -y install --only-upgrade -- "${sel[@]}"; then
+	log "security upgrade FAILED; run 'osint update' (it repairs an interrupted dpkg run)"
+	write_status install-failed 0 "${#pending[@]}" no
+	exit 1
+fi
+
+reboot=no
+rpkgs=()
+for p in "${planned[@]}"; do
+	p="${p%%:*}"
+	if needs_reboot "$p"; then reboot=yes; rpkgs+=("$p"); fi
+done
+if [ "$reboot" = yes ]; then
+	# Debian convention (also read by other tools); /run is cleared by the reboot itself.
+	: >/run/reboot-required
+	printf '%s\n' "${rpkgs[@]}" >>/run/reboot-required.pkgs
+	log "restart required for: ${rpkgs[*]} (never rebooted automatically)"
+elif [ -e /run/reboot-required ]; then
+	reboot=yes
+fi
+left=$(( ${#pending[@]} - ${#planned[@]} ))
+[ "$left" -ge 0 ] || left=0
+write_status installed "${#planned[@]}" "$left" "$reboot"
+log "installed ${#planned[@]} package(s); ${left} other upgrade(s) downloaded for 'osint update'"

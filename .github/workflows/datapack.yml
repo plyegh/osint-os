@@ -1,0 +1,217 @@
+# OSINT OS signed data pack (role 9): tool catalog + maigret site DB, updatable between releases.
+#
+#   build   (no secrets, contents: read): cipher387 README at the commit + sha256 pinned in installer/datapack/sources.json ->
+#           catalog.json via tools/osint_os/catalog; maigret data.json from the commit + sha256
+#           pinned in installer/datapack/sources.json, loaded by the pinned maigret (compat check);
+#           manifest.json (monotonic version YYYYMMDDHHMM + date + sha256/size of every file).
+#   release (main only, environment "datapack"): detached OpenPGP signature of manifest.json with
+#           the key in secret DATAPACK_SIGNING_KEY (+ optional DATAPACK_SIGNING_PASSPHRASE);
+#           checked with gpgv against the key the image ships; GitHub release datapack-YYYYMMDD.
+#
+# The OS installs it with `osint-update --data` (gpgv + no rollback + per-file sha256).
+#
+# One-time setup by the repository owner (offline machine recommended):
+#   gpg --quick-gen-key 'OSINT OS data pack signing' ed25519 sign 2y
+#   gpg --armor --export-secret-keys <FPR>   -> secret DATAPACK_SIGNING_KEY (environment "datapack")
+#   (passphrase, if any                      -> secret DATAPACK_SIGNING_PASSPHRASE)
+#   <FPR>                                    -> variable DATAPACK_SIGNING_FPR (optional pin)
+#   gpg --export <FPR> > os/overlay/includes.chroot/usr/share/osint-os/keys/datapack.gpg
+#                                               (BINARY export, not --armor: gpgv keyring; role 3 path)
+#   Settings > Environments > datapack: deployment branches = main only.
+# Every third-party action is pinned by full commit SHA. Assets are a few MB (< 2 GiB limit).
+name: datapack
+
+on:
+  schedule:
+    - cron: "41 5 * * 1"     # weekly, Monday 05:41 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: datapack
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build data pack (unsigned)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    outputs:
+      tag: ${{ steps.pack.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Fetch inputs (https only, size-capped; recorded by commit + sha256)
+        run: |
+          set -euo pipefail
+          in="$RUNNER_TEMP/in"; mkdir -p "$in"
+          get() { curl -q -sS --fail --proto =https --proto-redir =https --tlsv1.2 \
+                    --max-filesize "$3" --max-time 300 -o "$2" -- "$1"; }
+          pin() { python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d[sys.argv[2]][sys.argv[3]])' \
+                    installer/datapack/sources.json "$1" "$2"; }
+          commit="$(pin cipher387 commit)"; rsha="$(pin cipher387 readme_sha256)"
+          [[ "$commit" =~ ^[0-9a-f]{40}$ && "$rsha" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::bad cipher387 pin"; exit 1; }
+          get "https://raw.githubusercontent.com/cipher387/osint_stuff_tool_collection/$commit/README.md" \
+            "$in/README.md" 20000000
+          echo "$rsha  $in/README.md" | sha256sum -c --quiet - || { echo "::error::cipher387 README sha256 mismatch"; exit 1; }
+          echo "CIPHER_COMMIT=$commit" >> "$GITHUB_ENV"
+          mcommit="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["maigret"]["commit"])' \
+            installer/datapack/sources.json)"
+          [[ "$mcommit" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::bad maigret pin"; exit 1; }
+          for f in data.json db_meta.json; do
+            get "https://raw.githubusercontent.com/soxoj/maigret/$mcommit/maigret/resources/$f" \
+              "$in/maigret-$f" 67108864
+          done
+          sha256sum "$in"/*
+      - name: Build catalog.json from the README (repo code, offline enrichment cache)
+        working-directory: tools
+        run: |
+          python -m osint_os.catalog build --readme "$RUNNER_TEMP/in/README.md" \
+            --commit "$CIPHER_COMMIT" --out "$RUNNER_TEMP/in/catalog.json"
+      - name: Pinned maigret loads the DB (compatibility gate)
+        run: |
+          python -m venv "$RUNNER_TEMP/mvenv"
+          "$RUNNER_TEMP/mvenv/bin/python" -m pip install --require-hashes --only-binary :all: --no-deps \
+            -r installer/locks/maigret.txt
+          "$RUNNER_TEMP/mvenv/bin/python" -I -c '
+          import sys
+          from maigret.sites import MaigretDatabase
+          n = len(MaigretDatabase().load_from_path(sys.argv[1]).sites)
+          print(f"maigret loaded {n} sites")
+          sys.exit(0 if n > 1000 else 1)' "$RUNNER_TEMP/in/maigret-data.json"
+      - name: Assemble pack + manifest
+        id: pack
+        run: |
+          python3 -I installer/datapack/build-datapack.py --out "$RUNNER_TEMP/pack" \
+            --catalog "$RUNNER_TEMP/in/catalog.json" --cipher387-commit "$CIPHER_COMMIT" \
+            --maigret-data "$RUNNER_TEMP/in/maigret-data.json" \
+            --maigret-meta "$RUNNER_TEMP/in/maigret-db_meta.json" | tee "$RUNNER_TEMP/pack.json"
+          tag="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["tag"])' "$RUNNER_TEMP/pack.json")"
+          [[ "$tag" =~ ^datapack-[0-9]{8}$ ]]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          ls -l "$RUNNER_TEMP/pack"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: datapack-unsigned
+          path: ${{ runner.temp }}/pack
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: sign + publish
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: datapack          # restrict the signing secret to this environment / main
+    permissions:
+      contents: write              # create the datapack-YYYYMMDD release
+      id-token: write              # Sigstore OIDC for the provenance attestation
+      attestations: write
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: datapack-unsigned
+          path: pack
+      - name: Release tag is free
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            echo "::error::release $TAG already exists (one data pack per UTC day; delete it to rebuild)"
+            exit 1
+          fi
+      - name: Sign manifest.json (detached, gpg)
+        env:
+          SIGNING_KEY: ${{ secrets.DATAPACK_SIGNING_KEY }}
+          SIGNING_PASSPHRASE: ${{ secrets.DATAPACK_SIGNING_PASSPHRASE }}
+          EXPECTED_FPR: ${{ vars.DATAPACK_SIGNING_FPR }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "::error::secret DATAPACK_SIGNING_KEY is not set (ASCII-armored OpenPGP secret key, see the header of .github/workflows/datapack.yml); refusing to publish an unsigned pack"
+            exit 1
+          fi
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          install -d -m 0700 "$GNUPGHOME"
+          printf '%s\n' "$SIGNING_KEY" | gpg --batch --quiet --import
+          [ "$(gpg --batch --with-colons --list-secret-keys | grep -c '^sec:')" -eq 1 ] \
+            || { echo "::error::DATAPACK_SIGNING_KEY must contain exactly one secret key"; exit 1; }
+          fpr="$(gpg --batch --with-colons --list-secret-keys | awk -F: '/^fpr:/{print $10; exit}')"
+          echo "signing key: $fpr"
+          if [ -n "$EXPECTED_FPR" ] && [ "$fpr" != "$EXPECTED_FPR" ]; then
+            echo "::error::signing key $fpr is not vars.DATAPACK_SIGNING_FPR"; exit 1
+          fi
+          if [ -n "$SIGNING_PASSPHRASE" ]; then
+            printf '%s' "$SIGNING_PASSPHRASE" | gpg --batch --pinentry-mode loopback --passphrase-fd 0 \
+              --local-user "$fpr!" --detach-sign -o pack/manifest.json.sig pack/manifest.json
+          else
+            gpg --batch --pinentry-mode loopback --passphrase '' \
+              --local-user "$fpr!" --detach-sign -o pack/manifest.json.sig pack/manifest.json
+          fi
+          gpg --batch --export "$fpr" > "$RUNNER_TEMP/signer.gpg"
+          install -d -m 0700 "$RUNNER_TEMP/gv"
+          gpgv --homedir "$RUNNER_TEMP/gv" --keyring "$RUNNER_TEMP/signer.gpg" \
+            pack/manifest.json.sig pack/manifest.json
+          shipped="$GITHUB_WORKSPACE/os/overlay/includes.chroot/usr/share/osint-os/keys/datapack.gpg"
+          if [ -f "$shipped" ]; then
+            gpgv --homedir "$RUNNER_TEMP/gv" --keyring "$shipped" pack/manifest.json.sig pack/manifest.json \
+              || { echo "::error::signature does not verify with the key the image ships ($shipped)"; exit 1; }
+          else
+            echo "::warning::the image ships no data-pack key yet; osint-update --data refuses every pack until $shipped exists"
+          fi
+      - name: Remove the signing key from the runner
+        if: always()
+        run: |
+          gpgconf --homedir "$RUNNER_TEMP/gnupg" --kill all 2>/dev/null || true
+          rm -rf "$RUNNER_TEMP/gnupg"
+      - name: Checksums and size limits
+        working-directory: pack
+        run: |
+          python3 -I - <<'PY'
+          import hashlib, json, os
+          m = json.load(open("manifest.json"))
+          for f in m["files"]:
+              b = open(f["name"], "rb").read()
+              assert len(b) == f["size"] and hashlib.sha256(b).hexdigest() == f["sha256"], f["name"]
+          PY
+          sha256sum manifest.json manifest.json.sig catalog.json maigret-data.json > SHA256SUMS
+          for f in *; do [ "$(stat -c %s "$f")" -lt $((2 * 1024 * 1024 * 1024)) ]; done
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        # GitHub offers attestations only for public repositories (see build-iso.yml)
+        if: ${{ !github.event.repository.private }}
+        with:
+          subject-checksums: pack/SHA256SUMS
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 -I - > notes.md <<'PY'
+          import json
+          m = json.load(open("pack/manifest.json"))
+          s = m["sources"]
+          print(f"OSINT OS data pack {m['tag']} (version {m['version']}, {m['date']}).\n")
+          print("Install on OSINT OS: sudo osint-update --data (signature, version and sha256 are checked).\n")
+          print(f"- catalog: cipher387 commit {s['cipher387']['commit']} (GPL-3.0)")
+          if "maigret" in s:
+              print(f"- maigret site DB: soxoj/maigret commit {s['maigret']['commit']} (MIT)")
+          print("\nContents are untrusted upstream data. manifest.json.sig is a detached OpenPGP signature.")
+          PY
+          # --latest=false: the "Latest" badge (and releases/latest links) stay on the OS release
+          gh release create "$TAG" --repo "$REPO" --target "$GITHUB_SHA" --latest=false \
+            --title "Data pack $TAG" --notes-file notes.md \
+            pack/manifest.json pack/manifest.json.sig pack/catalog.json pack/maigret-data.json pack/SHA256SUMS

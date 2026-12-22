@@ -7,7 +7,7 @@ Implemented by ⑤ in `tools/osint_os/api.py` on top of `osint_os.core`. Nothing
 from osint_os import api
 
 api.detect(text: str) -> list[dict]            # [{"type": "domain", "value": "example.com"}], best first
-api.list_modules() -> list[dict]               # Module.info() + {"available": bool, "missing": [...]}
+api.list_modules() -> list[dict]               # Module.info() + {"available": bool, "missing": [...], "reason": str}  # reason "" or e.g. "not installed: missing binary sherlock"
 api.suggest(text_or_type: str, *, limit: int = 15, category: str | None = None) -> list[dict]
         # catalog items (catalog.md) ranked for the detected input type; includes alive/flags
 api.list_cases() -> list[dict]                 # [{"name","path","created","entities","description"}]

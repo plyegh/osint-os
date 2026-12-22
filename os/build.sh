@@ -96,8 +96,32 @@ echo "$BUILD_MIRROR" > .mirror
 # Hardened kernel command line (verified at boot by osint-selftest). Single source of truth:
 # every live entry of both boot menus uses it via @APPEND_LIVE@ / @APPEND_LIVE_FAILSAFE@
 # (os/overlay/bootloaders/syslinux_common/live.cfg.in, Kali's grub.cfg); check_boot_entries
-# fails the build otherwise.
-HARDEN="slab_nomerge init_on_alloc=1 init_on_free=1 page_alloc.shuffle=1 randomize_kstack_offset=on vsyscall=none debugfs=off pti=on lockdown=integrity apparmor=1 security=apparmor"
+# fails the build otherwise. Keep HARDEN="..." on ONE line: verify/static-iso-check.sh and
+# verify/boot-test.sh extract it with a single-line sed. The selftest copy
+# (os/overlay/.../selftest/checks.d/15-kernel.sh, role 3) must list the same parameters.
+# All parameters below are documented for Linux 7.2 (Documentation/admin-guide/kernel-parameters.txt).
+#   memory hardening : slab_nomerge init_on_alloc=1 init_on_free=1 page_alloc.shuffle=1
+#                      randomize_kstack_offset=on vsyscall=none debugfs=off pti=on lockdown=integrity
+#   LSM              : apparmor=1 security=apparmor
+#   DMA / IOMMU      : intel_iommu=on amd_iommu=force_isolation iommu=force iommu.strict=1
+#                      iommu.passthrough=0 efi=disable_early_pci_dma - translate and isolate all
+#                      device DMA, flush IOTLB synchronously on unmap, and clear PCI bridge
+#                      bus-mastering in the EFI stub before the IOMMU is up (malicious
+#                      Thunderbolt/PCIe devices). With no IOMMU (most VMs without a vIOMMU)
+#                      these are no-ops. If firmware hangs on early PCI DMA, the user can add
+#                      efi=no_disable_early_pci_dma at the boot prompt.
+#   CPU side channels: mitigations=auto,nosmt spectre_v2=on spec_store_bypass_disable=on
+#                      l1tf=full,force mds=full,nosmt tsx=off tsx_async_abort=full,nosmt
+#                      kvm.nx_huge_pages=force
+#                      nosmt trade-off: SMT is turned off ONLY on CPUs that are vulnerable to a
+#                      cross-thread bug (L1TF/MDS/TAA/MMIO/retbleed). Inside a VM (our main
+#                      target) the guest usually sees no SMT siblings, so it is a no-op there. On
+#                      affected SMT bare metal it halves the logical CPUs; l1tf=full,force also
+#                      locks SMT off for that boot (no sysfs re-enable). Security beats throughput.
+#   RNG              : random.trust_cpu=off random.trust_bootloader=off - do not credit RDRAND/
+#                      RDSEED or a bootloader seed; the kernel's jitter entropy still seeds the
+#                      CRNG at boot (since 5.18), so boot does not stall.
+HARDEN="slab_nomerge init_on_alloc=1 init_on_free=1 page_alloc.shuffle=1 randomize_kstack_offset=on vsyscall=none debugfs=off pti=on lockdown=integrity apparmor=1 security=apparmor intel_iommu=on amd_iommu=force_isolation iommu=force iommu.strict=1 iommu.passthrough=0 efi=disable_early_pci_dma mitigations=auto,nosmt spectre_v2=on spec_store_bypass_disable=on l1tf=full,force mds=full,nosmt tsx=off tsx_async_abort=full,nosmt kvm.nx_huge_pages=force random.trust_cpu=off random.trust_bootloader=off"
 # Installed systems (debian-installer from this ISO) boot through their own GRUB: give it the
 # same hardened command line (checked at boot by selftest 15-kernel.sh).
 install -d -m 0755 kali-config/variant-osint/includes.chroot/etc/default/grub.d

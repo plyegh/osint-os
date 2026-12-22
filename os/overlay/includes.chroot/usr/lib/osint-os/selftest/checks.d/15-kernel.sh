@@ -3,9 +3,14 @@
 # shellcheck source=SCRIPTDIR/../lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
-# Must match HARDEN= in os/build.sh.
+# Must match HARDEN= in os/build.sh (also written to the installed system's GRUB drop-in,
+# checked below). Line 3: IOMMU / DMA protection; lines 4-5: CPU side-channel mitigations,
+# KVM NX huge pages, no trust in CPU/bootloader RNG seeds.
 params=(slab_nomerge init_on_alloc=1 init_on_free=1 page_alloc.shuffle=1 randomize_kstack_offset=on
-	vsyscall=none debugfs=off pti=on lockdown=integrity apparmor=1 security=apparmor)
+	vsyscall=none debugfs=off pti=on lockdown=integrity apparmor=1 security=apparmor
+	intel_iommu=on amd_iommu=force_isolation iommu=force iommu.strict=1 iommu.passthrough=0 efi=disable_early_pci_dma
+	"mitigations=auto,nosmt" spectre_v2=on spec_store_bypass_disable=on "l1tf=full,force" "mds=full,nosmt" tsx=off
+	"tsx_async_abort=full,nosmt" kvm.nx_huge_pages=force random.trust_cpu=off random.trust_bootloader=off)
 
 read -r -a cmdline </proc/cmdline
 for p in "${params[@]}"; do
@@ -38,9 +43,69 @@ fi
 G=/etc/default/grub.d/90-osint-hardening.cfg
 if [ -r "$G" ]; then
 	gmiss=()
-	for p in "${params[@]}"; do grep -qE "(^|[ \"])${p}([ \"]|$)" "$G" || gmiss+=("$p"); done
+	for p in "${params[@]}"; do grep -qE "(^|[ \"])${p//./\\.}([ \"]|$)" "$G" || gmiss+=("$p"); done
 	if [ "${#gmiss[@]}" -eq 0 ]; then pass kernel.grub_dropin "$G carries the hardened command line"
 	else fail kernel.grub_dropin "$G lacks: ${gmiss[*]}"; fi
 else
 	fail kernel.grub_dropin "$G missing (installed systems would boot without hardening)"
+fi
+
+# ---- CPU vulnerabilities (what the kernel reports after the mitigations above) -------------
+# "Not affected" / "Mitigation: ..." = PASS, "Vulnerable..." = FAIL, anything else = WARN
+# (also WARN: a "Mitigation" line with a vulnerable sub-part, e.g. "BHI: Vulnerable").
+# Exception: in a VM the guest kernel can only use CPU features / microcode the hypervisor
+# exposes. Under QEMU TCG (pure emulation, systemd-detect-virt = qemu) the emulated CPU lacks
+# most mitigation features (SSBD, MD_CLEAR, IBRS...), and under KVM/VMware/VirtualBox a host
+# without current microcode or a CPU model without feature passthrough gives "Vulnerable: ...
+# no microcode". Those cannot be fixed inside the guest, so they are WARN (fix on the host:
+# update host microcode/hypervisor, use a host-passthrough CPU model). On bare metal, or in a
+# VM where the needed CPU flag IS present, "Vulnerable" stays FAIL.
+virt="$(systemd-detect-virt 2>/dev/null)" || virt=none
+in_vm=0
+if [ "$virt" != none ] || grep -qw hypervisor /proc/cpuinfo 2>/dev/null; then in_vm=1; fi
+cpuflags=" $(grep -m1 '^flags' /proc/cpuinfo 2>/dev/null | cut -d: -f2) "
+has_flag() { local f; for f in "$@"; do case "$cpuflags" in *" $f "*) return 0 ;; esac; done; return 1; }
+# 0 if the CPU (as seen by this kernel) has a feature the mitigation of vulnerability $1 needs.
+needed_flag_present() {
+	case "$1" in
+		spec_store_bypass) has_flag ssbd virt_ssbd amd_ssbd ;;
+		mds|tsx_async_abort|mmio_stale_data|reg_file_data_sampling) has_flag md_clear ;;
+		spectre_v2|retbleed|spectre_v2_user) has_flag ibpb ibrs ibrs_enhanced ;;
+		l1tf) has_flag flush_l1d ;;
+		srbds|gather_data_sampling|spec_rstack_overflow) return 1 ;;   # microcode-only, no cpuinfo flag
+		*) return 1 ;;
+	esac
+}
+VD=/sys/devices/system/cpu/vulnerabilities
+if [ -d "$VD" ]; then
+	for f in "$VD"/*; do
+		[ -r "$f" ] || continue
+		v="$(basename "$f")"
+		line="$(head -c 300 "$f" | tr -d '\n' | tr -cd '[:print:]')"
+		case "$line" in
+			Mitigation*[Vv]ulnerable*)
+				# mitigated, but a sub-part is not (e.g. "...; BHI: Vulnerable", "SMT vulnerable")
+				warn "cpu.vuln.${v}" "$line" ;;
+			"Not affected"*|Mitigation*) pass "cpu.vuln.${v}" "$line" ;;
+			Vulnerable*)
+				if [ "$virt" = qemu ]; then
+					warn "cpu.vuln.${v}" "${line} (QEMU TCG emulated CPU lacks the feature; re-test on KVM / hardware)"
+				elif [ "$in_vm" -eq 1 ] && { case "$line" in *[Mm]icrocode*) true ;; *) false ;; esac || ! needed_flag_present "$v"; }; then
+					warn "cpu.vuln.${v}" "${line} (hypervisor ${virt} does not expose the CPU feature/microcode: update the host, use a host-passthrough CPU model)"
+				else
+					fail "cpu.vuln.${v}" "$line"
+				fi ;;
+			*) warn "cpu.vuln.${v}" "${line:-empty}" ;;
+		esac
+	done
+else
+	warn cpu.vuln "$VD not available"
+fi
+
+# DMA protection is only active when an IOMMU exists: VMs usually have no virtual IOMMU (WARN,
+# informational; with intel_iommu=on / iommu=force it is used wherever there is one).
+if [ -n "$(ls -A /sys/class/iommu 2>/dev/null)" ]; then
+	pass kernel.iommu "IOMMU active ($(ls /sys/class/iommu | head -n 3 | tr '\n' ' '))"
+else
+	warn kernel.iommu "no IOMMU exposed (common in VMs): DMA isolation inactive"
 fi

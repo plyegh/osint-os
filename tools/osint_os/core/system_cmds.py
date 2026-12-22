@@ -58,8 +58,9 @@ def cmd_net(args: list[str]) -> int:
     return _sudo_helper("osint-net", args)
 
 
-def cmd_update(check: bool) -> int:
-    return _sudo_helper("osint-update", ["--check"] if check else [])
+def cmd_update(check: bool, data: bool = False) -> int:
+    args = (["--data"] if data else []) + (["--check"] if check else [])
+    return _sudo_helper("osint-update", args)
 
 
 def _load_lock() -> dict[str, Any]:

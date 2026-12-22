@@ -1,0 +1,46 @@
+# vim:syntax=apparmor
+# OSINT OS (role 3): AI agent CLIs (Claude Code / Codex) started by
+#   sudo -u osint-ai /usr/lib/osint-os/ai/launch claude|codex
+# sudo itself is unconfined, so the launcher script attaches here and everything the agent
+# runs (its shell commands, node/rust helpers, osint-mcp -> gateway socket) inherits it.
+# ENFORCE mode, deny-list design: an agent executes arbitrary commands by design, so an
+# allow-list would be either useless or broken. The osint-ai user already cannot read the
+# investigator's home through DAC (0700); these rules add what DAC cannot express:
+#  * no access to any /home, /root, removable media or the investigator's runtime dir, even if
+#    a permission mistake or a future ACL opens them;
+#  * no X11 connection (DISPLAY is cleared; without this a leaked cookie would allow typing
+#    into the investigator's terminal);
+#  * no set-uid programs at all (osint-ai has no sudo rule; this also removes the set-uid
+#    attack surface, e.g. sudo/pkexec 1-days), no systemd-run, no ptrace.
+# Network egress is governed by nftables (osint-ai: loopback DNS only, HARDENING #38).
+
+abi <abi/5.0>,
+
+include <tunables/global>
+
+profile osint-ai-agent /usr/lib/osint-os/ai/launch flags=(attach_disconnected) {
+  allow all,
+
+  include <abstractions/osint/deny-credentials>
+  include <abstractions/osint/deny-casedata>
+  include <abstractions/osint/deny-persistence>
+  include <abstractions/osint/deny-escape>
+  deny /usr/bin/sudo x,
+
+  deny /home/*/** mrwlkx,
+  deny /root/** mrwlkx,
+  deny /media/** mrwlkx,
+  deny /mnt/** mrwlkx,
+  deny @{run}/media/** mrwlkx,
+  deny @{run}/user/[0-9]*/** mrwlkx,
+  deny /tmp/.X11-unix/* w,
+  deny unix (connect) type=stream peer=(addr="@/tmp/.X11-unix/X[0-9]*"),
+  # OSINT OS code, policy and helpers are read/execute only (DAC already: root-owned)
+  deny /opt/osint-os/** wl,
+  deny /etc/osint-os/** wl,
+  deny /etc/claude-code/** wl,
+  deny /usr/lib/osint-os/** wl,
+
+  # Site-specific additions and overrides.
+  include if exists <local/osint-ai-agent>
+}

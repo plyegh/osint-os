@@ -1,0 +1,15 @@
+# vim:syntax=apparmor
+# OSINT OS (role 3): no writes to files that run code at the next login / shell / session
+# start (shell rc files, XDG autostart, systemd user units, ~/.local/bin, .desktop launchers).
+# "w" also covers append; "l" stops hard-link tricks.
+
+  abi <abi/5.0>,
+
+  deny @{HOME}/.{bashrc,bash_profile,bash_login,bash_logout,profile,zshrc,zprofile,zshenv,zlogin,zlogout} wl,
+  deny @{HOME}/.{xprofile,xsession,xsessionrc,xinitrc,pam_environment} wl,
+  deny @{HOME}/.config/{autostart,systemd,environment.d}/{,**} wl,
+  deny @{HOME}/.local/bin/{,**} wl,
+  deny @{HOME}/.local/share/applications/{,**} wl,
+  deny @{HOME}/.local/share/systemd/{,**} wl,
+
+  include if exists <abstractions/osint/deny-persistence.d>

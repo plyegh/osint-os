@@ -5,10 +5,10 @@
 set -e
 
 M=/usr/lib/osint-os/selftest/sudoers.sha256
-for f in /etc/sudoers.d/osint-net /etc/sudoers.d/osint-ai; do
+for f in /etc/sudoers.d/osint-net /etc/sudoers.d/osint-ai /etc/sudoers.d/osint-tools; do
 	[ -f "$f" ] || { echo "E: $f missing" >&2; exit 1; }
 	visudo -cqf "$f"
 done
-sha256sum /etc/sudoers.d/osint-net /etc/sudoers.d/osint-ai >"$M"
+sha256sum /etc/sudoers.d/osint-net /etc/sudoers.d/osint-ai /etc/sudoers.d/osint-tools >"$M"
 chown root:root "$M"
 chmod 0644 "$M"
