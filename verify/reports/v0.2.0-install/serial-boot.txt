@@ -1,0 +1,1712 @@
+
+[serial_drive     0.0s] boot
+[22;1H   The highlighted entry will be executed automatically in 4s.                 [5;78H[22;1H   The highlighted entry will be executed automatically in 3s.                 [5;78H[22;1H   The highlighted entry will be executed automatically in 2s.                 [5;78H[22;1H   The highlighted entry will be executed automatically in 1s.                 [5;78H[22;1H   The highlighted entry will be executed automatically in 0s.                 [5;78H[?25h[H[J[1;1H  Booting `Kali GNU/Linux'
+
+Loading Linux 7.3.7+kali.3-amd64 ...
+Loading initial ramdisk ...
+[    0.000000] Linux version 7.3.7+kali.3-amd64 (devel@kali.org) (x86_64-linux-gnu-gcc-16 (Debian 16.2.0-8) 16.2.0, GNU ld (GNU Binutils for Debian) 2.47.50.20261204) #1 SMP PREEMPT_DYNAMIC Kali 7.3.7-1kali4 (2026-12-14)
+[    0.000000] Command line: BOOT_IMAGE=/vmlinuz-7.3.7+kali.3-amd64 root=/dev/mapper/osint--vg-root ro slab_nomerge init_on_alloc=1 init_on_free=1 page_alloc.shuffle=1 randomize_kstack_offset=on vsyscall=none debugfs=off pti=on lockdown=integrity apparmor=1 security=apparmor intel_iommu=on amd_iommu=force_isolation iommu=force iommu.strict=1 iommu.passthrough=0 efi=disable_early_pci_dma mitigations=auto,nosmt spectre_v2=on spec_store_bypass_disable=on l1tf=full,force mds=full,nosmt tsx=off tsx_async_abort=full,nosmt kvm.nx_huge_pages=force random.trust_cpu=off random.trust_bootloader=off console=tty0 console=ttyS0,115200 osint.selftest=1 splash
+[    0.000000] BIOS-provided physical RAM map:
+[    0.000000] BIOS-e820: [mem 0x0000000000000000-0x000000000009fbff]  System RAM
+[    0.000000] BIOS-e820: [mem 0x000000000009fc00-0x000000000009ffff]  device reserved
+[    0.000000] BIOS-e820: [gap 0x00000000000a0000-0x00000000000effff]
+[    0.000000] BIOS-e820: [mem 0x00000000000f0000-0x00000000000fffff]  device reserved
+[    0.000000] BIOS-e820: [mem 0x0000000000100000-0x00000000bffdcfff]  System RAM
+[    0.000000] BIOS-e820: [mem 0x00000000bffdd000-0x00000000bfffffff]  device reserved
+[    0.000000] BIOS-e820: [gap 0x00000000c0000000-0x00000000fffbffff]
+[    0.000000] BIOS-e820: [mem 0x00000000fffc0000-0x00000000ffffffff]  device reserved
+[    0.000000] BIOS-e820: [mem 0x0000000100000000-0x000000013fffffff]  System RAM
+[    0.000000] BIOS-e820: [gap 0x0000000140000000-0x000000fcffffffff]
+[    0.000000] BIOS-e820: [mem 0x000000fd00000000-0x000000ffffffffff]  device reserved
+[    0.000000] Kernel is locked down from command line; see man kernel_lockdown.7
+[    0.000000] NX (Execute Disable) protection: active
+[    0.000000] APIC: Static calls initialized
+[    0.000000] DMI: SMBIOS 3.0.0 present.
+[    0.000000] DMI: QEMU Standard PC (i440FX + PIIX, 1996), BIOS 1.16.3-debian-1.16.3-2 04/01/2014
+[    0.000000] DMI: Memory slots populated: 1/1
+[    0.000000] tsc: Fast TSC calibration using PIT
+[    0.000000] tsc: Detected 2099.993 MHz processor
+[    0.011550] last_pfn = 0x140000 max_arch_pfn = 0x10000000000
+[    0.012459] MTRR map: 4 entries (3 fixed + 1 variable; max 19), built from 8 variable MTRRs
+[    0.012723] x86/PAT: Configuration [0-7]: WB  WC  UC- UC  WB  WP  UC- WT  
+[    0.014339] last_pfn = 0xbffdd max_arch_pfn = 0x10000000000
+[    0.036009] found SMP MP-table at [mem 0x000f5470-0x000f547f]
+[    0.037999] Kernel/User page tables isolation: force enabled on command line.
+[    0.038215] Using GB pages for direct mapping
+[    0.043300] RAMDISK: [mem 0x2e201000-0x330f7fff]
+[    0.045345] ACPI: Early table checksum verification disabled
+[    0.045859] ACPI: RSDP 0x00000000000F5280 000014 (v00 BOCHS )
+[    0.046227] ACPI: RSDT 0x00000000BFFE1CB3 000034 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.047053] ACPI: FACP 0x00000000BFFE1B5F 000074 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.047902] ACPI: DSDT 0x00000000BFFE0040 001B1F (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.048007] ACPI: FACS 0x00000000BFFE0000 000040
+[    0.048108] ACPI: APIC 0x00000000BFFE1BD3 000080 (v03 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.048151] ACPI: HPET 0x00000000BFFE1C53 000038 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.048188] ACPI: WAET 0x00000000BFFE1C8B 000028 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.048294] ACPI: Reserving FACP table memory at [mem 0xbffe1b5f-0xbffe1bd2]
+[    0.048328] ACPI: Reserving DSDT table memory at [mem 0xbffe0040-0xbffe1b5e]
+[    0.048339] ACPI: Reserving FACS table memory at [mem 0xbffe0000-0xbffe003f]
+[    0.048347] ACPI: Reserving APIC table memory at [mem 0xbffe1bd3-0xbffe1c52]
+[    0.048355] ACPI: Reserving HPET table memory at [mem 0xbffe1c53-0xbffe1c8a]
+[    0.048363] ACPI: Reserving WAET table memory at [mem 0xbffe1c8b-0xbffe1cb2]
+[    0.052075] No NUMA configuration found
+[    0.052114] Faking a node at [mem 0x0000000000000000-0x000000013fffffff]
+[    0.053186] NODE_DATA(0) allocated [mem 0x13ffd2f40-0x13fffdfff]
+[    0.056249] ACPI: PM-Timer IO Port: 0x608
+[    0.056869] ACPI: LAPIC_NMI (acpi_id[0xff] dfl dfl lint[0x1])
+[    0.057452] IOAPIC[0]: apic_id 0, version 32, address 0xfec00000, GSI 0-23
+[    0.057612] ACPI: INT_SRC_OVR (bus 0 bus_irq 0 global_irq 2 dfl dfl)
+[    0.058009] ACPI: INT_SRC_OVR (bus 0 bus_irq 5 global_irq 5 high level)
+[    0.058094] ACPI: INT_SRC_OVR (bus 0 bus_irq 9 global_irq 9 high level)
+[    0.058213] ACPI: INT_SRC_OVR (bus 0 bus_irq 10 global_irq 10 high level)
+[    0.058227] ACPI: INT_SRC_OVR (bus 0 bus_irq 11 global_irq 11 high level)
+[    0.058461] ACPI: Using ACPI (MADT) for SMP configuration information
+[    0.058520] ACPI: HPET id: 0x8086a201 base: 0xfed00000
+[    0.059033] CPU topo: Max. logical packages:   1
+[    0.059133] CPU topo: Max. logical nodes:      1
+[    0.059147] CPU topo: Num. nodes per package:  1
+[    0.059215] CPU topo: Max. logical dies:       1
+[    0.059227] CPU topo: Max. dies per package:   1
+[    0.059282] CPU topo: Max. threads per core:   1
+[    0.059434] CPU topo: Num. cores per package:     2
+[    0.059452] CPU topo: Num. threads per package:   2
+[    0.059463] CPU topo: Allowing 2 present CPUs plus 0 hotplug CPUs
+[    0.060736] PM: hibernation: Registered nosave memory: [mem 0x00000000-0x00000fff]
+[    0.060776] PM: hibernation: Registered nosave memory: [mem 0x0009f000-0x000fffff]
+[    0.060791] PM: hibernation: Registered nosave memory: [mem 0xbffdd000-0xffffffff]
+[    0.060957] [gap 0xc0000000-0xfffbffff] available for PCI devices
+[    0.061025] Booting paravirtualized kernel on bare hardware
+[    0.061403] clocksource: refined-jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645519600211568 ns
+[    0.075062] Zone ranges:
+[    0.075104]   DMA      [mem 0x0000000000001000-0x0000000000ffffff]
+[    0.075221]   DMA32    [mem 0x0000000001000000-0x00000000ffffffff]
+[    0.075237]   Normal   [mem 0x0000000100000000-0x000000013fffffff]
+[    0.075249]   Device   empty
+[    0.075273] Movable zone start for each node
+[    0.075310] Early memory node ranges
+[    0.075343]   node   0: [mem 0x0000000000001000-0x000000000009efff]
+[    0.075362]   node   0: [mem 0x0000000000100000-0x00000000bffdcfff]
+[    0.075369]   node   0: [mem 0x0000000100000000-0x000000013fffffff]
+[    0.075546] Initmem setup node 0 [mem 0x0000000000001000-0x000000013fffffff]
+[    0.080602] On node 0, zone DMA: 1 pages in unavailable ranges
+[    0.080997] On node 0, zone DMA: 97 pages in unavailable ranges
+[    0.116672] On node 0, zone Normal: 35 pages in unavailable ranges
+[    0.117771] setup_percpu: NR_CPUS:8192 nr_cpumask_bits:2 nr_cpu_ids:2 nr_node_ids:1
+[    0.120918] percpu: Embedded 63 pages/cpu s221184 r8192 d28672 u1048576
+[    0.122857] Kernel command line: BOOT_IMAGE=/vmlinuz-7.3.7+kali.3-amd64 root=/dev/mapper/osint--vg-root ro slab_nomerge init_on_alloc=1 init_on_free=1 page_alloc.shuffle=1 randomize_kstack_offset=on vsyscall=none debugfs=off pti=on lockdown=integrity apparmor=1 security=apparmor intel_iommu=on amd_iommu=force_isolation iommu=force iommu.strict=1 iommu.passthrough=0 efi=disable_early_pci_dma mitigations=auto,nosmt spectre_v2=on spec_store_bypass_disable=on l1tf=full,force mds=full,nosmt tsx=off tsx_async_abort=full,nosmt kvm.nx_huge_pages=force random.trust_cpu=off random.trust_bootloader=off console=tty0 console=ttyS0,115200 osint.selftest=1 splash
+[    0.124894] DMAR: IOMMU enabled
+[    0.127129] Unknown kernel command line parameters "splash", will be passed to user space.
+[    0.127404] printk: log buffer data + meta data: 131072 + 557056 = 688128 bytes
+[    0.129101] Dentry cache hash table entries: 524288 (order: 10, 4194304 bytes, linear)
+[    0.129931] Inode-cache hash table entries: 262144 (order: 9, 2097152 bytes, linear)
+[    0.134642] software IO TLB: area num 2.
+[    0.204678] Fallback order for Node 0: 0 
+[    0.205172] Built 1 zonelists, mobility grouping on.  Total pages: 1048443
+[    0.205206] Policy zone: Normal
+[    0.205777] mem auto-init: stack:all(zero), heap alloc:on, heap free:on
+[    0.205805] mem auto-init: clearing system memory may take some time...
+[    1.396264] SLUB: HWalign=64, Order=0-3, MinObjects=0, CPUs=2, Nodes=1
+[    1.399580] Kernel/User page tables isolation: enabled
+[    1.456111] ftrace: allocating 50088 entries in 196 pages
+[    1.456358] ftrace: allocated 196 pages with 3 groups
+[    1.471013] Dynamic Preempt: lazy
+[    1.476159] rcu: Preemptible hierarchical RCU implementation.
+[    1.476196] rcu: 	RCU restricting CPUs from NR_CPUS=8192 to nr_cpu_ids=2.
+[    1.476378] 	Trampoline variant of Tasks RCU enabled.
+[    1.476389] 	Rude variant of Tasks RCU enabled.
+[    1.476399] 	Tracing variant of Tasks RCU enabled.
+[    1.476542] rcu: RCU calculated value of scheduler-enlistment delay is 25 jiffies.
+[    1.476576] rcu: Adjusting geometry for rcu_fanout_leaf=16, nr_cpu_ids=2
+[    1.478883] RCU Tasks: Setting shift to 1 and lim to 1 rcu_task_cb_adjust=1 rcu_task_cpu_ids=2.
+[    1.478919] RCU Tasks Rude: Setting shift to 1 and lim to 1 rcu_task_cb_adjust=1 rcu_task_cpu_ids=2.
+[    1.540914] NR_IRQS: 524544, nr_irqs: 440, preallocated irqs: 16
+[    1.552393] rcu: srcu_init: Setting srcu_struct sizes based on contention.
+[    1.553581] clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645041785100000 ns
+[    1.561866] Console: colour VGA+ 80x25
+[    1.562426] printk: legacy console [tty0] enabled
+[    1.574410] printk: console [ttyS0] enabled
+[    1.597949] ACPI: Core revision 20260408
+[    1.607695] clocksource: hpet: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 19112604467 ns
+[    1.615165] APIC: Switch to symmetric I/O mode setup
+[    1.621393] ..TIMER: vector=0x30 apic1=0 pin1=2 apic2=-1 pin2=-1
+[    1.641830] clocksource: tsc-early: mask: 0xffffffffffffffff max_cycles: 0x1e4529f391e, max_idle_ns: 440795254625 ns
+[    1.642816] Calibrating delay loop (skipped), value calculated using timer frequency.. 4199.98 BogoMIPS (lpj=8399972)
+[    1.648038] x86/cpu: User Mode Instruction Prevention (UMIP) activated
+[    1.663840] Last level iTLB entries: 4KB 0, 2MB 0, 4MB 0
+[    1.664376] Last level dTLB entries: 4KB 0, 2MB 0, 4MB 0, 1GB 0
+[    1.667189] mitigations: Enabled attack vectors: user_kernel, user_user, guest_host, guest_guest, SMT mitigations: on
+[    1.668664] Speculative Store Bypass: Vulnerable
+[    1.669152] Spectre V2 : Mitigation: Retpolines
+[    1.669513] Spectre V1 : Mitigation: usercopy/swapgs barriers and __user pointer sanitization
+[    1.669955] Spectre V2 : Spectre v2 / SpectreRSB: Filling RSB on context switch and VMEXIT
+[    1.672785] x86/fpu: Supporting XSAVE feature 0x001: 'x87 floating point registers'
+[    1.682807] x86/fpu: Supporting XSAVE feature 0x002: 'SSE registers'
+[    1.683135] x86/fpu: Supporting XSAVE feature 0x004: 'AVX registers'
+[    1.683379] x86/fpu: Supporting XSAVE feature 0x008: 'MPX bounds registers'
+[    1.683597] x86/fpu: Supporting XSAVE feature 0x010: 'MPX CSR'
+[    1.683866] x86/fpu: Supporting XSAVE feature 0x200: 'Protection Keys User registers'
+[    1.684338] x86/fpu: xstate_offset[2]:  576, xstate_sizes[2]:  256
+[    1.684699] x86/fpu: xstate_offset[3]:  960, xstate_sizes[3]:   64
+[    1.684919] x86/fpu: xstate_offset[4]: 1024, xstate_sizes[4]:   64
+[    1.685634] x86/fpu: xstate_offset[9]: 2688, xstate_sizes[9]:    8
+[    1.686480] x86/fpu: Enabled xstate features 0x21f, context size is 2696 bytes, using 'standard' format.
+[    1.878575] pid_max: default: 32768 minimum: 301
+[    1.901940] landlock: Up and running.
+[    1.902250] Yama: disabled by default; enable with sysctl kernel.yama.*
+[    1.908256] AppArmor: AppArmor initialized
+[    1.909737] LSM support for eBPF active
+[    1.915179] VFS: Disk quotas dquot_6.6.0
+[    1.915766] VFS: Dquot-cache hash table entries: 512 (4096 bytes)
+[    1.917515] Mount-cache hash table entries: 8192 (order: 4, 65536 bytes, linear)
+[    1.918012] Mountpoint-cache hash table entries: 8192 (order: 4, 65536 bytes, linear)
+[    1.930584] VFS: Finished mounting rootfs on nullfs
+[    2.076602] smpboot: CPU0: AMD QEMU TCG CPU version 2.5+ (family: 0x6, model: 0x6, stepping: 0x3)
+[    2.088801] Performance Events: PMU not available due to virtualization, using software events only.
+[    2.095697] signal: max sigframe size: 3632
+[    2.098010] rcu: Hierarchical SRCU implementation.
+[    2.098279] rcu: 	Max phase no-delay instances is 1000.
+[    2.100569] Timer migration: 1 hierarchy levels; 8 children per group; 1 crossnode level
+[    2.112509] NMI watchdog: Perf NMI watchdog permanently disabled
+[    2.117282] smp: Bringing up secondary CPUs ...
+[    2.126696] smpboot: x86: Booting SMP configuration:
+[    2.126975] .... node  #0, CPUs:      #1
+[    2.239759] smp: Brought up 1 node, 2 CPUs
+[    2.240364] smpboot: Total of 2 processors activated (8413.30 BogoMIPS)
+[    3.452063] node 0 deferred pages initialised in 1196ms
+[    3.452555] Memory: 3915240K/4193772K available (19554K kernel code, 3451K rwdata, 14024K rodata, 4688K init, 3704K bss, 273524K reserved, 0K cma-reserved)
+[    3.486604] devtmpfs: initialized
+[    3.492017] x86/mm: Memory block size: 128MB
+[    3.510541] posixtimers hash table entries: 1024 (order: 2, 16384 bytes, linear)
+[    3.511720] futex hash table entries: 512 (32768 bytes on 1 NUMA nodes, total 32 KiB, linear).
+[    3.521099] pinctrl core: failed to create debugfs directory
+[    3.550096] NET: Registered PF_NETLINK/PF_ROUTE protocol family
+[    3.558387] DMA: preallocated 512 KiB GFP_KERNEL pool for atomic allocations
+[    3.558895] DMA: preallocated 512 KiB GFP_KERNEL|GFP_DMA pool for atomic allocations
+[    3.559341] DMA: preallocated 512 KiB GFP_KERNEL|GFP_DMA32 pool for atomic allocations
+[    3.560376] audit: initializing netlink subsys (disabled)
+[    3.562968] audit: type=2000 audit(1797949473.952:1): state=initialized audit_enabled=0 res=1
+[    3.647818] thermal_sys: Registered thermal governor 'fair_share'
+[    3.647926] thermal_sys: Registered thermal governor 'bang_bang'
+[    3.648289] thermal_sys: Registered thermal governor 'step_wise'
+[    3.648480] thermal_sys: Registered thermal governor 'user_space'
+[    3.648841] thermal_sys: Registered thermal governor 'power_allocator'
+[    3.650902] cpuidle: using governor ladder
+[    3.651041] cpuidle: using governor menu
+[    3.654562] acpiphp: ACPI Hot Plug PCI Controller Driver version: 0.5
+[    3.660606] PCI: Using configuration type 1 for base access
+[    3.662364] mtrr: your CPUs had inconsistent fixed MTRR settings
+[    3.662554] mtrr: your CPUs had inconsistent variable MTRR settings
+[    3.662815] mtrr: your CPUs had inconsistent MTRRdefType settings
+[    3.662996] mtrr: probably your BIOS does not setup all CPUs.
+[    3.663179] mtrr: corrected configuration.
+[    3.670794] kprobes: kprobe jump-optimization is enabled. All kprobes are optimized if possible.
+[    3.703550] HugeTLB: registered 1.00 GiB page size, pre-allocated 0 pages
+[    3.703793] HugeTLB: 16380 KiB vmemmap can be freed for a 1.00 GiB page
+[    3.703902] HugeTLB: registered 2.00 MiB page size, pre-allocated 0 pages
+[    3.703971] HugeTLB: 28 KiB vmemmap can be freed for a 2.00 MiB page
+[    3.781653] ACPI: Added _OSI(Module Device)
+[    3.781836] ACPI: Added _OSI(Processor Device)
+[    3.781912] ACPI: Added _OSI(Processor Aggregator Device)
+[    3.800276] ACPI: 1 ACPI AML tables successfully acquired and loaded
+[    3.817709] ACPI: \_SB_: platform _OSC: OS support mask [002e7eff]
+[    3.823110] ACPI: Interpreter enabled
+[    3.824451] ACPI: PM: (supports S0 S3 S4 S5)
+[    3.824577] ACPI: Using IOAPIC for interrupt routing
+[    3.825252] PCI: Using host bridge windows from ACPI; if necessary, use "pci=nocrs" and report a bug
+[    3.825400] PCI: Using E820 reservations for host bridge windows
+[    3.827326] ACPI: Enabled 2 GPEs in block 00 to 0F
+[    3.865427] ACPI: PCI Root Bridge [PCI0] (domain 0000 [bus 00-ff])
+[    3.867099] acpi PNP0A03:00: fail to add MMCONFIG information, can't access extended configuration space under this bridge
+[    3.874454] acpiphp: Slot [3] registered
+[    3.874756] acpiphp: Slot [4] registered
+[    3.874959] acpiphp: Slot [5] registered
+[    3.875121] acpiphp: Slot [6] registered
+[    3.875253] acpiphp: Slot [7] registered
+[    3.875386] acpiphp: Slot [8] registered
+[    3.875510] acpiphp: Slot [9] registered
+[    3.875670] acpiphp: Slot [10] registered
+[    3.875802] acpiphp: Slot [11] registered
+[    3.875938] acpiphp: Slot [12] registered
+[    3.876112] acpiphp: Slot [13] registered
+[    3.876247] acpiphp: Slot [14] registered
+[    3.876381] acpiphp: Slot [15] registered
+[    3.876512] acpiphp: Slot [16] registered
+[    3.876666] acpiphp: Slot [17] registered
+[    3.876806] acpiphp: Slot [18] registered
+[    3.876941] acpiphp: Slot [19] registered
+[    3.877116] acpiphp: Slot [20] registered
+[    3.877249] acpiphp: Slot [21] registered
+[    3.877374] acpiphp: Slot [22] registered
+[    3.877504] acpiphp: Slot [23] registered
+[    3.877659] acpiphp: Slot [24] registered
+[    3.877793] acpiphp: Slot [25] registered
+[    3.877931] acpiphp: Slot [26] registered
+[    3.878063] acpiphp: Slot [27] registered
+[    3.878199] acpiphp: Slot [28] registered
+[    3.878323] acpiphp: Slot [29] registered
+[    3.878590] acpiphp: Slot [30] registered
+[    3.879687] acpiphp: Slot [31] registered
+[    3.880782] PCI host bridge to bus 0000:00
+[    3.882681] pci_bus 0000:00: root bus resource [io  0x0000-0x0cf7 window]
+[    3.884526] pci_bus 0000:00: root bus resource [io  0x0d00-0xffff window]
+[    3.886461] pci_bus 0000:00: root bus resource [mem 0x000a0000-0x000bffff window]
+[    3.889465] pci_bus 0000:00: root bus resource [mem 0xc0000000-0xfebfffff window]
+[    3.889576] pci_bus 0000:00: root bus resource [mem 0xc000000000-0xc07fffffff window]
+[    3.889846] pci_bus 0000:00: root bus resource [bus 00-ff]
+[    3.890615] acpi PNP0A03:00: OS native features: SHPCHotplug- PCIeHotplug- PME- AER- DPC- LTR-
+[    3.894811] pci 0000:00:00.0: [8086:1237] type 00 class 0x060000 conventional PCI endpoint
+[    3.900898] pci 0000:00:01.0: [8086:7000] type 00 class 0x060100 conventional PCI endpoint
+[    3.901887] pci 0000:00:01.1: [8086:7010] type 00 class 0x010180 conventional PCI endpoint
+[    3.902716] pci 0000:00:01.1: BAR 4 [io  0xc0a0-0xc0af]
+[    3.904292] pci 0000:00:01.1: BAR 0 [io  0x01f0-0x01f7]: legacy IDE quirk
+[    3.905447] pci 0000:00:01.1: BAR 1 [io  0x03f6]: legacy IDE quirk
+[    3.905577] pci 0000:00:01.1: BAR 2 [io  0x0170-0x0177]: legacy IDE quirk
+[    3.905671] pci 0000:00:01.1: BAR 3 [io  0x0376]: legacy IDE quirk
+[    3.907384] pci 0000:00:01.3: [8086:7113] type 00 class 0x068000 conventional PCI endpoint
+[    3.909343] pci 0000:00:01.3: quirk: [io  0x0600-0x063f] claimed by PIIX4 ACPI
+[    3.909507] pci 0000:00:01.3: quirk: [io  0x0700-0x070f] claimed by PIIX4 SMB
+[    3.910538] pci 0000:00:02.0: [1234:1111] type 00 class 0x030000 conventional PCI endpoint
+[    3.912036] pci 0000:00:02.0: BAR 0 [mem 0xfd000000-0xfdffffff pref]
+[    3.912431] pci 0000:00:02.0: BAR 2 [mem 0xfeb90000-0xfeb90fff]
+[    3.914523] pci 0000:00:02.0: ROM [mem 0xfeb80000-0xfeb8ffff pref]
+[    3.916327] pci 0000:00:02.0: Video device with shadowed ROM at [mem 0x000c0000-0x000dffff]
+[    3.917476] pci 0000:00:03.0: [1af4:1000] type 00 class 0x020000 conventional PCI endpoint
+[    3.918436] pci 0000:00:03.0: BAR 0 [io  0xc080-0xc09f]
+[    3.918565] pci 0000:00:03.0: BAR 4 [mem 0xc000000000-0xc000003fff 64bit pref]
+[    3.918760] pci 0000:00:03.0: ROM [mem 0xfeb00000-0xfeb7ffff pref]
+[    3.927763] pci 0000:00:04.0: [1af4:1001] type 00 class 0x010000 conventional PCI endpoint
+[    3.929041] pci 0000:00:04.0: BAR 0 [io  0xc000-0xc07f]
+[    3.929212] pci 0000:00:04.0: BAR 1 [mem 0xfeb91000-0xfeb91fff]
+[    3.929299] pci 0000:00:04.0: BAR 4 [mem 0xc000004000-0xc000007fff 64bit pref]
+[    3.939712] ACPI: PCI: Interrupt link LNKA configured for IRQ 10
+[    3.940462] ACPI: PCI: Interrupt link LNKB configured for IRQ 10
+[    3.940986] ACPI: PCI: Interrupt link LNKC configured for IRQ 11
+[    3.941460] ACPI: PCI: Interrupt link LNKD configured for IRQ 11
+[    3.941829] ACPI: PCI: Interrupt link LNKS configured for IRQ 9
+[    3.947774] iommu: Default domain type: Translated (set via kernel command line)
+[    3.947774] iommu: DMA domain TLB invalidation policy: strict mode (set via kernel command line)
+[    3.953301] pps_core: LinuxPPS API ver. 1 registered
+[    3.953407] pps_core: Software ver. 5.3.6 - Copyright 2005-2007 Rodolfo Giometti <giometti@linux.it>
+[    3.953578] PTP clock support registered
+[    3.953997] EDAC MC: Ver: 3.0.0
+[    3.970582] NetLabel: Initializing
+[    3.970777] NetLabel:  domain hash size = 128
+[    3.970851] NetLabel:  protocols = UNLABELED CIPSOv4 CALIPSO
+[    3.971841] NetLabel:  unlabeled traffic allowed by default
+[    3.972014] PCI: Using ACPI for IRQ routing
+[    3.972794] e820: register RAM buffer resource [mem 0x0009fc00-0x0009ffff]
+[    3.974225] e820: register RAM buffer resource [mem 0xbffdd000-0xbfffffff]
+[    3.979634] pci 0000:00:02.0: vgaarb: setting as boot VGA device
+[    3.979650] pci 0000:00:02.0: vgaarb: bridge control possible
+[    3.980314] pci 0000:00:02.0: vgaarb: VGA device added: decodes=io+mem,owns=io+mem,locks=none
+[    3.982515] vgaarb: loaded
+[    3.983930] hpet0: at MMIO 0xfed00000, IRQs 2, 8, 0
+[    3.984151] hpet0: 3 comparators, 64-bit 100.000000 MHz counter
+[    3.990316] clocksource: Switched to clocksource tsc-early
+[    4.011247] AppArmor: AppArmor Filesystem Enabled
+[    4.012941] pnp: PnP ACPI init
+[    4.019002] pnp: PnP ACPI: found 5 devices
+[    4.087947] clocksource: acpi_pm: mask: 0xffffff max_cycles: 0xffffff, max_idle_ns: 2085701024 ns
+[    4.091060] NET: Registered PF_INET protocol family
+[    4.092502] IP idents hash table entries: 65536 (order: 7, 524288 bytes, linear)
+[    4.105813] tcp_listen_portaddr_hash hash table entries: 2048 (order: 3, 32768 bytes, linear)
+[    4.106057] Table-perturb hash table entries: 65536 (order: 6, 262144 bytes, linear)
+[    4.110297] TCP established hash table entries: 32768 (order: 6, 262144 bytes, linear)
+[    4.110880] TCP bind hash table entries: 32768 (order: 8, 1048576 bytes, linear)
+[    4.111589] TCP: Hash tables configured (established 32768 bind 32768)
+[    4.113962] MPTCP token hash table entries: 4096 (order: 5, 98304 bytes, linear)
+[    4.116232] UDP hash table entries: 2048 (order: 5, 131072 bytes, linear)
+[    4.119323] NET: Registered PF_UNIX/PF_LOCAL protocol family
+[    4.119892] NET: Registered PF_XDP protocol family
+[    4.121614] pci_bus 0000:00: resource 4 [io  0x0000-0x0cf7 window]
+[    4.122615] pci_bus 0000:00: resource 5 [io  0x0d00-0xffff window]
+[    4.122695] pci_bus 0000:00: resource 6 [mem 0x000a0000-0x000bffff window]
+[    4.122771] pci_bus 0000:00: resource 7 [mem 0xc0000000-0xfebfffff window]
+[    4.122839] pci_bus 0000:00: resource 8 [mem 0xc000000000-0xc07fffffff window]
+[    4.123551] pci 0000:00:01.0: PIIX3: Enabling Passive Release
+[    4.123729] pci 0000:00:00.0: Limiting direct PCI/PCI transfers
+[    4.123894] PCI: CLS 0 bytes, default 64
+[    4.124759] PCI-DMA: Using software bounce buffering for IO (SWIOTLB)
+[    4.124866] software IO TLB: mapped [mem 0x00000000bbfdd000-0x00000000bffdd000] (64MB)
+[    4.135779] Trying to unpack rootfs image as initramfs...
+[    4.139355] Initialise system trusted keyrings
+[    4.143303] Key type blacklist registered
+[    4.144729] workingset: timestamp_bits=36 (anon: 31) max_order=20 bucket_order=0 (anon: 0)
+[    4.167763] fuse: init (API version 7.46)
+[    4.173837] integrity: Platform Keyring initialized
+[    4.174384] integrity: Machine keyring initialized
+[    4.177752] Key type asymmetric registered
+[    4.177943] Asymmetric key parser 'x509' registered
+[    4.191718] Block layer SCSI generic (bsg) driver version 0.4 loaded (major 245)
+[    4.194965] io scheduler mq-deadline registered
+[    4.201037] ledtrig-cpu: registered to indicate activity on CPUs
+[    4.384676] ACPI: \_SB_.LNKC: Enabled at IRQ 11
+[    4.555715] ACPI: \_SB_.LNKD: Enabled at IRQ 10
+[    4.559068] Serial: 8250/16550 driver, 4 ports, IRQ sharing enabled
+[    4.565971] 00:04: ttyS0 I/O:0x3f8 (irq = 4, base_baud = 115200) is a 16550A
+[    4.603341] i8042: PNP: PS/2 Controller [PNP0303:KBD,PNP0f13:MOU] at 0x60,0x64 irq 1,12
+[    4.608540] serio: i8042 KBD port at 0x60,0x64 irq 1
+[    4.608910] serio: i8042 AUX port at 0x60,0x64 irq 12
+[    4.612261] mousedev: PS/2 mouse device common for all mice
+[    4.614804] rtc_cmos PNP0B00:00: RTC can wake from S4
+[    4.622688] input: AT Translated Set 2 keyboard as /devices/platform/i8042/serio0/input/input0
+[    4.628650] rtc_cmos PNP0B00:00: registered as rtc0
+[    4.631666] rtc_cmos PNP0B00:00: setting system clock to 2026-12-22T14:24:35 UTC (1797949475)
+[    4.634809] rtc_cmos PNP0B00:00: alarms up to one day, y3k, 242 bytes nvram, hpet irqs
+[    4.640613] NET: Registered PF_INET6 protocol family
+[    4.654627] Segment Routing with IPv6
+[    4.654764] RPL Segment Routing with IPv6
+[    4.655104] In-situ OAM (IOAM) with IPv6
+[    4.655735] mip6: Mobile IPv6
+[    4.656306] NET: Registered PF_PACKET protocol family
+[    4.657013] mpls_gso: MPLS GSO support
+[    4.663472] IPI shorthand broadcast: enabled
+[    4.711795] sched_clock: Marking stable (4652269493, 57014110)->(4713804515, -4520912)
+[    4.717650] registered taskstats version 1
+[    4.723834] Loading compiled-in X.509 certificates
+[    5.133853] tsc: Refined TSC clocksource calibration: 2100.001 MHz
+[    5.134853] clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x1e453155694, max_idle_ns: 440795221115 ns
+[    5.140292] clocksource: Switched to clocksource tsc
+[    6.125190] Freeing initrd memory: 80860K
+[    6.644843] Loaded X.509 cert 'Build time autogenerated kernel key: 0c908bba6c4ad9d001da598ca7da22af0ce77b1b'
+[    6.674161] Demotion targets for Node 0: null
+[    6.675332] Key type .fscrypt registered
+[    6.675424] Key type fscrypt-provisioning registered
+[    6.683356] Key type encrypted registered
+[    6.683676] AppArmor: AppArmor sha256 policy hashing enabled
+[    6.684544] ima: No TPM chip found, activating TPM-bypass!
+[    6.685086] ima: Allocated hash algorithm: sha256
+[    6.692337] ima: No architecture policies found
+[    6.693465] evm: Initialising EVM extended attributes:
+[    6.693685] evm: security.selinux
+[    6.694711] evm: security.SMACK64 (disabled)
+[    6.694949] evm: security.SMACK64EXEC (disabled)
+[    6.695067] evm: security.SMACK64TRANSMUTE (disabled)
+[    6.695242] evm: security.SMACK64MMAP (disabled)
+[    6.695357] evm: security.apparmor
+[    6.695453] evm: security.ima
+[    6.695551] evm: security.capability
+[    6.695626] evm: HMAC attrs: 0x1
+[    6.760082] RAS: Correctable Errors collector initialized.
+[    6.769305] Lockdown: swapper/0: hibernation is restricted; see man kernel_lockdown.7
+[    6.773546] clk: Disabling unused clocks
+[    6.773835] PM: genpd: Disabling unused power domains
+[    6.991656] Freeing unused decrypted memory: 2028K
+[    7.615369] Freeing unused kernel image (initmem) memory: 4688K
+[    7.616570] Write protecting the kernel read-only data: 34816k
+[    7.623335] Freeing unused kernel image (text/rodata gap) memory: 924K
+[    7.625559] Freeing unused kernel image (rodata/data gap) memory: 312K
+[    7.762072] x86/mm: Checked W+X mappings: passed, no W+X pages found.
+[    7.762640] x86/mm: Checking user space page tables
+[    7.895509] x86/mm: Checked W+X mappings: passed, no W+X pages found.
+[    7.895995] Run /init as init process
+Loading, please wait...
+Starting systemd-udevd version 262.2-1
+[   14.422918] input: Power Button as /devices/platform/LNXPWRBN:00/input/input2
+[   14.426736] ACPI: button: Power Button [PWRF]
+[   15.038896] piix4_smbus 0000:00:01.3: SMBus Host Controller at 0x700, revision 0
+[   15.040590] i2c i2c-0: Memory type 0x07 not supported yet, not instantiating SPD
+[   15.161892] virtio_blk virtio1: 2/0/0 default/read/poll queues
+[   15.204673] virtio_blk virtio1: [vda] 62914560 512-byte logical blocks (32.2 GB/30.0 GiB)
+[   15.224225]  vda: vda1 vda2 < vda5 >
+[   15.477706] SCSI subsystem initialized
+[   16.140113] ACPI: bus type drm_connector registered
+[   16.263469] input: ImExPS/2 Generic Explorer Mouse as /devices/platform/i8042/serio1/input/input3
+[   16.275929] scsi host0: ata_piix
+[   16.280218] scsi host1: ata_piix
+[   16.281030] ata1: PATA max MWDMA2 cmd 0x1f0 ctl 0x3f6 bmdma 0xc0a0 irq 14 lpm-pol 0
+[   16.281978] ata2: PATA max MWDMA2 cmd 0x170 ctl 0x376 bmdma 0xc0a8 irq 15 lpm-pol 0
+[   16.465833] ata2: found unknown device (class 0)
+[   16.476486] ata2.00: ATAPI: QEMU DVD-ROM, 2.5+, max UDMA/100
+[   16.510281] scsi 1:0:0:0: CD-ROM            QEMU     QEMU DVD-ROM     2.5+ PQ: 0 ANSI: 5
+[   17.071548] bochs-drm 0000:00:02.0: vgaarb: deactivate vga console
+[   17.084471] Console: switching to colour dummy device 80x25
+[   17.097301] [drm] Found bochs VGA, ID 0xb0c5.
+[   17.099102] [drm] Framebuffer size 16384 kB @ 0xfd000000, mmio @ 0xfeb90000.
+[   17.140077] bochs-drm 0000:00:02.0: [drm] Registered 1 planes with drm panic
+[   17.149647] [drm] Initialized bochs-drm 1.0.0 for 0000:00:02.0 on minor 0
+[   17.190186] sr 1:0:0:0: [sr0] scsi3-mmc drive: 4x/4x cd/rw xa/form2 tray
+[   17.193341] fbcon: bochs-drmdrmfb (fb0) is primary device
+[   17.226690] Console: switching to colour frame buffer device 160x50
+[   17.246471] cdrom: Uniform CD-ROM driver Revision: 3.20
+[   17.256785] bochs-drm 0000:00:02.0: [drm] fb0: bochs-drmdrmfb frame buffer device
+Begin: Loading essential drivers ... done.
+Begin: Running /scripts/init-premount ... done.
+Begin: Mounting root file system ... Begin: Running /scripts/local-top ... [0;39mdevice-mapper: core: CONFIG_IMA_DISABLE_HTABLE is disabled. Duplicate IMA measurements will not be recorded in the IMA log.[0m
+[0;39mdevice-mapper: uevent: version 1.0.3[0m
+[0;39mdevice-mapper: ioctl: 4.50.0-ioctl (2025-04-28) initialised: dm-devel@lists.linux.dev[0m
+
+Please unlock disk vda5_crypt
+[serial_drive    31.7s] luks prompt
+:[0;32mrandom: crng init done[0m
+[2KPlease unlock disk vda5_crypt:*[2KPlease unlock disk vda5_crypt:**[2KPlease unlock disk vda5_crypt:***[2KPlease unlock disk vda5_crypt:****[2KPlease unlock disk vda5_crypt:*****[2KPlease unlock disk vda5_crypt:******[2KPlease unlock disk vda5_crypt:*******[2KPlease unlock disk vda5_crypt:********[2KPlease unlock disk vda5_crypt:*********[2KPlease unlock disk vda5_crypt:**********[2KPlease unlock disk vda5_crypt:***********[2KPlease unlock disk vda5_crypt:************[2KPlease unlock disk vda5_crypt:*************[2KPlease unlock disk vda5_crypt:**************[2KPlease unlock disk vda5_crypt:***************[2KPlease unlock disk vda5_crypt:****************[2KPlease unlock disk vda5_crypt:*****************[2KPlease unlock disk vda5_crypt:******************[2KPlease unlock disk vda5_crypt:*******************[2KPlease unlock disk vda5_crypt:********************[2KPlease unlock disk vda5_crypt:*********************[2KPlease unlock disk vda5_crypt:**********************[2KPlease unlock disk vda5_crypt:***********************[2KPlease unlock disk vda5_crypt:************************[2KPlease unlock disk vda5_crypt:*************************[2KPlease unlock disk vda5_crypt:**************************[2KPlease unlock disk vda5_crypt:***************************
+cryptsetup: vda5_crypt: set up successfully
+done.
+Begin: Running /scripts/local-premount ... [0;32mLockdown: resume: hibernation is restricted; see man kernel_lockdown.7[0m
+done.
+Begin: Will now check root file system ... fsck from util-linux 2.42.4
+[/sbin/fsck.ext4 (1) -- /dev/mapper/osint--vg-root] fsck.ext4 -a -C0 /dev/mapper/osint--vg-root 
+/dev/mapper/osint--vg-root: clean, 172677/1802240 files, 1161849/7206912 blocks
+done.
+[0;39mEXT4-fs (dm-1): mounted filesystem 9beb304c-3858-4fc5-84b3-58fc00315580 ro with ordered data mode. Quota mode: none.[0m
+done.
+Begin: Running /scripts/local-bottom ... done.
+Begin: Running /scripts/init-bottom ... done.
+P+q6E616D65\[0;39msystemd[1]: Inserted module 'autofs4'[0m
+[0;39mNET: Registered PF_VSOCK protocol family[0m
+[18t7[32766;32766H[6n8[!p]104\[0m[?7h[1G[0J[0;39msystemd[1]: systemd 262.2-1 running in system mode (+PAM +AUDIT +SELINUX +APPARMOR +IMA +IPE +SMACK +SECCOMP -GNUTLS +OPENSSL +ACL +BLKID +CURL +ELFUTILS +FIDO2 +IDN2 +KMOD +LIBCRYPTSETUP +LIBCRYPTSETUP_PLUGINS +LIBFDISK +PCRE2 +PWQUALITY +P11KIT +QRENCODE +TPM2 +BZIP2 +LZ4 +XZ +ZLIB +ZSTD +BPF_FRAMEWORK +BTF -XKBCOMMON -UTMP +LIBARCHIVE)[0m
+[0;39msystemd[1]: Detected virtualization qemu.[0m
+[0;39msystemd[1]: Detected architecture x86-64.[0m
+
+[0;1;39mWelcome to [0m[1;31mKali GNU/Linux Rolling[0m[0;1;39m![0m
+
+[0;39msystemd[1]: Initializing machine ID from random generator.[0m
+[0;39msystemd[1]: Installed transient '/etc/machine-id' file.[0m
+[0;39msystemd[1]: Hostname set to <osint>.[0m
+]3008;start=51b83012e5704cd4bf5bee16dd4a0125;user=root;hostname=osint;machineid=98f39c093356489892bc98d2ad25e775;bootid=6771273c020e43b6b6b628f72bee9533;pid=1;pidfdid=1;comm=systemd;type=boot\[0;39msystemd[1]: bpf-restrict-fs: LSM BPF program attached[0m
+[0;39msystemd[1]: Queued start job for default target graphical.target.[0m
+[0;39msystemd[1]: Created slice system-getty.slice - Slice /system/getty.[0m
+[[0;32m  OK  [0m] Created slice [0;1;39msystem-getty.slice[0m - Slice /system/getty.
+[[0;32m  OK  [0m] Created slice [0;1;39msystem-modprobe.slice[0m - Slice /system/modprobe.
+[0;39msystemd[1]: Created slice system-modprobe.slice - Slice /system/modprobe.[0m
+[[0;32m  OK  [0m] Created slice [0;1;39msystem-serial\x2dget���slice[0m - Slice /system/serial-getty.
+[0;39msystemd[1]: Created slice system-serial\x2dgetty.slice - Slice /system/serial-getty.[0m
+[[0;32m  OK  [0m] Created slice [0;1;39msystem-systemd\x2dfs���slice[0m - Slice /system/systemd-fsck.
+[0;39msystemd[1]: Created slice system-systemd\x2dfsck.slice - Slice /system/systemd-fsck.[0m
+[[0;32m  OK  [0m] Created slice [0;1;39muser.slice[0m - User and Session Slice.
+[0;39msystemd[1]: Created slice user.slice - User and Session Slice.[0m
+[0;39msystemd[1]: Started systemd-ask-password-wall.path - Forward Password Requests to Wall Directory Watch.[0m
+[[0;32m  OK  [0m] Started [0;1;39msystemd-ask-password-wall.…[0md Requests to Wall Directory Watch.
+[0;39msystemd[1]: Set up automount proc-sys-fs-binfmt_misc.automount - Arbitrary Executable File Formats File System Automount Point.[0m
+[[0;32m  OK  [0m] Set up automount [0;1;39mproc-sys-fs-binfm���[0mormats File System Automount Point.
+[0;39msystemd[1]: Expecting device dev-disk-by\x2duuid-f71f9a14\x2d6887\x2d4f9d\x2dadc2\x2d3d847f6390a1.device - /dev/disk/by-uuid/f71f9a14-6887-4f9d-adc2-3d847f6390a1...[0m
+         Expecting device [0;1;39mdev-disk-by\x2duu���[0m9a14-6887-4f9d-adc2-3d847f6390a1...
+         Expecting device [0;1;39mdev-mapper-osint\…e[0m - /dev/mapper/osint--vg-swap_1...
+         Expecting device [0;1;39mdev-ttyS0.device[0m - /dev/ttyS0...
+[0;39msystemd[1]: Expecting device dev-mapper-osint\x2d\x2dvg\x2dswap_1.device - /dev/mapper/osint--vg-swap_1...[0m
+[[0;32m  OK  [0m] Reached target [0;1;39mimports.target[0m - Image Downloads.
+[[0;32m  OK  [0m] Reached target [0;1;39mremote-fs.target[0m - Remote File Systems.
+[[0;32m  OK  [0m] Reached target [0;1;39mslices.target[0m - Slice Units.
+[0;39msystemd[1]: Expecting device dev-ttyS0.device - /dev/ttyS0...[0m
+[[0;32m  OK  [0m] Listening on [0;1;39mdm-event.socket[0m - Device-mapper event daemon FIFOs.
+[0;39msystemd[1]: Reached target imports.target - Image Downloads.[0m
+[[0;32m  OK  [0m] Listening on [0;1;39mlvm2-lvmpolld.socket[0m - LVM2 poll daemon socket.
+[0;39msystemd[1]: Reached target remote-fs.target - Remote File Systems.[0m
+[0;39msystemd[1]: Reached target slices.target - Slice Units.[0m
+[0;39msystemd[1]: Listening on dm-event.socket - Device-mapper event daemon FIFOs.[0m
+[0;39msystemd[1]: Listening on lvm2-lvmpolld.socket - LVM2 poll daemon socket.[0m
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-ask-password.���[0m User Interactively for a Password.
+[0;39msystemd[1]: Listening on systemd-ask-password.socket - Query the User Interactively for a Password.[0m
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-creds.socket[0m - Credential Encryption/Decryption.
+[0;39msystemd[1]: Listening on systemd-creds.socket - Credential Encryption/Decryption.[0m
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-factory-reset.socket[0m - Factory Reset Management.
+[0;39msystemd[1]: Listening on systemd-factory-reset.socket - Factory Reset Management.[0m
+[0;39msystemd[1]: Listening on systemd-hostnamed.socket - Hostname Service Socket.[0m
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-hostnamed.socket[0m - Hostname Service Socket.
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-journald-dev-���socket[0m - Journal Socket (/dev/log).
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-journald.socket[0m - Journal Sockets.
+[0;39msystemd[1]: Listening on systemd-journald-dev-log.socket - Journal Socket (/dev/log).[0m
+[0;39msystemd[1]: Listening on systemd-journald.socket - Journal Sockets.[0m
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-mute-console.���[0mnsole Output Muting Service Socket.
+[0;39msystemd[1]: Listening on systemd-mute-console.socket - Console Output Muting Service Socket.[0m
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-sysinstall.socket[0m - System Install Tool.
+[0;39msystemd[1]: Listening on systemd-sysinstall.socket - System Install Tool.[0m
+[0;39msystemd[1]: Listening on systemd-udevd-kernel.socket - udev Kernel Socket.[0m
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-udevd-kernel.socket[0m - udev Kernel Socket.
+[0;39msystemd[1]: Listening on systemd-udevd-varlink.socket - udev Varlink Socket.[0m
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-udevd-varlink.socket[0m - udev Varlink Socket.
+[0;39msystemd[1]: Listening on systemd-userdbd.socket - User Database Manager Socket.[0m
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-userdbd.socket[0m - User Database Manager Socket.
+         Mounting [0;1;39mdev-hugepages.mount[0m - Huge Pages File System...
+[0;39msystemd[1]: Mounting dev-hugepages.mount - Huge Pages File System...[0m
+[0;39msystemd[1]: Mounting dev-mqueue.mount - POSIX Message Queue File System...[0m
+         Mounting [0;1;39mdev-mqueue.mount[0m - POSIX Message Queue File System...
+[0;39msystemd[1]: sys-kernel-debug.mount - Kernel Debug File System skipped, unmet condition check ConditionPathExists=/sys/kernel/debug[0m
+         Mounting [0;1;39msys-kernel-tracing.mount[0m - Kernel Trace File System...
+[0;39msystemd[1]: Mounting sys-kernel-tracing.mount - Kernel Trace File System...[0m
+         Starting [0;1;39mkeyboard-setup.service[0m - Set the console keyboard layout...
+[0;39msystemd[1]: Starting keyboard-setup.service - Set the console keyboard layout...[0m
+[0;39msystemd[1]: Starting kmod-static-nodes.service - Create List of Static Device Nodes...[0m
+         Starting [0;1;39mkmod-static-nodes.service[0m…eate List of Static Device Nodes...
+         Starting [0;1;39mmodprobe@configfs.service[0m - Load Kernel Module configfs...
+[0;39msystemd[1]: Starting modprobe@configfs.service - Load Kernel Module configfs...[0m
+[0;39msystemd[1]: modprobe@drm.service - Load Kernel Module drm skipped, unmet condition check ConditionKernelModuleLoaded=!drm[0m
+         Starting [0;1;39mmodprobe@efi_pstore.servi…[0m - Load Kernel Module efi_pstore...
+[0;39msystemd[1]: Starting modprobe@efi_pstore.service - Load Kernel Module efi_pstore...[0m
+[0;39msystemd[1]: modprobe@fuse.service - Load Kernel Module fuse skipped, unmet condition check ConditionKernelModuleLoaded=!fuse[0m
+[0;39msystemd[1]: Mounting sys-fs-fuse-connections.mount - FUSE Control File System...[0m
+         Mounting [0;1;39msys-fs-fuse-connections.mount[0m - FUSE Control File System...
+[0;39msystemd[1]: Starting nftables.service - nftables...[0m
+         Starting [0;1;39mnftables.service[0m - nftables...
+[0;39msystemd[1]: systemd-fsck-root.service - File System Check on Root Device skipped, unmet condition check ConditionPathExists=!/run/initramfs/fsck-root[0m
+[0;39msystemd[1]: systemd-hibernate-clear.service - Clear Stale Hibernate Storage Info skipped, unmet condition check ConditionPathExists=/sys/firmware/efi/efivars/HibernateLocation-8cf2644b-4b0b-428f-9387-6d876050dc67[0m
+         Starting [0;1;39msystemd-journald.service[0m - Journal Service...
+[0;39msystemd[1]: Starting systemd-journald.service - Journal Service...[0m
+         Starting [0;1;39msystemd-modules-load.service[0m - Load Kernel Modules...[0;39msystemd[1]: Starting systemd-modules-load.service - Load Kernel Modules...[0m
+
+         Starting [0;1;39msystemd-remount-fs.servic…[0munt Root and Kernel File Systems...[0;39msystemd[1]: Starting systemd-remount-fs.service - Remount Root and Kernel File Systems...[0m
+
+[0;39msystemd[1]: Starting systemd-udev-load-credentials.service - Load udev Rules from Credentials...[0m
+         Starting [0;1;39msystemd-udev-load-credent…[0mLoad udev Rules from Credentials...
+[0;39msystemd[1]: Starting systemd-udev-trigger.service - Coldplug All udev Devices...[0m
+         Starting [0;1;39msystemd-udev-trigger.service[0m - Coldplug All udev Devices...
+[[0;32m  OK  [0m] Mounted [0;1;39mdev-hugepages.mount[0m - Huge Pages File System.
+[0;39msystemd[1]: Mounted dev-hugepages.mount - Huge Pages File System.[0m
+[[0;32m  OK  [0m] Mounted [0;1;39mdev-mqueue.mount[0m - POSIX Message Queue File System.
+[0;39msystemd[1]: Mounted dev-mqueue.mount - POSIX Message Queue File System.[0m
+[0;39msystemd[1]: Mounted sys-kernel-tracing.mount - Kernel Trace File System.[0m
+[[0;32m  OK  [0m] Mounted [0;1;39msys-kernel-tracing.mount[0m - Kernel Trace File System.
+[0;39msystemd[1]: Finished keyboard-setup.service - Set the console keyboard layout.[0m
+[[0;32m  OK  [0m] Finished [0;1;39mkeyboard-setup.service[0m - Set the console keyboard layout.
+[0;39msystemd[1]: Finished kmod-static-nodes.service - Create List of Static Device Nodes.[0m
+[[0;32m  OK  [0m] Finished [0;1;39mkmod-static-nodes.service[0m…Create List of Static Device Nodes.
+[0;39msystemd[1]: modprobe@configfs.service: Deactivated successfully.[0m
+[0;39msystemd[1]: Finished modprobe@configfs.service - Load Kernel Module configfs.[0m
+[[0;32m  OK  [0m] Finished [0;1;39mmodprobe@configfs.service[0m - Load Kernel Module configfs.
+[0;39msystemd[1]: modprobe@efi_pstore.service: Deactivated successfully.[0m
+[0;39msystemd[1]: Finished modprobe@efi_pstore.service - Load Kernel Module efi_pstore.[0m
+[[0;32m  OK  [0m] Finished [0;1;39mmodprobe@efi_pstore.service[0m - Load Kernel Module efi_pstore.
+[[0;32m  OK  [0m] Mounted [0;1;39msys-fs-fuse-connections.mount[0m - FUSE Control File System.[0;39msystemd[1]: Mounted sys-fs-fuse-connections.mount - FUSE Control File System.[0m
+
+[0;39msystemd[1]: Finished systemd-modules-load.service - Load Kernel Modules.[0m
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-modules-load.service[0m - Load Kernel Modules.
+[0;39msystemd[1]: Mounting sys-kernel-config.mount - Kernel Configuration File System...[0m
+         Mounting [0;1;39msys-kernel-config.mount[0m - Kernel Configuration File System...
+[0;39msystemd[1]: Starting systemd-sysctl.service - Apply Kernel Variables...[0m
+         Starting [0;1;39msystemd-sysctl.service[0m - Apply Kernel Variables...
+[0;39msystemd[1]: Starting systemd-tmpfiles-setup-dev-early.service - Create Static Device Nodes in /dev gracefully...[0m
+         Starting [0;1;39msystemd-tmpfiles-setup-de���[0m Device Nodes in /dev gracefully...
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-udev-load-credent…[0m- Load udev Rules from Credentials.
+[0;39msystemd[1]: Finished systemd-udev-load-credentials.service - Load udev Rules from Credentials.[0m
+[0;39mEXT4-fs (dm-1): re-mounted 9beb304c-3858-4fc5-84b3-58fc00315580 r/w.[0m
+[0;39msystemd-journald[358]: Collecting audit messages is disabled.[0m
+[0;39msystemd[1]: Finished systemd-remount-fs.service - Remount Root and Kernel File Systems.[0m
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-remount-fs.servic…[0mmount Root and Kernel File Systems.
+[0;39msystemd[1]: systemd-hwdb-update.service - Rebuild Hardware Database skipped, no trigger condition checks were met.[0m
+[0;39msystemd[1]: systemd-pstore.service - Platform Persistent Storage Archival skipped, unmet condition check ConditionDirectoryNotEmpty=/sys/fs/pstore[0m
+[0;39msystemd[1]: Starting systemd-random-seed.service - Load/Save OS Random Seed...[0m
+         Starting [0;1;39msystemd-random-seed.service[0m - Load/Save OS Random Seed...
+[[0;32m  OK  [0m] Mounted [0;1;39msys-kernel-config.mount[0m - Kernel Configuration File System.
+[0;39msystemd[1]: Mounted sys-kernel-config.mount - Kernel Configuration File System.[0m
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-sysctl.service[0m - Apply Kernel Variables.
+[0;39msystemd[1]: Finished systemd-sysctl.service - Apply Kernel Variables.[0m
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-random-seed.service[0m - Load/Save OS Random Seed.
+[0;39msystemd[1]: Finished systemd-random-seed.service - Load/Save OS Random Seed.[0m
+[0;39msystemd[1]: Finished systemd-tmpfiles-setup-dev-early.service - Create Static Device Nodes in /dev gracefully.[0m
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-tmpfiles-setup-de…[0mic Device Nodes in /dev gracefully.
+[0;39msystemd[1]: Starting systemd-sysusers.service - Create System Users...[0m
+         Starting [0;1;39msystemd-sysusers.service[0m - Create System Users...
+[0;39msystemd[1]: Started systemd-journald.service - Journal Service.[0m
+[[0;32m  OK  [0m] Started [0;1;39msystemd-journald.service[0m - Journal Service.
+         Starting [0;1;39msystemd-journal-flush.ser…[0msh Journal to Persistent Storage...
+         Starting [0;1;39msystemd-userdbd.service[0m - User Database Manager...
+[[0m[0;31m*     [0m] (1 of 8) Job dev-disk-by\x2duuid-f7…vice/start running (9s / 1min 30s)
+M[K[[0;1;31m*[0m[0;31m*    [0m] (1 of 8) Job dev-disk-by\x2duuid-f7…vice/start running (9s / 1min 30s)
+[0;39msystemd-journald[358]: Received client request to flush runtime journal.[0m
+M[K[[0;32m  OK  [0m] Finished [0;1;39msystemd-journal-flush.ser…[0mlush Journal to Persistent Storage.
+[K[[0;32m  OK  [0m] Started [0;1;39msystemd-userdbd.service[0m - User Database Manager.
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-sysusers.service[0m - Create System Users.
+         Starting [0;1;39msystemd-journalctl.socket[0m - Journal Log Access Socket...
+         Starting [0;1;39msystemd-timesyncd.service[0m - Network Time Synchronization...
+         Starting [0;1;39msystemd-tmpfiles-setup-de…[0meate Static Device Nodes in /dev...
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-journalctl.socket[0m - Journal Log Access Socket.
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-tmpfiles-setup-de…[0mCreate Static Device Nodes in /dev.
+[[0;32m  OK  [0m] Reached target [0;1;39mlocal-fs-pre.target[0m…Preparation for Local File Systems.
+         Starting [0;1;39msystemd-udevd.service[0m - R…ager for Device Events and Files...
+[[0;32m  OK  [0m] Started [0;1;39msystemd-timesyncd.service[0m - Network Time Synchronization.
+[[0;32m  OK  [0m] Reached target [0;1;39mtime-set.target[0m - System Time Set.
+[[0;32m  OK  [0m] Finished [0;1;39mnftables.service[0m - nftables.
+[[0;32m  OK  [0m] Reached target [0;1;39mnetwork-pre.target[0m - Preparation for Network.
+[[0;31m*[0;1;31m*[0m[0;31m*   [0m] (1 of 5) Job dev-disk-by\x2duuid-f7…ice/start running (16s / 1min 30s)
+M[K[[0;32m  OK  [0m] Started [0;1;39msystemd-udevd.service[0m - Ru…anager for Device Events and Files.
+[K[ [0;31m*[0;1;31m*[0m[0;31m*  [0m] (2 of 4) Job systemd-udev-trigger.s…ice/start running (18s / no limit)
+M[K[  [0;31m*[0;1;31m*[0m[0;31m* [0m] (2 of 4) Job systemd-udev-trigger.s…ice/start running (19s / no limit)
+M[K[   [0;31m*[0;1;31m*[0m[0;31m*[0m] (2 of 4) Job systemd-udev-trigger.s���ice/start running (19s / no limit)
+M[K[[0;32m  OK  [0m] Finished [0;1;39msystemd-udev-trigger.service[0m - Coldplug All udev Devices.
+[K         Starting [0;1;39mifupdown-pre.service[0m - He…synchronize boot up for ifupdown...
+         Starting [0;1;39mplymouth-start.service[0m - Show Plymouth Boot Screen...
+[[0;32m  OK  [0m] Finished [0;1;39mifupdown-pre.service[0m - He…o synchronize boot up for ifupdown.
+[[0;32m  OK  [0m] Started [0;1;39mplymouth-start.service[0m - Show Plymouth Boot Screen.
+[[0;32m  OK  [0m] Started [0;1;39msystemd-ask-password-plymo…[0mquests to Plymouth Directory Watch.
+[[0;32m  OK  [0m] Found device [0;1;39mdev-ttyS0.device[0m - /dev/ttyS0.
+[0;32msr 1:0:0:0: Attached scsi generic sg0 type 5[0m
+[[0;32m  OK  [0m] Found device [0;1;39mdev-mapper-osint\x2d\…ice[0m - /dev/mapper/osint--vg-swap_1.
+         Activating swap [0;1;39mdev-mapper-osint\x…p[0m - /dev/mapper/osint--vg-swap_1...
+[0;39mAdding 1609724k swap on /dev/mapper/osint--vg-swap_1.  Priority:-1 extents:1 across:1609724k [0m
+[[0;32m  OK  [0m] Activated swap [0;1;39mdev-mapper-osint\x2���wap[0m - /dev/mapper/osint--vg-swap_1.
+[[0;32m  OK  [0m] Reached target [0;1;39mswap.target[0m - Swaps.
+         Mounting [0;1;39mtmp.mount[0m - Temporary Directory /tmp...
+[[0;32m  OK  [0m] Mounted [0;1;39mtmp.mount[0m - Temporary Directory /tmp.
+[[0;32m  OK  [0m] Found device [0;1;39mdev-disk-by\x2duuid-f���[0m1f9a14-6887-4f9d-adc2-3d847f6390a1.
+         Starting [0;1;39msystemd-fsck@dev-disk-by\…[0m9a14-6887-4f9d-adc2-3d847f6390a1...
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-fsck@dev-disk-by\…[0m1f9a14-6887-4f9d-adc2-3d847f6390a1.
+         Mounting [0;1;39mboot.mount[0m - /boot...
+[0;39mEXT4-fs (vda1): mounted filesystem f71f9a14-6887-4f9d-adc2-3d847f6390a1 r/w with ordered data mode. Quota mode: none.[0m
+[[0;32m  OK  [0m] Mounted [0;1;39mboot.mount[0m - /boot.
+[[0;32m  OK  [0m] Reached target [0;1;39mlocal-fs.target[0m - Local File Systems.
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-sysext.socket[0m… System Extension Image Management.
+         Starting [0;1;39mapparmor.service[0m - Load AppArmor profiles...
+         Starting [0;1;39mconsole-setup.service[0m - Set console font and keymap...
+         Starting [0;1;39mplymouth-read-write.servi…[0mymouth To Write Out Runtime Data...
+         Starting [0;1;39msystemd-binfmt.service[0m - Set Up Additional Binary Formats...
+         Starting [0;1;39msystemd-tmpfiles-setup.se…[0mate System Files and Directories...
+         Starting [0;1;39msystemd-userdb-load-crede…[0mr/group Records from Credentials...
+[[0;32m  OK  [0m] Finished [0;1;39mplymouth-read-write.servi…[0mPlymouth To Write Out Runtime Data.
+[[0;32m  OK  [0m] Finished [0;1;39mconsole-setup.service[0m - Set console font and keymap.
+         Mounting [0;1;39mproc-sys-fs-binfmt_misc.m…[0mcutable File Formats File System...
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-userdb-load-crede…[0mser/group Records from Credentials.
+[0;32maudit: type=1400 audit(1797949549.630:2): apparmor="STATUS" operation="profile_load" profile="unconfined" name="1password" pid=556 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949549.638:3): apparmor="STATUS" operation="profile_load" profile="unconfined" name="Discord" pid=557 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949549.974:4): apparmor="STATUS" operation="profile_load" profile="unconfined" name=4D6F6E676F444220436F6D70617373 pid=559 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949550.074:5): apparmor="STATUS" operation="profile_load" profile="unconfined" name="QtWebEngineProcess" pid=560 comm="apparmor_parser"[0m
+[0;39mparport_pc 00:03: reported by Plug and Play ACPI[0m
+[0;39mparport0: PC-style at 0x378, irq 7 [PCSPP,TRISTATE][0m
+[[0;32m  OK  [0m] Mounted [0;1;39mproc-sys-fs-binfmt_misc.mo…[0mxecutable File Formats File System.
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-tmpfiles-setup.se…[0mreate System Files and Directories.
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-binfmt.service[0m - Set Up Additional Binary Formats.
+         Starting [0;1;39mldconfig.service[0m - Rebuild Dynamic Linker Cache...
+         Starting [0;1;39msystemd-journal-catalog-u…ervice[0m - Rebuild Journal Catalog...
+         Starting [0;1;39msystemd-machine-id-commit…[0mave Transient machine-id to Disk...
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-machine-id-commit…[0m Save Transient machine-id to Disk.
+[0;32maudit: type=1400 audit(1797949552.878:6): apparmor="STATUS" operation="profile_load" profile="unconfined" name="alsamixer" pid=562 comm="apparmor_parser"[0m
+[0;39minput: PC Speaker as /devices/platform/pcspkr/input/input4[0m
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-journal-catalog-u….service[0m - Rebuild Journal Catalog.
+[[0;32m  OK  [0m] Finished [0;1;39mldconfig.service[0m - Rebuild Dynamic Linker Cache.
+         Starting [0;1;39msystemd-update-done.service[0m - Update is Completed...
+[0;32maudit: type=1400 audit(1797949554.274:7): apparmor="STATUS" operation="profile_load" profile="unconfined" name="babeld" pid=570 comm="apparmor_parser"[0m
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-update-done.service[0m - Update is Completed.
+[0;32maudit: type=1400 audit(1797949554.534:8): apparmor="STATUS" operation="profile_load" profile="unconfined" name="balena-etcher" pid=575 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949555.170:9): apparmor="STATUS" operation="profile_load" profile="unconfined" name="Xorg" pid=561 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949555.186:10): apparmor="STATUS" operation="profile_load" profile="unconfined" name="Xorg_wrap" pid=561 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949555.338:11): apparmor="STATUS" operation="profile_load" profile="unconfined" name="bfdd" pid=576 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949556.094:12): apparmor="STATUS" operation="profile_load" profile="unconfined" name="bgpd" pid=583 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949556.222:13): apparmor="STATUS" operation="profile_load" profile="unconfined" name="brave" pid=585 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949556.386:14): apparmor="STATUS" operation="profile_load" profile="unconfined" name="buildah" pid=586 comm="apparmor_parser"[0m
+[    [0;31m*[0;1;31m*[0m] Job apparmor.service/start running (40s / no limit)
+[0;32maudit: type=1400 audit(1797949556.574:15): apparmor="STATUS" operation="profile_load" profile="unconfined" name="cam" pid=587 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949556.634:16): apparmor="STATUS" operation="profile_load" profile="unconfined" name="ping" pid=584 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949556.742:17): apparmor="STATUS" operation="profile_load" profile="unconfined" name="ch-checkns" pid=590 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949556.822:18): apparmor="STATUS" operation="profile_load" profile="unconfined" name="ch-run" pid=591 comm="apparmor_parser"[0m
+M[K[     [0;31m*[0m] Job apparmor.service/start running (41s / no limit)
+M[K[    [0;31m*[0;1;31m*[0m] Job apparmor.service/start running (41s / no limit)
+M[K[   [0;31m*[0;1;31m*[0m[0;31m*[0m] Job apparmor.service/start running (42s / no limit)
+M[K[  [0;31m*[0;1;31m*[0m[0;31m* [0m] Job apparmor.service/start running (42s / no limit)
+M[K[ [0;31m*[0;1;31m*[0m[0;31m*  [0m] Job apparmor.service/start running (43s / no limit)
+M[K[[0;31m*[0;1;31m*[0m[0;31m*   [0m] Job apparmor.service/start running (43s / no limit)
+[0;39mppdev: user-space parallel port driver[0m
+M[K[[0;1;31m*[0m[0;31m*    [0m] Job apparmor.service/start running (44s / no limit)
+[0;33mkauditd_printk_skb: 13 callbacks suppressed[0m
+[0;32maudit: type=1400 audit(1797949560.314:32): apparmor="STATUS" operation="profile_load" profile="unconfined" name="fabricd" pid=617 comm="apparmor_parser"[0m
+[0;39mkvm_amd: Nested Virtualization enabled[0m
+[0;39mkvm_amd: Nested Paging enabled[0m
+[0;39mkvm_amd: Virtual GIF supported[0m
+[0;39mkvm_amd: PMU virtualization is disabled[0m
+M[K[[0m[0;31m*     [0m] Job apparmor.service/start running (44s / no limit)
+[0;32maudit: type=1400 audit(1797949560.642:33): apparmor="STATUS" operation="profile_load" profile="unconfined" name="geary" pid=628 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949560.706:34): apparmor="STATUS" operation="profile_load" profile="unconfined" name="github-desktop" pid=629 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949560.750:35): apparmor="STATUS" operation="profile_load" profile="unconfined" name="fusermount3" pid=625 comm="apparmor_parser"[0m
+M[K[[0;1;31m*[0m[0;31m*    [0m] Job apparmor.service/start running (45s / no limit)
+[0;32maudit: type=1400 audit(1797949561.058:36): apparmor="STATUS" operation="profile_load" profile="unconfined" name="loaders" pid=631 comm="apparmor_parser" ns="glycin"[0m
+[0;32maudit: type=1400 audit(1797949561.138:37): apparmor="STATUS" operation="profile_load" profile="unconfined" name="goldendict" pid=632 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949561.222:38): apparmor="STATUS" operation="profile_load" profile="unconfined" name="bwrap" pid=630 comm="apparmor_parser" ns="glycin"[0m
+M[K[[0;31m*[0;1;31m*[0m[0;31m*   [0m] Job apparmor.service/start running (45s / no limit)
+[0;32maudit: type=1400 audit(1797949561.562:39): apparmor="STATUS" operation="profile_load" profile="unconfined" name="hostname" pid=634 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949561.842:40): apparmor="STATUS" operation="profile_load" profile="unconfined" name="iotop-c" pid=635 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949561.846:41): apparmor="STATUS" operation="profile_load" profile="unconfined" name="gs" pid=633 comm="apparmor_parser"[0m
+M[K[ [0;31m*[0;1;31m*[0m[0;31m*  [0m] Job apparmor.service/start running (46s / no limit)
+M[K[  [0;31m*[0;1;31m*[0m[0;31m* [0m] Job apparmor.service/start running (46s / no limit)
+M[K[   [0;31m*[0;1;31m*[0m[0;31m*[0m] Job apparmor.service/start running (47s / no limit)
+M[K[    [0;31m*[0;1;31m*[0m] Job apparmor.service/start running (47s / no limit)
+M[K[     [0;31m*[0m] Job apparmor.service/start running (48s / no limit)
+M[K[    [0;31m*[0;1;31m*[0m] Job apparmor.service/start running (48s / no limit)
+M[K[   [0;31m*[0;1;31m*[0m[0;31m*[0m] Job apparmor.service/start running (49s / no limit)
+[0;33mkauditd_printk_skb: 26 callbacks suppressed[0m
+[0;32maudit: type=1400 audit(1797949565.358:68): apparmor="STATUS" operation="profile_load" profile="unconfined" name="mbsync" pid=659 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949565.378:69): apparmor="STATUS" operation="profile_load" profile="unconfined" name="mosquitto" pid=661 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949565.430:70): apparmor="STATUS" operation="profile_load" profile="unconfined" name="msedge" pid=662 comm="apparmor_parser"[0m
+M[K[  [0;31m*[0;1;31m*[0m[0;31m* [0m] Job apparmor.service/start running (49s / no limit)
+[0;32maudit: type=1400 audit(1797949565.718:71): apparmor="STATUS" operation="profile_load" profile="unconfined" name="nhrpd" pid=664 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949565.790:72): apparmor="STATUS" operation="profile_load" profile="unconfined" name="notepadqq" pid=665 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949565.834:73): apparmor="STATUS" operation="profile_load" profile="unconfined" name="nc.openbsd" pid=663 comm="apparmor_parser"[0m
+M[K[ [0;31m*[0;1;31m*[0m[0;31m*  [0m] Job apparmor.service/start running (50s / no limit)
+[0;32maudit: type=1400 audit(1797949566.122:74): apparmor="STATUS" operation="profile_load" profile="unconfined" name="nslookup" pid=667 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949566.186:75): apparmor="STATUS" operation="profile_load" profile="unconfined" name="notify-send" pid=666 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949566.254:76): apparmor="STATUS" operation="profile_load" profile="unconfined" name="obsidian" pid=669 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949566.346:77): apparmor="STATUS" operation="profile_load" profile="unconfined" name="opam" pid=670 comm="apparmor_parser"[0m
+M[K[[0;31m*[0;1;31m*[0m[0;31m*   [0m] Job apparmor.service/start running (50s / no limit)
+M[K[[0;1;31m*[0m[0;31m*    [0m] Job apparmor.service/start running (51s / no limit)
+M[K[[0m[0;31m*     [0m] Job apparmor.service/start running (51s / no limit)
+M[K[[0;1;31m*[0m[0;31m*    [0m] Job apparmor.service/start running (52s / no limit)
+M[K[[0;31m*[0;1;31m*[0m[0;31m*   [0m] Job apparmor.service/start running (52s / no limit)
+M[K[ [0;31m*[0;1;31m*[0m[0;31m*  [0m] Job apparmor.service/start running (53s / no limit)
+M[K[  [0;31m*[0;1;31m*[0m[0;31m* [0m] Job apparmor.service/start running (53s / no limit)
+M[K[   [0;31m*[0;1;31m*[0m[0;31m*[0m] Job apparmor.service/start running (54s / no limit)
+M[K[    [0;31m*[0;1;31m*[0m] Job apparmor.service/start running (54s / no limit)
+[0;33mkauditd_printk_skb: 34 callbacks suppressed[0m
+[0;32maudit: type=1400 audit(1797949570.682:112): apparmor="STATUS" operation="profile_load" profile="unconfined" name="samba-rpcd" pid=702 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949570.806:113): apparmor="STATUS" operation="profile_load" profile="unconfined" name="samba-rpcd-classic" pid=703 comm="apparmor_parser"[0m
+M[K[     [0;31m*[0m] Job apparmor.service/start running (55s / no limit)
+[0;32maudit: type=1400 audit(1797949571.034:114): apparmor="STATUS" operation="profile_load" profile="unconfined" name="klogd" pid=705 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949571.158:115): apparmor="STATUS" operation="profile_load" profile="unconfined" name="samba-rpcd-spoolss" pid=704 comm="apparmor_parser"[0m
+M[K[    [0;31m*[0;1;31m*[0m] Job apparmor.service/start running (55s / no limit)
+[0;32maudit: type=1400 audit(1797949571.554:116): apparmor="STATUS" operation="profile_load" profile="unconfined" name="syslogd" pid=707 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949571.654:117): apparmor="STATUS" operation="profile_load" profile="unconfined" name="sbuild" pid=708 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949571.670:118): apparmor="STATUS" operation="profile_load" profile="unconfined" name="syslog-ng" pid=706 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949571.750:119): apparmor="STATUS" operation="profile_load" profile="unconfined" name="sbuild-abort" pid=709 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949571.786:120): apparmor="STATUS" operation="profile_load" profile="unconfined" name="sbuild-adduser" pid=710 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949571.858:121): apparmor="STATUS" operation="profile_load" profile="unconfined" name="sbuild-apt" pid=711 comm="apparmor_parser"[0m
+M[K[   [0;31m*[0;1;31m*[0m[0;31m*[0m] Job apparmor.service/start running (56s / no limit)
+M[K[  [0;31m*[0;1;31m*[0m[0;31m* [0m] Job apparmor.service/start running (56s / no limit)
+M[K[ [0;31m*[0;1;31m*[0m[0;31m*  [0m] Job apparmor.service/start running (57s / no limit)
+M[K[[0;31m*[0;1;31m*[0m[0;31m*   [0m] Job apparmor.service/start running (57s / no limit)
+M[K[[0;1;31m*[0m[0;31m*    [0m] Job apparmor.service/start running (58s / no limit)
+M[K[[0m[0;31m*     [0m] Job apparmor.service/start running (58s / no limit)
+M[K[[0;1;31m*[0m[0;31m*    [0m] Job apparmor.service/start running (59s / no limit)
+M[K[[0;31m*[0;1;31m*[0m[0;31m*   [0m] Job apparmor.service/start running (59s / no limit)
+[0;33mkauditd_printk_skb: 31 callbacks suppressed[0m
+[0;32maudit: type=1400 audit(1797949575.686:153): apparmor="STATUS" operation="profile_load" profile="unconfined" name="tuxedo-control-center" pid=740 comm="apparmor_parser"[0m
+M[K[ [0;31m*[0;1;31m*[0m[0;31m*  [0m] Job apparmor.service/start running (1min / no limit)
+[0;32maudit: type=1400 audit(1797949576.102:154): apparmor="STATUS" operation="profile_load" profile="unconfined" name="unix-chkpwd" pid=741 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949576.194:155): apparmor="STATUS" operation="profile_load" profile="unconfined" name="unprivileged_userns" pid=742 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949576.254:156): apparmor="STATUS" operation="profile_load" profile="unconfined" name="userbindmount" pid=743 comm="apparmor_parser"[0m
+M[K[  [0;31m*[0;1;31m*[0m[0;31m* [0m] Job apparmor.service/start running (1min / no limit)
+[0;32maudit: type=1400 audit(1797949576.518:157): apparmor="STATUS" operation="profile_load" profile="unconfined" name="transmission-cli" pid=736 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949576.530:158): apparmor="STATUS" operation="profile_load" profile="unconfined" name="transmission-daemon" pid=736 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949576.558:159): apparmor="STATUS" operation="profile_load" profile="unconfined" name="transmission-gtk" pid=736 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949576.574:160): apparmor="STATUS" operation="profile_load" profile="unconfined" name="transmission-qt" pid=736 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949576.774:161): apparmor="STATUS" operation="profile_load" profile="unconfined" name="/usr/bin/man" pid=744 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949576.786:162): apparmor="STATUS" operation="profile_load" profile="unconfined" name="man_filter" pid=744 comm="apparmor_parser"[0m
+M[K[   [0;31m*[0;1;31m*[0m[0;31m*[0m] Job apparmor.service/start running (1min 1s / no limit)
+M[K[    [0;31m*[0;1;31m*[0m] Job apparmor.service/start running (1min 1s / no limit)
+M[K[     [0;31m*[0m] Job apparmor.service/start running (1min 2s / no limit)
+M[K[    [0;31m*[0;1;31m*[0m] Job apparmor.service/start running (1min 2s / no limit)
+M[K[   [0;31m*[0;1;31m*[0m[0;31m*[0m] Job apparmor.service/start running (1min 3s / no limit)
+M[K[  [0;31m*[0;1;31m*[0m[0;31m* [0m] Job apparmor.service/start running (1min 3s / no limit)
+M[K[ [0;31m*[0;1;31m*[0m[0;31m*  [0m] Job apparmor.service/start running (1min 4s / no limit)
+M[K[[0;31m*[0;1;31m*[0m[0;31m*   [0m] Job apparmor.service/start running (1min 4s / no limit)
+M[K[[0;1;31m*[0m[0;31m*    [0m] Job apparmor.service/start running (1min 5s / no limit)
+[0;33mkauditd_printk_skb: 26 callbacks suppressed[0m
+[0;32maudit: type=1400 audit(1797949580.874:189): apparmor="STATUS" operation="profile_load" profile="unconfined" name="wg-quick" pid=765 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949580.886:190): apparmor="STATUS" operation="profile_load" profile="unconfined" name="wg-quick//ip" pid=765 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949580.890:191): apparmor="STATUS" operation="profile_load" profile="unconfined" name="wg-quick//nft" pid=765 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949580.894:192): apparmor="STATUS" operation="profile_load" profile="unconfined" name="wg-quick//sysctl" pid=765 comm="apparmor_parser"[0m
+[0;32maudit: type=1400 audit(1797949581.234:193): apparmor="STATUS" operation="profile_load" profile="unconfined" name="znc" pid=769 comm="apparmor_parser"[0m
+M[K[[0m[0;31m*     [0m] Job apparmor.service/start running (1min 5s / no limit)
+M[K[[0;32m  OK  [0m] Finished [0;1;39mapparmor.service[0m - Load AppArmor profiles.
+[K[[0;32m  OK  [0m] Started [0;1;39mhaveged.service[0m - Entropy …emon based on the HAVEGE algorithm.
+[[0;32m  OK  [0m] Reached target [0;1;39msysinit.target[0m - System Initialization.
+[[0;32m  OK  [0m] Started [0;1;39mapt-listchanges.timer[0m - Tr…e apt-listchanges database for APT.
+[[0;32m  OK  [0m] Started [0;1;39mdpkg-db-backup.timer[0m - Daily dpkg database backup timer.
+[[0;32m  OK  [0m] Started [0;1;39me2scrub_all.timer[0m - Period…Metadata Check for All Filesystems.
+[[0;32m  OK  [0m] Started [0;1;39mfstrim.timer[0m - Discard unused filesystem blocks once a week.
+[[0;32m  OK  [0m] Started [0;1;39mlogrotate.timer[0m - Daily rotation of log files.
+[[0;32m  OK  [0m] Started [0;1;39mlynis.timer[0m - Daily timer …ty audit and vulnerability scanner.
+[[0;32m  OK  [0m] Started [0;1;39mman-db.timer[0m - Daily man-db regeneration.
+[[0;32m  OK  [0m] Started [0;1;39mosint-autoupdate.timer[0m - O…S daily automatic security updates.
+[[0;32m  OK  [0m] Started [0;1;39mosint-lan-prefixes.timer[0m -…ear without NetworkManager events).
+[[0;32m  OK  [0m] Started [0;1;39mosint-secwatch.timer[0m - OSINT OS weekly security watch.
+[[0;32m  OK  [0m] Started [0;1;39mplocate-updatedb.timer[0m - Update the plocate database daily.
+[[0;32m  OK  [0m] Started [0;1;39msystemd-tmpfiles-clean.tim���[0my Cleanup of Temporary Directories.
+[[0;32m  OK  [0m] Reached target [0;1;39mpaths.target[0m - Path Units.
+[[0;32m  OK  [0m] Reached target [0;1;39mtimers.target[0m - Timer Units.
+[[0;32m  OK  [0m] Listening on [0;1;39mdbus.socket[0m - D-Bus System Message Bus Socket.
+[[0;32m  OK  [0m] Listening on [0;1;39mpolkit-agent-helper.s…[0mAuthorization Manager Agent Helper.
+[[0;32m  OK  [0m] Listening on [0;1;39msshd-unix-local.socke…[0mtemd-ssh-generator, AF_UNIX Local).
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-logind-varlin…[0mer Login Management Varlink Socket.
+[[0;32m  OK  [0m] Listening on [0;1;39muuidd.socket[0m - UUID daemon activation socket.
+[[0;32m  OK  [0m] Reached target [0;1;39msockets.target[0m - Socket Units.
+[[0;32m  OK  [0m] Reached target [0;1;39mbasic.target[0m - Basic System.
+         Starting [0;1;39maccounts-daemon.service[0m - Accounts Service...
+[[0;32m  OK  [0m] Started [0;1;39mcron.service[0m - Regular background program processing daemon.
+         Starting [0;1;39mdbus.service[0m - D-Bus System Message Bus...
+         Starting [0;1;39mnetworking.service[0m - Raise network interfaces...
+         Starting [0;1;39msystemd-logind.service[0m - User Login Management...
+[0;32maudit: type=1400 audit(1797949582.954:194): apparmor="DENIED" operation="bind" class="net" profile="/usr/sbin/haveged" pid=771 comm="haveged" family="unix" sock_type="stream" protocol=0 requested="bind" denied="bind" addr="@/sys/entropy/haveged"[0m
+[[0;1;31m*[0m[0;31m*    [0m] (5 of 5) Job systemd-logind.service/start running (1min 8s / 2min 35s)
+M[K[[0;32m  OK  [0m] Started [0;1;39mdbus.service[0m - D-Bus System Message Bus.
+[K         Starting [0;1;39mNetworkManager.service[0m - Network Manager...
+[[0;32m  OK  [0m] Started [0;1;39msystemd-logind.service[0m - User Login Management.
+         Starting [0;1;39mpolkit.service[0m - Authorization Manager...
+[[0;31m*[0;1;31m*[0m[0;31m*   [0m] (5 of 5) Job accounts-daemon.servic…tart running (1min 12s / 2min 35s)
+M[K[ [0;31m*[0;1;31m*[0m[0;31m*  [0m] (5 of 5) Job accounts-daemon.servic…tart running (1min 13s / 2min 35s)
+M[K         Starting [0;1;39msystemd-hostnamed.service[0m - Hostname Service...
+[K[[0;32m  OK  [0m] Finished [0;1;39mnetworking.service[0m - Raise network interfaces.
+[[0;32m  OK  [0m] Started [0;1;39mpolkit.service[0m - Authorization Manager.
+[[0;32m  OK  [0m] Started [0;1;39maccounts-daemon.service[0m - Accounts Service.
+[[0;32m  OK  [0m] Started [0;1;39msystemd-hostnamed.service[0m - Hostname Service.
+         Starting [0;1;39mNetworkManager-dispatcher…[0manager Script Dispatcher Service...
+[[0;32m  OK  [0m] Listening on [0;1;39msystemd-rfkill.socket[0m…ll Switch Status /dev/rfkill Watch.
+[[0;32m  OK  [0m] Started [0;1;39mNetworkManager.service[0m - Network Manager.
+[[0;32m  OK  [0m] Reached target [0;1;39mnetwork.target[0m - Network.
+         Starting [0;1;39msystemd-user-sessions.service[0m - Permit User Sessions...
+[0;33mIPv4: martian source (src=10.0.2.2, dst=255.255.255.255, dev=eth0)[0m
+[0;33mll header: 00000000: ff ff ff ff ff ff 52 55 0a 00 02 02 08 00[0m
+[0;33mIPv4: martian source (src=10.0.2.2, dst=255.255.255.255, dev=eth0)[0m
+[0;33mll header: 00000000: ff ff ff ff ff ff 52 55 0a 00 02 02 08 00[0m
+[[0;32m  OK  [0m] Started [0;1;39mNetworkManager-dispatcher.…[0m Manager Script Dispatcher Service.
+[[0;32m  OK  [0m] Finished [0;1;39msystemd-user-sessions.service[0m - Permit User Sessions.
+         Starting [0;1;39mlightdm.service[0m - Light Display Manager...
+         Starting [0;1;39mplymouth-quit-wait.servic…[0md until boot process finishes up...
+[  122.900375] audit: type=1400 audit(1797949593.766:195): apparmor="ALLOWED" operation="capable" class="cap" profile="Xorg_wrap" pid=912 comm="Xorg.wrap" capability=21  capname="sys_admin"
+[  124.229919] Lockdown: Xorg: raw io port access is restricted; see man kernel_lockdown.7
+[!p]104\[0m[?7h[1G[0J7[32766;32766H[6n8[!p]104\[0m[?7h[1G[0J7[32766;32766H[6n8]3008;start=f9281a39aa28479a9e161954d96a3de7;user=root;hostname=osint;machineid=98f39c093356489892bc98d2ad25e775;bootid=6771273c020e43b6b6b628f72bee9533;pid=916;pidfdid=426;comm=(agetty);servicename=serial-getty@ttyS0.service;invocationid=de2a2fb1c5c04c53879dd909154ac46b;type=service\P+q6E616D65\
+Kali GNU/Linux Rolling osint ttyS0
+
+osint login: [  152.508394] audit: type=1400 audit(1797949623.374:196): apparmor="DENIED" operation="open" class="file" profile="/usr/sbin/lightdm-gtk-greeter" name="/etc/xdg/gtk-3.0/settings.ini" pid=1338 comm="lightdm-gtk-gre" requested_mask="r" denied_mask="r" fsuid=972 ouid=0
+[  155.863929] audit: type=1400 audit(1797949626.730:197): apparmor="ALLOWED" operation="capable" class="cap" profile="fusermount3" pid=1477 comm="fusermount3" capability=1  capname="dac_override"
+[  155.872015] audit: type=1400 audit(1797949626.738:198): apparmor="ALLOWED" operation="capable" class="cap" profile="fusermount3" pid=1477 comm="fusermount3" capability=7  capname="setuid"
+[  157.024156] audit: type=1400 audit(1797949627.890:199): apparmor="DENIED" operation="bind" class="net" profile="osint-net" pid=1494 comm="systemctl" family="unix" sock_type="stream" protocol=0 requested="bind" denied="bind" addr="@c2ca158c8074f429/bus/systemctl/"
+[  158.950234] audit: type=1400 audit(1797949629.818:200): apparmor="DENIED" operation="open" class="file" profile="/usr/sbin/lightdm-gtk-greeter" name="/usr/share/xkeyboard-config-2/rules/evdev.lst" pid=1338 comm="lightdm-gtk-gre" requested_mask="r" denied_mask="r" fsuid=972 ouid=0
+[  158.999216] audit: type=1400 audit(1797949629.866:201): apparmor="DENIED" operation="open" class="file" profile="osint-lan-prefixes" name="/sys/fs/cgroup/system.slice/cpu.max" pid=1539 comm="sort" requested_mask="r" denied_mask="r" fsuid=0 ouid=0
+[  159.037538] audit: type=1400 audit(1797949629.902:202): apparmor="DENIED" operation="open" class="file" profile="/usr/sbin/lightdm-gtk-greeter" name="/usr/share/xkeyboard-config-2/rules/evdev.xml" pid=1338 comm="lightdm-gtk-gre" requested_mask="r" denied_mask="r" fsuid=972 ouid=0
+[  159.171541] audit: type=1400 audit(1797949630.038:203): apparmor="DENIED" operation="open" class="file" profile="osint-lan-prefixes" name="/sys/fs/cgroup/system.slice/cpu.max" pid=1544 comm="sort" requested_mask="r" denied_mask="r" fsuid=0 ouid=0
+[  159.311486] audit: type=1400 audit(1797949630.178:204): apparmor="DENIED" operation="open" class="file" profile="/usr/sbin/lightdm-gtk-greeter" name="/usr/share/osint-os/branding/wallpaper.png" pid=1338 comm="lightdm-gtk-gre" requested_mask="r" denied_mask="r" fsuid=972 ouid=0
+[  159.571557] audit: type=1400 audit(1797949630.438:205): apparmor="DENIED" operation="file_inherit" class="file" namespace="root//glycin" profile="bwrap" name="/dev/udmabuf" pid=1557 comm="bwrap" requested_mask="wr" denied_mask="wr" fsuid=972 ouid=0
+[  162.035000] audit: type=1400 audit(1797949632.898:206): apparmor="DENIED" operation="open" class="file" profile="/usr/sbin/lightdm-gtk-greeter" name="/usr/share/osint-os/branding/logo-256.png" pid=1338 comm="lightdm-gtk-gre" requested_mask="r" denied_mask="r" fsuid=972 ouid=0
+PASS sysctl.kernel.kptr_restrict 2
+PASS sysctl.kernel.dmesg_restrict 1
+PASS sysctl.kernel.perf_event_paranoid 3
+PASS sysctl.kernel.unprivileged_bpf_disabled 1
+PASS sysctl.net.core.bpf_jit_harden 2
+PASS sysctl.kernel.kexec_load_disabled 1
+PASS sysctl.kernel.io_uring_disabled 2
+PASS sysctl.vm.unprivileged_userfaultfd 0
+PASS sysctl.dev.tty.ldisc_autoload 0
+PASS sysctl.dev.tty.legacy_tiocsti 0
+PASS sysctl.kernel.sysrq 0
+PASS sysctl.kernel.yama.ptrace_scope 2
+PASS sysctl.kernel.unprivileged_userns_clone 1
+PASS sysctl.kernel.randomize_va_space 2
+PASS sysctl.vm.mmap_rnd_bits 32
+PASS sysctl.vm.mmap_rnd_compat_bits 16
+PASS sysctl.fs.suid_dumpable 0
+PASS sysctl.kernel.core_pattern |/bin/false
+PASS sysctl.fs.protected_hardlinks 1
+PASS sysctl.fs.protected_symlinks 1
+PASS sysctl.fs.protected_fifos 2
+PASS sysctl.fs.protected_regular 2
+PASS sysctl.net.ipv4.ip_unprivileged_port_start 1024
+PASS sysctl.net.ipv4.ip_forward 0
+PASS sysctl.net.ipv6.conf.all.forwarding 0
+PASS sysctl.net.ipv4.conf.all.rp_filter 1
+PASS sysctl.net.ipv4.conf.default.rp_filter 1
+PASS sysctl.net.ipv4.conf.all.accept_redirects 0
+PASS sysctl.net.ipv4.conf.default.accept_redirects 0
+PASS sysctl.net.ipv4.conf.all.secure_redirects 0
+PASS sysctl.net.ipv4.conf.default.secure_redirects 0
+PASS sysctl.net.ipv4.conf.all.send_redirects 0
+PASS sysctl.net.ipv4.conf.default.send_redirects 0
+PASS sysctl.net.ipv6.conf.all.accept_redirects 0
+PASS sysctl.net.ipv6.conf.default.accept_redirects 0
+PASS sysctl.net.ipv4.conf.all.accept_source_route 0
+PASS sysctl.net.ipv4.conf.default.accept_source_route 0
+PASS sysctl.net.ipv6.conf.all.accept_source_route 0
+PASS sysctl.net.ipv6.conf.default.accept_source_route 0
+PASS sysctl.net.ipv4.conf.all.log_martians 1
+PASS sysctl.net.ipv4.conf.default.log_martians 1
+PASS sysctl.net.ipv4.tcp_syncookies 1
+PASS sysctl.net.ipv4.tcp_rfc1337 1
+PASS sysctl.net.ipv4.icmp_echo_ignore_broadcasts 1
+PASS sysctl.net.ipv4.icmp_ignore_bogus_error_responses 1
+PASS sysctl.net.ipv6.conf.all.use_tempaddr 2
+PASS sysctl.net.ipv6.conf.default.use_tempaddr 2
+PASS sysctl.user.max_user_namespaces 15315 (bubblewrap sandbox)
+PASS cmdline.slab_nomerge slab_nomerge
+PASS cmdline.init_on_alloc init_on_alloc=1
+PASS cmdline.init_on_free init_on_free=1
+PASS cmdline.page_alloc.shuffle page_alloc.shuffle=1
+PASS cmdline.randomize_kstack_offset randomize_kstack_offset=on
+PASS cmdline.vsyscall vsyscall=none
+PASS cmdline.debugfs debugfs=off
+PASS cmdline.pti pti=on
+PASS cmdline.lockdown lockdown=integrity
+PASS cmdline.apparmor apparmor=1
+PASS cmdline.security security=apparmor
+PASS cmdline.intel_iommu intel_iommu=on
+PASS cmdline.amd_iommu amd_iommu=force_isolation
+PASS cmdline.iommu iommu=force
+PASS cmdline.iommu.strict iommu.strict=1
+PASS cmdline.iommu.passthrough iommu.passthrough=0
+PASS cmdline.efi efi=disable_early_pci_dma
+PASS cmdline.mitigations mitigations=auto,nosmt
+PASS cmdline.spectre_v2 spectre_v2=on
+PASS cmdline.spec_store_bypass_disable spec_store_bypass_disable=on
+PASS cmdline.l1tf l1tf=full,force
+PASS cmdline.mds mds=full,nosmt
+PASS cmdline.tsx tsx=off
+PASS cmdline.tsx_async_abort tsx_async_abort=full,nosmt
+PASS cmdline.kvm.nx_huge_pages kvm.nx_huge_pages=force
+PASS cmdline.random.trust_cpu random.trust_cpu=off
+PASS cmdline.random.trust_bootloader random.trust_bootloader=off
+PASS kernel.lockdown integrity
+PASS kernel.debugfs not available
+PASS kernel.grub_dropin /etc/default/grub.d/90-osint-hardening.cfg carries the hardened command line
+PASS cpu.vuln.gather_data_sampling Not affected
+PASS cpu.vuln.ghostwrite Not affected
+PASS cpu.vuln.indirect_target_selection Not affected
+PASS cpu.vuln.itlb_multihit Not affected
+PASS cpu.vuln.l1tf Not affected
+PASS cpu.vuln.mds Not affected
+PASS cpu.vuln.meltdown Not affected
+PASS cpu.vuln.mmio_stale_data Not affected
+PASS cpu.vuln.old_microcode Not affected
+PASS cpu.vuln.reg_file_data_sampling Not affected
+PASS cpu.vuln.retbleed Not affected
+PASS cpu.vuln.spec_rstack_overflow Not affected
+WARN cpu.vuln.spec_store_bypass Vulnerable (QEMU TCG emulated CPU lacks the feature; re-test on KVM / hardware)
+PASS cpu.vuln.spectre_v1 Mitigation: usercopy/swapgs barriers and __user pointer sanitization
+PASS cpu.vuln.spectre_v2 Mitigation: Retpolines; STIBP: disabled; RSB filling; PBRSB-eIBRS: Not affected; BHI: Not affected
+PASS cpu.vuln.srbds Not affected
+PASS cpu.vuln.tsa Not affected
+PASS cpu.vuln.tsx_async_abort Not affected
+PASS cpu.vuln.vmscape Not affected
+WARN kernel.iommu no IOMMU exposed (common in VMs): DMA isolation inactive
+PASS apparmor.enabled kernel LSM active
+PASS apparmor.service active
+PASS apparmor.live_dropin live-boot condition reset (/etc/systemd/system/apparmor.service.d/osint-live.conf)
+PASS apparmor.profiles 27 enforced, 94 complain
+PASS apparmor.tor system_tor enforced
+PASS apparmor.ping ping enforced
+PASS apparmor.traceroute traceroute enforced
+PASS apparmor.osint_files 6 profiles in /etc/apparmor.d
+PASS apparmor.gatewayd_unit /usr/lib/systemd/user/osint-gatewayd.service attaches osint-gatewayd
+PASS apparmor.osint_net_runs osint-net status ok under its profile
+PASS apparmor.lan_prefixes_runs lan-prefixes ok under its profile
+PASS apparmor.profile.osint-net loaded, enforce
+PASS apparmor.profile.osint-lan-prefixes loaded, enforce
+PASS apparmor.profile.osint-gatewayd loaded, enforce
+PASS apparmor.profile.osint-studio loaded, enforce
+PASS apparmor.profile.osint-firefox loaded, enforce
+PASS apparmor.profile.osint-ai-agent loaded, enforce
+PASS apparmor.firefox_upstream upstream 'firefox' profile disabled
+WARN apparmor.gatewayd osint-gatewayd not running (no user session yet?) - label not checked
+PASS apparmor.studio OSINT Studio not running (profile loaded; attachment checked when it runs)
+PASS apparmor.firefox Firefox ESR not running (profile loaded; attachment checked when it runs)
+PASS apparmor.ai_agent AI agent (user osint-ai) not running (profile loaded; attachment checked when it runs)
+PASS apparmor.probe.osint-studio read /etc/os-release ok append .bashrc denied
+PASS apparmor.probe.osint-firefox read /etc/os-release ok append .bashrc denied
+PASS apparmor.probe.osint-ai-agent read /etc/os-release ok append .bashrc denied
+PASS apparmor.probe.osint-gatewayd read /etc/os-release ok append .bashrc denied
+PASS apparmor.probe.osint-net nft list ok, home not readable
+WARN apparmor.osint_denials 3 denial(s) this boot, first: operation="bind" profile="osint-net" 
+PASS firewall.service nftables.service active
+PASS firewall.ruleset table inet osint loaded
+PASS firewall.input_policy drop
+PASS firewall.forward_policy drop
+PASS firewall.metadata_block 169.254.169.254 dropped
+PASS firewall.lan_egress deny
+PASS firewall.lan_ranges RFC1918/CGNAT/link-local/ULA/multicast/6to4/NAT64-private in the deny sets
+PASS firewall.lan_onlink on-link prefixes of all interfaces are denied
+PASS firewall.ai_loopback osint-ai: loopback only to the DNS stub (no Tor SOCKS / local services)
+PASS firewall.mode direct/tor (no strict egress filter)
+PASS firewall.mode_consistent net-mode 'direct' matches the loaded filter
+PASS firewall.reapply_dropin nftables start/reload re-applies the network mode
+PASS firewall.extra_tables only inet osint
+PASS net.listeners only loopback listeners
+PASS service.sshd inactive (masked)
+PASS service.ssh.service masked
+PASS service.ssh.socket masked
+PASS service.xrdp.service masked
+PASS service.xrdp-sesman.service masked
+PASS service.avahi-daemon.service masked
+PASS service.avahi-daemon.socket masked
+PASS service.cups.service masked
+PASS service.cups.socket masked
+PASS service.cups.path masked
+PASS service.cups-browsed.service masked
+PASS service.bluetooth.service masked
+PASS service.ModemManager.service masked
+PASS service.rpcbind.service masked
+PASS service.rpcbind.socket masked
+PASS service.pcscd.socket masked
+PASS service.pcscd.service masked
+PASS service.nfs-client.target masked
+PASS service.tor not started at boot (disabled)
+PASS service.rsync.service not started at boot (not-found)
+PASS service.saned.service not started at boot (masked)
+PASS service.saned.socket not started at boot (disabled)
+PASS service.regenerate-ssh-host-keys.service not started at boot (disabled)
+PASS service.exim4.service not started at boot (not-found)
+PASS coredump.rlimit hard core limit 0
+PASS coredump.limits_conf * hard core 0
+PASS coredump.systemd Storage=none
+PASS coredump.core_pattern |/bin/false
+PASS coredump.socket systemd-coredump.socket masked/absent
+PASS modules.blacklisted_not_loaded 36 modules checked
+PASS modules.blacklist_config install rules active (modprobe dccp -> /bin/false)
+PASS auth.user osint exists (uid 1000)
+PASS auth.sudo_nopasswd only the shipped osint-net (status/strict/deny), osint-ai (launch) and osint-tools (install-tool --verify) rules
+PASS auth.sudo_effective osint needs a password for sudo
+PASS auth.sudoers_live absent: no general sudo rule
+PASS auth.sudoers_tools install-tool --verify without password; install/remove/osint-update need the password
+PASS auth.perms.osint-net 440 root root
+PASS auth.perms.osint-ai 440 root root
+PASS auth.perms.osint-tools 440 root root
+PASS auth.sudoers_syntax visudo -c ok
+PASS auth.default_password changed
+PASS auth.initial_password set (or not required)
+PASS auth.polkit_initial_password pkexec /usr/lib/osint-os/set-initial-password (active session only, one-shot)
+PASS auth.kali_trusted not a member
+PASS auth.kali_grant_root diverted
+PASS auth.polkit no passwordless polkit rules
+PASS auth.polkit_ai_denied /etc/polkit-1/rules.d/10-osint-ai.rules denies every action to osint-ai
+PASS auth.polkit_ai_order 10-osint-ai.rules is evaluated first
+PASS auth.pwquality_pam pam_pwquality enabled
+PASS auth.pwquality_minlen >= 12
+PASS auth.umask 027
+PASS firefox.policy /etc/firefox-esr/policies/policies.json valid (telemetry off, HTTPS-Only)
+PASS firefox.policy_distribution /usr/lib/firefox-esr/distribution/policies.json -> /etc/firefox-esr/policies/policies.json
+PASS apt.sources_signed no [trusted=yes] sources
+PASS apt.sources all HTTPS (https://kali.download/kali/)
+PASS apt.sources_kali https://kali.download/kali
+PASS apt.no_build_proxy no APT proxy configured
+PASS apt.no_extra_ca no local CA certificates
+PASS apt.seccomp APT::Sandbox::Seccomp true
+PASS osint.autoupdate_timer osint-autoupdate.timer enabled
+PASS osint.autoupdate_live installed systems only (skipped on live boots)
+PASS osint.autoupdate_helper osint-autoupdate.service runs /usr/lib/osint-os/autoupdate (0755 root, no arguments)
+PASS osint.autoupdate_sandbox NoNewPrivileges, ProtectHome, PrivateTmp, no module/reboot/clock/ptrace/net-admin
+PASS service.apt-daily.timer masked (replaced by osint-autoupdate.timer)
+PASS service.apt-daily-upgrade.timer masked (replaced by osint-autoupdate.timer)
+PASS apt.periodic_off APT::Periodic::Enable 0
+WARN osint.autoupdate_status no run recorded yet (/var/lib/osint-autoupdate/status)
+PASS privacy.nm.wifi.scan-rand-mac-address yes
+PASS privacy.nm.wifi.cloned-mac-address random
+PASS privacy.nm.ethernet.cloned-mac-address stable
+PASS privacy.nm.ipv6.ip6-privacy 2
+PASS privacy.nm.ipv4.dhcp-send-hostname false
+PASS privacy.journald Storage=volatile, ForwardToSyslog=no
+PASS vm.vbox_clipboard not running
+PASS vm.vmware_user not running
+PASS vm.spice_vdagent not running
+PASS osint.cli osint-os 0.2.0
+PASS osint.net_tool /usr/lib/osint-os/osint-net 0755 root
+PASS osint.net_mode direct
+PASS osint.secwatch_timer osint-secwatch.timer enabled
+PASS osint.secwatch_sandbox runs as a DynamicUser
+PASS osint.secwatch_live timer skipped on live boots (manual start still possible)
+PASS osint.secwatch_apt root step is /usr/lib/osint-os/secwatch-apt-update (skips apt-get update in Tor modes)
+OSINT-SELFTEST-WARNINGS: 5
+OSINT-SELFTEST: PASS 218/218
+
+[serial_drive   220.4s] selftest summary
+
+osint login: osint
+Password: 
+Linux osint 7.3.7+kali.3-amd64 #1 SMP PREEMPT_DYNAMIC Kali 7.3.7-1kali4 (2026-12-14) x86_64
+
+The programs included with the Kali GNU/Linux system are free software;
+the exact distribution terms for each program are described in the
+individual files in /usr/share/doc/*/copyright.
+
+Kali GNU/Linux comes with ABSOLUTELY NO WARRANTY, to the extent
+permitted by applicable law.
+]3008;start=b6cd11d6b38145f6b64f3bb751e630b7;user=root;hostname=osint;machineid=98f39c093356489892bc98d2ad25e775;bootid=6771273c020e43b6b6b628f72bee9533;pid=916;pidfdid=426;comm=login;targetuser=osint;sessionid=2;type=session\echo SHELL-READY-$((40+2))
+┏━([1;36mMessage from Kali developers[00m)
+┃
+┃ This is a minimal installation of Kali Linux, you likely
+┃ want to install supplementary tools. Learn how:
+┃ ⇒ https://www.kali.org/docs/troubleshooting/common-minimum-setup/
+┃
+┗━([2;37mRun: ���touch ~/.hushlogin” to hide this message[0m)
+                                                                                [0m(B[27m[24m[Josint@osint:~$ [K[?2004heecho SHELL-READY-$((40+2))[?2004l
+SHELL-READY-42
+
+[serial_drive   273.0s] logged in
+echo; echo '>>> uname -r; cat /etc/os-release | head -3; hostname; id'; uname -r; cat /etc/os-release | head -3; hostname; id; echo DEMO-STEP-0-DONE-$((0+1))
+                                                                                
+[0m(B[27m[24m[Josint@osint:~$ [K[?2004heecho; echo '>>> uname -r; cat /etc/os-release | head -3; hostname [K[K;; id'; uname -r; cat /etc/os-release | head -3; hostname; id; echo DEMO-STEP-0-D [K[KOONE-$((0+1))[?2004l
+
+>>> uname -r; cat /etc/os-release | head -3; hostname; id
+7.3.7+kali.3-amd64
+PRETTY_NAME="Kali GNU/Linux Rolling"
+NAME="Kali GNU/Linux"
+VERSION_ID="2026.4"
+osint
+uid=1000(osint) gid=1000(osint) groups=1000(osint),24(cdrom),27(sudo),29(audio),44(video),46(plugdev),100(users),989(netdev)
+DEMO-STEP-0-DONE-1
+echo; echo '>>> cat /proc/cmdline'; cat /proc/cmdline; echo DEMO-STEP-1-DONE-$((0+1))
+                                                                                
+[0m(B[27m[24m[Josint@osint:~$ [K[?2004heecho; echo '>>> cat /proc/cmdline'; cat /proc/cmdline; echo DEMO- [K[KSSTEP-1-DONE-$((0+1))[?2004l
+
+>>> cat /proc/cmdline
+BOOT_IMAGE=/vmlinuz-7.3.7+kali.3-amd64 root=/dev/mapper/osint--vg-root ro slab_nomerge init_on_alloc=1 init_on_free=1 page_alloc.shuffle=1 randomize_kstack_offset=on vsyscall=none debugfs=off pti=on lockdown=integrity apparmor=1 security=apparmor intel_iommu=on amd_iommu=force_isolation iommu=force iommu.strict=1 iommu.passthrough=0 efi=disable_early_pci_dma mitigations=auto,nosmt spectre_v2=on spec_store_bypass_disable=on l1tf=full,force mds=full,nosmt tsx=off tsx_async_abort=full,nosmt kvm.nx_huge_pages=force random.trust_cpu=off random.trust_bootloader=off console=tty0 console=ttyS0,115200 osint.selftest=1 splash
+DEMO-STEP-1-DONE-1
+                                                                                echo; echo '>>> findmnt -no SOURCE,FSTYPE / ; lsblk -o NAME,TYPE,FSTYPE,SIZE,MOUNTPOINTS | head -20'; findmnt -no 
+SOURCE,FSTYPE / ; lsblk -o NAME,TYPE,FSTYPE,SIZE,MOUNTPOINTS | head -20; echo DEMO-STEP-2-DONE-$((0+1))
+[0m(B[27m[24m[Josint@osint:~$ [K[?2004heecho; echo '>>> findmnt -no SOURCE,FSTYPE / ; lsblk -o NAME,TYPE, [K[KFFSTYPE,SIZE,MOUNTPOINTS | head -20'; findmnt -no SOURCE,FSTYPE / ; lsblk -o NAME [K[K,,TYPE,FSTYPE,SIZE,MOUNTPOINTS | head -20; echo DEMO-STEP-2-DONE-$((0+1))[?2004l
+
+>>> findmnt -no SOURCE,FSTYPE / ; lsblk -o NAME,TYPE,FSTYPE,SIZE,MOUNTPOINTS | head -20
+/dev/mapper/osint--vg-root ext4
+NAME                   TYPE  FSTYPE       SIZE MOUNTPOINTS
+sr0                    rom               1024M 
+vda                    disk                30G 
+├─vda1                 part  ext4         976M /boot
+├��vda2                 part                 1K 
+└─vda5                 part  crypto_LUKS   29G 
+  ����vda5_crypt         crypt LVM2_member   29G 
+    �����osint--vg-root   lvm   ext4        27.5G /
+    ������osint--vg-swap_1 lvm   swap         1.5G [SWAP]
+DEMO-STEP-2-DONE-1
+echo; echo '>>> cat /etc/apt/sources.list.d/kali.sources'; cat /etc/apt/sources.list.d/kali.sources; echo DEMO-STEP-3-DONE-$((0+1))
+                                                                                
+[0m(B[27m[24m[Josint@osint:~$ [K[?2004heecho; echo '>>> cat /etc/apt/sources.list.d/kali.sources'; cat /e [K[Kttc/apt/sources.list.d/kali.sources; echo DEMO-STEP-3-DONE-$((0+1))[?2004l
+
+>>> cat /etc/apt/sources.list.d/kali.sources
+# OSINT OS: Kali rolling over HTTPS, signed by the Kali archive key.
+# See https://www.kali.org/docs/general-use/kali-apt-sources/
+Types: deb
+URIs: https://kali.download/kali/
+Suites: kali-rolling
+Components: main contrib non-free non-free-firmware
+Signed-By: /usr/share/keyrings/kali-archive-keyring.gpg
+DEMO-STEP-3-DONE-1
+echo; echo '>>> stat -c %a:%U $HOME; umask'; stat -c %a:%U $HOME; umask; echo DEMO-STE                                                                                P-4-DONE-$((0+1))
+
+[0m(B[27m[24m[Josint@osint:~$ [K[?2004heecho; echo '>>> stat -c %a:%U $HOME; umask'; stat -c %a:%U $HOME; [K[K[1C umask; echo DEMO-STEP-4-DONE-$((0+1))[?2004l
+
+>>> stat -c %a:%U $HOME; umask
+700:osint
+027
+DEMO-STEP-4-DONE-1
+echo; echo '>>> sudo -n true 2>&1 || echo sudo-needs-password-OK'; sudo -n true 2>&1 || echo sudo-needs-password-OK; echo DEMO-STEP-5-DONE-$((0+1))
+                                                                                
+[0m(B[27m[24m[Josint@osint:~$ [K[?2004heecho; echo '>>> sudo -n true 2>&1 || echo sudo-needs-password-OK' [K[K;; sudo -n true 2>&1 || echo sudo-needs-password-OK; echo DEMO-STEP-5-DONE-$((0+1 [K[K)))[?2004l
+
+>>> sudo -n true 2>&1 || echo sudo-needs-password-OK
+sudo: a password is required
+sudo-needs-password-OK
+DEMO-STEP-5-DONE-1
+                                                                                echo; echo '>>> osint --version'; osint --version; echo DEMO-STEP-6-DONE-$((0+1))
+
+[0m(B[27m[24m[Josint@osint:~$ [K[?2004heecho; echo '>>> osint --version'; osint --version; echo DEMO-STEP [K[K--6-DONE-$((0+1))[?2004l
+
+>>> osint --version
+osint-os 0.2.0
+DEMO-STEP-6-DONE-1
+echo; echo '>>> osint doctor'; osint doctor; echo DEMO-STEP-7-DONE-$((0+1))
+                                                                                
+[0m(B[27m[24m[Josint@osint:~$ [K[?2004heecho; echo '>>> osint doctor'; osint doctor; echo DEMO-STEP-7-DON [K[KEE-$((0+1))[?2004l
+
+>>> osint doctor
+PASS sysctl.kernel.kptr_restrict 2
+PASS sysctl.kernel.dmesg_restrict 1
+PASS sysctl.kernel.perf_event_paranoid 3
+PASS sysctl.kernel.unprivileged_bpf_disabled 1
+WARN sysctl.net.core.bpf_jit_harden skipped: needs root (run: sudo osint doctor)
+PASS sysctl.kernel.kexec_load_disabled 1
+PASS sysctl.kernel.io_uring_disabled 2
+PASS sysctl.vm.unprivileged_userfaultfd 0
+PASS sysctl.dev.tty.ldisc_autoload 0
+PASS sysctl.dev.tty.legacy_tiocsti 0
+PASS sysctl.kernel.sysrq 0
+PASS sysctl.kernel.yama.ptrace_scope 2
+PASS sysctl.kernel.unprivileged_userns_clone 1
+PASS sysctl.kernel.randomize_va_space 2
+WARN sysctl.vm.mmap_rnd_bits skipped: needs root (run: sudo osint doctor)
+WARN sysctl.vm.mmap_rnd_compat_bits skipped: needs root (run: sudo osint doctor)
+PASS sysctl.fs.suid_dumpable 0
+PASS sysctl.kernel.core_pattern |/bin/false
+PASS sysctl.fs.protected_hardlinks 1
+PASS sysctl.fs.protected_symlinks 1
+PASS sysctl.fs.protected_fifos 2
+PASS sysctl.fs.protected_regular 2
+PASS sysctl.net.ipv4.ip_unprivileged_port_start 1024
+PASS sysctl.net.ipv4.ip_forward 0
+PASS sysctl.net.ipv6.conf.all.forwarding 0
+PASS sysctl.net.ipv4.conf.all.rp_filter 1
+PASS sysctl.net.ipv4.conf.default.rp_filter 1
+PASS sysctl.net.ipv4.conf.all.accept_redirects 0
+PASS sysctl.net.ipv4.conf.default.accept_redirects 0
+PASS sysctl.net.ipv4.conf.all.secure_redirects 0
+PASS sysctl.net.ipv4.conf.default.secure_redirects 0
+PASS sysctl.net.ipv4.conf.all.send_redirects 0
+PASS sysctl.net.ipv4.conf.default.send_redirects 0
+PASS sysctl.net.ipv6.conf.all.accept_redirects 0
+PASS sysctl.net.ipv6.conf.default.accept_redirects 0
+PASS sysctl.net.ipv4.conf.all.accept_source_route 0
+PASS sysctl.net.ipv4.conf.default.accept_source_route 0
+PASS sysctl.net.ipv6.conf.all.accept_source_route 0
+PASS sysctl.net.ipv6.conf.default.accept_source_route 0
+PASS sysctl.net.ipv4.conf.all.log_martians 1
+PASS sysctl.net.ipv4.conf.default.log_martians 1
+PASS sysctl.net.ipv4.tcp_syncookies 1
+PASS sysctl.net.ipv4.tcp_rfc1337 1
+PASS sysctl.net.ipv4.icmp_echo_ignore_broadcasts 1
+PASS sysctl.net.ipv4.icmp_ignore_bogus_error_responses 1
+PASS sysctl.net.ipv6.conf.all.use_tempaddr 2
+PASS sysctl.net.ipv6.conf.default.use_tempaddr 2
+PASS sysctl.user.max_user_namespaces 15315 (bubblewrap sandbox)
+PASS cmdline.slab_nomerge slab_nomerge
+PASS cmdline.init_on_alloc init_on_alloc=1
+PASS cmdline.init_on_free init_on_free=1
+PASS cmdline.page_alloc.shuffle page_alloc.shuffle=1
+PASS cmdline.randomize_kstack_offset randomize_kstack_offset=on
+PASS cmdline.vsyscall vsyscall=none
+PASS cmdline.debugfs debugfs=off
+PASS cmdline.pti pti=on
+PASS cmdline.lockdown lockdown=integrity
+PASS cmdline.apparmor apparmor=1
+PASS cmdline.security security=apparmor
+PASS cmdline.intel_iommu intel_iommu=on
+PASS cmdline.amd_iommu amd_iommu=force_isolation
+PASS cmdline.iommu iommu=force
+PASS cmdline.iommu.strict iommu.strict=1
+PASS cmdline.iommu.passthrough iommu.passthrough=0
+PASS cmdline.efi efi=disable_early_pci_dma
+PASS cmdline.mitigations mitigations=auto,nosmt
+PASS cmdline.spectre_v2 spectre_v2=on
+PASS cmdline.spec_store_bypass_disable spec_store_bypass_disable=on
+PASS cmdline.l1tf l1tf=full,force
+PASS cmdline.mds mds=full,nosmt
+PASS cmdline.tsx tsx=off
+PASS cmdline.tsx_async_abort tsx_async_abort=full,nosmt
+PASS cmdline.kvm.nx_huge_pages kvm.nx_huge_pages=force
+PASS cmdline.random.trust_cpu random.trust_cpu=off
+PASS cmdline.random.trust_bootloader random.trust_bootloader=off
+PASS kernel.lockdown integrity
+PASS kernel.debugfs not available
+PASS kernel.grub_dropin /etc/default/grub.d/90-osint-hardening.cfg carries the hardened command line
+PASS cpu.vuln.gather_data_sampling Not affected
+PASS cpu.vuln.ghostwrite Not affected
+PASS cpu.vuln.indirect_target_selection Not affected
+PASS cpu.vuln.itlb_multihit Not affected
+PASS cpu.vuln.l1tf Not affected
+PASS cpu.vuln.mds Not affected
+PASS cpu.vuln.meltdown Not affected
+PASS cpu.vuln.mmio_stale_data Not affected
+PASS cpu.vuln.old_microcode Not affected
+PASS cpu.vuln.reg_file_data_sampling Not affected
+PASS cpu.vuln.retbleed Not affected
+PASS cpu.vuln.spec_rstack_overflow Not affected
+WARN cpu.vuln.spec_store_bypass Vulnerable (QEMU TCG emulated CPU lacks the feature; re-test on KVM / hardware)
+PASS cpu.vuln.spectre_v1 Mitigation: usercopy/swapgs barriers and __user pointer sanitization
+PASS cpu.vuln.spectre_v2 Mitigation: Retpolines; STIBP: disabled; RSB filling; PBRSB-eIBRS: Not affected; BHI: Not affected
+PASS cpu.vuln.srbds Not affected
+PASS cpu.vuln.tsa Not affected
+PASS cpu.vuln.tsx_async_abort Not affected
+PASS cpu.vuln.vmscape Not affected
+WARN kernel.iommu no IOMMU exposed (common in VMs): DMA isolation inactive
+PASS apparmor.enabled kernel LSM active
+PASS apparmor.service active
+PASS apparmor.live_dropin live-boot condition reset (/etc/systemd/system/apparmor.service.d/osint-live.conf)
+WARN apparmor.profiles skipped: needs root (run: sudo osint doctor)
+PASS apparmor.osint_files 6 profiles in /etc/apparmor.d
+PASS apparmor.gatewayd_unit /usr/lib/systemd/user/osint-gatewayd.service attaches osint-gatewayd
+WARN apparmor.osint_profiles skipped: needs root (run: sudo osint doctor)
+PASS firewall.service nftables.service active
+WARN firewall.ruleset skipped: needs root (run: sudo osint doctor)
+PASS net.listeners only loopback listeners
+PASS service.sshd inactive (masked)
+PASS service.ssh.service masked
+PASS service.ssh.socket masked
+PASS service.xrdp.service masked
+PASS service.xrdp-sesman.service masked
+PASS service.avahi-daemon.service masked
+PASS service.avahi-daemon.socket masked
+PASS service.cups.service masked
+PASS service.cups.socket masked
+PASS service.cups.path masked
+PASS service.cups-browsed.service masked
+PASS service.bluetooth.service masked
+PASS service.ModemManager.service masked
+PASS service.rpcbind.service masked
+PASS service.rpcbind.socket masked
+PASS service.pcscd.socket masked
+PASS service.pcscd.service masked
+PASS service.nfs-client.target masked
+PASS service.tor not started at boot (disabled)
+PASS service.rsync.service not started at boot (not-found)
+PASS service.saned.service not started at boot (masked)
+PASS service.saned.socket not started at boot (disabled)
+PASS service.regenerate-ssh-host-keys.service not started at boot (disabled)
+PASS service.exim4.service not started at boot (not-found)
+PASS coredump.rlimit hard core limit 0
+PASS coredump.limits_conf * hard core 0
+PASS coredump.systemd Storage=none
+PASS coredump.core_pattern |/bin/false
+PASS coredump.socket systemd-coredump.socket masked/absent
+PASS modules.blacklisted_not_loaded 36 modules checked
+PASS modules.blacklist_config install rules active (modprobe dccp -> /bin/false)
+PASS auth.user osint exists (uid 1000)
+WARN auth.sudo_nopasswd skipped: needs root (run: sudo osint doctor)
+PASS auth.polkit_initial_password pkexec /usr/lib/osint-os/set-initial-password (active session only, one-shot)
+PASS auth.kali_trusted not a member
+PASS auth.kali_grant_root diverted
+PASS auth.polkit no passwordless polkit rules
+WARN auth.polkit_ai_denied skipped: needs root (run: sudo osint doctor); rules.d is 750 root polkitd
+WARN auth.polkit_ai_order not checked (skipped: needs root)
+PASS auth.pwquality_pam pam_pwquality enabled
+PASS auth.pwquality_minlen >= 12
+PASS auth.umask 027
+PASS firefox.policy /etc/firefox-esr/policies/policies.json valid (telemetry off, HTTPS-Only)
+PASS firefox.policy_distribution /usr/lib/firefox-esr/distribution/policies.json -> /etc/firefox-esr/policies/policies.json
+PASS apt.sources_signed no [trusted=yes] sources
+PASS apt.sources all HTTPS (https://kali.download/kali/)
+PASS apt.sources_kali https://kali.download/kali
+PASS apt.no_build_proxy no APT proxy configured
+PASS apt.no_extra_ca no local CA certificates
+PASS apt.seccomp APT::Sandbox::Seccomp true
+PASS osint.autoupdate_timer osint-autoupdate.timer enabled
+PASS osint.autoupdate_live installed systems only (skipped on live boots)
+PASS osint.autoupdate_helper osint-autoupdate.service runs /usr/lib/osint-os/autoupdate (0755 root, no arguments)
+PASS osint.autoupdate_sandbox NoNewPrivileges, ProtectHome, PrivateTmp, no module/reboot/clock/ptrace/net-admin
+PASS service.apt-daily.timer masked (replaced by osint-autoupdate.timer)
+PASS service.apt-daily-upgrade.timer masked (replaced by osint-autoupdate.timer)
+PASS apt.periodic_off APT::Periodic::Enable 0
+WARN osint.autoupdate_status no run recorded yet (/var/lib/osint-autoupdate/status)
+PASS privacy.nm.wifi.scan-rand-mac-address yes
+PASS privacy.nm.wifi.cloned-mac-address random
+PASS privacy.nm.ethernet.cloned-mac-address stable
+PASS privacy.nm.ipv6.ip6-privacy 2
+PASS privacy.nm.ipv4.dhcp-send-hostname false
+PASS privacy.journald Storage=volatile, ForwardToSyslog=no
+PASS vm.vbox_clipboard not running
+PASS vm.vmware_user not running
+PASS vm.spice_vdagent not running
+PASS osint.cli osint-os 0.2.0
+PASS osint.net_tool /usr/lib/osint-os/osint-net 0755 root
+PASS osint.net_mode direct
+PASS osint.secwatch_timer osint-secwatch.timer enabled
+PASS osint.secwatch_sandbox runs as a DynamicUser
+PASS osint.secwatch_live timer skipped on live boots (manual start still possible)
+PASS osint.secwatch_apt root step is /usr/lib/osint-os/secwatch-apt-update (skips apt-get update in Tor modes)
+OSINT-SELFTEST-WARNINGS: 12
+OSINT-SELFTEST: PASS 170/170
+DEMO-STEP-7-DONE-1
+echo; echo '>>> osint catalog stats'; osint catalog stats; echo DEMO-STEP-8-DONE-$((0+1))
+                                                                                
+[0m(B[27m[24m[Josint@osint:~$ [K[?2004heecho; echo '>>> osint catalog stats'; osint catalog stats; echo D [K[KEEMO-STEP-8-DONE-$((0+1))[?2004l
+
+>>> osint catalog stats
+{
+  "items": 1964,
+  "categories": 51,
+  "github_items": 385,
+  "github_enriched": 326,
+  "integrated": 20,
+  "restricted": 51,
+  "by_category": {
+    "Social Media": 407,
+    "Maps, Geolocation and Transport": 308,
+    "Domain/IP/Links": 296,
+    "Search engines": 133,
+    "Archives": 70,
+    "Messengers": 70,
+    "Image Search": 60,
+    "Tools collections/toolkits": 58,
+    "Image Analyze": 57,
+    "Code": 43,
+    "Emails": 34,
+    "Company information search": 32,
+    "Nicknames": 32,
+    "Sock Puppets": 31,
+    "Universal Contact Search and Leaks Search": 31,
+    "NOOSINT tools": 28,
+    "Virtual Machines/Linux distributions": 19,
+    "Files": 18,
+    "Cryptocurrencies": 17,
+    "My Projects": 17,
+    "Web capturing tools": 17,
+    "Video editing and analyze": 16,
+    "Netflix": 15,
+    "Science": 15,
+    "IOT": 11,
+    "Phone numbers": 11,
+    "Passwords": 10,
+    "Routine/Data Extraction Automation": 10,
+    "Visualization tools": 10,
+    "Keywords, trends, news analytics": 9,
+    "Movies": 8,
+    "Tender/shipment information search": 8,
+    "Databases and data analyzes": 6,
+    "Datasets": 6,
+    "Browser analyze": 5,
+    "Factchecking": 5,
+    "Amazon": 4,
+    "Bank information search": 4,
+    "Brand/trademark information search": 4,
+    "IMEI and serial numbers": 4,
+    "Sound indefication and analyze": 4,
+    "Language/translation tools": 3,
+    "NFT": 3,
+    "Sound search and analyze": 3,
+    "Text Analyze": 3,
+    "Advertisment intelligence": 2,
+    "Apps and programs": 2,
+    "Online OS Emulators": 2,
+    "IDs": 1,
+    "MBOX files": 1,
+    "Real estate": 1
+  },
+  "by_kind": {
+    "bot": 6,
+    "extension": 113,
+    "github": 385,
+    "other": 12,
+    "web": 1448
+  },
+  "by_flag": {
+    "credentials": 12,
+    "dead": 20,
+    "face-recognition": 15,
+    "hidden-gem": 11,
+    "leak-db": 30,
+    "paid": 50,
+    "registration": 71
+  },
+  "by_input_type": {
+    "account": 493,
+    "asn": 13,
+    "certificate": 19,
+    "crypto_address": 31,
+    "domain": 264,
+    "email": 144,
+    "file": 109,
+    "geo": 334,
+    "hash": 30,
+    "image": 245,
+    "ip": 123,
+    "keyword": 219,
+    "organization": 95,
+    "person": 56,
+    "phone": 74,
+    "technology": 22,
+    "url": 316,
+    "username": 577
+  },
+  "source": {
+    "repo": "cipher387/osint_stuff_tool_collection",
+    "url": "https://github.com/cipher387/osint_stuff_tool_collection",
+    "commit": "bc0d81924d678b4fb5347e5fed86947098d866e1",
+    "license": "GPL-3.0",
+    "readme_sha256": "52a519a67e738cd93eee1526591af19761c5cda32d9df274a1c557ba0fe064ae",
+    "parsed_at": "2026-12-09T07:56:57+00:00",
+    "notice": "Item names, URLs and descriptions are derived from the cipher387 README (GPL-3.0). See NOTICE.md. Descriptions are untrusted upstream text.",
+    "enriched_at": "2026-12-09T07:56:57+00:00"
+  }
+}
+DEMO-STEP-8-DONE-1
+echo; echo '>>> osint catalog search subdomain --limit 5'; osint catalog search subdomain --limit 5; echo DEMO-STEP-9-DONE-$((0+1))
+                                                                                
+[0m(B[27m[24m[Josint@osint:~$ [K[?2004heecho; echo '>>> osint catalog search subdomain --limit 5'; osint  [K[Kccatalog search subdomain --limit 5; echo DEMO-STEP-9-DONE-$((0+1))[?2004l
+
+>>> osint catalog search subdomain --limit 5
+alertx: ALERTX ��� https://github.com/projectdiscovery/alterx
+subdomainsbrute: SubDomainsBrute — https://github.com/lijiejie/subDomainsBrute
+anubis: Anubis — https://github.com/jonluca/Anubis
+dnsreaper: dnsReaper — https://github.com/punk-security/dnsReaper
+cloudbrute: CloudBrute ��� https://github.com/0xsha/CloudBrute
+DEMO-STEP-9-DONE-1
+echo; echo '>>> osint detect example.com'; osint detect example.com; echo DEMO-STEP-10-DONE-$((0+1))
+                                                                                
+[0m(B[27m[24m[Josint@osint:~$ [K[?2004heecho; echo '>>> osint detect example.com'; osint detect example.c [K[Koom; echo DEMO-STEP-10-DONE-$((0+1))[?2004l
+
+>>> osint detect example.com
+domain          example.com
+username        example.com
+keyword         example.com
+DEMO-STEP-10-DONE-1
+                                                                                echo; echo '>>> osint suggest someone@example.com --limit 5'; osint suggest someone@example.com --limit 5; echo DEMO-STEP-11-DONE-$((0+1))
+
+[0m(B[27m[24m[Josint@osint:~$ [K[?2004heecho; echo '>>> osint suggest someone@example.com --limit 5'; osi [K[Knnt suggest someone@example.com --limit 5; echo DEMO-STEP-11-DONE-$((0+1))[?2004l
+
+>>> osint suggest someone@example.com --limit 5
+Hashtray — https://github.com/balestek/hashtray [hidden-gem]
+pyWhat ��� https://github.com/bee-san/pyWhat
+The Scraper — https://github.com/champmq/TheScrapper
+Complete Email Scraper ��� https://freemailscraper.herokuapp.com/complete-website-email-scraper
+Google Email Extractor ��� https://chrome.google.com/webstore/detail/google-email-extractor/aabpdmlmkpedpigeignclfmodjhplllj/related
+DEMO-STEP-11-DONE-1
+                                                                                echo; echo '>>> osint modules'; osint modules; echo DEMO-STEP-12-DONE-$((0+1))
+
+[0m(B[27m[24m[Josint@osint:~$ [K[?2004heecho; echo '>>> osint modules'; osint modules; echo DEMO-STEP-12- [K[KDDONE-$((0+1))[?2004l
+
+>>> osint modules
+infra.asn                    passive  asn,ip                         ok
+infra.certspotter            passive  domain                         ok
+infra.crtsh                  passive  domain                         ok
+infra.crtsh_cert             passive  certificate                    ok
+infra.dns                    passive  domain                         ok
+infra.dnsrecon               active   domain                         ok
+infra.gleif                  passive  organization                   ok
+infra.hashlookup             passive  hash                           ok
+infra.http_fingerprint       direct   domain,url                     ok
+infra.org_registry_links     passive  organization                   ok
+infra.otx_pdns               passive  domain,ip                      ok
+infra.ptr                    passive  ip                             ok
+infra.rdap                   passive  asn,domain,ip,netblock         ok
+infra.shodan_host            passive  ip                             ok
+infra.subfinder              passive  domain                         unavailable (not installed: missing binary subfinder)
+infra.theharvester           passive  domain                         ok
+infra.urlscan                passive  domain                         ok
+infra.wayback                passive  domain                         ok
+infra.waymore                passive  domain                         ok
+media.exif                   passive  file,image                     ok
+media.gallerydl              direct   url                            ok
+media.geo_links              passive  geo                            ok
+media.hash_links             passive  hash                           ok
+media.hashes                 passive  file,image                     ok
+media.overpass               passive  geo                            ok
+media.reverse_image_links    passive  image,url                      ok
+media.ytdlp                  direct   url                            ok
+person.btc_explorer          passive  crypto_address                 ok
+person.crypto_address        passive  crypto_address                 ok
+person.email_domain          passive  email                          ok
+person.github                passive  username                       ok
+person.gitxray               passive  url                            ok
+person.gravatar              passive  email                          ok
+person.keyword_links         passive  keyword                        ok
+person.maigret               passive  username                       ok
+person.pgp                   passive  email                          ok
+person.phone                 passive  phone                          ok
+person.sherlock              passive  username                       unavailable (not installed: missing binary sherlock)
+DEMO-STEP-12-DONE-1
+                                                                                echo; echo '>>> osint net status'; osint net status; echo DEMO-STEP-13-DONE-$((0+1))
+
+[0m(B[27m[24m[Josint@osint:~$ [K[?2004heecho; echo '>>> osint net status'; osint net status; echo DEMO-ST [K[KEEP-13-DONE-$((0+1))[?2004l
+
+>>> osint net status
+[  341.418624] audit: type=1400 audit(1797949812.282:207): apparmor="DENIED" operation="bind" class="net" profile="osint-net" pid=2961 comm="systemctl" family="unix" sock_type="stream" protocol=0 requested="bind" denied="bind" addr="@9ce9426c150d7c98/bus/systemctl/"
+mode:       direct
+tor:        inactive (SOCKS 127.0.0.1:9050)
+lan egress: deny
+firewall:   loaded
+DEMO-STEP-13-DONE-1
+echo; echo '>>> osint case new demo --desc install-test --scope example.com'; osint case new demo --desc install-test --scope example.com; echo DEMO-STEP-14-DONE-$((0+1))
+                                                                                
+[0m(B[27m[24m[Josint@osint:~$ [K[?2004heecho; echo '>>> osint case new demo --desc install-test --scope e [K[Kxxample.com'; osint case new demo --desc install-test --scope example.com; echo D [K[KEEMO-STEP-14-DONE-$((0+1))[?2004l
+
+>>> osint case new demo --desc install-test --scope example.com
+created case demo (/home/osint/cases/demo) and selected it
+DEMO-STEP-14-DONE-1
+echo; echo '>>> osint case list'; osint case list; echo DEMO-STEP-15-DONE-$((0+1))
+                                                                                
+[0m(B[27m[24m[Josint@osint:~$ [K[?2004heecho; echo '>>> osint case list'; osint case list; echo DEMO-STEP [K[K--15-DONE-$((0+1))[?2004l
+
+>>> osint case list
+* demo                          0 entities  install-test
+DEMO-STEP-15-DONE-1
+                                                                                echo; echo '>>> osint run example.com -m infra.dns 2>&1 | tail -5'; osint run example.com -m infra.dns 2>&1 | tail -5; echo DEMO-STEP-16-DONE-$((0+1))
+
+[0m(B[27m[24m[Josint@osint:~$ [K[?2004heecho; echo '>>> osint run example.com -m infra.dns 2>&1 | tail -5 [K[K''; osint run example.com -m infra.dns 2>&1 | tail -5; echo DEMO-STEP-16-DONE-$(( [K[K00+1))[?2004l
+
+>>> osint run example.com -m infra.dns 2>&1 | tail -5
+run 894420a7 on domain:example.com (level passive, 1 module(s))
+  > infra.dns
+  + domain:example.com  [infra.dns]
+  = infra.dns ok (1 findings, 0.107s)
+done: ok �� 1 entities, 0 relations, 0 evidence, 0 error(s)
+DEMO-STEP-16-DONE-1
+echo; echo '>>> osint run /etc/os-release -m media.hashes 2>&1 | tail -5'; osint run /etc/os-release -m media.hashes 2>&1 | tail -5; echo DEMO-STEP-17-DONE-$((0+1))
+                                                                                
+[0m(B[27m[24m[Josint@osint:~$ [K[?2004heecho; echo '>>> osint run /etc/os-release -m media.hashes 2>&1 |  [K[Kttail -5'; osint run /etc/os-release -m media.hashes 2>&1 | tail -5; echo DEMO-ST [K[KEEP-17-DONE-$((0+1))[?2004l
+
+>>> osint run /etc/os-release -m media.hashes 2>&1 | tail -5
+  ~ hash:7c20b9a61a978b6e84c184d9a3017dd9f1d8c36b -derived_from-> file:os-release
+  + hash:56cf71432d5ba7e7b6e4daf03296573305ff9710e0f7e6a4c3432d4a832dcfe1  [media.hashes]
+  ~ hash:56cf71432d5ba7e7b6e4daf03296573305ff9710e0f7e6a4c3432d4a832dcfe1 -derived_from-> file:os-release
+  = media.hashes ok (7 findings, 0.14s)
+done: ok — 4 entities, 3 relations, 0 evidence, 0 error(s)
+DEMO-STEP-17-DONE-1
+echo; echo '>>> osint run "37.5665,126.9780" -m media.geo_links 2>&1 | tail -5'; osint run "37.5665,126.9780" -m media.geo_links 2>&1 | tail -5; echo DEMO-STEP-18-DONE-$((0+1))
+                                                                                
+[0m(B[27m[24m[Josint@osint:~$ [K[?2004heecho; echo '>>> osint run "37.5665,126.9780" -m media.geo_links 2 [K[K>>&1 | tail -5'; osint run "37.5665,126.9780" -m media.geo_links 2>&1 | tail -5;  [K[Keecho DEMO-STEP-18-DONE-$((0+1))[?2004l
+
+>>> osint run "37.5665,126.9780" -m media.geo_links 2>&1 | tail -5
+run db1428d2 on geo:37.566500,126.978000 (level passive, 1 module(s))
+  > media.geo_links
+  + geo:37.566500,126.978000  [media.geo_links]
+  = media.geo_links ok (1 findings, 0.002s)
+done: ok �� 1 entities, 0 relations, 0 evidence, 0 error(s)
+DEMO-STEP-18-DONE-1
+                                                                                
+echo; echo '>>> osint graph --case demo --format dot | head -15'; osint graph --case demo --format dot | head -15; echo DEMO-STEP-19-DONE-$((0+1))
+[0m(B[27m[24m[Josint@osint:~$ [K[?2004heecho; echo '>>> osint graph --case demo --format dot | head -15'; [K[K[1C osint graph --case demo --format dot | head -15; echo DEMO-STEP-19-DONE-$((0+1) [K[K)[?2004l
+
+>>> osint graph --case demo --format dot | head -15
+digraph osint {
+  node [shape=box];
+  "domain:example.com" [label="example.com"];
+  "file:os-release" [label="os-release"];
+  "geo:37.566500,126.978000" [label="37.566500,126.978000"];
+  "hash:21b4dd24e4851228e03a61a274649170" [label="21b4dd24e4851228e03a61a274649170"];
+  "hash:56cf71432d5ba7e7b6e4daf03296573305ff9710e0f7e6a4c3432d4a832dcfe1" [label="56cf71432d5ba7e7b6e4daf03296573305ff9710e0f7e6a4c3432d4a832dcfe1"];
+  "hash:7c20b9a61a978b6e84c184d9a3017dd9f1d8c36b" [label="7c20b9a61a978b6e84c184d9a3017dd9f1d8c36b"];
+  "hash:21b4dd24e4851228e03a61a274649170" -> "file:os-release" [label="derived_from"];
+  "hash:7c20b9a61a978b6e84c184d9a3017dd9f1d8c36b" -> "file:os-release" [label="derived_from"];
+  "hash:56cf71432d5ba7e7b6e4daf03296573305ff9710e0f7e6a4c3432d4a832dcfe1" -> "file:os-release" [label="derived_from"];
+}
+DEMO-STEP-19-DONE-1
+echo; echo '>>> osint case verify demo'; osint case verify demo; echo DEMO-STEP-20-DONE-$((0+1))
+                                                                                
+[0m(B[27m[24m[Josint@osint:~$ [K[?2004heecho; echo '>>> osint case verify demo'; osint case verify demo;  [K[Keecho DEMO-STEP-20-DONE-$((0+1))[?2004l
+
+>>> osint case verify demo
+audit: OK — audit chain intact (14 entries)
+evidence: OK
+DEMO-STEP-20-DONE-1
+                                                                                echo; echo '>>> osint report --case demo --format md -o /tmp/demo-report.md && head -20 /tmp/demo-report.md'; osint report --case demo --format md -o /tmp/demo-report.md && head -20 /tmp/demo-report.md; echo DEMO-STEP-21-DONE-$((0+1))
+
+[0m(B[27m[24m[Josint@osint:~$ [K[?2004heecho; echo '>>> osint report --case demo --format md -o /tmp/demo [K[K--report.md && head -20 /tmp/demo-report.md'; osint report --case demo --format m [K[Kdd -o /tmp/demo-report.md && head -20 /tmp/demo-report.md; echo DEMO-STEP-21-DONE [K[K--$((0+1))[?2004l
+
+>>> osint report --case demo --format md -o /tmp/demo-report.md && head -20 /tmp/demo-report.md
+/tmp/demo-report.md
+# OSINT OS report ��� ` demo `
+
+> **All collected values are untrusted data from third parties.** They are rendered as code spans; nothing here is a link.
+
+## Case summary
+
+| Field | Value |
+|---|---|
+| Name | ` demo ` |
+| Description | ` install-test ` |
+| Created | 2026-12-22 14:30:18Z |
+| External LLM allowed | no |
+| Entities / relations / evidence / runs | 6 / 3 / 0 / 3 |
+| Audit chain | **VERIFIED** ` audit chain intact (14 entries) ` |
+
+## Scope
+
+- ` example.com `
+
+## Entities
+DEMO-STEP-21-DONE-1
+echo; echo '>>> osint tools list | head -15'; osint tools list | head -15; echo DEMO-STEP-22-DONE-$((0+1))
+                                                                                
+[0m(B[27m[24m[Josint@osint:~$ [K[?2004heecho; echo '>>> osint tools list | head -15'; osint tools list |  [K[Khhead -15; echo DEMO-STEP-22-DONE-$((0+1))[?2004l
+
+>>> osint tools list | head -15
+alterx                   None         binary   -
+carbon14                 1.0.0        python   -
+gitcolombo               0.3.0        python   -
+maigret                  0.6.7        python   installed
+metadetective            2.0.6        python   -
+opensquat                2.3.1        python   -
+DEMO-STEP-22-DONE-1
+echo; echo '>>> systemctl --failed --no-pager'; systemctl --failed --no-pager; echo DEMO-STEP-23-DONE-$((0+1))
+                                                                                
+[0m(B[27m[24m[Josint@osint:~$ [K[?2004heecho; echo '>>> systemctl --failed --no-pager'; systemctl --faile [K[Kdd --no-pager; echo DEMO-STEP-23-DONE-$((0+1))[?2004l
+
+>>> systemctl --failed --no-pager
+[4m [0m[4m [0m[4mUNIT[0m[4m [0m[4mLOAD[0m[4m [0m[4mACTIVE[0m[4m [0m[4mSUB[0m[4m [0m[4mDESCRIPTION[0m
+
+0 loaded units listed.
+DEMO-STEP-23-DONE-1
+echo; echo '>>> ss -ltnup | grep -v 127.0.0 | grep -v ::1 | head'; ss -ltnup | grep -v 127.0.0 | grep -v '::1' | head; echo DEMO-STEP-24-DONE-$((0+1))
+                                                                                
+[0m(B[27m[24m[Josint@osint:~$ [K[?2004heecho; echo '>>> ss -ltnup | grep -v 127.0.0 | grep -v ::1 | head' [K[K;; ss -ltnup | grep -v 127.0.0 | grep -v '::1' | head; echo DEMO-STEP-24-DONE-$(( [K[K00+1))[?2004l
+
+>>> ss -ltnup | grep -v 127.0.0 | grep -v ::1 | head
+Netid State Recv-Q Send-Q Local Address:Port Peer Address:PortProcess
+DEMO-STEP-24-DONE-1
+
+[serial_drive   408.9s] demo done
+exit
+                                                                                
+[0m(B[27m[24m[Josint@osint:~$ [K[?2004heexit[?2004l
+]3008;end=b6cd11d6b38145f6b64f3bb751e630b7\[!p]104\[0m[?7h[1G[0J7[32766;32766H[6n8]3008;end=f9281a39aa28479a9e161954d96a3de7\[!p]104\[0m[?7h[1G[0J7[32766;32766H[6n8[!p]104\[0m[?7h[1G[0J7[32766;32766H[6n8]3008;start=9914dd6385284d4da5fcff37a43efa2b;user=root;hostname=osint;machineid=98f39c093356489892bc98d2ad25e775;bootid=6771273c020e43b6b6b628f72bee9533;pid=3033;pidfdid=5614;comm=(agetty);servicename=serial-getty@ttyS0.service;invocationid=2e9db70912e145d982fb574c63d11d7e;type=service\P+q6E616D65\
+Kali GNU/Linux Rolling osint ttyS0
+
+osint login: 
