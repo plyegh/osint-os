@@ -20,10 +20,34 @@ command -v "$PIP_AUDIT" >/dev/null || { echo "audit-locks: pip-audit not found (
 rc=0
 errf="$(mktemp)"
 trap 'rm -f "$errf"' EXIT
+today="$(date -u +%F)"
+# Reviewed no-fix findings (installer/audit-ignore.txt): exact id + package==version, until expiry.
+IGN_ID=(); IGN_PKG=(); IGN_VER=()
+while read -r id pkg ver exp _; do
+	case "$id" in ''|'#'*) continue ;; esac
+	if ! [[ "$id" =~ ^(GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}|CVE-[0-9]{4}-[0-9]{4,}|PYSEC-[0-9]{4}-[0-9]+)$ \
+		&& "$pkg" =~ ^[a-z0-9][a-z0-9._-]*$ && "$ver" =~ ^[0-9][0-9A-Za-z.+!-]*$ \
+		&& "$exp" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+		echo "audit-locks: malformed audit-ignore entry: $id" >&2; exit 2
+	fi
+	if [[ "$exp" < "$today" ]]; then
+		echo "audit-locks: audit-ignore entry $id ($pkg $ver) EXPIRED on $exp: re-triage" >&2; rc=1; continue
+	fi
+	IGN_ID+=("$id"); IGN_PKG+=("$pkg"); IGN_VER+=("$ver")
+done < "$HERE/audit-ignore.txt"
+
 for lock in "$HERE"/locks/*.txt; do
 	name="$(basename "$lock" .txt)"
+	ign=()
+	for i in "${!IGN_ID[@]}"; do
+		# only for a lock that pins exactly that version (fixed-string match of "pkg==ver ")
+		if grep -qiF -- "${IGN_PKG[$i]}==${IGN_VER[$i]} " "$lock"; then
+			ign+=(--ignore-vuln "${IGN_ID[$i]}")
+			echo "audit-locks: ${name}: ignoring reviewed no-fix ${IGN_ID[$i]} (${IGN_PKG[$i]} ${IGN_VER[$i]})"
+		fi
+	done
 	for svc in pypi osv; do
-		args=(-r "$lock" --require-hashes --disable-pip --progress-spinner off -s "$svc")
+		args=(-r "$lock" --require-hashes --disable-pip --progress-spinner off -s "$svc" ${ign[@]+"${ign[@]}"})
 		if [ -n "$OUTDIR" ]; then
 			args+=(-f json -o "$OUTDIR/${name}.${svc}.json")
 		fi
