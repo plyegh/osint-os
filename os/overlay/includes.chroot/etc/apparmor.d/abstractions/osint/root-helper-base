@@ -37,6 +37,9 @@
   owner /tmp/sh-thd* rw,
   /dev/fd/ r,
   @{PROC}/@{pid}/fd/ r,
+  # libsystemd/systemctl look up their own cgroup (rc12 boot: 15 quiet-harmless denials)
+  owner @{PROC}/@{pid}/cgroup r,
+  @{PROC}/@{pid}/stat r,
 
   # state and locks (tmpfiles.d: /run/osint-os 0755 root)
   /run/osint-os/ rw,

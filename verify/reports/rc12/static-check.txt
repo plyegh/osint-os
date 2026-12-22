@@ -1,0 +1,59 @@
+PASS iso.size 1889513472 bytes < 2 GiB (2147483648)
+INFO iso.sha256 ba43bbfcdc816c25c344679bc20a15ccc9f0c6fc3c14525c90431a9cb280b140
+PASS iso.sha256_file matches osint-os-0.2.0-amd64.iso.sha256
+PASS iso.el_torito bootable BIOS + UEFI El Torito entries (el-torito.txt)
+PASS boot.isolinux.hardening all live entries carry the os/build.sh HARDEN list
+PASS boot.grub.hardening all live entries carry the os/build.sh HARDEN list
+PASS boot.isolinux.username no username=kali entries
+PASS install.menu BIOS + UEFI menus have 'Install OSINT OS (easy ...)'
+PASS install.preseed no password / passphrase / LVM-erase answer preseeded
+PASS branding.boot.isolinux-splash.png present on ISO (144193 bytes)
+PASS branding.boot.grub-splash.png present on ISO (349482 bytes)
+PASS branding.boot.grub-theme.txt present on ISO (2538 bytes)
+PASS build.no_proxy no apt proxy conf, Acquire::*::Proxy, 127.0.0.1:3142 or *_proxy= in /etc
+PASS build.no_local_ca /usr/local/share/ca-certificates empty
+PASS build.no_proxy_ca build proxy CA absent from /etc/ssl (body+subject of /root/.ccr/agent-proxy-ca.crt; 118 certs in bundle)
+PASS apt.sources_kali deb https://kali.download/kali kali-rolling main contrib non-free non-free-firmware
+PASS apt.sources_https no plain-http sources
+PASS apt.sources_signed no [trusted=yes] sources
+PASS sudo.nopasswd NOPASSWD only in the documented osint-net/osint-ai/osint-tools rules (byte-identical to os/overlay), all 0440 root (sudoers-active.txt)
+PASS sudo.kali_grant_root kali-grant-root not active (1 diverted *.osint-disabled)
+PASS sudo.osint_ai /etc/sudoers.d/osint-ai present
+INFO sudo.live /etc/sudoers.d/live is generated at boot by live-config (checked by the boot self-test auth.sudoers_live)
+PASS service.sshd_not_enabled no ssh/sshd unit in any /etc/systemd/system/*.wants (wants.txt)
+PASS service.masked all HARDENING #21 units -> /dev/null (masked.txt)
+PASS service.enabled.nftables.service /etc/systemd/system/sysinit.target.wants/nftables.service -> /usr/lib/systemd/system/nftables.service
+PASS service.enabled.osint-selftest.service /etc/systemd/system/multi-user.target.wants/osint-selftest.service -> /etc/systemd/system/osint-selftest.service
+PASS service.enabled.apparmor.service /etc/systemd/system/sysinit.target.wants/apparmor.service -> /usr/lib/systemd/system/apparmor.service
+PASS service.tor_not_enabled tor not started at boot (HARDENING #21)
+PASS service.no_network_daemons no MTA/web/db/file-sharing daemons enabled
+PASS service.sysv_network_daemons no network daemons in /etc/rc?.d start links (sysv-start-links.txt)
+PASS fs.setuid 20 set[ug]id files, all in expectations/setuid-baseline.txt (setuid.txt)
+PASS fs.world_writable 11 world-writable entries, all sticky tmp dirs or /dev nodes (world-writable.txt)
+PASS overlay.run-all -rwxr-xr-x 0/0 /usr/lib/osint-os/selftest/run-all
+PASS overlay.osint-net -rwxr-xr-x 0/0 /usr/lib/osint-os/osint-net
+PASS overlay.nftables.conf -rw-r--r-- 0/0 /etc/nftables.conf
+PASS overlay.90-osint-hardening.conf -rw-r--r-- 0/0 /etc/sysctl.d/90-osint-hardening.conf
+PASS overlay.osint-blacklist.conf -rw-r--r-- 0/0 /etc/modprobe.d/osint-blacklist.conf
+PASS overlay.osint-selftest.service -rw-r--r-- 0/0 /etc/systemd/system/osint-selftest.service
+PASS overlay.policies.json -rw-r--r-- 0/0 /etc/firefox-esr/policies/policies.json
+PASS branding.wallpaper.png -rw-r--r-- 863924 /usr/share/osint-os/branding/wallpaper.png
+PASS branding.logo.svg -rw-r--r-- 3610 /usr/share/osint-os/branding/logo.svg
+PASS branding.icon-studio.svg -rw-r--r-- 820 /usr/share/osint-os/branding/icon-studio.svg
+PASS branding.osint-studio.desktop -rw-r--r-- 357 /usr/share/applications/osint-studio.desktop
+INFO branding.os_release PRETTY_NAME="Kali GNU/Linux Rolling"
+PASS app.venv lrwxrwxrwx /opt/osint-os/venv/bin/python -> python3
+PASS app.osint_wrapper /usr/local/bin/osint -rwxr-xr-x 0/0
+PASS app.catalog /usr/share/osint-os/catalog/catalog.json valid JSON, 1044280 bytes, 1964 items
+PASS app.osint_ai_user osint-ai exists, shell /usr/sbin/nologin
+PASS layout.osint-mcp -rwxr-xr-x 0/0 /usr/local/bin/osint-mcp (docs/contracts/image-layout.md)
+PASS layout.osint-studio -rwxr-xr-x 0/0 /usr/local/bin/osint-studio (docs/contracts/image-layout.md)
+PASS layout.tools.lock.json -rw-r--r-- 0/0 /etc/osint-os/tools.lock.json (docs/contracts/image-layout.md)
+PASS layout.policy.toml -rw-r--r-- 0/0 /etc/osint-os/policy.toml (docs/contracts/image-layout.md)
+PASS layout.osint.toml -rw-r--r-- 0/0 /etc/osint-os/osint.toml (docs/contracts/image-layout.md)
+PASS layout.LICENSES drwxr-xr-x 0/0 /usr/share/osint-os/LICENSES (docs/contracts/image-layout.md)
+PASS layout.osint-studio.desktop -rw-r--r-- 0/0 /etc/xdg/autostart/osint-studio.desktop (docs/contracts/image-layout.md)
+PASS layout.osint-firstboot.desktop -rw-r--r-- 0/0 /etc/xdg/autostart/osint-firstboot.desktop (docs/contracts/image-layout.md)
+PASS app.payload_removed /opt/osint-os-payload not in the image
+INFO packages.count 1545 packages; notable: nfs-common ntfs-3g openssh-server rpcbind tor 
+STATIC-CHECK: PASS (fail=0)
