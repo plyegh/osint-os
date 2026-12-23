@@ -101,6 +101,10 @@ export function formatTs(ts, utc = false) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} ${zone}`;
 }
 
+export const formatDay = (ts, utc) => formatTs(ts, utc).slice(0, 10);
+/** Time of day without date and zone, for lists that are grouped by day. */
+export const formatTime = (ts, utc) => formatTs(ts, utc).slice(11, 19);
+
 export function formatSize(n) {
   const v = Number(n) || 0;
   if (v < 1024) return `${v} B`;
@@ -120,15 +124,6 @@ export function jsonText(value, max = 4000) {
   return s.length > max ? s.slice(0, max) + '\n…' : s;
 }
 
-/** Suggested case name for an input: "example-com-2026-12-09". */
-export function suggestCaseName(input, now = new Date()) {
-  const base = String(input || 'case')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 48) || 'case';
-  const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-  return `${/^[a-z0-9]/.test(base) ? base : 'c' + base}-${date}`.slice(0, 64);
-}
-
-export const CASE_NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+export const MAX_TITLE = 120;
+/** Case title proposed from what the investigator typed or added. */
+export const suggestTitle = (input) => String(input || '').replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE);

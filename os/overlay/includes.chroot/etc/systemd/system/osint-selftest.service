@@ -10,18 +10,18 @@
 Description=OSINT OS boot self-test (hardening verification)
 ConditionKernelCommandLine=osint.selftest=1
 Wants=nftables.service apparmor.service
-After=multi-user.target graphical.target nftables.service apparmor.service systemd-sysctl.service systemd-modules-load.service live-config.service NetworkManager.service
+After=multi-user.target graphical.target nftables.service apparmor.service systemd-sysctl.service systemd-modules-load.service live-config.service NetworkManager.service osint-net-resume.service
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
 # Let late socket/D-Bus activations settle before the listening-socket check.
 ExecStartPre=/bin/sleep 10
-ExecStart=/usr/lib/osint-os/selftest/run-all --tty /dev/ttyS0
+ExecStart=/usr/lib/osint-os/selftest/run-all --report --tty /dev/ttyS0
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=osint-selftest
-TimeoutStartSec=15min
+TimeoutStartSec=30min
 
 [Install]
 WantedBy=multi-user.target

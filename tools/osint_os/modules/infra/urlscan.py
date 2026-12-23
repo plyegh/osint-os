@@ -20,7 +20,9 @@ _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 class Urlscan(Module):
     name = "infra.urlscan"
     title = "urlscan.io search"
+    title_ko = "urlscan.io 검색"
     description = "Pages, IPs, ASNs and servers seen in public urlscan.io scans of a domain."
+    description_ko = "urlscan.io의 공개 검사 기록에서 도메인의 페이지, IP, ASN, 서버를 찾습니다."
     category = "infra"
     input_types = frozenset({"domain"})
     output_types = frozenset({"url", "domain", "ip", "asn", "technology"})

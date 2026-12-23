@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=First setup
+Name[ko]=처음 설정
+Comment=Language, password and connection
+Comment[ko]=언어, 비밀번호, 연결 방식
+Exec=/usr/lib/osint-os/firstboot --again
+Icon=preferences-system
+Terminal=false
+Categories=X-OSINT-OS;
+Keywords=setup;language;tor;hangul;
+Keywords[ko]=설정;언어;한글;토르;
+StartupNotify=false

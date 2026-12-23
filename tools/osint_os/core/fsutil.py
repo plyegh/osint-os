@@ -18,6 +18,28 @@ def private_umask() -> Iterator[None]:
         os.umask(old)
 
 
+def _start_ticks(pid: int) -> int | None:
+    try:
+        raw = Path(f"/proc/{pid}/stat").read_text(encoding="ascii", errors="replace")
+        return int(raw.rpartition(")")[2].split()[19])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def boot_and_start() -> tuple[str, int]:
+    """(boot id, start time of this process): with the pid these name a process for good."""
+    try:
+        boot = Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
+    except OSError:
+        boot = ""
+    return boot, _start_ticks(os.getpid()) or 0
+
+
+def process_alive(pid: int, start: int) -> bool:
+    """True if ``pid`` still is the process that began at ``start`` (pids are used again)."""
+    return start != 0 and _start_ticks(pid) == start
+
+
 def ensure_private_dir(path: Path) -> Path:
     with private_umask():
         path.mkdir(mode=0o700, parents=True, exist_ok=True)

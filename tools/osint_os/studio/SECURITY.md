@@ -44,6 +44,19 @@ page:   /auth (static, own JS file): read fragment, history.replaceState('/auth'
   WebKit web-process extension (C/GObject, runs inside the renderer). The cookie design gives
   the same property (credential not readable by page JS) without code in the renderer.
 
+## Pictures, self-test file, file dialog (0.4.0)
+
+* `GET /api/cases/{name}/thumbnails/{entity_id}` is the only place where collected pictures reach
+  the page. Only regular JPEG/PNG files directly in `<case>/files` (no symlinks, at most 64 MiB and
+  60 megapixels), decoded by ffmpeg with a fixed demuxer and decoder in the bubblewrap sandbox
+  without network, re-encoded to a PNG of at most 320 px. The original bytes never reach WebKit;
+  if anything fails there is no preview. CSP `img-src` is unchanged.
+* `/run/osint-os/selftest.json` (root self-test) is read only when root owns it and nobody else can
+  write it. Its results fill checks the desktop user cannot do; they never replace a fresh result.
+* The GTK file dialog hands over only the files the user picked; the page never sees their paths.
+* Input that looks like an identity or payment number (`sensitive` from `/api/detect`) is never
+  started or typed automatically: the page sends a type only after the user chose one.
+
 ## Things that are deliberately *not* possible
 
 * No shortcut approves anything; no "approve all"; Approve is never auto-focused.

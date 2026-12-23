@@ -1,22 +1,27 @@
 #!/bin/bash
 # OSINT OS first-boot wizard (role 3). Autostarted by /etc/xdg/autostart/osint-firstboot.desktop.
-#   1. welcome + security notes
-#   2. set the user's own password: while /run/osint-os/initial-password-pending exists the user
-#      has the PUBLIC password "osint" and NO sudo; the root helper set-initial-password (run via
-#      pkexec, polkit action org.osintos.set-initial-password) sets the new password and enables
-#      password-protected sudo, once. Otherwise: normal change via change-password (passwd/PAM).
-#   3. choose the network mode (Direct / Tor / Tor-strict) via osint-net
-#   4. AI setup hint, "don't show again"
-#   firstboot --password   only step 2 (menu entry "Set OSINT OS password").
+# Three steps, in the language chosen in the first one:
+#   1. language: Korean or English - session locale, Hangul toggle keys, Studio's language
+#   2. password: while /run/osint-os/initial-password-pending exists the user has the PUBLIC
+#      password "osint" and NO sudo; the root helper set-initial-password (pkexec, polkit action
+#      org.osintos.set-initial-password) sets the new one and enables password-protected sudo.
+#      Skipped when the user already has a password.
+#   3. connection: normal / Tor for the engine / Tor only, via osint-net
+# Then the wizard is done (stamp file) and Studio opens. No closing question; "First setup" in the
+# OSINT OS menu starts it again.
+#
+#   firstboot             at login: only when not done yet
+#   firstboot --again     from the menu
+#   firstboot --password  only step 2, or a normal password change ("Set password" menu entry)
 # Passwords only travel through pipes (zenity stdout -> helper stdin), never argv/env.
 set -euo pipefail
 umask 077
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
-readonly TITLE="OSINT OS - first boot"
 readonly CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/osint-os"
 readonly STAMP="${CONF_DIR}/firstboot.done"
+readonly LOCALE_FILE="${CONF_DIR}/locale"
 readonly RUN_MARKER="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/osint-os-firstboot.done"
 readonly OSINT_NET=/usr/lib/osint-os/osint-net
 readonly CHPASS=/usr/lib/osint-os/change-password
@@ -27,8 +32,9 @@ readonly ASKPASS=/usr/lib/osint-os/askpass
 MODE=wizard
 case "$#:${1:-}" in
 	0:) ;;
+	1:--again) MODE=again ;;
 	1:--password) MODE=password ;;
-	*) printf 'usage: firstboot [--password]\n' >&2; exit 1 ;;
+	*) printf 'usage: firstboot [--again|--password]\n' >&2; exit 1 ;;
 esac
 
 # Studio's autostart waits for this marker; always leave it behind, whatever happens.
@@ -40,46 +46,164 @@ command -v zenity >/dev/null || exit 0
 
 pending() { [ -e "$PENDING" ]; }
 
-# "Don't show again" only silences the wizard once the user has its own password.
+# A finished wizard stays away, except while the public password is still in use.
 if [ "$MODE" = wizard ] && [ -e "$STAMP" ]; then
 	pending || exit 0
 	MODE=password
 fi
 
+# ---- texts ----------------------------------------------------------------------------------
+L=en
+case "$(head -c 5 "$LOCALE_FILE" 2>/dev/null || true)${LANG:-}" in ko*) L=ko ;; esac
+declare -A T
+load_texts() {
+	if [ "$L" = ko ]; then
+		T=(
+			[title]="OSINT OS 처음 설정"
+			[next]="다음" [skip]="나중에" [done]="마침" [close]="닫기" [set]="정하기"
+			[pw]="비밀번호를 정해 주세요.
+
+지금은 누구나 아는 비밀번호 'osint'로 되어 있어요. 정하기 전에는 화면 잠금이
+보호되지 않고, 관리자 권한(sudo)과 업데이트를 쓸 수 없어요.
+
+12자 이상, 영문 대·소문자·숫자·기호 중 2가지 이상을 섞어 주세요."
+			[pwnew]="새 비밀번호" [pwagain]="한 번 더" [pwcur]="지금 비밀번호"
+			[pwchange]="비밀번호를 바꿔요. 12자 이상으로 정해 주세요."
+			[pwempty]="빈칸을 모두 채워 주세요." [pwdiff]="두 비밀번호가 서로 달라요."
+			[pwshort]="비밀번호는 12자 이상이어야 해요."
+			[pwfail]="비밀번호를 정하지 못했어요." [pwok]="비밀번호를 바꿨어요."
+			[net]="인터넷에 어떻게 연결할까요? 나중에 Studio 설정에서 바꿀 수 있어요."
+			[mode]="연결 방식" [what]="설명"
+			[direct]="일반 연결" [direct_d]="빠르고 모든 기능이 됩니다. 접속한 곳에 내 IP 주소가 보여요."
+			[tor]="Tor (조사 도구만)" [tor_d]="Studio와 osint 명령만 Tor를 써요. Firefox와 다른 프로그램은 보호되지 않아요."
+			[strict]="Tor 전용 (권장: 신원 보호)" [strict_d]="Tor가 아닌 연결은 모두 막아요. 느리고 일부 기능이 안 돼요."
+			[torwait]="Tor를 시작하고 있어요…"
+			[torpw]="'Tor (조사 도구만)'은 비밀번호를 정한 뒤에 쓸 수 있어요. 지금은 연결 방식을 바꾸지 않았어요.
+('Tor 전용'은 비밀번호 없이도 쓸 수 있어요.)"
+			[netfail]="연결 방식을 바꾸지 못했어요."
+		)
+	else
+		T=(
+			[title]="OSINT OS first setup"
+			[next]="Next" [skip]="Later" [done]="Finish" [close]="Close" [set]="Set password"
+			[pw]="Choose your password.
+
+Right now it is the public password 'osint'. Until you change it the screen lock
+does not protect you, and administrator rights (sudo) and updates are off.
+
+At least 12 characters, with two or more of: lower case, upper case, digits, symbols."
+			[pwnew]="New password" [pwagain]="Again" [pwcur]="Current password"
+			[pwchange]="Change your password. Use at least 12 characters."
+			[pwempty]="Please fill in all fields." [pwdiff]="The passwords do not match."
+			[pwshort]="The password must be at least 12 characters long."
+			[pwfail]="The password was not set." [pwok]="Password changed."
+			[net]="How should this system connect? You can change this later in Studio's settings."
+			[mode]="Connection" [what]="What it means"
+			[direct]="Normal connection" [direct_d]="Fast, everything works. Sites you visit see your IP address."
+			[tor]="Tor (investigation tools only)" [tor_d]="Only Studio and the osint command use Tor. Firefox and other programs are NOT protected."
+			[strict]="Tor only (best for anonymity)" [strict_d]="Everything that does not go through Tor is blocked. Slower; some features do not work."
+			[torwait]="Starting Tor…"
+			[torpw]="'Tor (investigation tools only)' needs your own password first. The connection was not changed.
+('Tor only' works without a password.)"
+			[netfail]="The connection could not be changed."
+		)
+	fi
+}
+load_texts
+
+STEP="" STEPS=3
 # GSK_RENDERER=cairo: GTK4's GL renderer (Mesa llvmpipe in GPU-less VMs) segfaulted every
 # dialog in the QEMU live test; these dialogs are simple, software rendering is enough.
-z() { GSK_RENDERER=cairo zenity --title="$TITLE" --width=560 "$@" 2>/dev/null; }
+z() {
+	local lang=en_US.UTF-8
+	[ "$L" != ko ] || lang=ko_KR.UTF-8
+	LANG="$lang" LC_ALL="" GSK_RENDERER=cairo zenity --title="${T[title]}${STEP:+  (${STEP}/${STEPS})}" --width=640 "$@" 2>/dev/null
+}
 # zenity exit codes: 0 = OK, 1 = Cancel/closed, 5 = timeout, anything else = it failed.
+problem() { z --error --no-markup --ok-label="${T[close]}" --text="$1" || true; }
 
-if [ -d /run/live/medium ]; then
-	SYSTEM_NOTE="This is a live system: nothing persists after shutdown unless you export it.
-   To install it on the VM disk: reboot and choose \"Install OSINT OS (easy)\"."
-	NEXT_NOTE="Next: set your own password (this enables sudo) and choose a network mode."
-else
-	SYSTEM_NOTE="This is an installed system: your data stays on the VM disk."
-	NEXT_NOTE="Next: optionally change your password and choose a network mode."
-fi
+# ---- 1. language ----------------------------------------------------------------------------
+# Studio keeps its settings in studio.json; only "lang" is changed there.
+set_studio_language() {
+	python3 -I - "$CONF_DIR/studio.json" "$1" <<'PY'
+import json, os, sys
+path, lang = sys.argv[1:]
+prefs = {}
+try:
+    with open(path, "rb") as f:
+        data = json.loads(f.read(1_000_000))
+    if isinstance(data, dict):
+        prefs = data
+except (OSError, ValueError):
+    pass
+prefs["lang"] = lang
+fd = os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+with os.fdopen(fd, "w", encoding="utf-8") as f:
+    json.dump(prefs, f)
+os.replace(path + ".new", path)
+PY
+}
 
-# ---- 1. welcome ---------------------------------------------------------------------------
-rc=0
-[ "$MODE" = password ] || z --info --no-markup --text="Welcome to OSINT OS.
+# Toggle keys. Korean: Hangul key and Shift+Space (system default), and the right Alt key sends
+# "Hangul", as on most Korean keyboards (also set at login: Xsession.d/41osint-session). English:
+# only the Hangul key, so that Shift+Space while typing capitals does not switch.
+set_input_keys() {
+	local dir="${XDG_CONFIG_HOME:-$HOME/.config}/fcitx5"
+	[ -r /etc/xdg/fcitx5/config ] || return 0
+	mkdir -p "$dir"
+	if [ "$1" = ko ]; then
+		cp /etc/xdg/fcitx5/config "$dir/config.new"
+		setxkbmap -option korean:ralt_hangul 2>/dev/null || true
+	else
+		grep -vx '1=Shift+space' /etc/xdg/fcitx5/config >"$dir/config.new"
+		setxkbmap -option '' 2>/dev/null || true
+	fi
+	mv -f "$dir/config.new" "$dir/config"
+	# fcitx5 writes its configuration when it ends, so replace the running one (-r)
+	if pgrep -u "$(id -u)" -x fcitx5 >/dev/null; then fcitx5 -r -d >/dev/null 2>&1 || true; fi
+}
 
-Security notes:
- - Run this system in a VM with NAT networking (not bridged). Shared folders,
-   clipboard sharing and drag-and-drop with the host are disabled.
- - Inbound connections are blocked. Outbound traffic to your LAN / the host
-   network is blocked by default (DNS and DHCP excepted).
- - Investigations are PASSIVE by default. Direct or active collection must be
-   explicitly enabled per case, and only against targets you are authorised for.
- - Collected data is untrusted: never open or run files from it outside a sandbox.
- - ${SYSTEM_NOTE}
+# The panel and the desktop were started before the choice: restart them in the new language, so
+# that menus and every program started from them use it now.
+apply_to_session() {
+	local lang="$1"
+	export LANG="$lang"
+	unset LANGUAGE LC_ALL
+	dbus-update-activation-environment --systemd LANG 2>/dev/null || true
+	command -v setsid >/dev/null || return 0
+	if pgrep -u "$(id -u)" -x xfce4-panel >/dev/null; then
+		xfce4-panel --quit >/dev/null 2>&1 || true
+		setsid -f xfce4-panel >/dev/null 2>&1 </dev/null || true
+	fi
+	if pgrep -u "$(id -u)" -x xfdesktop >/dev/null; then
+		xfdesktop --quit >/dev/null 2>&1 || true
+		setsid -f xfdesktop >/dev/null 2>&1 </dev/null || true
+	fi
+}
 
-${NEXT_NOTE}" || rc=$?
-# A dialog that cannot be shown (no display, renderer crash) must not run the rest blind.
-if [ "${rc:-0}" -gt 1 ] && [ "${rc:-0}" -ne 5 ]; then
-	logger -t osint-firstboot "zenity failed (exit ${rc}); wizard skipped this login" 2>/dev/null || true
-	exit 0
-fi
+language_step() {
+	local choice rc=0 ko=TRUE en=FALSE lang
+	# English is preselected only when it was chosen (or installed) before.
+	case "$(cat "$LOCALE_FILE" 2>/dev/null || true)${LANG:-}" in en*) ko=FALSE en=TRUE ;; esac
+	choice="$(z --list --radiolist --hide-header --height=260 --print-column=2 --hide-column=2 \
+		--text="언어를 고르세요  /  Choose your language" \
+		--column="" --column=id --column=name \
+		--ok-label="다음 / Next" --cancel-label="나중에 / Later" \
+		"$ko" ko "한국어" "$en" en "English")" || rc=$?
+	# 1 = closed: ask again at the next login. More: the dialog cannot be shown at all.
+	if [ "$rc" -ne 0 ]; then
+		[ "$rc" -eq 1 ] || logger -t osint-firstboot "zenity failed (exit ${rc}); wizard skipped this login" 2>/dev/null || true
+		return 1
+	fi
+	case "$choice" in ko) L=ko lang=ko_KR.UTF-8 ;; *) L=en lang=en_US.UTF-8 ;; esac
+	load_texts
+	mkdir -p "$CONF_DIR"
+	chmod 0700 "$CONF_DIR"
+	printf '%s\n' "$lang" >"$LOCALE_FILE"
+	set_studio_language "$L" || true
+	set_input_keys "$L" || true
+	[ "$lang" = "${LANG:-}" ] || apply_to_session "$lang"
+}
 
 # ---- 2. password --------------------------------------------------------------------------
 # Initial password: no current password needed (it is the public "osint"); the root helper
@@ -87,145 +211,92 @@ fi
 set_initial_password() {
 	local form new confirm out
 	while pending; do
-		form="$(z --forms --text="Choose the password of user '$(id -un)'.
-
-Until you do, this session has NO administrator (sudo) rights, and the screen
-lock still uses the public default password 'osint'.
-Use at least 12 characters with at least two of: lower case, upper case,
-digits, symbols." \
-			--add-password="New password" \
-			--add-password="Confirm new password" \
-			--separator=$'\n')" || return 1
+		form="$(z --forms --text="${T[pw]}" --separator=$'\n' \
+			--ok-label="${T[set]}" --cancel-label="${T[skip]}" \
+			--add-password="${T[pwnew]}" --add-password="${T[pwagain]}")" || return 0
 		{ IFS= read -r new; IFS= read -r confirm; } <<<"$form" || true
 		form=""
-		if [ -z "$new" ]; then
-			z --error --text="Please enter a password." || true
-			continue
-		fi
-		if [ "$new" != "$confirm" ]; then
-			new=""; confirm=""
-			z --error --text="The passwords do not match." || true
-			continue
-		fi
+		if [ -z "$new" ]; then problem "${T[pwempty]}"; continue; fi
+		if [ "$new" != "$confirm" ]; then new="" confirm=""; problem "${T[pwdiff]}"; continue; fi
 		if out="$(printf '%s\n%s\n' "$new" "$confirm" | pkexec "$SETPASS" 2>&1)"; then
-			new=""; confirm=""
-			z --info --no-markup --text="Password set. sudo is now enabled and asks for this password." || true
+			new="" confirm=""
 			return 0
 		fi
-		new=""; confirm=""
-		z --error --no-markup --text="The password was NOT set:
+		new="" confirm=""
+		problem "${T[pwfail]}
 
-${out}" || true
+${out}"
 	done
-	return 0
 }
 
 change_password() {
 	local form cur new confirm out
 	while :; do
-		form="$(z --forms --text="Change the password of user '$(id -un)'.
-Use at least 12 characters." \
-			--add-password="Current password" \
-			--add-password="New password" \
-			--add-password="Confirm new password" \
-			--separator=$'\n')" || return 1
+		form="$(z --forms --text="${T[pwchange]}" --separator=$'\n' \
+			--ok-label="${T[set]}" --cancel-label="${T[close]}" \
+			--add-password="${T[pwcur]}" --add-password="${T[pwnew]}" --add-password="${T[pwagain]}")" || return 0
 		{ IFS= read -r cur; IFS= read -r new; IFS= read -r confirm; } <<<"$form" || true
 		form=""
-		if [ -z "$cur" ] || [ -z "$new" ]; then
-			z --error --text="Please fill in all fields." || true
-			continue
-		fi
-		if [ "$new" != "$confirm" ]; then
-			z --error --text="The new passwords do not match." || true
-			continue
-		fi
-		if [ "${#new}" -lt 12 ]; then
-			z --error --text="The new password must be at least 12 characters long." || true
-			continue
-		fi
+		if [ -z "$cur" ] || [ -z "$new" ]; then problem "${T[pwempty]}"; continue; fi
+		if [ "$new" != "$confirm" ]; then problem "${T[pwdiff]}"; continue; fi
+		if [ "${#new}" -lt 12 ]; then problem "${T[pwshort]}"; continue; fi
 		if out="$(printf '%s\n%s\n' "$cur" "$new" | "$CHPASS" 2>&1)"; then
-			cur=""; new=""; confirm=""
-			z --info --text="Password changed." || true
+			cur="" new="" confirm=""
+			z --info --no-markup --ok-label="${T[close]}" --text="${T[pwok]}" || true
 			return 0
 		fi
-		cur=""; new=""; confirm=""
-		z --error --no-markup --text="The password was NOT changed:
+		cur="" new="" confirm=""
+		problem "${T[pwfail]}
 
-${out}" || true
+${out}"
 	done
 }
 
-later_notice() {
-	z --warning --no-markup --text="No password set: sudo (administrator rights) stays DISABLED for this
-session, and the screen lock keeps the public password 'osint'.
+# ---- 3. connection --------------------------------------------------------------------------
+network_step() {
+	local cur choice out rc=0 d=FALSE t=FALSE s=FALSE args=()
+	cur="$(head -c 16 /run/osint-os/net-mode 2>/dev/null | tr -cd 'a-z-')" || cur=""
+	case "$cur" in tor) t=TRUE ;; tor-strict) s=TRUE ;; *) cur=direct d=TRUE ;; esac
+	choice="$(z --list --radiolist --width=860 --height=380 --print-column=2 --hide-column=2 \
+		--text="${T[net]}" --ok-label="${T[done]}" --cancel-label="${T[skip]}" \
+		--column="" --column=id --column="${T[mode]}" --column="${T[what]}" \
+		"$d" direct "${T[direct]}" "${T[direct_d]}" \
+		"$t" tor "${T[tor]}" "${T[tor_d]}" \
+		"$s" tor-strict "${T[strict]}" "${T[strict_d]}")" || return 0
+	[ "$choice" != "$cur" ] || return 0
+	case "$choice" in
+		direct) args=(tor off) ;;
+		tor) args=(tor on) ;;
+		tor-strict) args=(tor strict) ;;
+		*) return 0 ;;
+	esac
+	# Weakening changes need sudo with the user's own password; "tor strict" does not.
+	if [ "$choice" != tor-strict ] && pending; then problem "${T[torpw]}"; return 0; fi
+	# ask for the password before the progress window
+	[ "$choice" = tor-strict ] || SUDO_ASKPASS="$ASKPASS" sudo -A -v 2>/dev/null || return 0
+	out="$(mktemp)"
+	# shellcheck disable=SC2024 # the output file belongs to the user on purpose
+	{ SUDO_ASKPASS="$ASKPASS" sudo -A "$OSINT_NET" "${args[@]}" >"$out" 2>&1; echo "$?" >"$out.rc"; } \
+		| z --progress --pulsate --auto-close --no-cancel --text="${T[torwait]}" || true
+	rc="$(cat "$out.rc" 2>/dev/null || echo 1)"
+	[ "$rc" = 0 ] || problem "${T[netfail]}
 
-Set it later from the applications menu: \"Set OSINT OS password\"
-(or run: /usr/lib/osint-os/firstboot --password)." || true
+$(tail -c 600 "$out")"
+	rm -f "$out" "$out.rc"
 }
 
+# ---- run ------------------------------------------------------------------------------------
+if [ "$MODE" = password ]; then
+	if pending; then set_initial_password; else change_password; fi
+	exit 0
+fi
+pending || STEPS=2
+STEP=1
+language_step || exit 0
 if pending; then
-	if z --question --text="Set your own password now? (strongly recommended)
-
-The live user starts with the public password 'osint' and has no sudo rights.
-Setting a password enables sudo (it will ask for this password)." \
-		--ok-label="Set password" --cancel-label="Later"; then
-		set_initial_password || true
-	fi
-	pending && later_notice
-elif [ "$MODE" = password ]; then
-	change_password || true
-else
-	: # password already chosen this boot (or persistence): nothing to do
+	STEP=2
+	set_initial_password
 fi
-[ "$MODE" = password ] && exit 0
-
-# ---- 3. network mode ----------------------------------------------------------------------
-choice="$(z --list --radiolist --width=760 --height=440 \
-	--text="Choose the network mode (you can change it later with 'osint net' or in Studio):" \
-	--column="" --column="Mode" --column="Description" \
-	TRUE  direct     "Direct - normal internet access (default)" \
-	FALSE tor        "Tor - the OSINT engine routes through Tor (SOCKS 127.0.0.1:9050)" \
-	FALSE tor-strict "Tor-strict - ONLY Tor may reach the network (leak protection)")" || choice=direct
-
-if [ "$choice" = tor ] && pending; then
-	z --warning --no-markup --text="'Tor' mode changes the firewall posture and needs sudo, which is disabled
-until you set a password. Use 'Tor-strict' (allowed without a password) or set a
-password first (menu: \"Set OSINT OS password\"), then run: osint net tor on" || true
-	choice=direct
-fi
-case "$choice" in
-	tor)        net_args=(tor on) ;;
-	tor-strict) net_args=(tor strict) ;;
-	*)          net_args=() ;;
-esac
-if [ "${#net_args[@]}" -gt 0 ]; then
-	if out="$(SUDO_ASKPASS="$ASKPASS" sudo -A "$OSINT_NET" "${net_args[@]}" 2>&1)"; then
-		z --info --no-markup --text="Network mode set: ${choice}
-${out}" || true
-	else
-		z --error --no-markup --text="Could not switch the network mode:
-${out}" || true
-	fi
-fi
-
-# ---- 4. AI agents + don't show again ------------------------------------------------------
-z --info --no-markup --text="AI assistants (optional):
-
-Run one of these in a terminal to connect an AI agent through the OSINT OS policy gateway:
-    osint ai setup claude
-    osint ai setup codex
-    osint ai setup grok
-    osint ai setup ollama      (local model, data stays on this machine)
-
-API keys are stored in the desktop keyring, never in plain files.
-Agents are limited to passive collection; active steps need your approval." || true
-
-rc=0
-z --question --text="Show this wizard again at the next login?" \
-	--ok-label="Show again" --cancel-label="Don't show again" || rc=$?
-# Only an explicit "Don't show again" (1) silences the wizard; a failed dialog must not.
-if [ "$rc" -eq 1 ]; then
-	mkdir -p "$CONF_DIR"
-	chmod 0700 "$CONF_DIR"
-	date -u +%Y-%m-%dT%H:%M:%SZ >"$STAMP"
-fi
+STEP="$STEPS"
+network_step
+date -u +%Y-%m-%dT%H:%M:%SZ >"$STAMP"

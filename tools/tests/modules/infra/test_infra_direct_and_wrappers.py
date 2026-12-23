@@ -1,9 +1,8 @@
-"""Offline tests: infra.http_fingerprint (direct), MurmurHash3, subfinder and theHarvester wrappers."""
+"""Offline tests: infra.http_fingerprint (direct), MurmurHash3 and the theHarvester wrapper."""
 
 from __future__ import annotations
 
 import base64
-import json
 
 import pytest
 from conftest import FakeContext, resp, run_module
@@ -12,7 +11,6 @@ from osint_os.core.entities import Entity
 from osint_os.core.module import BinResult, ModuleError
 from osint_os.modules.infra._mmh3 import favicon_hash, murmur3_32
 from osint_os.modules.infra.http_fingerprint import HttpFingerprint
-from osint_os.modules.infra.subfinder import Subfinder
 from osint_os.modules.infra.theharvester import TheHarvester, parse_output
 
 DOM = Entity("domain", "example.com")
@@ -136,36 +134,6 @@ async def test_http_fingerprint_is_direct_and_declares_no_third_party_hosts():
     ctx = FakeContext(HttpFingerprint, target_host="other.org")  # runtime allows only the target
     with pytest.raises(ModuleError, match="egress"):
         await run_module(HttpFingerprint, ctx, DOM)
-
-
-# ------------------------------------------------------------------ subfinder
-async def test_subfinder_argv_and_parsing():
-    ctx = FakeContext(Subfinder)
-    lines = [
-        {"host": "www.example.com", "input": "example.com", "sources": ["crtsh", "alienvault"]},
-        {"host": "api.example.com", "input": "example.com", "source": "hackertarget"},
-        {"host": "www.example.com", "input": "example.com", "source": "anubis"},
-        {"host": "evil.com", "input": "example.com", "source": "x"},
-        {"host": ["x"]},
-        "str",
-    ]
-    out = b"\n".join(json.dumps(x).encode() for x in lines) + b"\nnot json\n" + b"{" * 100_000
-    ctx.bins["subfinder"] = BinResult(returncode=0, stdout=out, stderr=b"")
-    r = await run_module(Subfinder, ctx, DOM)
-    assert r.values("domain") == {"www.example.com", "api.example.com"}
-    assert r.get("domain", "www.example.com").attrs["subfinder_sources"] == ["alienvault", "anubis", "crtsh"]
-    call = ctx.bin_calls[0]
-    argv = call["argv"]
-    assert argv[0] == "subfinder" and argv[-2:] == ["-d", "example.com"]
-    assert "-nW" not in argv and "-active" not in argv and "-all" not in argv
-    assert set(call["workdir_files"]) == {"config.yaml", "provider-config.yaml"}
-
-
-async def test_subfinder_failure():
-    ctx = FakeContext(Subfinder)
-    ctx.bins["subfinder"] = BinResult(returncode=2, stdout=b"", stderr=b"flag provided but not defined")
-    with pytest.raises(ModuleError, match="exit 2"):
-        await run_module(Subfinder, ctx, DOM)
 
 
 # ------------------------------------------------------------------ theHarvester

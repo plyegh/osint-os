@@ -289,9 +289,14 @@ def explorer_links(info: dict[str, Any]) -> dict[str, str]:
 class CryptoAddress(Module):
     name = "person.crypto_address"
     title = "Crypto address check (offline)"
+    title_ko = "암호화폐 주소 검사 (오프라인)"
     description = (
         "Validates Bitcoin (Base58Check, Bech32/Bech32m), Litecoin, Dogecoin, Tron and Ethereum "
         "(EIP-55) addresses offline and adds block-explorer links. No network."
+    )
+    description_ko = (
+        "비트코인, 라이트코인, 도지코인, 트론, 이더리움 주소의 체크섬을 오프라인으로 검사하고 블록 "
+        "탐색기 링크를 만듭니다."
     )
     category = "person"
     input_types = frozenset({"crypto_address"})
@@ -340,9 +345,14 @@ def _stats(d: Any) -> dict[str, int | None]:
 class BtcExplorer(Module):
     name = "person.btc_explorer"
     title = "Bitcoin address balance (public explorer)"
+    title_ko = "비트코인 주소 잔액 (공개 탐색기)"
     description = (
         "Confirmed balance, received/sent totals and transaction count for a valid Bitcoin "
         "mainnet address from the public mempool.space (fallback blockstream.info) API."
+    )
+    description_ko = (
+        "mempool.space(실패하면 blockstream.info)에서 비트코인 주소의 확정 잔액, 입출금 합계, 거래 "
+        "수를 조회합니다."
     )
     category = "person"
     input_types = frozenset({"crypto_address"})

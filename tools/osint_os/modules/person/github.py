@@ -22,7 +22,11 @@ API = "https://api.github.com/users/"
 class GitHubProfile(Module):
     name = "person.github"
     title = "GitHub profile"
+    title_ko = "GitHub 프로필"
     description = "Public GitHub profile (name, company, blog, location, linked X/Twitter) for a username."
+    description_ko = (
+        "사용자 이름의 공개 GitHub 프로필(이름, 회사, 블로그, 위치, 연결된 X/Twitter)을 조회합니다."
+    )
     category = "person"
     input_types = frozenset({"username"})
     output_types = frozenset({"account", "url", "organization", "username", "email"})

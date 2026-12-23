@@ -105,9 +105,9 @@ install from this ISO, easy or manual, gets the hardening listed above
   update bundle (`installer/build-update.sh`; only possible if the pinned libraries did not change):
 
   ```
-  sha256sum osint-os-update-0.3.0.tar.gz     # must equal the published value; the bundle is not signed
-  tar xzf osint-os-update-0.3.0.tar.gz
-  sudo bash osint-os-update-0.3.0/apply.sh
+  sha256sum osint-os-update-0.4.0.tar.gz     # must equal the published value; the bundle is not signed
+  tar xzf osint-os-update-0.4.0.tar.gz
+  sudo bash osint-os-update-0.4.0/apply.sh
   ```
 
   Close OSINT Studio first. Cases, settings and keys stay. It needs the Kali mirror (about 8 MB),

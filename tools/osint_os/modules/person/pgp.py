@@ -151,7 +151,9 @@ def _uid_email(uid: str) -> str | None:
 class OpenPgpKey(Module):
     name = "person.pgp"
     title = "OpenPGP key (keys.openpgp.org)"
+    title_ko = "OpenPGP 키 (keys.openpgp.org)"
     description = "Verified OpenPGP key for an e-mail on keys.openpgp.org: fingerprint, created, user IDs."
+    description_ko = "keys.openpgp.org에서 이메일로 확인된 OpenPGP 키의 지문, 생성일, 사용자 ID를 조회합니다."
     category = "person"
     input_types = frozenset({"email"})
     output_types = frozenset({"hash", "email", "url"})

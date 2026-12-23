@@ -36,7 +36,12 @@ async def test_run_isolates_failures(case: Case, monkeypatch) -> None:
     assert "boom" in errors["test.crash"]
     assert "timed out" in errors["test.slow"]
     assert errors["test.expected"] == "API said no"
-    assert "egress denied" in errors["test.egress"] and "evil.example.net" in errors["test.egress"]
+    assert "network policy" in errors["test.egress"] and "evil.example.net" in errors["test.egress"]
+    codes = {e.module: e.data["code"] for e in by_kind(events, "module_error")}
+    assert codes == {"test.crash": "error", "test.slow": "timeout", "test.expected": "error",
+                     "test.egress": "blocked"}
+    logged = {a["params"]["code"] for a in case.audit(limit=1000) if a["action"] == "module.error"}
+    assert logged == set(codes.values())
     assert {e.module for e in by_kind(events, "module_finished")} == {"test.good"}
     # level gating: direct/active skipped at passive; email-only module not selected
     skipped = [e.data["message"] for e in by_kind(events, "log") if "skipped" in e.data.get("message", "")]
@@ -95,7 +100,8 @@ async def test_missing_secret_skips_module(case: Case, monkeypatch) -> None:
     skip = [e for e in by_kind(events, "log") if e.data.get("skipped")]
     assert len(skip) == 1 and skip[0].module == "test.secret"
     assert "no API key: demo_key" in skip[0].data["reason"] and "osint keys set" in skip[0].data["reason"]
-    assert events[-1].data["status"] == "ok" and events[-1].data["skipped"] == 1
+    assert skip[0].data["code"] == "needs_key"
+    assert events[-1].data["status"] == "nothing_to_run" and events[-1].data["skipped"] == 1
     assert "module.skip" in [a["action"] for a in case.audit(limit=100)]
 
 

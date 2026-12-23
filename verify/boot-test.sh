@@ -84,7 +84,8 @@ shot() { # shot NAME -> sets NONBLACK (0.000-1.000)
 QEMU=("$QEMU_BIN" -name osint-verify "${QEMU_MACHINE[@]}"
 	-smp "$SMP" -m "$MEM" -display none
 	-monitor "unix:$MON,server,nowait" -serial "file:$SERIAL"
-	-nic user,model=virtio-net-pci
+	-netdev user,id=n0 -device virtio-net-pci,netdev=n0
+	-object "filter-dump,id=cap,netdev=n0,file=$OUTDIR/net.pcap"
 	"${QEMU_CDROM[@]}"
 	-no-reboot)
 if [ "$UEFI" -eq 1 ]; then
@@ -183,11 +184,22 @@ if [ -n "$QPID" ]; then
 	for _ in $(seq 1 24); do kill -0 "$QPID" 2>/dev/null || break; sleep 5; done
 	kill -0 "$QPID" 2>/dev/null && echo "POWEROFF=forced" >>"$OUTDIR/result.env" || echo "POWEROFF=clean" >>"$OUTDIR/result.env"
 fi
+# What the guest told the network: no host name in DHCP (option 12) or DHCPv6 (audit M-2).
+if [ -s "$OUTDIR/net.pcap" ]; then
+	if python3 "$HERE/checks/check-pcap.py" "$OUTDIR/net.pcap" >"$OUTDIR/pcap-check.txt" 2>&1; then
+		pcap_result=PASS
+	else
+		pcap_result=FAIL; log "network capture: $(grep '^FAIL' "$OUTDIR/pcap-check.txt" | head -3 | tr '\n' ' ')"
+	fi
+	rm -f "$OUTDIR/net.pcap"
+fi
 {
 	echo "RESULT=$result"
+	echo "PCAP_CHECK=${pcap_result:-not run}"
 	echo "T_DISPLAY_MANAGER_S=$t_dm"
 	echo "T_SELFTEST_S=$t_selftest"
 	echo "T_DESKTOP_LIKE_S=${t_desktop:-}"
 	echo "ELAPSED_S=$(( $(date +%s) - t0 ))"
 } >>"$OUTDIR/result.env"
+[ "${pcap_result:-}" != FAIL ] || exit 1
 case "$result" in "OSINT-SELFTEST: PASS"*) exit 0 ;; *) exit 1 ;; esac

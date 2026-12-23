@@ -35,9 +35,9 @@ def target_url(value: str) -> str:
     try:
         url = normalize("url", value)
     except InvalidEntity as e:
-        raise ModuleError("input is not an http(s) URL") from e
+        raise ModuleError("input is not an http(s) URL", code="bad_input") from e
     if url.startswith("-") or any(c in url for c in ("\x00", "\n", "\r", " ")):
-        raise ModuleError("refusing unsafe URL value")
+        raise ModuleError("refusing unsafe URL value", code="bad_input")
     return url
 
 
@@ -54,7 +54,7 @@ def _global(addr: str) -> bool:
 async def check_public_target(ctx: Context, url: str) -> None:
     host = (urlsplit(url).hostname or "").lower().rstrip(".")
     if not host:
-        raise ModuleError("URL has no host")
+        raise ModuleError("URL has no host", code="bad_input")
     try:
         ipaddress.ip_address(host)
         is_ip = True
@@ -62,10 +62,10 @@ async def check_public_target(ctx: Context, url: str) -> None:
         is_ip = False
     if is_ip:
         if not _global(host):
-            raise ModuleError("refusing non-public address (loopback/private/link-local)")
+            raise ModuleError("refusing non-public address (loopback/private/link-local)", code="blocked")
         return
     if host == "localhost" or host.endswith(_LOCAL_SUFFIXES) or "." not in host:
-        raise ModuleError("refusing local host name")
+        raise ModuleError("refusing local host name", code="blocked")
     addrs: list[str] = []
     try:
         for rdtype in ("A", "AAAA"):
@@ -74,9 +74,9 @@ async def check_public_target(ctx: Context, url: str) -> None:
         ctx.log("info", "DNS pre-check skipped (Tor mode: the tool resolves through the Tor proxy)")
         return
     if not addrs:
-        raise ModuleError(f"{host} does not resolve")
+        raise ModuleError(f"{host} does not resolve", code="bad_input")
     if not all(_global(a) for a in addrs):
-        raise ModuleError(f"refusing {host}: it resolves to a non-public address")
+        raise ModuleError(f"refusing {host}: it resolves to a non-public address", code="blocked")
 
 
 def urls_in_text(text: str, limit: int) -> Iterator[str]:

@@ -65,7 +65,7 @@ fi
 # exposes. Under QEMU TCG (pure emulation, systemd-detect-virt = qemu) the emulated CPU lacks
 # most mitigation features (SSBD, MD_CLEAR, IBRS...), and under KVM/VMware/VirtualBox a host
 # without current microcode or a CPU model without feature passthrough gives "Vulnerable: ...
-# no microcode". Those cannot be fixed inside the guest, so they are WARN (fix on the host:
+# no microcode". Those cannot be fixed inside the guest, so they are INFO (fix on the host:
 # update host microcode/hypervisor, use a host-passthrough CPU model). On bare metal, or in a
 # VM where the needed CPU flag IS present, "Vulnerable" stays FAIL.
 virt="$(systemd-detect-virt 2>/dev/null)" || virt=none
@@ -93,13 +93,13 @@ if [ -d "$VD" ]; then
 		case "$line" in
 			Mitigation*[Vv]ulnerable*)
 				# mitigated, but a sub-part is not (e.g. "...; BHI: Vulnerable", "SMT vulnerable")
-				warn "cpu.vuln.${v}" "$line" ;;
+				if [ "$in_vm" -eq 1 ]; then info "cpu.vuln.${v}" "$line"; else warn "cpu.vuln.${v}" "$line"; fi ;;
 			"Not affected"*|Mitigation*) pass "cpu.vuln.${v}" "$line" ;;
 			Vulnerable*)
 				if [ "$virt" = qemu ]; then
-					warn "cpu.vuln.${v}" "${line} (QEMU TCG emulated CPU lacks the feature; re-test on KVM / hardware)"
+					info "cpu.vuln.${v}" "${line} (QEMU TCG emulated CPU lacks the feature; re-test on KVM / hardware)"
 				elif [ "$in_vm" -eq 1 ] && { case "$line" in *[Mm]icrocode*) true ;; *) false ;; esac || ! needed_flag_present "$v"; }; then
-					warn "cpu.vuln.${v}" "${line} (hypervisor ${virt} does not expose the CPU feature/microcode: update the host, use a host-passthrough CPU model)"
+					info "cpu.vuln.${v}" "${line} (hypervisor ${virt} does not expose the CPU feature/microcode: update the host, use a host-passthrough CPU model)"
 				else
 					fail "cpu.vuln.${v}" "$line"
 				fi ;;
@@ -110,10 +110,9 @@ else
 	warn cpu.vuln "$VD not available"
 fi
 
-# DMA protection is only active when an IOMMU exists: VMs usually have no virtual IOMMU (WARN,
-# informational; with intel_iommu=on / iommu=force it is used wherever there is one).
+# DMA protection is only active when an IOMMU exists: VMs usually have no virtual IOMMU (INFO; with intel_iommu=on / iommu=force it is used wherever there is one).
 if [ -n "$(ls -A /sys/class/iommu 2>/dev/null)" ]; then
 	pass kernel.iommu "IOMMU active ($(ls /sys/class/iommu | head -n 3 | tr '\n' ' '))"
 else
-	warn kernel.iommu "no IOMMU exposed (common in VMs): DMA isolation inactive"
+	info kernel.iommu "no IOMMU exposed (common in VMs): DMA isolation inactive"
 fi

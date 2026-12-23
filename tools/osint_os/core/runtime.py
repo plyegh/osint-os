@@ -68,7 +68,8 @@ class Runtime:
     def __init__(self, *, case_name: str, store: Store, files: EvidenceFiles, config: Config,
                  case_settings: Mapping[str, Any], registry: Mapping[str, type[Module]] | None = None,
                  transport: httpx.AsyncBaseTransport | None = None,
-                 secret_lookup: Callable[[str], str | None] | None = None) -> None:
+                 secret_lookup: Callable[[str], str | None] | None = None,
+                 options: Mapping[str, str] | None = None) -> None:
         self.case_name = case_name
         self.store = store
         self.files = files
@@ -76,6 +77,7 @@ class Runtime:
         self.case_settings = dict(case_settings)
         self.registry = registry if registry is not None else default_registry()
         self.transport = transport
+        self.options = dict(options or {})
         base = secret_lookup or (lambda name: lookup_secret(name))
         cache: dict[str, str | None] = {}
 
@@ -86,6 +88,7 @@ class Runtime:
                 cache[name] = base(name)
             return cache[name]
         self.secret_lookup = cached
+        self._evidence_seen: set[tuple[str, str]] = set()     # (module, sha256) of the current run
 
     # ----------------------------------------------------------------- selection
     def select(self, entity: Entity, modules: list[str] | None) -> list[type[Module]]:
@@ -114,12 +117,13 @@ class Runtime:
         lvl = check_level(level_max)
         self._gate_active(entity, lvl)
         selected = self.select(entity, modules)
+        misfits = [m for m in dict.fromkeys(modules or []) if self.registry[m] not in selected]
         run_id = run_id or uuid.uuid4().hex
         if seed:
             entity.trust = "analyst" if actor in ("cli", "gui") else "untrusted"
             if "input" not in entity.sources:
                 entity.sources.append("input")
-            self.store.upsert_entity(entity)
+            self.store.seed_entity(entity)
         names = [m.name for m in selected]
         self.store.start_run(run_id, actor, input_text, entity.id, lvl, names)
         self.store.audit_append(actor, "run.start", {"run_id": run_id, "input": input_text[:1000],
@@ -127,6 +131,7 @@ class Runtime:
                                                      "modules": names})
         stats: dict[str, Any] = {"modules": len(selected), "errors": 0, "skipped": 0, "entities": 0,
                                  "relations": 0, "evidence": 0}
+        self._evidence_seen = set()
         status = "cancelled"
         queue: asyncio.Queue[tuple[str, str, Any]] = asyncio.Queue()
         shared = SharedNet(self.config, transport=self.transport)
@@ -134,16 +139,21 @@ class Runtime:
         try:
             yield self._ev("started", run_id, data={"entity": entity.to_dict(), "level_max": lvl,
                                                     "modules": names, "input": input_text})
+            for name in misfits:
+                yield self._ev("log", run_id, name, {
+                    "level": "warning", "message": f"{name} does not accept input of type {entity.type}",
+                    "skipped": True, "reason": f"does not accept type {entity.type}", "code": "bad_input"})
             runnable = []
             for cls in selected:
                 reason = self._unrunnable(cls, lvl)
                 if reason and reason[0] == "module_skipped":
                     stats["skipped"] += 1
                     self.store.audit_append(actor, "module.skip", {"run_id": run_id, "module": cls.name,
-                                                                   "reason": reason[1]}, "skipped")
+                                                                   "reason": reason[1],
+                                                                   "code": reason[2]}, "skipped")
                     yield self._ev("log", run_id, cls.name, {
                         "level": "warning", "message": f"skipped {cls.name}: {reason[1]}",
-                        "skipped": True, "reason": reason[1]})
+                        "skipped": True, "reason": reason[1], "code": reason[2]})
                 elif reason:
                     ev = self._handle(run_id, actor, reason[0], cls.name, {"message": reason[1]}, stats)
                     if ev is not None:
@@ -167,7 +177,7 @@ class Runtime:
                 ev = self._handle(run_id, actor, kind, module, data, stats)
                 if ev is not None:
                     yield ev
-            status = "partial" if stats["errors"] else "ok"
+            status = "nothing_to_run" if not runnable else "partial" if stats["errors"] else "ok"
             yield self._ev("finished", run_id, data={"status": status, **stats})
         finally:
             for t in tasks:
@@ -178,14 +188,15 @@ class Runtime:
             self.store.audit_append(actor, "run.finish", {"run_id": run_id, "status": status, **stats},
                                     "ok" if status == "ok" else status)
 
-    def _unrunnable(self, cls: type[Module], lvl: Level) -> tuple[str, str] | None:
+    def _unrunnable(self, cls: type[Module], lvl: Level) -> tuple[str, str, str] | None:
         if LEVEL_ORDER[cls.level] > LEVEL_ORDER[lvl]:
-            return "log", f"skipped {cls.name}: level {cls.level} above run level {lvl}"
+            return "log", f"skipped {cls.name}: level {cls.level} above run level {lvl}", "blocked"
         missing = missing_bins(cls)
         no_keys = [] if missing else [s for s in cls.requires_secrets if not self.secret_lookup(s)]
         if missing or no_keys:
             # not a failure of the run: the module is simply not usable on this system
-            return "module_skipped", unavailable_reason(missing, no_keys)
+            return ("module_skipped", unavailable_reason(missing, no_keys),
+                    "not_installed" if missing else "needs_key")
         return None
 
     def _context(self, cls: type[Module], entity: Entity, lvl: Level, shared: SharedNet,
@@ -194,6 +205,7 @@ class Runtime:
                                          proxied=shared.proxied, via_proxy=shared.via_proxy)
         settings = dict(self.config.as_settings())
         settings["case"] = {k: v for k, v in self.case_settings.items() if k != "allow_external_llm"}
+        settings["options"] = dict(self.options)
         limits = SandboxLimits(max_stdout=self.config.sandbox_max_stdout,
                                max_stderr=self.config.sandbox_max_stderr,
                                extra_ro_binds=self.config.sandbox_extra_ro_binds, proxy=self.config.proxy,
@@ -208,6 +220,10 @@ class Runtime:
     async def _run_module(self, cls: type[Module], ctx: RunContext, entity: Entity,
                           sem: asyncio.Semaphore, sink: Callable[[str, str, Any], None]) -> None:
         name, started, count = cls.name, time.monotonic(), 0
+
+        def fail(message: str, code: str) -> None:
+            sink("module_error", name, {"message": message, "code": code, "findings": count})
+
         try:
             async with sem:
                 sink("module_started", name, {"level": cls.level, "timeout": cls.timeout})
@@ -225,19 +241,23 @@ class Runtime:
                         finally:
                             await agen.aclose()
                 except TimeoutError:
-                    sink("module_error", name, {"message": f"timed out after {cls.timeout:g}s",
-                                                "findings": count})
+                    fail(f"timed out after {cls.timeout:g}s", "timeout")
                 except EgressDenied as e:
-                    sink("module_error", name, {"message": f"egress denied: {e}", "findings": count})
-                except (ModuleError, PermissionError, FileNotFoundError) as e:
-                    sink("module_error", name, {"message": str(e)[:1000], "findings": count})
+                    fail(f"blocked by the network policy: {str(e)[:1000]}", "blocked")
+                except ModuleError as e:
+                    fail(str(e)[:1000], e.code)
+                except PermissionError as e:
+                    fail(str(e)[:1000], "blocked")
                 except Exception as e:  # noqa: BLE001 - isolation: one module never stops a run
                     log.exception("module %s crashed", name)
-                    sink("module_error", name, {"message": f"{type(e).__name__}: {str(e)[:500]}",
-                                                "findings": count})
+                    fail(f"{type(e).__name__}: {str(e)[:500]}", "error")
                 else:
-                    sink("module_finished", name, {"findings": count,
-                                                   "seconds": round(time.monotonic() - started, 3)})
+                    silent = ctx.lookup_failure()
+                    if silent is not None:      # it asked, nobody answered, and it did not say so
+                        fail(str(silent)[:1000], silent.code)
+                    else:
+                        sink("module_finished", name, {"findings": count,
+                                                       "seconds": round(time.monotonic() - started, 3)})
         finally:
             sink(_DONE, name, None)
 
@@ -257,8 +277,8 @@ class Runtime:
                                     "error" if kind == "module_error" else "ok")
             return self._ev(kind, run_id, module, dict(data))
         if kind in ("log", "evidence"):
-            if kind == "evidence":
-                stats["evidence"] += 1
+            if kind == "evidence" and not self._new_evidence(module, data["sha256"], stats):
+                return None
             return self._ev(kind, run_id, module, dict(data))
         if kind == "finding":
             try:
@@ -267,6 +287,14 @@ class Runtime:
                 return self._ev("log", run_id, module, {"level": "warning",
                                                         "message": f"rejected finding: {e}"[:1000]})
         return None
+
+    def _new_evidence(self, module: str, sha256: str, stats: dict[str, Any]) -> bool:
+        """A module saves evidence and often also yields it: one event, one count per file."""
+        if (module, sha256) in self._evidence_seen:
+            return False
+        self._evidence_seen.add((module, sha256))
+        stats["evidence"] = len({sha for _, sha in self._evidence_seen})
+        return True
 
     def _merge(self, run_id: str, module: str, f: Any, stats: dict[str, Any]) -> RunEvent | None:
         if isinstance(f, Entity):
@@ -293,8 +321,10 @@ class Runtime:
             if not self.files.path_for(f.sha256).is_file():
                 raise ValueError("evidence must be stored with ctx.save_evidence() first")
             f.module = module
-            stats["evidence"] += 1
-            return self._ev("evidence", run_id, module, self.store.add_evidence(f))
+            row = self.store.add_evidence(f)
+            if not self._new_evidence(module, f.sha256, stats):
+                return None
+            return self._ev("evidence", run_id, module, row)
         if isinstance(f, LogEvent):
             level = f.level if f.level in ("debug", "info", "warning", "error") else "info"
             return self._ev("log", run_id, module, {"level": level, "message": str(f.message)[:4000]})

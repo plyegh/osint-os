@@ -1,0 +1,19 @@
+#!/bin/bash
+# menu-action - OSINT OS (role 3): small actions of the "OSINT OS" menu. Runs as the user.
+#   menu-action cases|status|update
+set -euo pipefail
+PATH=/usr/local/bin:/usr/bin:/bin
+export PATH
+[ "$#" -eq 1 ] || { echo "usage: menu-action cases|status|update" >&2; exit 64; }
+
+in_terminal() { # <fixed command line>
+	exec qterminal -e /bin/bash -c "$1; echo; read -r -p '[Enter] '"
+}
+case "$1" in
+	cases)
+		install -d -m 0700 "$HOME/cases"
+		exec thunar "$HOME/cases" ;;
+	status) in_terminal "osint doctor" ;;
+	update) in_terminal "osint update" ;;
+	*) echo "usage: menu-action cases|status|update" >&2; exit 64 ;;
+esac

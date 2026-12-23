@@ -11,13 +11,14 @@ export function MaskIcon({ uri, size = 16, className = '' }) {
   );
 }
 
-export function LevelBadge({ level }) {
+/** `full` also shows the technical word of the CLI, logs and policies (approval cards). */
+export function LevelBadge({ level, full }) {
   const { t } = useT();
   const l = ['passive', 'direct', 'active'].includes(level) ? level : 'active';
   return (
     <span className={`level-badge level-${l}`} title={t(`level.${l}`)}>
       <MaskIcon uri={levelIconUri(l, '#000')} size={14} />
-      <span>{t(`level.${l}.word`)}</span>
+      <span>{t(`level.${l}.word`)}{full && ` (${l.toUpperCase()})`}</span>
     </span>
   );
 }
@@ -79,10 +80,18 @@ export function HashText({ sha, full = false }) {
   );
 }
 
-const STATE_SHAPE = { ok: '✓', attention: '!', problem: '✕', unknown: '?' };
+const STATE_SHAPE = { ok: '✓', attention: '!', problem: '✕', unknown: '?', skip: '–', info: 'i' };
 export function StateIcon({ state }) {
   const s = STATE_SHAPE[state] ? state : 'unknown';
   return <span className={`state-icon state-${s}`} aria-hidden="true">{STATE_SHAPE[s]}</span>;
+}
+
+export function ActorBadge({ actor }) {
+  const { t } = useT();
+  const a = String(actor || '');
+  const ai = a.startsWith('ai:') || a.startsWith('mcp:');
+  const label = a.startsWith('ai:') ? `AI · ${a.slice(3)}` : a.startsWith('mcp:') ? `MCP · ${a.slice(4)}` : a === 'gui' ? t('tl.you') : a;
+  return <span className={`actor-badge ${ai ? 'actor-ai' : 'actor-human'}`}>{visible(label)}</span>;
 }
 
 /** Modal dialog: traps focus, Esc = cancel, returns focus to the invoker. */
@@ -168,12 +177,13 @@ export function ExternalLinkDialog({ url, netMode, onClose }) {
 }
 
 export function Toasts({ toasts, dismiss }) {
+  const { t } = useT();
   return (
     <div className="toasts" role="status" aria-live="polite">
       {toasts.map((x) => (
         <div key={x.id} className={`toast toast-${x.kind || 'info'}`}>
           <span>{x.text}</span>
-          <button type="button" className="btn ghost icon-btn" aria-label="×" onClick={() => dismiss(x.id)}>×</button>
+          <button type="button" className="btn ghost icon-btn" aria-label={t('common.close')} onClick={() => dismiss(x.id)}>×</button>
         </div>
       ))}
     </div>

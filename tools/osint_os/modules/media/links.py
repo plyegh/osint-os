@@ -53,7 +53,12 @@ def _image_url(entity: Entity) -> str | None:
 class ReverseImageLinks(Module):
     name = "media.reverse_image_links"
     title = "Reverse image search links"
+    title_ko = "역방향 이미지 검색 링크"
     description = "Google Lens, Bing Visual Search, Yandex and TinEye links for an image URL (no network)."
+    description_ko = (
+        "이미지 URL을 Google Lens, Bing, Yandex, TinEye에서 찾는 링크를 만듭니다(네트워크 사용 안 "
+        "함)."
+    )
     category = "media"
     input_types = frozenset({"image", "url"})
     output_types = frozenset({"image", "url"})
@@ -83,9 +88,14 @@ class ReverseImageLinks(Module):
 class GeoLinks(Module):
     name = "media.geo_links"
     title = "Map links for a position"
+    title_ko = "좌표의 지도 링크"
     description = (
         "OpenStreetMap, Google/Bing/Yandex Maps, Sentinel Hub EO Browser, Mapillary, Wikimapia "
         "and Overpass Turbo links for a coordinate (no network)."
+    )
+    description_ko = (
+        "좌표를 OpenStreetMap, Google, Bing, Yandex 지도와 위성 및 거리 사진 서비스에서 여는 링크를 "
+        "만듭니다(네트워크 사용 안 함)."
     )
     category = "media"
     input_types = frozenset({"geo"})

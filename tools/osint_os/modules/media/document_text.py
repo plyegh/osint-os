@@ -16,13 +16,13 @@ from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
 from ._common import clip, info, mk, opt_int, warn
 from ._files import input_path, read_all, safe_suffix
-from ._textscan import dates, fields, findings
+from ._textscan import TYPES, dates, fields, findings
 
 DEFAULT_MAX = 256 * 1024**2
 MAX_TEXT_FILE = 10 * 1024**2
 EXCERPT = 2000
 TEXT_SUFFIXES = frozenset({".txt", ".md", ".csv", ".tsv", ".log", ".json", ".xml",
-                           ".srt", ".vtt", ".eml", ".ics"})
+                           ".srt", ".vtt", ".ics"})   # .eml: media.email_file
 
 
 def decode_text(data: bytes) -> str | None:
@@ -40,10 +40,12 @@ def decode_text(data: bytes) -> str | None:
 class DocumentText(Module):
     name = "media.document_text"
     title = "Document text (PDF, text files)"
+    title_ko = "문서 텍스트 (PDF, 텍스트 파일)"
     description = "Reads a local PDF or text file: labelled fields, dates, e-mails, links, handles."
+    description_ko = "PDF나 텍스트 파일에서 항목, 날짜, 이메일, 링크, 계정 이름 같은 단서를 찾습니다."
     category = "media"
     input_types = frozenset({"file"})
-    output_types = frozenset({"email", "url", "phone", "username"})
+    output_types = TYPES
     level = "passive"
     hosts = ()
     requires_bins = ("pdftotext",)
@@ -63,7 +65,7 @@ class DocumentText(Module):
             res = await ctx.run_bin(["pdftotext", "-layout", "-enc", "UTF-8", "input.pdf", "-"],
                                     timeout=90.0, network=False, workdir_files={"input.pdf": data})
             if res.timed_out:
-                raise ModuleError("pdftotext timed out")
+                raise ModuleError("pdftotext timed out", code="timeout")
             text = res.stdout.decode("utf-8", "replace")
             if res.returncode != 0 and not text.strip():
                 raise ModuleError(f"pdftotext failed (exit {res.returncode}): "
@@ -71,7 +73,7 @@ class DocumentText(Module):
             pages = text.count("\f") or None
         elif suffix in TEXT_SUFFIXES:
             if size > MAX_TEXT_FILE:
-                raise ModuleError(f"text file too large ({size} bytes > {MAX_TEXT_FILE})")
+                raise ModuleError(f"text file too large ({size} bytes > {MAX_TEXT_FILE})", code="bad_input")
             decoded = decode_text(await asyncio.to_thread(read_all, path, MAX_TEXT_FILE))
             if decoded is None:
                 yield warn("the file has a text extension but binary content; not read")

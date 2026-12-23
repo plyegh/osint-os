@@ -56,7 +56,12 @@ def _services(data: list[Any], cap: int) -> list[dict[str, Any]]:
 class ShodanHost(Module):
     name = "infra.shodan_host"
     title = "Shodan host lookup"
+    title_ko = "Shodan 호스트 조회"
     description = "Open ports, services, hostnames, ASN and Shodan-tagged CVEs for an IP (Shodan API key)."
+    description_ko = (
+        "IP의 열린 포트, 서비스, 호스트 이름, ASN, Shodan이 표시한 CVE를 조회합니다(Shodan API 키 "
+        "필요)."
+    )
     category = "infra"
     input_types = frozenset({"ip"})
     output_types = frozenset({"ip", "domain", "asn", "technology"})
@@ -74,13 +79,13 @@ class ShodanHost(Module):
             yield info("shodan: no shodan_api_key in the keyring (osint keys set shodan_api_key), skipped")
             return
         if any(c in key for c in "&#?/ \r\n\0") or len(key) > 128:
-            raise ModuleError("shodan: the stored API key has an invalid format")
+            raise ModuleError("shodan: the stored API key has an invalid format", code="needs_key")
         ip = entity.value
         public_url = f"{API}{ip}"
         try:
             resp = await ctx.http.get(public_url, params={"key": key}, max_bytes=5_000_000, timeout=45.0)
         except ModuleError as e:  # message carries only the host, but never risk echoing the key
-            raise ModuleError(str(e).replace(key, "***")) from None
+            raise ModuleError(str(e).replace(key, "***"), code=e.code) from None
         if resp.status == 404:
             yield info("shodan: no information available for this IP")
             return

@@ -13,7 +13,7 @@ visudo -cqf /etc/sudoers.d/osint-tools
 for f in /usr/lib/osint-os/osint-net /usr/lib/osint-os/firstboot /usr/lib/osint-os/askpass \
 	/usr/lib/osint-os/change-password /usr/lib/osint-os/set-initial-password \
 	/usr/lib/osint-os/lan-prefixes /usr/lib/osint-os/studio-autostart /usr/lib/osint-os/postinstall \
-	/usr/lib/osint-os/secwatch-notify /usr/lib/osint-os/secwatch-apt-update \
+	/usr/lib/osint-os/menu-action /usr/lib/osint-os/secwatch-notify /usr/lib/osint-os/secwatch-apt-update \
 	/usr/lib/osint-os/autoupdate /usr/lib/osint-os/open-url \
 	/usr/lib/osint-os/selftest/run-all /etc/NetworkManager/dispatcher.d/90-osint-lan-prefixes \
 	/usr/lib/live/config/0031-kali-user-setup /usr/lib/live/config/9990-osint-hardening; do
@@ -22,6 +22,7 @@ for f in /usr/lib/osint-os/osint-net /usr/lib/osint-os/firstboot /usr/lib/osint-
 done
 chmod 0755 /usr/lib/osint-os /usr/lib/osint-os/selftest /usr/lib/osint-os/selftest/checks.d \
 	/etc/systemd/system/apparmor.service.d /etc/systemd/system/nftables.service.d \
+	/etc/systemd/system/systemd-timesyncd.service.d /etc/xdg/fcitx5 /etc/xdg/menus \
 	/etc/NetworkManager/dispatcher.d
 # polkit's /etc rules directory: Debian/Kali ship it 0750 root:polkitd (polkitd must be able to
 # read it); the rsync copy may have reset the group, which would make polkitd skip our rule.
@@ -32,7 +33,8 @@ else
 	chown root:root /etc/polkit-1/rules.d
 	chmod 0755 /etc/polkit-1/rules.d
 fi
-chmod 0644 /usr/lib/osint-os/selftest/lib.sh /usr/lib/osint-os/selftest/checks.d/*.sh
+chmod 0644 /usr/lib/osint-os/selftest/lib.sh /usr/lib/osint-os/selftest/tools_sandbox.py \
+	/usr/lib/osint-os/net-lib.sh /usr/lib/osint-os/apt-tor.conf /usr/lib/osint-os/selftest/checks.d/*.sh
 
 for f in /etc/nftables.conf /etc/sysctl.d/90-osint-hardening.conf /etc/modprobe.d/osint-blacklist.conf \
 	/etc/firefox-esr/policies/policies.json /etc/live/config.conf.d/osint.conf \
@@ -50,6 +52,14 @@ for f in /etc/nftables.conf /etc/sysctl.d/90-osint-hardening.conf /etc/modprobe.
 	/etc/systemd/system/osint-secwatch.service /etc/systemd/system/osint-secwatch.timer \
 	/etc/xdg/autostart/osint-secwatch-notify.desktop \
 	/etc/systemd/system/osint-autoupdate.service /etc/systemd/system/osint-autoupdate.timer \
+	/etc/systemd/system/osint-net-boot.service /etc/systemd/system/osint-net-resume.service \
+	/etc/systemd/system/osint-selftest-report.service /etc/systemd/system/osint-selftest-report.timer \
+	/etc/systemd/system/systemd-timesyncd.service.d/osint-net-mode.conf \
+	/etc/X11/Xsession.d/41osint-session /etc/xdg/autostart/osint-hangul.desktop \
+	/etc/xdg/fcitx5/profile /etc/xdg/fcitx5/config /etc/xdg/menus/xfce-applications.menu \
+	/usr/share/desktop-directories/osint-os.directory /usr/share/desktop-directories/osint-apps.directory /usr/share/desktop-directories/osint-kali-tools.directory \
+	/usr/share/applications/osint-cases.desktop /usr/share/applications/osint-security.desktop \
+	/usr/share/applications/osint-setup.desktop /usr/share/applications/osint-update.desktop \
 	/etc/skel/.config/osint-os/ai-README.txt; do
 	chown root:root "$f"
 	chmod 0644 "$f"

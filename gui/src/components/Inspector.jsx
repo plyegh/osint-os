@@ -1,30 +1,76 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, path } from '../lib/api.js';
+import { facts, fingerprints, nextLinks } from '../lib/attrs.js';
+import { defaultCountry } from '../lib/countries.js';
 import { useT } from '../lib/i18n.js';
+import { moduleTitle } from '../lib/modules.js';
 import { formatTs, hasInvisible, idnInfo, jsonText, visible } from '../lib/safe.js';
 import { MONO_TYPES, typeLabel } from '../lib/visual.js';
 import { CopyButton, EntityChip, EntityIcon, HashText, TrustBadge } from './common.jsx';
+import { relationLabel } from './Graph.jsx';
+import { CountrySelect } from './Omni.jsx';
 
 const isUrlish = (v) => /^https?:\/\//i.test(String(v));
 
-function AttrValue({ value, onOpenExternal }) {
-  if (value !== null && typeof value === 'object') return <pre className="mono attr-json">{jsonText(value, 2000)}</pre>;
-  const s = String(value);
+function RawValue({ value }) {
+  if (value !== null && typeof value === 'object') return <pre className="mono attr-json">{jsonText(value, 4000)}</pre>;
+  return <span className="mono wrap">{visible(value)}</span>;
+}
+
+/** Preview made by the backend in its sandbox; nothing is shown when there is none. */
+function Thumbnail({ src, name }) {
+  const { t } = useT();
+  const [ok, setOk] = useState(true);
+  useEffect(() => setOk(true), [src]);
+  return ok ? <img className="thumb" src={src} alt={t('insp.preview', { name })} onError={() => setOk(false)} /> : null;
+}
+
+function LinkButtons({ links, onOpen }) {
   return (
-    <span className="mono wrap">
-      {visible(s)}
-      {isUrlish(s) && <button type="button" className="btn ghost small" onClick={() => onOpenExternal(s)}>Open…</button>}
-    </span>
+    <div className="link-buttons">
+      {links.map((l) => <button key={l.url} type="button" className="btn secondary small" onClick={() => onOpen(l.url)}>{visible(l.label)}…</button>)}
+    </div>
   );
 }
 
-export function Inspector({ caseName, entityId, version, onSelect, onPivot, onOpenExternal, onShowEvidence, utc }) {
+function PhoneCountry({ ent, phoneCountry, onCountry, onRun, busy }) {
+  const { t, lang } = useT();
+  const country = phoneCountry || defaultCountry(lang);
+  return (
+    <div className="banner warn">
+      <CountrySelect id="insp-country" value={country} onChange={onCountry} />
+      <button type="button" className="btn secondary small" disabled={busy}
+        onClick={() => onRun({ input: ent.value, type: 'phone', options: { phone_country: country } })}>{t('phone.again')}</button>
+    </div>
+  );
+}
+
+function warnings(ent, t) {
+  const a = ent.attrs || {};
+  const out = [];
+  const host = ent.type === 'email' ? ent.value.split('@').pop() : ent.type === 'domain' ? ent.value : '';
+  if (a.ai_generated) out.push([t('insp.ai'), a.ai_generated.tool].filter(Boolean).map(visible).join(' · '));
+  if (a.type_mismatch) out.push(t('finding.type_mismatch'));
+  if (a.disposable === true) out.push(t('insp.disposable'));
+  if (host && idnInfo(host).mixedScript) out.push(t('insp.mixed'));
+  if (hasInvisible(ent.value)) out.push(t('insp.invisible'));
+  return out;
+}
+
+/** Order (ux D2): value and who added it, actions, warnings, what was found, what to try next,
+ *  fingerprints, evidence, connections, notes, raw values. */
+export function Inspector({ caseName, entityId, version, modules, onSelect, onPivot, onRun, busy, onOpenExternal, onShowEvidence,
+  phoneCountry, onPhoneCountry, utc }) {
   const { t, lang } = useT();
   const [ent, setEnt] = useState(null);
   const [state, setState] = useState('empty');
   const [note, setNote] = useState('');
+  const [noteErr, setNoteErr] = useState(false);
   const [reload, setReload] = useState(0);
+  const noteRef = useRef(null);
+  const notesRef = useRef(null);
 
+  useEffect(() => { setNote(''); setNoteErr(false); }, [caseName, entityId]);
   useEffect(() => {
     if (!caseName || !entityId) { setState('empty'); setEnt(null); return undefined; }
     const ctl = new AbortController();
@@ -40,87 +86,117 @@ export function Inspector({ caseName, entityId, version, onSelect, onPivot, onOp
   if (state === 'notfound') return <p className="muted pad">{t('insp.notFound')}</p>;
   if (state === 'error' || !ent) return <p className="inline-error pad">{t('insp.notFound')}</p>;
 
+  const attrs = ent.attrs || {};
   const idn = ent.type === 'domain' || ent.type === 'email' ? idnInfo(ent.type === 'email' ? ent.value.split('@').pop() : ent.value) : null;
+  const known = facts(ent, t, lang);
+  const warn = warnings(ent, t);
+  const { links, tools } = nextLinks(attrs);
+  const prints = fingerprints(attrs);
+  const evidence = [...new Map((ent.evidence || []).map((e) => [e.sha256, e])).values()];
+  const notes = ent.notes || [];
   const relGroups = {};
   for (const r of ent.relations || []) (relGroups[r.kind] ||= []).push(r);
+  const noCountry = ent.type === 'phone' && attrs.phone?.valid === false && !attrs.phone.e164;
   const addNote = async (e) => {
     e.preventDefault();
     if (!note.trim()) return;
-    await api.post(path.note(caseName, ent.id), { text: note });
-    setNote('');
-    setReload((x) => x + 1);
+    try {
+      await api.post(path.note(caseName, ent.id), { text: note });
+      setNote('');
+      setNoteErr(false);
+      setReload((x) => x + 1);
+    } catch { setNoteErr(true); }
   };
+  const writeNote = () => { notesRef.current.open = true; noteRef.current?.focus(); };
 
   return (
     <div className="inspector">
       <div className="insp-head">
         <EntityIcon type={ent.type} size={20} />
         <span className="insp-type">{typeLabel(ent.type, lang)}</span>
-        <TrustBadge trust={ent.trust} />
+        {ent.trust === 'analyst' && <TrustBadge trust="analyst" />}
       </div>
       <div className="insp-value">
         <span className={MONO_TYPES.has(ent.type) ? 'mono wrap' : 'wrap'}>{visible(ent.value)}</span>
         <CopyButton value={ent.value} />
       </div>
-      {idn && idn.isIdn && <p className="muted small mono">{t('insp.idn', { ascii: idn.ascii })}</p>}
-      {idn && idn.mixedScript && <p className="warn-chip">{t('insp.mixed')}</p>}
-      {hasInvisible(ent.value) && <p className="warn-chip">{t('insp.invisible')}</p>}
-      {isUrlish(ent.value) && <button type="button" className="btn secondary small" onClick={() => onOpenExternal(ent.value)}>{t('common.open')}</button>}
-      <button type="button" className="btn primary insp-pivot" onClick={() => onPivot(ent.id)} aria-keyshortcuts="P">{t('insp.pivot')}</button>
+      {idn?.isIdn && <p className="muted small mono">{t('insp.idn', { ascii: idn.ascii })}</p>}
+      <div className="row">
+        <button type="button" className="btn primary small" onClick={() => onPivot(ent.id)} aria-keyshortcuts="P">{t('insp.pivot')}</button>
+        <button type="button" className="btn secondary small" onClick={writeNote}>{t('insp.note')}</button>
+        {isUrlish(ent.value) && <button type="button" className="btn secondary small" onClick={() => onOpenExternal(ent.value)}>{t('common.open')}</button>}
+      </div>
+      {warn.length > 0 && <div className="warn-chips">{warn.map((w) => <span key={w} className="warn-chip">{w}</span>)}</div>}
+      {noCountry && <PhoneCountry ent={ent} phoneCountry={phoneCountry} onCountry={onPhoneCountry} onRun={onRun} busy={busy} />}
+      {ent.type === 'image' && attrs.path && <Thumbnail src={path.thumbnail(caseName, ent.id)} name={visible(ent.value)} />}
 
-      <h3>{t('insp.attrs')}</h3>
-      {Object.keys(ent.attrs || {}).length === 0 ? <p className="muted">{t('common.none')}</p> : (
+      <h3>{t('insp.attrs')} {known.length > 0 && <TrustBadge trust="untrusted" />}</h3>
+      {known.length === 0 ? <p className="muted">{t('insp.nothing')}</p> : (
         <table className="attrs"><tbody>
-          {Object.entries(ent.attrs).filter(([k]) => k !== 'evidence').map(([k, v]) => (
-            <tr key={k}><th scope="row" className="muted">{visible(k)}</th><td><AttrValue value={v} onOpenExternal={onOpenExternal} /></td></tr>
+          {known.map((f) => (
+            <tr key={f.key || f.label}><th scope="row" className="muted">{f.key ? t(`fact.${f.key}`) : visible(f.label)}</th>
+              <td className="wrap">{visible(f.value)}</td></tr>
           ))}
         </tbody></table>
       )}
 
-      <h3>{t('insp.sources')}</h3>
-      <p className="mono small">{(ent.sources || []).map(visible).join(', ') || '—'}</p>
-      <p className="muted small">{t('insp.firstSeen')}: {formatTs(ent.first_seen, utc)} · {t('insp.lastSeen')}: {formatTs(ent.last_seen, utc)}</p>
+      {(links.length > 0 || tools.length > 0 || attrs.reverse_image_links?.note) && (
+        <>
+          <h3>{t('insp.next')}</h3>
+          {links.length > 0 && <><LinkButtons links={links} onOpen={onOpenExternal} /><p className="muted small">{t('insp.linkNote')}</p></>}
+          {ent.type === 'image' && links.length === 0 && <p className="small">{t('insp.noUpload')}</p>}
+          {tools.length > 0 && <details><summary>{t('insp.tools', { n: tools.length })}</summary><LinkButtons links={tools} onOpen={onOpenExternal} /></details>}
+        </>
+      )}
 
-      <h3>{t('insp.evidence')} ({(ent.evidence || []).length})</h3>
-      <ul className="plain">
-        {(ent.evidence || []).map((ev) => (
-          <li key={ev.sha256}>
-            <button type="button" className="link-btn" onClick={() => onShowEvidence(ev.sha256)}>
-              <span className="mono">{ev.sha256.slice(0, 12)}…{ev.sha256.slice(-4)}</span></button>
-            <span className="muted small"> · {visible(ev.module)}</span>
-            <HashText sha={ev.sha256} />
-          </li>
-        ))}
-      </ul>
-
-      <h3>{t('insp.relations')}</h3>
-      {Object.keys(relGroups).length === 0 && <p className="muted">{t('common.none')}</p>}
-      {Object.entries(relGroups).map(([kind, rels]) => (
-        <details key={kind} open>
-          <summary>{kind.replace(/_/g, ' ')} ({rels.length})</summary>
+      <div className="insp-more">
+        {prints.length > 0 && (
+          <details><summary>{t('insp.fingerprints', { n: prints.length })}</summary>
+            <dl className="kv">{prints.map(([k, v]) => <div key={k} className="kv-row"><dt>{k}</dt><dd><HashText sha={v} /></dd></div>)}</dl></details>
+        )}
+        {evidence.length > 0 && (
+          <details><summary>{t('insp.evidence', { n: evidence.length })}</summary>
+            <ul className="plain">
+              {evidence.map((ev) => (
+                <li key={ev.sha256}><button type="button" className="link-btn" title={ev.sha256} onClick={() => onShowEvidence(ev.sha256)}>{moduleTitle(ev.module, lang, modules)}</button>
+                  <span className="muted small"> · {formatTs(ev.retrieved_at, utc)}</span></li>
+              ))}
+            </ul></details>
+        )}
+        {(ent.relations || []).length > 0 && (
+          <details open><summary>{t('insp.relations', { n: ent.relations.length })}</summary>
+            {Object.entries(relGroups).map(([kind, rels]) => (
+              <div key={kind} className="rel-group"><span className="muted small">{relationLabel(kind, t)}</span>
+                <ul className="plain">
+                  {rels.slice(0, 100).map((r) => {
+                    const other = r.src === ent.id ? r.dst : r.src;
+                    const [ty, ...rest] = other.split(':');
+                    return <li key={r.id}><EntityChip type={ty} value={rest.join(':')} onClick={() => onSelect(other)} /></li>;
+                  })}
+                </ul></div>
+            ))}</details>
+        )}
+        <details ref={notesRef} open={notes.length > 0}><summary>{t('insp.notes', { n: notes.length })}</summary>
           <ul className="plain">
-            {rels.map((r) => {
-              const other = r.src === ent.id ? r.dst : r.src;
-              const [ty, ...rest] = other.split(':');
-              return <li key={r.id}>{r.src === ent.id ? '→ ' : '← '}<EntityChip type={ty} value={rest.join(':')} onClick={() => onSelect(other)} /></li>;
-            })}
+            {notes.map((n) => (
+              <li key={n.id || n.ts} className="note"><span className="muted small">{formatTs(n.ts, utc)}</span><p className="wrap">{visible(n.text)}</p></li>
+            ))}
           </ul>
-        </details>
-      ))}
-
-      <h3>{t('insp.notes')}</h3>
-      <ul className="plain">
-        {(ent.notes || []).map((n) => (
-          <li key={n.id || n.ts} className="note"><span className="muted small">{formatTs(n.ts, utc)} · {visible(n.actor)}</span>
-            <p className="wrap">{visible(n.text)}</p></li>
-        ))}
-      </ul>
-      <form onSubmit={addNote} className="note-form">
-        <label className="sr-only" htmlFor="note-text">{t('insp.addNote')}</label>
-        <textarea id="note-text" className="input" rows={2} maxLength={20000} value={note}
-          placeholder={t('insp.notePlaceholder')} onChange={(e) => setNote(e.target.value)} />
-        <button type="submit" className="btn secondary small" disabled={!note.trim()}>{t('insp.addNote')}</button>
-      </form>
+          <form onSubmit={addNote} className="note-form">
+            <label className="sr-only" htmlFor="note-text">{t('insp.addNote')}</label>
+            <textarea id="note-text" ref={noteRef} className="input" rows={2} maxLength={20000} value={note}
+              placeholder={t('insp.notePlaceholder')} onChange={(e) => setNote(e.target.value)} />
+            <button type="submit" className="btn secondary small" disabled={!note.trim()}>{t('insp.addNote')}</button>
+            {noteErr && <p className="inline-error small" role="alert">{t('insp.noteFailed')}</p>}
+          </form></details>
+        <details><summary>{t('insp.raw')}</summary>
+          <table className="attrs"><tbody>
+            {Object.entries(attrs).map(([k, v]) => <tr key={k}><th scope="row" className="muted">{visible(k)}</th><td><RawValue value={v} /></td></tr>)}
+            <tr><th scope="row" className="muted">{t('insp.sources')}</th><td className="mono wrap">{(ent.sources || []).map(visible).join(', ') || '—'}</td></tr>
+            <tr><th scope="row" className="muted">{t('insp.firstSeen')}</th><td>{formatTs(ent.first_seen, utc)}</td></tr>
+            <tr><th scope="row" className="muted">{t('insp.lastSeen')}</th><td>{formatTs(ent.last_seen, utc)}</td></tr>
+          </tbody></table></details>
+      </div>
     </div>
   );
 }

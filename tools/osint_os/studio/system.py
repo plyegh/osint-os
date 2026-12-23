@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 import subprocess  # nosec B404 - fixed argv lists only
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +21,8 @@ SUDO = "/usr/bin/sudo"   # absolute: never resolve sudo through $PATH
 
 LIBEXEC = Path("/usr/lib/osint-os")
 SELFTEST = LIBEXEC / "selftest" / "run-all"
+ROOT_RESULTS = Path("/run/osint-os/selftest.json")   # root's own self-test at boot (contract C6)
+MAX_CHECKS = 5000
 NET_HELPER = LIBEXEC / "osint-net"
 ASKPASS = LIBEXEC / "askpass"
 MAX_OUT = 1 << 20
@@ -48,27 +52,74 @@ def _norm_state(raw: Any) -> str:
     s = str(raw).lower()
     if s in ("ok", "pass", "passed", "true"):
         return "ok"
-    if s in ("warn", "warning", "attention", "skip"):
+    if s in ("warn", "warning", "attention"):
         return "attention"
     if s in ("fail", "failed", "problem", "error", "false"):
         return "problem"
+    if s in ("skip", "info"):          # could not check / property of the machine: neutral
+        return s
     return "unknown"
 
 
+def _checks(data: Any) -> list[dict[str, str]]:
+    """Results of a self-test JSON document. Every result counts: a FAIL is never cut off."""
+    rows = data.get("results") if isinstance(data, dict) else None
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        raise ValueError("unexpected self-test output")
+    out = [{"id": str(r.get("id", "?"))[:80], "state": _norm_state(r.get("state", r.get("status"))),
+            "detail": str(r.get("message", r.get("detail", "")))[:300]} for r in rows[:MAX_CHECKS]]
+    if len(rows) > MAX_CHECKS:
+        out.append({"id": "selftest", "state": "attention",
+                    "detail": f"{len(rows) - MAX_CHECKS} more results not shown"})
+    return out
+
+
+def root_results(path: Path | None = None) -> tuple[float, list[dict[str, str]]] | None:
+    """(time, checks) of the root self-test, or None. Only a file that root alone can write."""
+    try:
+        fd = os.open(path or ROOT_RESULTS, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError:
+        return None
+    with os.fdopen(fd, "rb") as fh:
+        st = os.fstat(fh.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != 0 or st.st_mode & 0o022:
+            return None
+        try:
+            data = json.loads(fh.read(MAX_OUT).decode("utf-8", errors="replace"))
+            at = data.get("ts") or datetime.fromisoformat(data["checked_at"]).timestamp()
+            return float(at), _checks(data)
+        except (ValueError, KeyError, TypeError, AttributeError, OSError):
+            return None
+
+
+def merge_checks(own: list[dict[str, str]], root: list[dict[str, str]]) -> list[dict[str, str]]:
+    """The desktop user's results are fresh but cannot check everything: root's results fill the
+    checks that were skipped or are missing. A current result is never replaced by an older one."""
+    worst = {"problem": 0, "attention": 1, "unknown": 2}
+    known: dict[str, dict[str, str]] = {}
+    for c in sorted(root, key=lambda c: worst.get(c["state"], 3)):   # one id, several lines
+        known.setdefault(c["id"], c)
+    out = [known.pop(c["id"], c) if c["state"] == "skip" else c for c in own]
+    have = {c["id"] for c in out}
+    return out + [c for i, c in known.items() if i not in have]
+
+
 def doctor() -> dict[str, Any]:
-    """Normalised self-test: {"overall", "checks":[{"id","state","detail"}], "source"}."""
+    """Normalised self-test: {"overall", "checks":[{"id","state","detail"}], "source",
+    "checked_at", "root_checked_at"}. ``skip`` and ``info`` never raise attention."""
     checks: list[dict[str, str]] = []
     source = "builtin"
+    root = None
     if SELFTEST.is_file() and os.access(SELFTEST, os.X_OK):
         source = str(SELFTEST)
         rc, out = _run([str(SELFTEST), "--json"], 120.0)
         try:
-            data = json.loads(out.decode("utf-8", errors="replace") or "{}")
-            for r in data.get("results", [])[:200]:
-                checks.append({"id": str(r.get("id", "?"))[:80], "state": _norm_state(r.get("status")),
-                               "detail": str(r.get("detail", ""))[:300]})
-        except (ValueError, AttributeError):
-            checks.append({"id": "selftest", "state": "unknown", "detail": f"unreadable output (rc {rc})"})
+            checks = _checks(json.loads(out.decode("utf-8", errors="replace") or "{}"))
+        except ValueError:
+            checks = [{"id": "selftest", "state": "unknown", "detail": f"unreadable output (rc {rc})"}]
+        root = root_results()
+        if root is not None:
+            checks = merge_checks(checks, root[1])
     else:
         try:
             from ..core.system_cmds import _builtin_checks
@@ -78,8 +129,9 @@ def doctor() -> dict[str, Any]:
         except Exception as e:  # noqa: BLE001 - status page must never crash
             checks.append({"id": "doctor", "state": "unknown", "detail": type(e).__name__})
     order = ["ok", "unknown", "attention", "problem"]
-    overall = max((c["state"] for c in checks), key=order.index, default="unknown")
-    return {"overall": overall, "checks": checks, "source": source, "checked_at": time.time()}
+    overall = max((c["state"] for c in checks if c["state"] in order), key=order.index, default="unknown")
+    return {"overall": overall, "checks": checks, "source": source, "checked_at": time.time(),
+            "root_checked_at": root[0] if root else None}
 
 
 def net_status() -> dict[str, Any]:

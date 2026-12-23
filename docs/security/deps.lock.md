@@ -486,3 +486,20 @@ Data only (no code is executed). Bump a pin only in a reviewed PR after reading 
 | Data-pack signing key | not yet created (user action) | — | `osint-update --data` refuses every pack until `/usr/share/osint-os/keys/datapack.gpg` ships; record the fingerprint here |
 
 P1 batch (v0.2.0) added no packages or Python dependencies. Newly wrapped Kali tools were checked on 2026-12-22 (OSV/GHSA, Debian tracker, CISA KEV catalog 2026.12.18): yt-dlp 2026.11.23-1 (all 12 advisories fixed in ≤ 2026.07.04), gallery-dl 1.32.21-1, gitxray 1.0.20-0kali1, dnsrecon 1.6.3-1, waymore 6.1-1, python3-shodan 1.31.0-3 (the module uses the REST API, not the CLI): none open, none in KEV. sudo in the image is 1.9.17p2-12 (CVE-2025-32463 KEV / CVE-2025-32462 fixed in 1.9.17p1).
+
+
+## 0.4.0: Hangul input (Kali packages, checked 2026-12-23)
+Debian tracker, CISA KEV and OSV. Hashes come from the signed Kali index at build time.
+
+| Package | Version | CVE check | Reason |
+|---|---|---|---|
+| fcitx5, fcitx5-data, fcitx5-modules, libfcitx5core7, libfcitx5config6, libfcitx5utils2 | 5.1.25-2 | CVE-2021-37311 fixed in 5.0.9-1 | input method |
+| fcitx5-hangul | 5.1.11-1 | clean | Hangul engine |
+| fcitx5-frontend-gtk3, -gtk4, libfcitx5gclient2 | 5.1.8-2 | clean | GTK programs |
+| libhangul1 / libhangul-data | 0.2.0-1+b2 / 0.2.0-1 | CVE-2026-108063 open: crash from a crafted Hanja dictionary, "unimportant", not in KEV | engine library; dictionaries only from the package |
+| libxcb-imdkit1 | 1.0.11-1 | clean | dependency |
+| libxcb-ewmh2 | 0.4.2-1+b2 | clean | dependency |
+| plasma-wayland-protocols | 1.23.0-1 | clean in tracker and KEV, OSV not queried | dependency |
+
+New data, no code: the list of top-level domains in `core/_tlds.py`, from Debian `publicsuffix` 20261007.0728-1 (MPL-2.0).
+Removed in 0.4.0: about 140 packages (HARDENING.md), `person.sherlock`, `infra.subfinder`.

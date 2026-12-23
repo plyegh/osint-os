@@ -11,7 +11,7 @@ from collections.abc import AsyncIterator
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module
-from ._common import mk, parse_dmarc, parse_spf, rel, txt_join
+from ._common import Lookups, find_dmarc, mk, parse_spf, rel, txt_join, warn
 
 # Small curated sample of well-known disposable/throw-away mail domains (heuristic only).
 DISPOSABLE = frozenset(
@@ -141,13 +141,19 @@ def _matches(dom: str, names: frozenset[str]) -> bool:
 class EmailDomain(Module):
     name = "person.email_domain"
     title = "E-mail domain posture"
+    title_ko = "이메일 도메인 상태"
     description = "MX/SPF/DMARC of the address's domain; disposable and free-mail heuristics (offline lists)."
+    description_ko = (
+        "이메일 주소 도메인의 MX, SPF, DMARC를 확인하고, 일회용 메일과 무료 메일인지 오프라인 "
+        "목록으로 판단합니다."
+    )
     category = "person"
     input_types = frozenset({"email"})
     output_types = frozenset({"domain"})
     level = "passive"
     hosts = ()
     timeout = 30.0
+    resolves_target = True
     catalog_refs = ()
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
@@ -160,9 +166,11 @@ class EmailDomain(Module):
             "disposable": _matches(dom, DISPOSABLE),
             "freemail": _matches(dom, FREEMAIL),
         }
+        look = Lookups(ctx)
         mx_hosts = []
         null_mx = False
-        for rd in (await ctx.dns.resolve(dom, "MX"))[:20]:
+        mx_answer = await look(dom, "MX", 20)
+        for rd in mx_answer or []:
             p = rd.split()
             if len(p) != 2 or not p[0].isdigit():
                 continue
@@ -172,26 +180,29 @@ class EmailDomain(Module):
             mx = mk("domain", p[1], n)
             if mx:
                 mx_hosts.append((int(p[0]), mx))
-        info["mx"] = [m.value for _, m in sorted(mx_hosts, key=lambda x: x[0])]
-        info["null_mx"] = null_mx
-        if not mx_hosts and not null_mx:
-            info["implicit_mx_a"] = bool(await ctx.dns.resolve(dom, "A"))
-        info["accepts_mail"] = bool(mx_hosts) or bool(info.get("implicit_mx_a"))
-        spf = next(
-            (x for x in (parse_spf(txt_join(t)) for t in (await ctx.dns.resolve(dom, "TXT"))[:30]) if x), None
-        )
-        info["spf"] = {"present": spf is not None, "all": spf["all"] if spf else None}
-        dmarc = next(
-            (
-                x
-                for x in (
-                    parse_dmarc(txt_join(t)) for t in (await ctx.dns.resolve(f"_dmarc.{dom}", "TXT"))[:5]
-                )
-                if x
-            ),
-            None,
-        )
-        info["dmarc"] = {"present": dmarc is not None, "policy": dmarc.get("p") if dmarc else None}
+        if mx_answer is not None:
+            info["mx"] = [m.value for _, m in sorted(mx_hosts, key=lambda x: x[0])]
+            info["null_mx"] = null_mx
+            implicit: list[str] | None = []
+            if not mx_hosts and not null_mx:
+                implicit = await look(dom, "A")
+                if implicit is not None:
+                    info["implicit_mx_a"] = bool(implicit)
+            if implicit is not None:
+                info["accepts_mail"] = bool(mx_hosts) or bool(implicit)
+        txts = await look(dom, "TXT")
+        if txts is not None:
+            spf = next((x for x in (parse_spf(txt_join(t)) for t in txts) if x), None)
+            info["spf"] = {"present": spf is not None, "all": spf["all"] if spf else None}
+        dmarc, dmarc_at = await find_dmarc(look, dom)
+        if dmarc_at:
+            info["dmarc"] = {"present": dmarc is not None, "policy": dmarc.get("p") if dmarc else None}
+            if dmarc and dmarc_at != dom:
+                info["dmarc"] = {"present": True, "policy": dmarc.get("sp") or dmarc.get("p"),
+                                 "inherited_from": dmarc_at}
+        if look.failed:
+            info["lookups_failed"] = look.failed
+            yield warn(f"no answer for {', '.join(look.failed)}: the records may still exist")
 
         upd = mk("email", entity.value, n, email_domain=info, disposable=info["disposable"])
         d.attrs["mail"] = info
@@ -202,3 +213,4 @@ class EmailDomain(Module):
             yield rel(d, mx, "mail_handled_by", n, preference=pref)
         if upd:
             yield upd
+        look.check()  # the offline facts above stay; the run still ends in an error

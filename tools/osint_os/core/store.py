@@ -7,18 +7,20 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import secrets
 import sqlite3
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 from . import audit
 from .entities import Entity, Evidence, Relation
-from .fsutil import private_umask
-from .schema import migrate
+from .errors import CaseDamaged
+from .fsutil import boot_and_start, private_umask, process_alive
+from .schema import migrate, schema_version
 
 _JSON_LIMIT = 2_000_000  # bytes per JSON column
 PENDING_APPROVAL_TTL = 24 * 3600  # a pending approval older than this can no longer be approved
@@ -64,23 +66,48 @@ def _relation_row(r: sqlite3.Row) -> dict[str, Any]:
             "source": r["source"], "attrs": json.loads(r["attrs_json"]), "ts": r["ts"]}
 
 
+BUSY_TIMEOUT = 10.0
+
+
+def _when_unlocked(fn: Callable[[], Any]) -> Any:
+    """SQLite does not wait for the lock when the journal mode changes (first open of a case)."""
+    end = time.monotonic() + BUSY_TIMEOUT
+    while True:
+        try:
+            return fn()
+        except sqlite3.OperationalError as e:
+            if "locked" not in str(e) or time.monotonic() > end:
+                raise
+            time.sleep(0.02)
+
+
 class Store:
-    def __init__(self, db_path: Path) -> None:
+    def __init__(self, db_path: Path, *, must_exist: bool = False) -> None:
+        """``must_exist``: open an existing case. A missing file or one without our schema is an
+        error then, never silently replaced by an empty database."""
         self.path = db_path
         self._lock = threading.RLock()
         with private_umask():
-            conn = sqlite3.connect(db_path, isolation_level=None, check_same_thread=False,
-                                   timeout=10.0)
-        db_path.chmod(0o600)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute("PRAGMA foreign_keys=ON")
-        conn.execute("PRAGMA secure_delete=ON")
-        conn.execute("PRAGMA synchronous=NORMAL")
-        conn.execute("PRAGMA trusted_schema=OFF")
-        self._conn = conn
-        with self._lock:
+            conn = sqlite3.connect(f"{db_path.absolute().as_uri()}?mode={'rw' if must_exist else 'rwc'}",
+                                   uri=True, isolation_level=None, check_same_thread=False,
+                                   timeout=BUSY_TIMEOUT)
+        try:
+            db_path.chmod(0o600)
+            conn.row_factory = sqlite3.Row
+            if must_exist and _when_unlocked(lambda: schema_version(conn)) == 0:
+                raise CaseDamaged(f"{db_path} has no case data in it (emptied or replaced)")
+            _when_unlocked(lambda: conn.execute("PRAGMA journal_mode=WAL").fetchone())
+            conn.execute("PRAGMA foreign_keys=ON")
+            conn.execute("PRAGMA secure_delete=ON")
+            conn.execute("PRAGMA synchronous=NORMAL")
+            conn.execute("PRAGMA trusted_schema=OFF")
             migrate(conn)
+        except BaseException as e:
+            conn.close()
+            if isinstance(e, sqlite3.DatabaseError) and not isinstance(e, sqlite3.OperationalError):
+                raise CaseDamaged(f"{db_path} is damaged: {e}") from e
+            raise
+        self._conn = conn
 
     # ------------------------------------------------------------------ plumbing
     def close(self) -> None:
@@ -115,6 +142,27 @@ class Store:
     def upsert_entity(self, ent: Entity) -> dict[str, Any]:
         with self.tx() as c:
             return self._upsert_entity(c, ent)
+
+    def seed_entity(self, ent: Entity) -> dict[str, Any]:
+        """Store the input of a run. Two files with the same name are two entities: when the name
+        is taken by other content, the value becomes ``name (sha256:<first 8 hex>)`` (contract C3)."""
+        with self.tx() as c:
+            sha = ent.attrs.get("sha256")
+            if ent.type in ("file", "image") and sha:
+                name = ent.value
+                for cut in (0, 8, 64):
+                    ent.value = f"{name} (sha256:{sha[:cut]})" if cut else name
+                    row = c.execute("SELECT attrs_json FROM entities WHERE id = ?", (ent.id,)).fetchone()
+                    if row is None or self._same_file(json.loads(row["attrs_json"]), ent.attrs):
+                        break
+            return self._upsert_entity(c, ent)
+
+    @staticmethod
+    def _same_file(old: dict[str, Any], new: dict[str, Any]) -> bool:
+        if old.get("sha256"):
+            return bool(old["sha256"] == new["sha256"])
+        # cases of 0.3.0 without the hashes module: the same path is taken as the same file
+        return not old.get("path") or old["path"] == new.get("path")
 
     def _upsert_entity(self, c: sqlite3.Connection, ent: Entity) -> dict[str, Any]:
         eid = ent.id
@@ -223,9 +271,36 @@ class Store:
     def start_run(self, run_id: str, actor: str, text: str, entity_id: str, level_max: str,
                   modules: list[str]) -> None:
         with self.tx() as c:
-            c.execute("INSERT INTO runs(id, actor, input, entity_id, level_max, modules_json, started)"
-                      " VALUES (?,?,?,?,?,?,?)",
-                      (run_id, actor, text[:4096], entity_id, level_max, _dumps(modules), time.time()))
+            boot, start = boot_and_start()
+            owner = {"owner": {"pid": os.getpid(), "start": start, "boot": boot}}
+            c.execute("INSERT INTO runs(id, actor, input, entity_id, level_max, modules_json, started,"
+                      " stats_json) VALUES (?,?,?,?,?,?,?,?)",
+                      (run_id, actor, text[:4096], entity_id, level_max, _dumps(modules), time.time(),
+                       _dumps(owner)))
+
+    def mark_interrupted(self) -> int:
+        """Runs still "running" whose process is gone (killed, power cut) become ``interrupted``.
+        Their end is the time of their last audit entry: when it really stopped is not known."""
+        boot = boot_and_start()[0]
+        dead = []
+        for r in self._q("SELECT id, started, stats_json FROM runs WHERE status = 'running'"):
+            o = json.loads(r["stats_json"]).get("owner")
+            if o:
+                alive = o.get("boot") == boot and process_alive(int(o["pid"]), int(o["start"]))
+            else:                       # started by 0.3.0, which did not write down who runs it
+                alive = time.time() - r["started"] < 86400
+            if not alive:
+                dead.append((r["id"], r["started"]))
+        if not dead:
+            return 0
+        with self.tx() as c:
+            for run_id, started in dead:
+                last = c.execute("SELECT MAX(ts) FROM audit WHERE instr(params_json, ?)",
+                                 (run_id,)).fetchone()[0]
+                if c.execute("UPDATE runs SET status = 'interrupted', finished = ?, stats_json = '{}'"
+                             " WHERE id = ? AND status = 'running'", (last or started, run_id)).rowcount:
+                    audit.append(c, "system", "run.interrupted", {"run_id": run_id}, "interrupted")
+        return len(dead)
 
     def finish_run(self, run_id: str, status: str, stats: dict[str, Any]) -> None:
         with self.tx() as c:
@@ -236,8 +311,21 @@ class Store:
         return [{"id": r["id"], "actor": r["actor"], "input": r["input"], "entity_id": r["entity_id"],
                  "level_max": r["level_max"], "modules": json.loads(r["modules_json"]),
                  "started": r["started"], "finished": r["finished"], "status": r["status"],
-                 "stats": json.loads(r["stats_json"])}
+                 "stats": {k: v for k, v in json.loads(r["stats_json"]).items() if k != "owner"}}
                 for r in self._q("SELECT * FROM runs ORDER BY started")]
+
+    def failed_modules(self) -> dict[tuple[str, str], dict[str, Any]]:
+        """(entity id, module) -> the error of its last run, unless a later run succeeded."""
+        entity = {r["id"]: r["entity_id"] for r in self._q("SELECT id, entity_id FROM runs")}
+        out: dict[tuple[str, str], dict[str, Any]] = {}
+        for r in self._q("SELECT action, params_json FROM audit WHERE action IN"
+                         " ('module.error', 'module.finish') ORDER BY seq"):
+            p = json.loads(r["params_json"])
+            key = (entity.get(p.get("run_id")) or "", str(p.get("module", "")))
+            out.pop(key, None)
+            if r["action"] == "module.error":
+                out[key] = p
+        return out
 
     def add_note(self, entity_id: str, text: str, actor: str) -> int:
         with self.tx() as c:

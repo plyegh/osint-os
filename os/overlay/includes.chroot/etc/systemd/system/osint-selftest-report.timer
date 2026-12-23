@@ -1,0 +1,9 @@
+[Unit]
+Description=OSINT OS self-test report after boot and once a day
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=1d
+
+[Install]
+WantedBy=timers.target

@@ -1,7 +1,8 @@
 """Run external tools in a bubblewrap sandbox: no shell, argv list, everything unshared
 (network optional), all capabilities dropped, read-only /usr and a minimal /etc, private
-tmpfs /tmp and HOME, a private workdir, wall-clock timeout with process-group kill and
-bounded output capture."""
+tmpfs /tmp, HOME and workdir (all size-capped, so a tool never writes to the host's disk), no
+further user namespaces, resource limits (``ToolLimits``), wall-clock timeout with process-group
+kill and bounded output capture."""
 from __future__ import annotations
 
 import asyncio
@@ -11,13 +12,16 @@ import os
 import re
 import shutil
 import signal
+import stat
+import subprocess  # nosec B404 - fixed argv lists only
 import tempfile
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
 from .errors import SandboxUnavailable
-from .fsutil import private_umask, write_private
+from .fsutil import boot_and_start, private_umask, process_alive, write_private
 from .module import BinResult
 
 log = logging.getLogger(__name__)
@@ -35,12 +39,35 @@ NET_ETC_FILES = ("/etc/resolv.conf",)
 
 # Tools whose own CLI flag routes ALL their traffic (incl. name resolution) through a SOCKS
 # proxy: binary -> (flag, URL scheme the tool understands with remote DNS). maigret uses
-# aiohttp-socks (socks5:// already resolves on the proxy; it rejects socks5h://); sherlock uses
-# requests, where only socks5h:// resolves on the proxy. Everything else ignores or only partly
+# aiohttp-socks (socks5:// already resolves on the proxy; it rejects socks5h://).
+# Everything else ignores or only partly
 # honours *_PROXY variables (aiohttp ignores SOCKS env proxies) and is refused in plain Tor mode.
 NATIVE_PROXY_FLAGS: dict[str, tuple[str, str]] = {
     "maigret": ("--proxy", "socks5"),
-    "sherlock": ("--proxy", "socks5h"),
+}
+
+
+# Files of one tool only, bound read-only. Never a whole configuration directory: theHarvester does
+# not start without proxies.yaml, and /etc/theHarvester/api-keys.yaml beside it can hold keys.
+TOOL_RO_BINDS: dict[str, tuple[str, ...]] = {
+    "theHarvester": ("/etc/theHarvester/proxies.yaml",),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class ToolLimits:
+    """Set with prlimit(1) inside the sandbox. ``memory`` is address space per process
+    (RLIMIT_AS); ``processes`` counts the threads of this sandbox only (own user namespace)."""
+    memory: int = 4 << 30
+    file_size: int = 512 << 20
+    processes: int = 512
+    tmpfs: int = 512 << 20      # each of /tmp, /home, /work and /dev/shm
+
+
+# Measured with the packaged tools on 4 cores: tesseract 0.7 GiB on a 36-megapixel picture, ffmpeg
+# 1.0 GiB and more with every core (thread stacks and malloc arenas), the Python tools up to 0.7 GiB.
+TOOL_LIMITS: dict[str, ToolLimits] = {
+    "ffmpeg": ToolLimits(memory=8 << 30),
 }
 
 
@@ -119,7 +146,9 @@ def resolve_binary(name: str, allowed: tuple[str, ...] | frozenset[str]) -> str:
 
 def _env(limits: SandboxLimits, network: bool) -> dict[str, str]:
     env = {"PATH": SAFE_PATH, "HOME": SANDBOX_HOME, "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8",
-           "TMPDIR": "/tmp", "NO_COLOR": "1"}  # nosec B108 - private tmpfs inside the sandbox
+           "TMPDIR": "/tmp", "NO_COLOR": "1",  # nosec B108 - private tmpfs inside the sandbox
+           # tesseract's threads fight over busy CPUs (seconds become minutes); one is faster
+           "OMP_THREAD_LIMIT": "1"}
     if network and limits.proxy:
         proxy = remote_dns_proxy(limits.proxy)      # socks5:// would let requests resolve locally
         for k in ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "https_proxy", "http_proxy", "all_proxy"):
@@ -127,9 +156,41 @@ def _env(limits: SandboxLimits, network: bool) -> dict[str, str]:
     return env
 
 
+_no_userns: dict[str, bool] = {}
+
+
+def userns_can_be_disabled(bwrap: str) -> bool:
+    """Whether this bubblewrap and kernel accept ``--disable-userns`` (a set-uid bwrap does not).
+    Asked once per process: refusing to run every tool there would be worse than this one gap."""
+    if bwrap not in _no_userns:
+        argv = [bwrap, "--unshare-all", "--unshare-user", "--disable-userns", "--ro-bind", "/", "/",
+                "--", "/usr/bin/true"]
+        try:
+            ok = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=10,  # nosec B603
+                                check=False, env={"PATH": SAFE_PATH}).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            ok = False
+        if not ok:
+            log.warning("bubblewrap cannot disable nested user namespaces on this system")
+        _no_userns[bwrap] = ok
+    return _no_userns[bwrap]
+
+
+def prlimit_argv(binary: str, timeout: float, tool: ToolLimits) -> list[str]:
+    # CPU time is summed over threads, so allow every core for the whole wall-clock time.
+    cpu = int(max(1.0, timeout)) * min(os.cpu_count() or 1, 16) + 10
+    return ["/usr/bin/prlimit", f"--as={tool.memory}", f"--cpu={cpu}", f"--fsize={tool.file_size}",
+            f"--nproc={tool.processes}", "--core=0", "--", binary]
+
+
 def build_bwrap_argv(bwrap: str, binary: str, args: list[str], *, workdir: str, network: bool,
-                     limits: SandboxLimits) -> list[str]:
+                     limits: SandboxLimits, files: tuple[str, ...] = (), timeout: float = 300.0,
+                     disable_userns: bool = False) -> list[str]:
+    name = Path(binary).name
+    tool = TOOL_LIMITS.get(name, ToolLimits())
     argv = [bwrap, "--unshare-all"]
+    if disable_userns:
+        argv += ["--unshare-user", "--disable-userns"]
     if network:
         # Known limitation (review L-10): --share-net shares the host network namespace, so a
         # networked tool can reach host loopback listeners. The engine never trusts loopback
@@ -147,13 +208,59 @@ def build_bwrap_argv(bwrap: str, binary: str, args: list[str], *, workdir: str, 
             argv += ["--ro-bind", str(target), f"/{link}"]
     for p in ETC_FILES + (NET_ETC_FILES if network else ()):
         argv += ["--ro-bind-try", p, p]
-    for p in limits.extra_ro_binds:
+    for p in (*limits.extra_ro_binds, *TOOL_RO_BINDS.get(name, ())):
         argv += ["--ro-bind-try", p, p]
-    argv += ["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/home",  # nosec B108
-             "--dir", SANDBOX_HOME, "--bind", workdir, WORKDIR, "--chdir", WORKDIR]
+    argv += ["--proc", "/proc", "--dev", "/dev"]
+    for d in ("/tmp", "/home", "/dev/shm", WORKDIR):  # nosec B108 - private tmpfs inside the sandbox
+        argv += ["--size", str(tool.tmpfs), "--tmpfs", d]
+    argv += ["--dir", SANDBOX_HOME]
+    for f in files:
+        argv += ["--ro-bind", f"{workdir}/{f}", f"{WORKDIR}/{f}"]
+    # bubblewrap's own root and /dev are tmpfs without a size limit: no writing there
+    argv += ["--remount-ro", "/dev", "--remount-ro", "/", "--chdir", WORKDIR]
     for k, v in _env(limits, network).items():
         argv += ["--setenv", k, v]
-    return [*argv, "--", binary, *args]
+    return [*argv, "--", *prlimit_argv(binary, timeout, tool), *args]
+
+
+# ------------------------------------------------------------------ work directories on the host
+_SBX_PREFIX = "osint-sbx-"
+_swept = False
+
+
+def sweep_old_dirs(tmp: Path | None = None) -> int:
+    """Delete work directories left by killed runs (they can hold a copy of the input file).
+
+    Only real directories of our own user with our name, whose process is gone; the ones of 0.3.0
+    do not name a process and go after a day. Nothing is followed through a symlink."""
+    n = 0
+    root = tmp or Path(tempfile.gettempdir())
+    try:
+        entries = list(os.scandir(root))
+    except OSError:
+        return 0
+    for e in entries:
+        m = re.fullmatch(_SBX_PREFIX + r"(?:(\d{1,10})-(\d{1,20})-)?\w{8}", e.name)
+        if not m:
+            continue
+        with contextlib.suppress(OSError):
+            st = e.stat(follow_symlinks=False)
+            if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+                continue
+            if m[1] and process_alive(int(m[1]), int(m[2])) or not m[1] and time.time() - st.st_mtime < 86400:
+                continue
+            shutil.rmtree(e.path, ignore_errors=True)
+            n += 1
+    return n
+
+
+def _workdir() -> str:
+    global _swept
+    if not _swept:
+        _swept = True
+        sweep_old_dirs()
+    with private_umask():
+        return tempfile.mkdtemp(prefix=f"{_SBX_PREFIX}{os.getpid()}-{boot_and_start()[1]}-")
 
 
 def _populate(workdir: Path, files: Mapping[str, bytes] | None) -> None:
@@ -189,12 +296,13 @@ async def run_sandboxed(argv: list[str], *, allowed_bins: tuple[str, ...], timeo
         raise ValueError("NUL byte in argv")
     binary = resolve_binary(argv[0], allowed_bins)
     bwrap = bwrap_path()
-    with private_umask():
-        tmp = tempfile.mkdtemp(prefix="osint-sbx-")
+    tmp = _workdir()
     try:
         _populate(Path(tmp), workdir_files)
         if bwrap is not None:
-            cmd = build_bwrap_argv(bwrap, binary, argv[1:], workdir=tmp, network=network, limits=limits)
+            cmd = build_bwrap_argv(bwrap, binary, argv[1:], workdir=tmp, network=network, limits=limits,
+                                   files=tuple(workdir_files or ()), timeout=timeout,
+                                   disable_userns=userns_can_be_disabled(bwrap))
             env: dict[str, str] | None = {"PATH": SAFE_PATH}
             cwd = None
         elif dev_no_sandbox():

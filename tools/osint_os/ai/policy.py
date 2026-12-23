@@ -10,6 +10,9 @@ Rules enforced here:
 * level ceiling: run/pivot run at most at ``level_max`` (default passive) without approval;
   ``direct``/``active`` only via ``request_active`` -> human approval -> ``run_approved``
   (single-use, expiring, same actor, policy + scope re-checked at execution time);
+* a module that sends the target's name to the target's own DNS servers (``resolves_target``, or
+  any level above passive) runs without approval only for a name in the case scope or entered by
+  the investigator: a name made up by the model could carry case data out (C7);
 * external actors (any ``mcp:*``, ``ai:anthropic|openai|xai``) only see cases whose
   ``allow_external_llm`` is true; local ``ai:ollama`` sees all;
 * every call / denial is audited in the case (hash-chained) and in the gateway log;
@@ -22,6 +25,7 @@ import asyncio
 import collections
 import contextlib
 import dataclasses
+import ipaddress
 import json
 import logging
 import os
@@ -157,6 +161,14 @@ class Denied(PermissionError):
 def is_external(actor: str) -> bool:
     kind, _, name = actor.partition(":")
     return not (kind == "ai" and name in LOCAL_PROVIDERS)
+
+
+def dns_name(entity: Any) -> str:
+    """The exact name a ``resolves_target`` module sends out for this entity."""
+    from ..core.egress import target_host
+    if entity.type == "ip":
+        return ipaddress.ip_address(entity.value).reverse_pointer
+    return target_host(entity) or entity.value
 
 
 class RateLimiter:
@@ -339,6 +351,54 @@ class PolicyGateway:
         except LocalFileDenied as e:
             raise Denied(str(e)) from e
 
+    @staticmethod
+    def _name_senders(case: Any, entity: Any, modules: list[str] | None,
+                      level: str) -> tuple[list[str], list[str]]:
+        """(modules that send the target's name to its DNS servers, the other modules) among those
+        this run would execute."""
+        from ..core.runtime import default_registry
+        reg = case.registry if case.registry is not None else default_registry()
+        unknown = [m for m in modules or [] if m not in reg]
+        if unknown:
+            raise LookupError(f"unknown module(s): {', '.join(unknown)}")
+        send: list[str] = []
+        rest: list[str] = []
+        for name in dict.fromkeys(modules or sorted(reg)):
+            cls = reg[name]
+            if entity.type in cls.input_types and LEVELS.index(cls.level) <= LEVELS.index(level):
+                (send if cls.resolves_target or cls.level != "passive" else rest).append(name)
+        return send, rest
+
+    @staticmethod
+    def _name_known(case: Any, entity: Any) -> bool:
+        """True if the name is in the case scope or the investigator entered exactly this host.
+        ``trust`` is set by the engine from the run's actor, so AI runs never create "analyst"."""
+        from ..core.egress import target_host
+        from ..core.entities import Entity
+        from ..core.scope import in_scope
+        if in_scope(entity, case.settings.get("scope") or []):
+            return True
+        own = case.store.get_entity(entity.id)
+        if own is not None and own["trust"] == "analyst":
+            return True
+        host = target_host(entity)
+        return host is not None and any(
+            e["trust"] == "analyst" and target_host(Entity(type=t, value=e["value"])) == host
+            for t in ("domain", "url", "email", "ip") for e in case.entities(type=t, q=host))
+
+    def _passive_modules(self, case: Any, entity: Any, modules: list[str] | None,
+                         level: str) -> tuple[list[str] | None, dict[str, Any]]:
+        """C7 gate for runs without approval -> (modules to run, note for the model)."""
+        send, rest = self._name_senders(case, entity, modules, level)
+        if not send or self._name_known(case, entity):
+            return modules, {}
+        why = (f"{', '.join(send)} would send the name {dns_name(entity)!r} to outside DNS servers, and "
+               "it is neither in the case scope nor entered by the investigator. If it is needed, use "
+               "request_active with level 'passive' to ask the investigator.")
+        if modules or not rest:
+            raise Denied(why)
+        return rest, {"not_run": send, "not_run_reason": why}
+
     def _check_scope(self, case: Any, entity: Any, level: str) -> None:
         if level == "passive" or (level == "direct" and not self.policy.direct_requires_scope):
             return
@@ -412,16 +472,18 @@ class PolicyGateway:
         ent = self._entity_for(case, "run", a["input"])
         self._check_scope(case, ent, level)
         self._check_modules(a.get("modules"), ent.type, level)
-        return await self._collect(case.run(a["input"], modules=a.get("modules"), level_max=level,
-                                            actor=actor))
+        modules, note = self._passive_modules(case, ent, a.get("modules"), level)
+        gen = case.run(a["input"], modules=modules, level_max=level, actor=actor)
+        return {**await self._collect(gen), **note}
 
     async def _t_pivot_passive(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         level = self._check_level(a.get("level", "passive"))
         ent = self._entity_for(case, "pivot", a["entity_id"])
         self._check_scope(case, ent, level)
         self._check_modules(a.get("modules"), ent.type, level)
-        return await self._collect(case.pivot(a["entity_id"], modules=a.get("modules"), level_max=level,
-                                              actor=actor))
+        modules, note = self._passive_modules(case, ent, a.get("modules"), level)
+        gen = case.pivot(a["entity_id"], modules=modules, level_max=level, actor=actor)
+        return {**await self._collect(gen), **note}
 
     async def _t_graph_query(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         limit = min(a.get("limit", 100), self.policy.max_items)
@@ -436,23 +498,39 @@ class PolicyGateway:
             raise LookupError(f"no entity {a['entity_id']!r} in case")
         return ent
 
+    async def _t_findings(self, actor: str, a: dict[str, Any], case: Any) -> Any:
+        from ..core.findings import findings
+        keep = ("id", "severity", "kind", "params", "entity_id", "module", "evidence", "status")
+        rows = [{k: f.get(k) for k in keep} for f in findings(case)
+                if all(a.get(k) in (None, f.get(k)) for k in ("severity", "status"))]
+        limit = min(a.get("limit", 100), self.policy.max_items)
+        return {"total": len(rows), "findings": rows[:limit]}
+
     async def _t_report(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         path = await asyncio.to_thread(case.report, a.get("format", "md"))
         return {"path": str(path), "bytes": path.stat().st_size}
 
     async def _t_request_active(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         level = a["level"]
-        if not getattr(self.policy, f"allow_{level}"):
+        if level != "passive" and not getattr(self.policy, f"allow_{level}"):
             raise Denied(f"policy does not allow AI requests for level {level!r} "
                          f"(admin: set allow_{level} = true in {SYSTEM_POLICY})")
         ent = self._entity_for(case, a["action"], a["target"])
         self._check_scope(case, ent, level)
-        self._check_modules(a.get("modules"), ent.type, level)
+        modules = a.get("modules") or []
+        self._check_modules(modules, ent.type, level)
+        send, rest = self._name_senders(case, ent, modules, level)
+        if level == "passive":
+            if not send or self._name_known(case, ent):
+                raise Denied("no approval needed: use run_passive or pivot_passive")
+            modules = send + (rest if modules else [])     # the card lists exactly what will run
         pending = [x for x in case.approvals("pending") if x["actor"] == actor]
         if len(pending) >= self.policy.max_pending_approvals:
             raise Denied(f"too many pending approval requests ({len(pending)}); wait for the investigator")
         args = {"action": a["action"], "target": a["target"], "level": level,
-                "modules": a.get("modules") or [], "entity": ent.id}
+                "modules": modules, "entity": ent.id}
+        if send:
+            args["dns_name"] = dns_name(ent)      # shown on the approval card: what leaves the machine
         ap = case.create_approval(actor=actor, tool=f"{a['action']}:{level}", args=args,
                                   reason=clean_text(a["reason"], 2000))
         return {"approval": {k: ap.get(k) for k in ("id", "status", "tool", "args", "created")},
@@ -475,13 +553,15 @@ class PolicyGateway:
             raise Denied(f"approval expired (must be used within {self.policy.approval_ttl_seconds}s)")
         args = ap["args"]
         action, level, target = args.get("action"), args.get("level"), args.get("target")
-        if action not in ("run", "pivot") or level not in ("direct", "active") or not isinstance(target, str):
+        if action not in ("run", "pivot") or level not in LEVELS or not isinstance(target, str):
             raise Denied("malformed approval")
-        if not getattr(self.policy, f"allow_{level}"):
+        if level != "passive" and not getattr(self.policy, f"allow_{level}"):
             raise Denied(f"policy no longer allows level {level!r}")
         ent = self._entity_for(case, action, target)
         self._check_scope(case, ent, level)            # scope may have changed since the request
         modules = list(args.get("modules") or []) or None
+        if level == "passive" and (not modules or args.get("dns_name") != dns_name(ent)):
+            raise Denied("malformed approval")
         self._check_modules(modules, ent.type, level)
         if not _consume_approval(case, ap["id"], actor):
             raise Denied(f"approval {ap['id']} was already used")

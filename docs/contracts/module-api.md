@@ -43,3 +43,10 @@ importing each category package's `MODULES` list).
 * Concurrency: global semaphore (default 8) + per-host token bucket.
 * Results are merged into the case store as they stream.
 * Pivot = run modules whose `input_types` include the selected entity's type.
+
+## Errors (0.4.0)
+`ModuleError(message, code=...)` with code `error offline blocked rate_limited timeout needs_key not_installed bad_input`.
+`ctx.dns.resolve` returns `[]` only for NXDOMAIN / no such record; when no answer can be had it raises
+`ModuleError(code="offline")`. Never store "absent" for a lookup that failed, and never end `ok` when every lookup failed.
+`resolves_target = True` marks modules that send DNS queries for the input name (AI calls of these need scope, analyst input
+or an approval).

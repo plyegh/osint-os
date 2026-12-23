@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ...core.entities import Entity, Evidence, InvalidEntity, LogEvent, Relation
-from ...core.module import Context, HttpResponse, ModuleError
+from ...core.module import BinResult, Context, HttpResponse, ModuleError
 
 MAX_TEXT = 1000  # max length of a free-text attribute we keep
 MAX_LIST = 200  # default cap for lists stored inside attrs
@@ -93,9 +93,12 @@ class Fetched:
 
 def _check_status(resp: HttpResponse, what: str) -> None:
     if resp.status == 429:
-        raise ModuleError(f"{what}: rate limited (HTTP 429), try again later")
+        raise ModuleError(f"{what}: rate limited (HTTP 429), try again later", code="rate_limited")
+    if resp.status == 403 and str(resp.headers.get("x-ratelimit-remaining", "")).strip() == "0":
+        raise ModuleError(f"{what}: rate limited (HTTP 403), try again later", code="rate_limited")
     if resp.status in (401, 403):
-        raise ModuleError(f"{what}: access denied (HTTP {resp.status}); an API key may be required")
+        raise ModuleError(f"{what}: access denied (HTTP {resp.status}); an API key may be required",
+                          code="needs_key" if resp.status == 401 else "error")
     if not 200 <= resp.status < 300:
         raise ModuleError(f"{what}: unexpected HTTP status {resp.status}")
 
@@ -178,8 +181,87 @@ def is_subdomain(name: str, parent: str) -> bool:
 def safe_arg(value: str) -> str:
     """Refuse values that a CLI could interpret as an option (argv-injection guard)."""
     if not value or value.startswith("-") or "\x00" in value or "\n" in value:
-        raise ModuleError(f"refusing unsafe command-line value {value[:40]!r}")
+        raise ModuleError(f"refusing unsafe command-line value {value[:40]!r}", code="bad_input")
     return value
+
+
+# ---------------------------------------------------------------- failures of external tools
+_OFFLINE_RE = re.compile(
+    r"name resolution|NameResolutionError|failed to resolve|could not resolve host|Name or service not known"
+    r"|getaddrinfo failed|nodename nor servname|network is unreachable|no route to host|connection refused"
+    r"|connection error|connecting failure|failed to establish a new connection",
+    re.IGNORECASE,
+)
+_RATE_RE = re.compile(
+    r"\[ ?429 ?\]|HTTP (?:Error )?429|429 (?:Client|Too)|rate.?limit|too many requests", re.IGNORECASE
+)
+_TIMEOUT_RE = re.compile(r"timed? ?out", re.IGNORECASE)
+
+
+def tool_error_code(text: str) -> str:
+    """Contract error code for what an external tool says about its own failure."""
+    if "Unsupported URL" in text:
+        return "bad_input"
+    for rx, code in ((_RATE_RE, "rate_limited"), (_OFFLINE_RE, "offline"), (_TIMEOUT_RE, "timeout")):
+        if rx.search(text):
+            return code
+    return "error"
+
+
+def tool_failed(tool: str, res: BinResult, detail: str = "") -> ModuleError:
+    """Error for a tool run without a usable result: time-out, exit status or the tool's own words."""
+    said = strip_ansi(detail or (res.stderr[-600:] or res.stdout[-600:]).decode("utf-8", "replace")).strip()
+    if res.timed_out:
+        return ModuleError(f"{tool} timed out without a result", code="timeout")
+    msg = f"{tool} failed (exit {res.returncode})" + (f": {clip(said[-300:], 300)}" if said else "")
+    return ModuleError(msg, code=tool_error_code(said))
+
+
+# ---------------------------------------------------------------- DNS lookups
+class Lookups:
+    """DNS queries of one module run that keep "no such record" apart from "could not ask".
+
+    Calling it returns the records, or None when the lookup failed; ``failed`` lists those."""
+
+    def __init__(self, ctx: Context) -> None:
+        self._ctx = ctx
+        self.failed: list[str] = []
+        self.answered = 0
+        self.error: ModuleError | None = None
+
+    async def __call__(self, name: str, rdtype: str, cap: int = 50) -> list[str] | None:
+        if not self.answered and len(self.failed) >= 2:     # no resolver: do not wait for each time-out
+            self.failed.append(f"{rdtype} {name}")
+            return None
+        try:
+            out = await self._ctx.dns.resolve(name, rdtype)
+        except ModuleError as e:
+            self.failed.append(f"{rdtype} {name}")
+            self.error = e
+            return None
+        self.answered += 1
+        return out[:cap]
+
+    def check(self) -> None:
+        """Raise when nothing at all could be looked up."""
+        if self.error is not None and not self.answered:
+            raise self.error
+
+
+async def find_dmarc(look: Lookups, dom: str) -> tuple[dict[str, Any] | None, str | None]:
+    """(policy, domain that publishes it), walking up to the parent domains, which cover their
+    sub-domains. (None, dom) = there is none; (None, None) = a lookup failed, so unknown."""
+    labels = dom.split(".")
+    start = max(1, len(labels) - 5)
+    names = [dom] + [".".join(labels[i:]) for i in range(start, len(labels) - 1)]
+    for name in names:
+        txts = await look(f"_dmarc.{name}", "TXT", 5)
+        if txts is None:
+            return None, None
+        rec = next((d for d in (parse_dmarc(txt_join(t)) for t in txts) if d), None)
+        if rec:
+            return rec, name
+    return None, dom
 
 
 # ---------------------------------------------------------------- DNS TXT / SPF / DMARC parsing

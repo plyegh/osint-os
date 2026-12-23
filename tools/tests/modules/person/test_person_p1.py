@@ -390,5 +390,5 @@ async def test_gitxray_skips_and_failures():
         await run_module(GitXray, ctx, Entity("url", "https://github.com/octo-org/demo"))
     ctx = FakeContext(GitXray)
     ctx.bins["gitxray"] = BinResult(1, b"", b"Traceback: boom")
-    with pytest.raises(ModuleError, match="no report"):
+    with pytest.raises(ModuleError, match="exit 1.*boom"):
         await run_module(GitXray, ctx, Entity("url", "https://github.com/octo-org/demo"))

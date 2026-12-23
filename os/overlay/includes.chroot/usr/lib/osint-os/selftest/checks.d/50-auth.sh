@@ -151,7 +151,7 @@ R=/etc/polkit-1/rules.d/10-osint-ai.rules
 rdir="$(stat -c '%a %U %G' /etc/polkit-1/rules.d 2>/dev/null)"   # polkitd must be able to read it
 if [ "$(id -u)" -ne 0 ] && [ ! -x /etc/polkit-1/rules.d ]; then
 	# 0750 root:polkitd is the hardened mode: an ordinary user cannot look inside.
-	warn auth.polkit_ai_denied "skipped: needs root (run: sudo osint doctor); rules.d is ${rdir:-?}"
+	skip auth.polkit_ai_denied "needs root (checked after every boot; now: sudo osint doctor); rules.d is ${rdir:-?}"
 elif [ -f "$R" ] && [ "$(stat -c '%a %U %G' "$R" 2>/dev/null)" = "644 root root" ] \
 	&& { [ "$rdir" = "750 root polkitd" ] || [ "$rdir" = "755 root root" ]; } \
 	&& grep -Eq '^[[:space:]]*if \(subject\.user == "osint-ai"\) \{$' "$R" \
@@ -170,11 +170,18 @@ else
 	first="$(find /etc/polkit-1/rules.d /usr/share/polkit-1/rules.d -maxdepth 1 -name '*.rules' -printf '%f\n' 2>/dev/null | LC_ALL=C sort | head -n1)"
 fi
 if [ -n "$order_note" ]; then
-	warn auth.polkit_ai_order "not checked$order_note"
+	skip auth.polkit_ai_order "not checked$order_note"
 elif [ "$first" = 10-osint-ai.rules ]; then
 	pass auth.polkit_ai_order "10-osint-ai.rules is evaluated first"
 else
 	warn auth.polkit_ai_order "${first:-?} is evaluated before 10-osint-ai.rules"
+fi
+
+# A console that logs in by itself is a way round the screen lock (Ctrl+Alt+F1).
+if systemctl cat 'getty@tty1.service' 2>/dev/null | grep -Eq '^ExecStart=.*(--autologin|[[:space:]]-a[[:space:]])'; then
+	fail auth.tty_autologin "text consoles log in without a password (boot parameter live-config.nottyautologin missing)"
+else
+	pass auth.tty_autologin "text consoles ask for a password"
 fi
 
 if grep -Eqs '^[^#]*pam_pwquality\.so' /etc/pam.d/common-password; then

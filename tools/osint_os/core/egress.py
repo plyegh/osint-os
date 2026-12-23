@@ -9,13 +9,20 @@ from dataclasses import dataclass, field
 import httpx
 
 from .entities import LEVEL_ORDER, Entity
-from .module import EgressDenied, Module
+from .module import EgressDenied, Module, ModuleError
 
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
 _LOCAL_SUFFIXES = (".localhost", ".local", ".localdomain", ".internal", ".lan", ".home.arpa",
                    ".intranet", ".private")
+
+
+def lookup_failed(host: str) -> ModuleError:
+    """The name lookup before a connection failed. Not a policy refusal: the resolver cannot be
+    reached, or (it does not say which) the name does not exist."""
+    return ModuleError(f"cannot reach {host}: its name could not be looked up (no internet connection, or "
+                       "there is no such host)", code="offline")
 
 
 def is_public_ip(ip: IPAddress) -> bool:
@@ -129,7 +136,7 @@ class EgressPolicy:
         try:
             infos = await loop.getaddrinfo(host, port, type=socket.SOCK_STREAM)
         except OSError as e:
-            raise EgressDenied(f"{self.module}: cannot resolve {host!r}: {e}") from e
+            raise lookup_failed(host) from e
         if not infos:
             raise EgressDenied(f"{self.module}: {host!r} did not resolve")
         for info in infos:

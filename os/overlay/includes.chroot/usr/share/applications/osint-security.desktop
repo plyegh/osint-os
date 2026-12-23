@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Security status
+Name[ko]=보안 상태
+Comment=Check the protection of this system
+Comment[ko]=이 시스템의 보호 상태 확인
+Exec=/usr/lib/osint-os/menu-action status
+Icon=security-high
+Terminal=false
+Categories=X-OSINT-OS;
+Keywords=security;doctor;check;
+Keywords[ko]=보안;점검;
+StartupNotify=false

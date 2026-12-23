@@ -45,9 +45,14 @@ def hash_links(h: str, algo: str | None) -> dict[str, str]:
 class HashLinks(Module):
     name = "media.hash_links"
     title = "Hash search links"
+    title_ko = "해시 검색 링크"
     description = (
         "VirusTotal, MalwareBazaar, Hybrid Analysis, Triage, OTX, CIRCL hashlookup, URLhaus and "
         "Google links for an MD5/SHA-1/SHA-256 hash (links only, no network)."
+    )
+    description_ko = (
+        "VirusTotal, MalwareBazaar, Hybrid Analysis 등에서 해시를 찾는 링크를 만듭니다(네트워크 사용 "
+        "안 함)."
     )
     category = "media"
     input_types = frozenset({"hash"})

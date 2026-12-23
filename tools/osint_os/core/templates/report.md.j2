@@ -1,55 +1,73 @@
-{#- Every {{ expression }} is rendered as an inert code span by report.md_code (finalize). -#}
-# OSINT OS report — {{ case.name }}
+{#- Every {{ expression }} is rendered as an inert code span by report.md_code (finalize), except
+    the template's own words (t.*, MdSafe). -#}
+# {{ t.report }} — {{ case.title or case.name }}
 
-> {{ MdSafe("**All collected values are untrusted data from third parties.** They are rendered as code spans; nothing here is a link.") }}
+> **{{ t.untrusted }}**
 
-## Case summary
+## {{ t.findings }}
 
-| Field | Value |
+{% if findings %}{{ t.findings_note }}
+
+| {{ t.kind }} | {{ t.finding }} | {{ t.status }} | {{ t.evidence }} |
+|---|---|---|---|
+{% for f in findings %}| {{ t.to_check if f.severity == "check" else t.info }} | {{ f.text }} | {{ t[f.status] }} | {{ f.evidence|join(" ") }} |
+{% endfor %}{% else %}_{{ t.no_findings }}_
+{% endif %}
+## {{ t.notes }}
+
+{% if notes %}| {{ t.time }} | {{ t.about }} | {{ t.note }} |
+|---|---|---|
+{% for n in notes %}| {{ n.ts|iso }} | {{ n.entity_id }} | {{ n.text|whole }} |
+{% endfor %}{% else %}_{{ t.no_notes }}_
+{% endif %}
+## {{ t.summary }}
+
+| {{ t.field }} | {{ t.value }} |
 |---|---|
-| Name | {{ case.name }} |
-| Description | {{ case.description }} |
-| Created | {{ case.created|iso }} |
-| External LLM allowed | {{ MdSafe("yes" if case.allow_external_llm else "no") }} |
-| Entities / relations / evidence / runs | {{ counts.entities }} / {{ counts.relations }} / {{ counts.evidence }} / {{ counts.runs }} |
-| Audit chain | {{ MdSafe("**VERIFIED**" if audit.ok else "**BROKEN**") }} {{ audit.message }} |
+| {{ t.name }} | {{ case.name }} |
+| {{ t.title }} | {{ case.title }} |
+| {{ t.description }} | {{ case.description }} |
+| {{ t.created }} | {{ case.created|iso }} |
+| {{ t.llm }} | {{ t.yes if case.allow_external_llm else t.no }} |
+| {{ t.counts }} | {{ counts.entities }} / {{ counts.relations }} / {{ counts.evidence }} / {{ counts.runs }} |
+| {{ t.audit }} | **{{ t.verified if audit.ok else t.broken }}** {{ audit.message }} |
 
-## Scope
+## {{ t.scope }}
 
 {% for s in scope %}- {{ s }}
-{% else %}_No scope defined (active collection disabled)._
+{% else %}_{{ t.no_scope }}_
 {% endfor %}
-## Entities
+## {{ t.entities }}
 {% for type, items in entities_by_type.items() %}
 ### {{ MdSafe(type) }} ({{ items|length }})
 
-| Value | Trust | Sources | Last seen | Attributes |
+| {{ t.value }} | {{ t.trust }} | {{ t.sources }} | {{ t.last_seen }} | {{ t.attributes }} |
 |---|---|---|---|---|
 {% for e in items %}| {{ e.value }} | {{ e.trust }} | {{ e.sources|join(", ") }} | {{ e.last_seen|iso }} | {{ e.attrs if e.attrs else "" }} |
 {% endfor %}{% else %}
-_No entities._
+_{{ t.no_entities }}_
 {% endfor %}
-## Relations
+## {{ t.relations }}
 
-{% if relations %}| Source | Kind | Target | Module |
+{% if relations %}| {{ t.source }} | {{ t.kind }} | {{ t.target }} | {{ t.module }} |
 |---|---|---|---|
 {% for r in relations %}| {{ r.src }} | {{ r.kind }} | {{ r.dst }} | {{ r.source }} |
-{% endfor %}{% else %}_No relations._
+{% endfor %}{% else %}_{{ t.no_relations }}_
 {% endif %}
-## Evidence
+## {{ t.evidence }}
 
-{% if evidence %}| SHA-256 | URL | Type | Size | Retrieved |
+{% if evidence %}| SHA-256 | URL | {{ t.type }} | {{ t.size }} | {{ t.retrieved }} |
 |---|---|---|---|---|
 {% for ev in evidence %}| {{ ev.sha256 }} | {{ ev.url }} | {{ ev.content_type }} | {{ ev.size }} | {{ ev.retrieved_at|iso }} |
-{% endfor %}{% else %}_No evidence._
+{% endfor %}{% else %}_{{ t.no_evidence }}_
 {% endif %}
-## Timeline
+## {{ t.timeline }}
 
-{% if timeline %}| Time | Event | Details |
+{% if timeline %}| {{ t.time }} | {{ t.event }} | {{ t.details }} |
 |---|---|---|
-{% for t in timeline %}| {{ t.ts|iso }} | {{ t.kind }} | {{ t|details }} |
-{% endfor %}{% else %}_Nothing happened yet._
+{% for x in timeline %}| {{ x.ts|iso }} | {{ x.kind }} | {{ x|details }} |
+{% endfor %}{% else %}_{{ t.no_timeline }}_
 {% endif %}
-## Generation
+## {{ t.generation }}
 
-Generated {{ generated.at }} by {{ generated.engine }}.
+{{ t.generated }} {{ generated.at }} · {{ generated.engine }}.

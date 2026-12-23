@@ -22,8 +22,8 @@ done
 
 # ---- OSINT OS profiles for our own components (HARDENING #47) ------------------------------
 # osint-net, osint-lan-prefixes, osint-gatewayd: allow-lists, enforce.
-# osint-studio, osint-firefox, osint-ai-agent: "allow all" + deny rules (deny-list), enforce.
-OSINT_PROFILES="osint-net osint-lan-prefixes osint-gatewayd osint-studio osint-firefox osint-ai-agent"
+# osint-studio, osint-firefox, osint-ai-agent, osint-fcitx5: "allow all" + deny rules (deny-list), enforce.
+OSINT_PROFILES="osint-net osint-lan-prefixes osint-gatewayd osint-studio osint-firefox osint-ai-agent osint-fcitx5"
 chown -R root:root /etc/apparmor.d/abstractions/osint
 chmod 0755 /etc/apparmor.d/abstractions/osint
 chmod 0644 /etc/apparmor.d/abstractions/osint/*

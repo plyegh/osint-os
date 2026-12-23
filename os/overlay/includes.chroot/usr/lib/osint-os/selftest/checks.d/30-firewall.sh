@@ -91,6 +91,15 @@ else
 	fail firewall.ai_loopback "osint-ai loopback rule missing or after 'oif lo accept'"
 fi
 
+# The AI rules must apply to osint-ai's own sockets only: a negated owner match inside ai_policy
+# also rejected kernel packets (IPv6 neighbour discovery), i.e. broke IPv6.
+if grep -Eq 'meta skuid ("osint-ai"|[0-9]+) jump ai_policy' <<<"$out_rules" \
+	&& ! nft list chain inet osint ai_policy 2>/dev/null | grep -q 'skuid !='; then
+	pass firewall.ai_policy_scope "egress limit applies to osint-ai only"
+else
+	fail firewall.ai_policy_scope "ai_policy is entered by packets of other owners"
+fi
+
 if chain_has mode_policy 'tor-strict'; then
 	pass firewall.mode "tor-strict"
 else
@@ -105,6 +114,27 @@ elif [ "$want" != tor-strict ] && chain_has mode_policy 'tor-strict'; then
 	warn firewall.mode_consistent "firewall is tor-strict but net-mode says '${want:-missing}'"
 else
 	pass firewall.mode_consistent "net-mode '${want:-missing}' matches the loaded filter"
+fi
+if nft list chain inet osint rpf 2>/dev/null | grep -Eq 'fib saddr \. mark \. iif (oif|check) (missing|0|eq 0).* drop'; then
+	pass firewall.rpf "strict reverse-path filter (IPv4 and IPv6)"
+else
+	fail firewall.rpf "chain rpf missing or changed"
+fi
+
+# The mode saved for the next boot, and tor-strict as part of the ruleset itself (no open moment
+# at boot or reload).
+saved=direct
+if [ -e /var/lib/osint-os/net-mode ]; then saved="$(head -c 16 /var/lib/osint-os/net-mode | tr -cd 'a-z-')"; fi
+grep -qw 'osint\.net=tor-strict' /proc/cmdline && [ "$want" = tor-strict ] && saved=tor-strict
+frag=no; [ ! -e /run/osint-os/nft.d/mode.nft ] || frag=yes
+needfrag=no; [ "$want" != tor-strict ] || needfrag=yes
+if [ "$saved" != "$want" ]; then
+	fail firewall.mode_persist "mode is '${want:-missing}' but '${saved:-empty}' would be used after a restart"
+elif [ "$frag" != "$needfrag" ] || ! grep -qxF 'include "/run/osint-os/nft.d/*.nft"' /etc/nftables.conf \
+	|| ! systemctl is-active --quiet osint-net-boot.service 2>/dev/null; then
+	fail firewall.mode_persist "the boot-time filter does not follow the mode (osint-net-boot.service / mode.nft)"
+else
+	pass firewall.mode_persist "'${want}' is kept over a restart and loaded before the network"
 fi
 D=/etc/systemd/system/nftables.service.d/osint-reapply.conf
 if grep -qx 'ExecStartPost=/usr/lib/osint-os/osint-net reapply' "$D" 2>/dev/null \

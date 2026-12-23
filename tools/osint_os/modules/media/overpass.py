@@ -73,7 +73,9 @@ def _coord(el: dict[str, Any]) -> tuple[float, float] | None:
 class Overpass(Module):
     name = "media.overpass"
     title = "Nearby OSM features (Overpass)"
+    title_ko = "주변 OSM 장소 (Overpass)"
     description = "Named OpenStreetMap features within a small radius of a position (overpass-api.de)."
+    description_ko = "좌표 주변의 이름 있는 OpenStreetMap 장소를 찾습니다(overpass-api.de)."
     category = "media"
     input_types = frozenset({"geo"})
     output_types = frozenset({"geo"})

@@ -31,6 +31,32 @@ case "$st" in
 	*) pass service.tor "not started at boot (${st})" ;;
 esac
 
+st="$(unit_enabled_state osint-net-boot.service) $(unit_enabled_state osint-net-resume.service)"
+if [ "$st" = "enabled enabled" ]; then
+	pass service.net_mode "network mode restored at boot"
+else
+	fail service.net_mode "osint-net-boot / osint-net-resume: ${st} (expected enabled)"
+fi
+st="$(unit_enabled_state osint-selftest-report.timer)"
+if [ "$st" = enabled ]; then
+	pass service.selftest_report "root self-test after every boot"
+else
+	fail service.selftest_report "osint-selftest-report.timer: ${st} (expected enabled)"
+fi
+
+# Packages removed from the image (hook 0905); a dependency of a later update may bring one back.
+back=()
+for p in openssh-server tnftp inetutils-telnet netcat-traditional nfs-common rpcbind avahi-daemon ipp-usb \
+	sane-utils bluez pcscd opensc usbmuxd parole haveged lynis openconnect strongswan-starter \
+	network-manager-l2tp network-manager-pptp exim4-base; do
+	[ "$(dpkg-query -W -f='${db:Status-Abbrev}' "$p" 2>/dev/null)" != "ii " ] || back+=("$p")
+done
+if [ "${#back[@]}" -eq 0 ]; then
+	pass packages.forbidden "no unneeded servers, printers, smart-card or legacy tools"
+else
+	warn packages.forbidden "installed again: ${back[*]}"
+fi
+
 # Inert daemons / generators that must not start at boot (HARDENING #35): rsync/saned SysV
 # links, Kali's ssh host-key generator (sshd is masked), exim4 (purged).
 for u in rsync.service saned.service saned.socket regenerate-ssh-host-keys.service exim4.service; do

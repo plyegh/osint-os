@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Updates
+Name[ko]=업데이트
+Comment=Install system and security updates
+Comment[ko]=시스템과 보안 업데이트 설치
+Exec=/usr/lib/osint-os/menu-action update
+Icon=system-software-update
+Terminal=false
+Categories=X-OSINT-OS;
+Keywords=update;upgrade;
+Keywords[ko]=업데이트;
+StartupNotify=false

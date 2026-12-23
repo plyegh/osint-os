@@ -140,3 +140,29 @@ def test_software_rendering_by_default():
     assert software_rendering_env({"OSINT_STUDIO_GPU": "1"}) == {}
     assert software_rendering_env({"WEBKIT_DISABLE_COMPOSITING_MODE": "0"}) == {
         "WEBKIT_DISABLE_DMABUF_RENDERER": "1"}
+
+
+@pytest.mark.parametrize("area", [(1920, 1040), (1280, 760), (1024, 600), (800, 480)])
+def test_file_dialog_fits_the_work_area(area: tuple[int, int]) -> None:
+    w, h = shell.dialog_size(*area)
+    assert 0 < w < area[0] and 0 < h < area[1]
+
+
+def test_file_dialog_starts_in_a_folder_that_exists(tmp_path: Path) -> None:
+    (tmp_path / "Downloads").mkdir()
+    assert Path(shell.open_folder(str(tmp_path / "Downloads"), tmp_path)) == tmp_path / "Downloads"
+    assert Path(shell.open_folder(str(tmp_path / "gone"), tmp_path)).is_dir()
+    assert Path(shell.open_folder(None, tmp_path)).is_dir()
+
+
+def test_dialog_language_follows_the_studio_setting(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    conf = shell.user_config_dir() if hasattr(shell, "user_config_dir") else tmp_path / "osint-os"
+    Path(conf).mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("LANG", "en_US.UTF-8")
+    (Path(conf) / "studio.json").write_text('{"lang": "ko"}')
+    assert shell.ui_language() == "ko"
+    (Path(conf) / "studio.json").write_text("[broken")
+    assert shell.ui_language() == "en"
+    assert set(shell.DIALOG_TEXT["en"]) == set(shell.DIALOG_TEXT["ko"])

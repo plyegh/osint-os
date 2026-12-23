@@ -74,9 +74,14 @@ def _summary(rec: dict[str, Any]) -> dict[str, Any]:
 class Hashlookup(Module):
     name = "infra.hashlookup"
     title = "CIRCL hashlookup (known files)"
+    title_ko = "CIRCL hashlookup (알려진 파일)"
     description = (
         "Looks up an MD5/SHA-1/SHA-256 in CIRCL hashlookup's known-file databases (NSRL, OS packages); "
         "not a breach database. The hash is disclosed to CIRCL."
+    )
+    description_ko = (
+        "해시를 CIRCL의 알려진 파일 목록(NSRL, OS 패키지)에서 찾습니다. 유출 자료 조회가 아니며, "
+        "해시가 CIRCL에 전달됩니다."
     )
     category = "infra"
     input_types = frozenset({"hash"})
@@ -101,7 +106,7 @@ class Hashlookup(Module):
             timeout=30.0,
         )
         if resp.status == 400:
-            raise ModuleError("hashlookup: the service rejected the hash format")
+            raise ModuleError("hashlookup: the service rejected the hash format", code="bad_input")
         if resp.status == 404:
             yield info(f"hashlookup: {algo} not in any known-file database")
             upd = mk("hash", h, n, algorithm=algo, hashlookup={"known": False})

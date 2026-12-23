@@ -53,11 +53,27 @@ class ActiveDummy(Module):
         yield Entity("keyword", "active ran")
 
 
-REGISTRY = {m.name: m for m in (PassiveDummy, DirectDummy, ActiveDummy)}
+class ResolvingDummy(Module):
+    """Stands for infra.dns / infra.ptr / person.email_domain: records the names it would look up."""
+    name = "test.resolving"
+    title = "Resolving"
+    description = "looks the input name up in DNS"
+    category = "infra"
+    input_types = frozenset({"domain", "url", "email", "ip"})
+    resolves_target = True
+    asked: list[str] = []
+
+    async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
+        self.asked.append(entity.value)
+        yield Entity("keyword", "resolving ran")
+
+
+REGISTRY = {m.name: m for m in (PassiveDummy, DirectDummy, ActiveDummy, ResolvingDummy)}
 
 
 @pytest.fixture(autouse=True)
 def _registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ResolvingDummy, "asked", [])
     monkeypatch.setattr("osint_os.api.default_registry", lambda: REGISTRY)
     monkeypatch.setattr("osint_os.core.runtime.default_registry", lambda: REGISTRY)
 

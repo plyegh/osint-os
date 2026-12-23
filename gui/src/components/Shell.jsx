@@ -1,5 +1,10 @@
+import { useEffect, useState } from 'react';
 import logoMark from '../../../os/overlay/includes.chroot/usr/share/osint-os/branding/logo-mark.svg';
 import { useT } from '../lib/i18n.js';
+import { moduleTitle } from '../lib/modules.js';
+import { elapsed, inputName } from '../lib/run.js';
+import { middle } from '../lib/safe.js';
+import { caseTitle } from './Cases.jsx';
 import { LevelBadge, StateIcon } from './common.jsx';
 
 export const PAGES = [
@@ -7,9 +12,13 @@ export const PAGES = [
   ['timeline', '≡', 'Alt+4'], ['reports', '▧', 'Alt+5'], ['settings', '⚙', 'Alt+6'],
 ];
 
-export function TopBar({ cases, caseName, onCase, onNewCase, omni, addFiles, netMode, secState, pending, onApprovals,
+/** `status`: {state: ok|attention|problem|unknown|loading, n: items to do}. */
+export function TopBar({ cases, caseName, onCase, onNewCase, omni, addFiles, netMode, status, pending, onApprovals,
   aiOpen, onToggleAI, onSettings }) {
   const { t } = useT();
+  const loading = status.state === 'loading';
+  const net = loading ? t('sec.pill.loading') : t(`net.${netMode}`);
+  const sec = t(`sec.pill.${status.state}`, { n: status.n });
   return (
     <header className="topbar">
       <img src={logoMark} alt="" className="mark" width="28" height="28" />
@@ -18,22 +27,22 @@ export function TopBar({ cases, caseName, onCase, onNewCase, omni, addFiles, net
         if (e.target.value === '__new__') onNewCase(); else onCase(e.target.value || null);
       }}>
         <option value="">{t('top.noCase')}</option>
-        {cases.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+        {cases.filter((c) => !c.damaged).map((c) => <option key={c.name} value={c.name}>{caseTitle(c)}</option>)}
         <option value="__new__">{t('top.newCase')}</option>
       </select>
       {omni}
       {addFiles}
       <div className="topbar-right">
-        <button type="button" className={`pill net-${netMode}`} onClick={onSettings} title={t(`net.${netMode}`)}
-          aria-label={`${t('net.label')}: ${t(`net.${netMode}`)}`}>
-          <span className="dot" aria-hidden="true">●</span> {t(`net.${netMode}.short`)}
+        <button type="button" className={`pill net-${netMode} ${loading ? 'loading' : ''}`} onClick={() => onSettings('network')} title={net}
+          aria-label={`${t('net.label')}: ${net}`}>
+          <span className="dot" aria-hidden="true">●</span> <span className="pill-text">{loading ? '…' : t(`net.${netMode}.short`)}</span>
         </button>
-        <button type="button" className={`pill sec-${secState}`} onClick={onSettings}
-          aria-label={`${t('sec.label')}: ${t(`sec.${secState}`)}`} title={t('sec.label')}>
-          <StateIcon state={secState} /> {t(`sec.${secState}`)}
+        <button type="button" className={`pill sec-${status.state} ${loading ? 'loading' : ''}`} onClick={() => onSettings('security')}
+          aria-label={`${t('sec.label')}: ${sec}`} title={t('sec.label')}>
+          {!loading && <StateIcon state={status.state} />} <span className="pill-text">{loading ? '…' : sec}</span>
         </button>
         <button type="button" className={`pill approvals ${pending ? 'has-pending' : ''}`} onClick={onApprovals}
-          aria-label={t('appr.counter', { n: pending })} aria-keyshortcuts="Control+Shift+A">
+          aria-label={t('appr.counter', { n: pending })} title={t('appr.counter', { n: pending })} aria-keyshortcuts="Control+Shift+A">
           ⚑ {pending}
         </button>
         <button type="button" className={`pill ${aiOpen ? 'on' : ''}`} aria-pressed={aiOpen} onClick={onToggleAI}
@@ -46,14 +55,14 @@ export function TopBar({ cases, caseName, onCase, onNewCase, omni, addFiles, net
 export function NavRail({ route, go, hasCase }) {
   const { t } = useT();
   return (
-    <nav className="navrail" aria-label="Main">
+    <nav className="navrail" aria-label={t('nav.label')}>
       <ul>
         {PAGES.map(([id, glyph, keys]) => {
           const needsCase = !['cases', 'settings'].includes(id);
           return (
             <li key={id}>
               <button type="button" className={`nav-item ${route === id ? 'active' : ''}`} onClick={() => go(id)}
-                aria-current={route === id ? 'page' : undefined} aria-keyshortcuts={keys.replace('Alt+', 'Alt+')}
+                aria-current={route === id ? 'page' : undefined} aria-keyshortcuts={keys}
                 disabled={needsCase && !hasCase} title={`${t(`nav.${id}`)} (${keys})`}>
                 <span aria-hidden="true" className="nav-glyph">{glyph}</span>
                 <span className="nav-label">{t(`nav.${id}`)}</span>
@@ -66,28 +75,51 @@ export function NavRail({ route, go, hasCase }) {
   );
 }
 
-export function StatusBar({ run, ceiling, netMode, utc, setUtc, onStop }) {
+/** What is running now and for how long; `queue` = {i, n} while added files are analysed. */
+export function RunStrip({ run, queue, modules, onSkip, onStop }) {
+  const { t, lang } = useT();
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  const live = !!run && !run.done;
+  useEffect(() => {
+    if (!live) return undefined;
+    setNow(Date.now() / 1000);
+    const id = setInterval(() => setNow(Date.now() / 1000), 1000);
+    return () => clearInterval(id);
+  }, [live, run?.run_id]);
+  if (!live) return null;
+  // the check that started last says most about what is slow now
+  const active = run.active.at(-1);
+  const key = `run.now.${active}`;
+  const known = active && t(key) !== key;
+  const doing = !active ? t('run.preparing') : known ? t(key) : moduleTitle(active, lang, modules);
+  const pct = run.modules_total ? Math.round((100 * run.modules_done) / run.modules_total) : 0;
+  const many = queue && queue.n > 1;
+  return (
+    <div className="run-strip">
+      <span className="spinner" aria-hidden="true" />
+      {many && <strong>{t('run.file', queue)}</strong>}
+      <span className="run-input">{middle(inputName(run.input), 40)}</span>
+      <span className="muted">{doing}</span>
+      <progress max="100" value={pct} aria-label={t('status.running', { done: run.modules_done, total: run.modules_total })} />
+      <span className="mono small elapsed">{elapsed(now - run.started)}</span>
+      <span className="spacer" />
+      {many && queue.i < queue.n && <button type="button" className="btn ghost small" onClick={onSkip}>{t('run.skip')}</button>}
+      <button type="button" className="btn secondary small" onClick={onStop}>{many ? t('run.stopAll') : t('status.stop')}</button>
+    </div>
+  );
+}
+
+export function StatusBar({ run, ceiling, netMode, utc, setUtc }) {
   const { t } = useT();
   let state = t('status.idle');
-  let pct = null;
-  if (run) {
-    const p = { done: run.modules_done, total: run.modules_total, n: run.entities, errors: run.errors };
-    state = run.done ? t('status.finished', p) : t('status.running', p);
-    pct = run.modules_total ? Math.round((100 * run.modules_done) / run.modules_total) : 0;
-  }
+  if (run && !run.done) state = t('status.running', { done: run.modules_done, total: run.modules_total });
   return (
     <footer className="statusbar">
       <span>{state}</span>
-      {run && !run.done && (
-        <>
-          <progress max="100" value={pct} aria-label={state} />
-          <button type="button" className="btn ghost small" onClick={onStop}>{t('status.stop')}</button>
-        </>
-      )}
       <span className="sep" aria-hidden="true">·</span>
-      <span>{t('status.level', { level: '' })}<LevelBadge level={ceiling} /></span>
+      <span>{t('status.level')}</span><LevelBadge level={ceiling} />
       <span className="sep" aria-hidden="true">·</span>
-      <span>{t('status.net', { mode: t(`net.${netMode}.short`) })}</span>
+      <span>{t(`net.${netMode}.short`)}</span>
       <span className="spacer" />
       <button type="button" className="btn ghost small" onClick={() => setUtc(!utc)} aria-pressed={utc}>
         {utc ? t('status.utc') : t('status.local')}

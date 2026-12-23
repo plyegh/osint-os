@@ -65,7 +65,7 @@ export function ApprovalCard({ a, netMode, onResolve, index, total, reduceMotion
   return (
     <article className={`approval-card lvl-${lvl}`} aria-labelledby={`appr-h-${a.id}`} onKeyDown={onKeyDown}>
       <header className="appr-head">
-        <LevelBadge level={lvl} />
+        <LevelBadge level={lvl} full />
         <h3 id={`appr-h-${a.id}`}>{t('appr.title')}</h3>
         {total > 1 && <span className="muted small">{t('appr.queue', { i: index + 1, n: total })}</span>}
         <span className="spacer" />
@@ -85,6 +85,7 @@ export function ApprovalCard({ a, netMode, onResolve, index, total, reduceMotion
           {tgt.type && <EntityIcon type={tgt.type} size={14} />} <span className="mono wrap">{visible(tgt.value || tgt.raw || '—')}</span>
           <span className={`scope-check ${tgt.in_scope === true ? 'ok-text' : tgt.in_scope === false ? 'inline-error' : 'warn-text'}`}> {scopeText}</span>
         </dd>
+        {lvl === 'passive' && <><dt>{t('appr.dnsName')}</dt><dd className="mono wrap">{visible(a.args.dns_name)}</dd></>}
         <dt>{t('appr.network')}</dt><dd>{t(`net.${netMode || 'unknown'}`)}</dd>
       </dl>
       <div className="appr-why">

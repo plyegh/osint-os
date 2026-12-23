@@ -16,14 +16,13 @@ from .gravatar import Gravatar
 from .keyword import KeywordLinks
 from .pgp import OpenPgpKey
 from .phone import PhoneNumber
-from .username_tools import Maigret, Sherlock
+from .username_tools import Maigret
 
 MODULES: list[type[Module]] = [
     GitHubProfile,
     Gravatar,
     OpenPgpKey,
     Maigret,
-    Sherlock,
     EmailDomain,
     PhoneNumber,
     CryptoAddress,

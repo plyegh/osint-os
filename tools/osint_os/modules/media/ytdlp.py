@@ -8,13 +8,14 @@ in <= 2026.07.04). argv (every flag verified in that release's ``yt_dlp/options.
            --no-exec --skip-download --no-playlist --flat-playlist --playlist-items 1:<n>
            --ignore-no-formats-error --no-check-formats --no-progress
            --socket-timeout 20 --retries 2 --extractor-retries 1
-           --use-extractors default,-generic          # unless modules."media.ytdlp".allow_generic
+           --use-extractors default,-generic
            --dump-json -- <url>
 
 Safety: no cookies, no login/netrc, no config/plugins, no JavaScript runtime, no remote code
 components, no download, no post-processing/--exec. The URL is a normalised ``url`` entity
 passed after ``--`` (optparse end of options). The target host is pre-checked so the sandboxed
-tool cannot be pointed at loopback/private addresses (see ``_target.py``).
+tool cannot be pointed at loopback/private addresses (see ``_target.py``). The ``generic`` extractor
+is always off: it fetches any page and follows its redirects, which would defeat that check.
 
 Level ``direct``: yt-dlp requests the URL itself (like a browser visit to that page).
 
@@ -35,7 +36,7 @@ from typing import Any
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
-from ._common import as_list, clip, mk, opt, opt_int, rel, s, warn
+from ._common import as_list, mk, opt_int, rel, s, tool_failed, warn
 from ._target import check_public_target, target_url, urls_in_text
 
 MAX_STDOUT = 20_000_000
@@ -139,9 +140,14 @@ def parse_lines(stdout: bytes, max_items: int) -> tuple[list[dict[str, Any]], in
 class YtDlpMeta(Module):
     name = "media.ytdlp"
     title = "Video metadata (yt-dlp, no download)"
+    title_ko = "동영상 메타데이터 (yt-dlp, 다운로드 안 함)"
     description = (
         "Title, uploader/channel, upload date, description, tags and linked URLs of a video or "
         "post page via yt-dlp --dump-json. Metadata only: never downloads media, no cookies."
+    )
+    description_ko = (
+        "동영상이나 게시물의 제목, 채널, 게시일, 설명, 태그, 링크를 yt-dlp로 읽습니다. 동영상은 받지 "
+        "않고 쿠키도 쓰지 않습니다."
     )
     category = "media"
     input_types = frozenset({"url"})
@@ -150,10 +156,11 @@ class YtDlpMeta(Module):
     hosts = ()  # contacted by the sandboxed binary (network=True), not by ctx.http
     requires_bins = ("yt-dlp",)
     timeout = 180.0
+    resolves_target = True
     catalog_refs = ()
 
-    def argv(self, url: str, max_items: int, allow_generic: bool) -> list[str]:
-        a = [
+    def argv(self, url: str, max_items: int) -> list[str]:
+        return [
             "yt-dlp",
             "--ignore-config",
             "--no-plugin-dirs",
@@ -179,18 +186,19 @@ class YtDlpMeta(Module):
             "2",
             "--extractor-retries",
             "1",
+            "--use-extractors",
+            "default,-generic",
+            "--dump-json",
+            "--",
+            url,
         ]
-        if not allow_generic:
-            a += ["--use-extractors", "default,-generic"]
-        return [*a, "--dump-json", "--", url]
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
         url = target_url(entity.value)
         await check_public_target(ctx, url)
         max_items = opt_int(ctx, n, "max_items", 25, 1, 200)
-        allow_generic = opt(ctx, n, "allow_generic", False) is True
-        res = await ctx.run_bin(self.argv(url, max_items, allow_generic), timeout=150.0, network=True)
+        res = await ctx.run_bin(self.argv(url, max_items), timeout=150.0, network=True)
         if res.timed_out:
             yield warn("yt-dlp timed out; partial results")
         out = res.stdout[:MAX_STDOUT]
@@ -198,10 +206,9 @@ class YtDlpMeta(Module):
             yield warn("yt-dlp output exceeded the size cap; truncated")
         items, skipped = parse_lines(out, max_items)
         if not items:
-            err = clip(res.stderr[-400:].decode("utf-8", "replace"), 400).strip()
-            raise ModuleError(
-                f"yt-dlp returned no metadata (exit {res.returncode})" + (f": {err}" if err else "")
-            )
+            if res.timed_out or res.stderr.strip():
+                raise tool_failed("yt-dlp", res)
+            raise ModuleError(f"yt-dlp returned no metadata (exit {res.returncode})")
         if skipped:
             yield warn(f"yt-dlp: ignored {skipped} malformed output line(s)")
         ev = await ctx.save_evidence(

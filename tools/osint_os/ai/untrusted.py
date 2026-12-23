@@ -2,7 +2,10 @@
 
 Every string in a tool result is replaced by ``{"untrusted": "<text>"}`` after stripping
 control / bidi / zero-width / Unicode-tag characters (common prompt-injection carriers) and
-capping its length. Containers are capped too, and the whole serialised result is bounded.
+capping its length. A dict key that is not a plain engine field name (e.g. the label of a
+``Label: value`` line in a document) is collected text too: such pairs move into a ``_pairs`` list
+of ``{"key": {"untrusted": ...}, "value": ...}``. Containers are capped too, and the
+whole serialised result is bounded.
 The result never contains anything an LLM could mistake for an instruction from us except
 the fixed preamble.
 """
@@ -26,6 +29,8 @@ MAX_STRING = 4000
 MAX_ITEMS = 200
 MAX_DEPTH = 12
 MAX_KEY = 100
+_FIELD_NAME = re.compile(r"[a-z_][a-z0-9_]{0,31}")
+_TEXT_KEYED = frozenset({"fields", "headers"})    # attributes whose keys always come from the source
 
 
 def clean_text(text: Any, limit: int = MAX_STRING) -> str:
@@ -37,7 +42,7 @@ def clean_text(text: Any, limit: int = MAX_STRING) -> str:
 
 
 def wrap(obj: Any, *, max_string: int = MAX_STRING, max_items: int = MAX_ITEMS,
-         _depth: int = 0) -> Any:
+         _depth: int = 0, _raw_keys: bool = True) -> Any:
     """Recursively wrap ``obj``: strings -> {"untrusted": str}; numbers/bools/None kept."""
     if _depth > MAX_DEPTH:
         return {"untrusted": "[nested too deep]"}
@@ -49,12 +54,20 @@ def wrap(obj: Any, *, max_string: int = MAX_STRING, max_items: int = MAX_ITEMS,
         return {"untrusted": clean_text(obj, max_string)}
     if isinstance(obj, dict):
         out: dict[str, Any] = {}
+        pairs: list[dict[str, Any]] = []
         for i, (k, v) in enumerate(obj.items()):
             if i >= max_items:
                 out["_truncated_keys"] = len(obj) - max_items
                 break
-            out[clean_text(k, MAX_KEY)] = wrap(v, max_string=max_string, max_items=max_items,
-                                               _depth=_depth + 1)
+            plain = _raw_keys and _FIELD_NAME.fullmatch(str(k)) is not None and k != "_pairs"
+            val = wrap(v, max_string=max_string, max_items=max_items, _depth=_depth + 1,
+                       _raw_keys=str(k).lower() not in _TEXT_KEYED)
+            if plain:
+                out[str(k)] = val
+            else:
+                pairs.append({"key": {"untrusted": clean_text(k, MAX_KEY)}, "value": val})
+        if pairs:
+            out["_pairs"] = pairs
         return out
     if isinstance(obj, list | tuple | set | frozenset):
         items = list(obj)

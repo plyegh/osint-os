@@ -24,19 +24,21 @@
 ```
 GET  /api/health                       -> {"ok":true,"version":...}
 GET  /api/system                       -> hardening/net status summary (from `osint doctor --json`)
-GET  /api/cases | POST /api/cases {name, description, scope[]}
+GET  /api/cases | POST /api/cases {title?, name?, description, scope[]}
 GET  /api/cases/{name}                 -> settings + counts
 PATCH /api/cases/{name} {description?, scope?, allow_external_llm?}
 GET  /api/detect?q=
 GET  /api/suggest?q=&category=&limit=
 GET  /api/modules
-POST /api/cases/{name}/runs {input, modules?, level_max}   -> {run_id}
+POST /api/cases/{name}/runs {input, type?, options?, modules?, level_max}   -> {run_id}
+GET  /api/cases/{name}/findings | PUT /api/cases/{name}/findings/{id} {status}   (docs/releases/0.4.0.md, C5)
 GET  /api/cases/{name}/runs/{run_id}/events                 -> text/event-stream of RunEvent
 POST /api/cases/{name}/files?name=  (raw file body, <= 512 MiB) -> 201 {input, name, size, sha256, type}
      copies a file of the investigator to <case>/files/ (0600, never overwrites); `input` goes to /runs
 POST /api/cases/{name}/pivot {entity_id, modules?, level_max} -> {run_id}
 GET  /api/cases/{name}/graph | /entities?type=&q= | /entities/{id} | /evidence | /timeline | /audit
 GET  /api/cases/{name}/evidence/{sha256}                    -> download
+GET  /api/cases/{name}/thumbnails/{entity_id}               -> small picture re-encoded in the no-network sandbox
 POST /api/cases/{name}/report {format}                      -> {path, url}
 GET  /api/approvals?case= | POST /api/approvals/{id}/approve | /deny
 GET  /api/ai/providers | PUT /api/ai/providers/{p} {model, enabled} (keys via POST /api/ai/keys/{p} -> libsecret)

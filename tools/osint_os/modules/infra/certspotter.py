@@ -22,7 +22,9 @@ _HEX64 = re.compile(r"[0-9a-fA-F]{64}")
 class CertSpotter(Module):
     name = "infra.certspotter"
     title = "Cert Spotter CT issuances"
+    title_ko = "Cert Spotter 인증서 발급 기록"
     description = "Certificates and sub-domains for a domain from SSLMate Cert Spotter (CT logs)."
+    description_ko = "SSLMate Cert Spotter(CT 로그)에서 도메인의 인증서와 하위 도메인을 찾습니다."
     category = "infra"
     input_types = frozenset({"domain"})
     output_types = frozenset({"domain", "certificate"})

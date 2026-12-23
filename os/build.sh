@@ -72,6 +72,16 @@ fi
 if [ -d "${HERE}/overlay/bootloaders" ]; then
   cp -rT "${HERE}/overlay/bootloaders" kali-config/common/bootloaders
 fi
+# GRUB: "Tor only" live entry, a copy of Kali's forensic entry with our parameter (ISOLINUX has it
+# in our own live.cfg.in). check_boot_entries verifies the result.
+GRUB_TPL=kali-config/common/bootloaders/grub-pc/grub.cfg
+awk '/^menuentry "Live system \(.*forensic mode\)"/ { copy = 1 }
+     copy { block = block $0 "\n"; if (/^}/) { copy = 0; tor = block
+              sub(/"Live system [^"]*"/, "\"Live system (Tor only: no direct connections)\" --hotkey=t", tor)
+              sub(/noswap noautomount/, "osint.net=tor-strict", tor); printf "%s%s", tor, block } next }
+     { print }' "$GRUB_TPL" > "$GRUB_TPL.osint"
+mv "$GRUB_TPL.osint" "$GRUB_TPL"
+[ "$(grep -c 'osint\.net=tor-strict' "$GRUB_TPL")" -eq 1 ] || die "cannot add the Tor-only entry to $GRUB_TPL (upstream menu changed?)"
 if [ -d "${HERE}/overlay/includes.binary" ]; then
   cp -rT "${HERE}/overlay/includes.binary" kali-config/common/includes.binary
 fi
@@ -119,6 +129,8 @@ echo "$BUILD_MIRROR" > .mirror
 #                      target) the guest usually sees no SMT siblings, so it is a no-op there. On
 #                      affected SMT bare metal it halves the logical CPUs; l1tf=full,force also
 #                      locks SMT off for that boot (no sysfs re-enable). Security beats throughput.
+#   not HARDEN       : live-config.nottyautologin - no login without a password on tty1-6 (live
+#                      only); osint.net=tor-strict - "Tor only" entry, read by osint-net-boot.
 #   RNG              : random.trust_cpu=off random.trust_bootloader=off - do not credit RDRAND/
 #                      RDSEED or a bootloader seed; the kernel's jitter entropy still seeds the
 #                      CRNG at boot (since 5.18), so boot does not stall.
@@ -156,8 +168,8 @@ lb config -- --variant osint \
   --mirror-chroot "$BUILD_MIRROR" \
   --firmware-binary false --firmware-chroot false \
   --iso-application "OSINT OS" --iso-publisher "OSINT OS project" --iso-volume "OSINT_OS_${VERSION//[^0-9A-Za-z]/_}" \
-  --bootappend-live "boot=live components quiet splash noeject hostname=osint username=osint ${HARDEN}${CONSOLE}" \
-  --bootappend-live-failsafe "boot=live components ${FAILSAFE} hostname=osint username=osint ${HARDEN}${CONSOLE}" \
+  --bootappend-live "boot=live components quiet splash noeject live-config.nottyautologin hostname=osint username=osint ${HARDEN}${CONSOLE}" \
+  --bootappend-live-failsafe "boot=live components ${FAILSAFE} live-config.nottyautologin hostname=osint username=osint ${HARDEN}${CONSOLE}" \
   --apt-source-archives false \
   --cache-packages true \
   --chroot-squashfs-compression-type zstd \
@@ -195,11 +207,14 @@ check_boot_entries() {
   for f in "${menus[@]}"; do
     [ -f "$f" ] || die "boot menu $f missing"
     while IFS= read -r line; do
-      for p in $HARDEN username=osint hostname=osint; do
+      for p in $HARDEN live-config.nottyautologin username=osint hostname=osint; do
         case " $line " in *" $p "*) ;; *) log "boot entry in $f lacks '$p': $line"; bad=1 ;; esac
       done
       case "$line" in *username=kali*|*hostname=kali*) log "kali user/hostname in $f: $line"; bad=1 ;; esac
     done < <(grep -E '^[[:space:]]*(append|linux)[[:space:]].*boot=live' "$f")
+  done
+  for f in "${menus[@]}"; do
+    [ "$(grep -Ec '^[[:space:]]*(append|linux)[[:space:]].*boot=live.* osint\.net=tor-strict' "$f")" -eq 1 ] || { log "no Tor-only entry in $f"; bad=1; }
   done
   if [ -n "$CONSOLE" ] && grep -E '^[[:space:]]*linux[[:space:]]' binary/boot/grub/grub.cfg binary/boot/grub/install*.cfg \
     | grep -vF -- "$CONSOLE" | grep .; then die "boot entries without$CONSOLE (listed above)"; fi

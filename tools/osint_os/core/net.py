@@ -84,7 +84,7 @@ class SharedNet:
         self.client.cookies.jar.set_policy(_NoCookies())
         try:
             resolver = dns.asyncresolver.Resolver()
-        except dns.resolver.NoResolverConfiguration:   # no resolv.conf: every lookup -> []
+        except dns.resolver.NoResolverConfiguration:   # no resolv.conf: every lookup fails (offline)
             resolver = dns.asyncresolver.Resolver(configure=False)
         resolver.lifetime = config.dns_timeout
         self.resolver = resolver
@@ -151,7 +151,36 @@ def retry_after_seconds(value: str | None, *, attempt: int, now: float | None = 
     return max(0.0, when.timestamp() - (time.time() if now is None else now))
 
 
-class PolicyHttpClient:
+class _Answers:
+    """Remembers whether anything answered: a module that swallows every failed lookup must not end
+    ``ok`` (the runtime checks this, contract C1)."""
+
+    def __init__(self) -> None:
+        self.answered = 0
+        self.failure: ModuleError | None = None
+
+    def failed(self, err: ModuleError) -> ModuleError:
+        if err.code in ("offline", "timeout"):
+            self.failure = err
+        return err
+
+
+def connection_error(host: str, e: httpx.HTTPError) -> ModuleError:
+    """What went wrong, in words, with the contract's error code."""
+    if isinstance(e, httpx.TimeoutException):
+        return ModuleError(f"{host} did not answer in time", code="timeout")
+    if isinstance(e, httpx.ProxyError):
+        return ModuleError(f"cannot reach {host}: the proxy (Tor) did not connect", code="offline")
+    if isinstance(e, httpx.ConnectError):
+        if "certificate" in str(e).lower() or "ssl" in str(e).lower():
+            return ModuleError(f"no secure connection to {host}: its certificate or TLS was not accepted")
+        return ModuleError(f"cannot reach {host}: the connection failed", code="offline")
+    if isinstance(e, httpx.NetworkError):
+        return ModuleError(f"the connection to {host} was lost", code="offline")
+    return ModuleError(f"request to {host} failed: {type(e).__name__}")
+
+
+class PolicyHttpClient(_Answers):
     """Implements module.HttpClient for one module in one run.
 
     429/503 answers are retried at most ``MAX_RETRIES`` times, honouring ``Retry-After`` up to
@@ -161,6 +190,7 @@ class PolicyHttpClient:
 
     def __init__(self, shared: SharedNet, policy: EgressPolicy, rate_per_host: float,
                  *, deadline: float | None = None) -> None:
+        super().__init__()
         self._shared = shared
         self.policy = policy
         self._rate = rate_per_host
@@ -206,9 +236,14 @@ class PolicyHttpClient:
                 async with asyncio.timeout(timeout), self._shared.semaphore:
                     resp = await self._follow(method, u, dict(hdrs), data, json, max_bytes, timeout)
             except TimeoutError as e:
-                raise ModuleError(f"request to {u.host} timed out after {timeout:.0f}s") from e
+                raise self.failed(ModuleError(f"{u.host} did not answer within {timeout:.0f} seconds",
+                                              code="timeout")) from e
             except httpx.HTTPError as e:
-                raise ModuleError(f"request to {u.host} failed: {type(e).__name__}") from e
+                raise self.failed(connection_error(u.host, e)) from e
+            except ModuleError as e:
+                self.failed(e)
+                raise
+            self.answered += 1
             attempt += 1
             wait = self._retry_wait(resp, attempt)
             if wait is None:
@@ -266,10 +301,13 @@ class PolicyHttpClient:
         raise EgressDenied(f"{self.policy.module}: more than {self._shared.config.max_redirects} redirects")
 
 
-class PolicyDnsResolver:
-    """Implements module.DnsResolver. NXDOMAIN / NoAnswer / NoNameservers -> []."""
+class PolicyDnsResolver(_Answers):
+    """Implements module.DnsResolver. NXDOMAIN / no such record -> []; no answer at all (SERVFAIL,
+    no name server, time-out) -> ModuleError(code="offline"), so that "could not ask" is never
+    stored as "does not exist"."""
 
     def __init__(self, shared: SharedNet, module: str) -> None:
+        super().__init__()
         self._shared = shared
         self._module = module
 
@@ -279,22 +317,25 @@ class PolicyDnsResolver:
             # dnspython would query the system resolvers directly and leak the lookup outside Tor.
             raise EgressDenied(f"{self._module}: DNS lookups are disabled in Tor mode (would bypass Tor)")
         if rdtype not in DNS_RDTYPES:
-            raise ModuleError(f"DNS record type {rdtype!r} not allowed")
+            raise ModuleError(f"DNS record type {rdtype!r} not allowed", code="bad_input")
         if rdtype == "PTR" and parse_ip_literal(name) is not None:
             qname = dns.reversename.from_address(name.strip("[]")).to_text()
         else:
             try:
                 qname = normalize("domain", name.rstrip(".")) + "."
             except InvalidEntity as e:
-                raise ModuleError(f"invalid DNS name {name!r}") from e
+                raise ModuleError(f"invalid DNS name {name!r}", code="bad_input") from e
         try:
             async with self._shared.dns_semaphore:
                 answer = await self._shared.resolver.resolve(qname, rdtype, raise_on_no_answer=False)
-        except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer, dns.resolver.NoNameservers,
-                dns.resolver.YXDOMAIN):
+        except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer, dns.resolver.YXDOMAIN):
+            self.answered += 1
             return []
-        except dns.exception.Timeout as e:
-            raise ModuleError(f"DNS timeout for {qname} {rdtype}") from e
+        except (dns.resolver.NoNameservers, dns.exception.Timeout, OSError) as e:
+            raise self.failed(ModuleError(
+                f"no name server answered for {qname.rstrip('.')} ({rdtype}): no internet connection, or the "
+                "domain's own name servers are down", code="offline")) from e
         except dns.exception.DNSException as e:
             raise ModuleError(f"DNS error for {qname} {rdtype}: {type(e).__name__}") from e
+        self.answered += 1
         return [rr.to_text() for rr in answer] if answer.rrset is not None else []

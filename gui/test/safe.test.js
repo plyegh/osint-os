@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { externalUrl, formatTs, hasInvisible, idnInfo, middle, suggestCaseName, visible } from '../src/lib/safe.js';
+import { externalUrl, formatTs, hasInvisible, idnInfo, middle, suggestTitle, visible } from '../src/lib/safe.js';
 import { parseSSEChunk } from '../src/lib/api.js';
 
 describe('visible()', () => {
@@ -45,11 +45,9 @@ describe('IDN / external URLs', () => {
 });
 
 describe('misc', () => {
-  it('suggests valid case names', () => {
-    const n = suggestCaseName('Example.COM', new Date(2026, 11, 9));
-    expect(n).toBe('example-com-2026-12-09');
-    expect(/^[a-z0-9][a-z0-9._-]{0,63}$/.test(suggestCaseName('@@@'))).toBe(true);
-    expect(suggestCaseName('x'.repeat(200)).length).toBeLessThanOrEqual(64);
+  it('suggests a readable title', () => {
+    expect(suggestTitle('  Example.COM \n x ')).toBe('Example.COM x');
+    expect(suggestTitle('x'.repeat(500)).length).toBe(120);
   });
   it('formats UTC timestamps with a zone', () => {
     expect(formatTs(0)).toBe('—');

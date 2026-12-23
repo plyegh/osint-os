@@ -60,7 +60,9 @@ def registry_links(name: str) -> dict[str, str]:
 class Gleif(Module):
     name = "infra.gleif"
     title = "GLEIF LEI search"
+    title_ko = "GLEIF 법인 식별 번호(LEI) 검색"
     description = "Legal Entity Identifier records (legal name, jurisdiction, addresses, status) from GLEIF."
+    description_ko = "GLEIF에서 법인의 LEI 기록(법적 이름, 관할, 주소, 상태)을 찾습니다."
     category = "infra"
     input_types = frozenset({"organization"})
     output_types = frozenset({"organization"})
@@ -156,7 +158,12 @@ class Gleif(Module):
 class OrgRegistryLinks(Module):
     name = "infra.org_registry_links"
     title = "Company registry search links"
+    title_ko = "기업 등록부 검색 링크"
     description = "OpenCorporates, GLEIF, Companies House, SEC EDGAR and Wikidata search links (no network)."
+    description_ko = (
+        "OpenCorporates, GLEIF, Companies House, SEC EDGAR, Wikidata 검색 링크를 만듭니다(네트워크 "
+        "사용 안 함)."
+    )
     category = "infra"
     input_types = frozenset({"organization"})
     output_types = frozenset({"organization"})

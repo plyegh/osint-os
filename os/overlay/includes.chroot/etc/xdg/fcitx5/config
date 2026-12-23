@@ -1,0 +1,17 @@
+[Hotkey]
+EnumerateWithTriggerKeys=True
+
+[Hotkey/TriggerKeys]
+0=Hangul
+1=Shift+space
+
+[Behavior]
+ActiveByDefault=False
+ShareInputState=No
+
+[Behavior/DisabledAddons]
+0=clipboard
+1=quickphrase
+2=unicode
+3=spell
+4=emoji

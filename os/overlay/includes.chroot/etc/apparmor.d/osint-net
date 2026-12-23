@@ -32,6 +32,12 @@ profile osint-net /usr/lib/osint-os/osint-net {
   # ss -H -ltn (Tor SOCKS port check): sock_diag over netlink, /proc/net fallback
   /usr/bin/ss ixr,
 
+  # network mode kept for the next boot
+  /usr/bin/{rm,sync} ixr,
+  /var/lib/osint-os/ rw,
+  /var/lib/osint-os/net-mode rw,
+  /var/lib/osint-os/.net-mode.* rw,
+
   # systemctl start|stop|is-active tor.service (root -> systemd's private socket; the system
   # bus is the fallback). The tty password agent is spawned when stdin is a terminal.
   /usr/bin/systemctl ixr,
@@ -45,6 +51,10 @@ profile osint-net /usr/lib/osint-os/osint-net {
   /run/systemd/ask-password-block/{,**} rw,
   /run/dbus/system_bus_socket rw,
   unix (create, connect, send, receive, getattr, getopt, setopt, shutdown) type=stream,
+  # sd-bus names its client socket "@<random>/bus/systemctl/" before connect() (empty after the
+  # last slash, so no trailing "*"). Without this rule systemctl fails and Tor never starts.
+  unix (bind) type=stream addr="@*/bus/systemctl/",
+  @{PROC}/sys/fs/nr_open r,
   unix (create, connect, send, receive, getattr, getopt, setopt) type=dgram,
   dbus (send, receive) bus=system peer=(name=org.freedesktop.systemd1),
   dbus send bus=system path=/org/freedesktop/DBus interface=org.freedesktop.DBus

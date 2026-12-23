@@ -30,7 +30,7 @@ services, reproducible and attested releases.
   ([docs/contracts/ai-gateway.md](docs/contracts/ai-gateway.md)).
 * **Tool catalog**: ~1,960 tools parsed from cipher387's *OSINT stuff tool collection*, searchable
   with `osint catalog` / `osint suggest`, enriched with Kali/PyPI/GitHub metadata.
-* **Pinned tools**: Kali packages (theHarvester, sherlock, subfinder, amass, dnsx, dnstwist,
+* **Pinned tools**: Kali packages (theHarvester, dnsrecon, gallery-dl, gitleaks,
   waymore, exiftool, yt-dlp, gitxray, …) plus hash-locked Python tools: Maigret preinstalled;
   openSquat, Carbon14, MetaDetective, gitcolombo on demand (`osint tools install <name>`), see
   [installer/tools.lock.json](installer/tools.lock.json).

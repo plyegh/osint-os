@@ -1,15 +1,20 @@
 """``osint`` command line (docs/contracts/cli.md). argparse only, no extra dependencies.
 
-Exit codes: 0 ok, 1 usage, 2 not found, 3 policy denied, 4 partial failure.
+Exit codes: 0 ok, 1 usage, 2 not found, 3 policy denied, 4 partial failure; 128 + signal when
+stopped by Ctrl-C, SIGTERM or a closed terminal.
 Collected data is untrusted: human output is stripped of control characters (no terminal
 escape injection) and ``--json`` output is ASCII-escaped JSON, one object per line.
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
+import os
+import signal
+import sqlite3
 import sys
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable, Coroutine
 from pathlib import Path
 from types import ModuleType
 from typing import Any, NoReturn
@@ -79,6 +84,9 @@ def cmd_detect(a: argparse.Namespace) -> int:
         return EXIT_NOT_FOUND
     for c in cands:
         out_json(c) if a.json else out(f"{c['type']:15} {c['value']}")
+        if c.get("sensitive"):
+            err(f"looks like an identity or payment number ({c['sensitive']}); `osint run` will not use it "
+                "unless you choose a type")
     return EXIT_OK
 
 
@@ -133,21 +141,28 @@ def cmd_modules(a: argparse.Namespace) -> int:
 def cmd_case(a: argparse.Namespace) -> int:
     if a.action == "new":
         scope = [s for s in (a.scope or "").split(",") if s.strip()]
-        with _api().create_case(a.name, description=a.desc or "", scope=scope) as c:
+        with _api().create_case(a.name, title=a.title or "", description=a.desc or "", scope=scope) as c:
             c.audit_event("cli", "case.select", {"name": c.name})
+            name = c.name
         ensure_private_dir(user_config_dir())
-        write_private(_current_file(), (a.name + "\n").encode())
-        out(f"created case {a.name} ({_api().cases_root() / a.name}) and selected it")
+        write_private(_current_file(), (name + "\n").encode())
+        out(f"created case {name} ({_api().cases_root() / name}) and selected it")
         return EXIT_OK
     if a.action == "list":
         cur = _current_file().read_text().strip() if _current_file().is_file() else ""
-        for c in _api().list_cases():
+        damaged = False
+        for c in _api().list_cases(include_damaged=True):
+            damaged = damaged or bool(c.get("damaged"))
             if a.json:
                 out_json(c)
             else:
                 mark = "*" if c["name"] == cur else " "
-                out(f"{mark} {c['name']:24} {c['entities']:6} entities  {c['description']}")
-        return EXIT_OK
+                about = "  ".join(x for x in (c["title"], c["description"]) if x)
+                what = f"{c['entities']:6} entities  {about}"
+                if c.get("damaged"):
+                    what = f"DAMAGED: {c['error']}"
+                out(f"{mark} {c['name']:24} {what}")
+        return EXIT_PARTIAL if damaged else EXIT_OK
     if a.action == "use":
         _api().open_case(validate_name(a.name)).close()
         ensure_private_dir(user_config_dir())
@@ -162,11 +177,11 @@ def cmd_case(a: argparse.Namespace) -> int:
             return EXIT_OK
         if a.action == "verify":
             ok, msg = c.verify_audit()
-            bad = [e["sha256"] for e in c.evidence() if not c.files.verify(e["sha256"])]
+            bad = c.verify_evidence()
             out(f"audit: {'OK' if ok else 'BROKEN'} — {msg}")
-            out(f"evidence: {'OK' if not bad else f'{len(bad)} file(s) missing or modified'}")
-            for sha in bad:
-                out(f"  bad evidence {sha}")
+            out(f"evidence: {'OK' if not bad else f'{len(bad)} problem(s)'}")
+            for sha, problem in bad:
+                out(f"  bad evidence {sha}: {problem}")
             return EXIT_OK if ok and not bad else EXIT_PARTIAL
         dest = Path(a.output) if a.output else c.path / "exports"
         out(str(c.export(dest)))
@@ -189,6 +204,32 @@ def _confirm_active(case: Case, target: str) -> bool:
                          "Only proceed if you are authorised to test this target.", case.name)
 
 
+_LONG_ATTRS = frozenset({"evidence", "text_evidence", "path", "catalog_tools", "text", "sources"})
+
+
+def brief_attrs(attrs: dict[str, Any], limit: int = 8) -> str:
+    """The key attributes of an entity on one line: ``exif.Model=Pixel 8 | has_gps=True | links: 12``."""
+    parts: list[str] = []
+    links = 0
+    for k, v in attrs.items():
+        if k in _LONG_ATTRS or v is None or v == "" or v == [] or v == {}:
+            continue
+        if isinstance(v, dict) and ("links" in k or all(str(x).startswith("http") for x in v.values())):
+            links += sum(str(x).startswith("http") for x in v.values())
+            continue
+        items = [(f"{k}.{k2}", v2) for k2, v2 in v.items()] if isinstance(v, dict) else [(k, v)]
+        for name, val in items:
+            if val is None or val == "" or val == [] or val == {} or isinstance(val, dict):
+                continue
+            s = ", ".join(str(x) for x in val[:5]) if isinstance(val, list) else str(val)
+            s = " ".join(s[:400].split())           # one line, whatever the material contains
+            parts.append(f"{name}={s if len(s) <= 80 else s[:80] + '…'}")
+    more = [f"links: {links} (osint show ID)"] if links else []
+    if len(parts) > limit:
+        more.append(f"+{len(parts) - limit} more")
+    return " | ".join(parts[:limit] + more)
+
+
 def _print_event(ev: RunEvent) -> None:
     d, m = ev.data, ev.module
     match ev.kind:
@@ -198,7 +239,8 @@ def _print_event(ev: RunEvent) -> None:
         case "module_started":
             out(f"  > {m}")
         case "entity":
-            out(f"  + {d['id']}  [{m}]")
+            brief = brief_attrs(d["attrs"])
+            out(f"  + {d['id']}  [{m}]" + (f"\n      {brief}" if brief else ""))
         case "relation":
             out(f"  ~ {d['src']} -{d['kind']}-> {d['dst']}")
         case "evidence":
@@ -208,44 +250,137 @@ def _print_event(ev: RunEvent) -> None:
         case "module_finished":
             out(f"  = {m} ok ({d.get('findings', 0)} findings, {d.get('seconds', 0)}s)")
         case "module_error":
-            out(f"  ! {m}: {d.get('message', '')}")
+            out(f"  ! {m} [{d.get('code', 'error')}]: {d.get('message', '')}")
+        case "finished" if d["status"] == "nothing_to_run":
+            out("nothing to run: no module that can run here accepts this input (see `osint modules`, or "
+                "choose another type with --type)")
         case "finished":
             out(f"done: {d['status']} — {d['entities']} entities, {d['relations']} relations, "
                 f"{d['evidence']} evidence, {d['errors']} error(s)")
 
 
-async def _consume(gen: AsyncIterator[RunEvent], as_json: bool) -> int:
-    status = "ok"
-    async for ev in gen:
-        out_json(ev.to_dict()) if as_json else _print_event(ev)
-        if ev.kind == "finished":
-            status = ev.data.get("status", "ok")
+async def _consume(gen: AsyncGenerator[RunEvent, None], as_json: bool, asked: bool = False) -> int:
+    status, selected = "ok", 0
+    async with contextlib.aclosing(gen):
+        async for ev in gen:
+            out_json(ev.to_dict()) if as_json else _print_event(ev)
+            if ev.kind == "started":
+                selected = len(ev.data["modules"])
+            if ev.kind == "finished":
+                status = ev.data.get("status", "ok")
+    if status == "nothing_to_run" and asked and not selected:
+        return EXIT_USAGE           # -m named modules, and none of them accepts this type
     return EXIT_OK if status == "ok" else EXIT_PARTIAL
+
+
+def _run_async(coro: Coroutine[Any, Any, int]) -> int:
+    """asyncio.run with SIGTERM and SIGHUP (closed terminal) stopping the run like Ctrl-C: tools are
+    killed, work directories removed and the run recorded as cancelled."""
+    import asyncio
+    got: list[int] = []
+
+    async def main() -> int:
+        task = asyncio.current_task()
+        assert task is not None  # nosec B101 - inside asyncio.run
+
+        def stop(sig: int) -> None:
+            got.append(sig)
+            task.cancel()
+
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            if signal.getsignal(sig) != signal.SIG_IGN:         # nohup
+                asyncio.get_running_loop().add_signal_handler(sig, stop, sig)
+        return await coro
+
+    try:
+        return asyncio.run(main())
+    except asyncio.CancelledError:
+        return 128 + (got[0] if got else signal.SIGINT)
 
 
 def _modules(a: argparse.Namespace) -> list[str] | None:
     return [m.strip() for m in a.modules.split(",") if m.strip()] if a.modules else None
 
 
+def _options(a: argparse.Namespace) -> dict[str, str] | None:
+    return {"phone_country": a.country} if a.country else None
+
+
 def cmd_run(a: argparse.Namespace) -> int:
-    import asyncio
     with _open(a.case) as c:
         if a.active and not _confirm_active(c, a.input):
             return EXIT_DENIED
-        return asyncio.run(_consume(c.run(a.input, modules=_modules(a), level_max=_level(a), actor="cli",
-                                          allow_local_files=True),
-                                    a.json))
+        return _run_async(_consume(c.run(a.input, modules=_modules(a), level_max=_level(a), actor="cli",
+                                         allow_local_files=True, type=a.type, options=_options(a)),
+                                   a.json, bool(a.modules)))
 
 
 def cmd_pivot(a: argparse.Namespace) -> int:
-    import asyncio
     with _open(a.case) as c:
         if c.store.get_entity(a.entity_id) is None:
             raise LookupError(f"no entity {a.entity_id!r} in case {c.name}")
         if a.active and not _confirm_active(c, a.entity_id):
             return EXIT_DENIED
-        return asyncio.run(_consume(c.pivot(a.entity_id, modules=_modules(a), level_max=_level(a),
-                                            actor="cli", allow_local_files=True), a.json))
+        return _run_async(_consume(c.pivot(a.entity_id, modules=_modules(a), level_max=_level(a),
+                                           actor="cli", allow_local_files=True, options=_options(a)),
+                                   a.json, bool(a.modules)))
+
+
+# --------------------------------------------------------------------------- looking at a case
+def cmd_entities(a: argparse.Namespace) -> int:
+    with _open(a.case) as c:
+        for e in c.entities(type=a.type, q=a.q, limit=a.limit):
+            brief = brief_attrs(e["attrs"], 4)
+            out_json(e) if a.json else out(e["id"] + (f"\n      {brief}" if brief else ""))
+    return EXIT_OK
+
+
+def cmd_show(a: argparse.Namespace) -> int:
+    with _open(a.case) as c:
+        e = c.entity(a.entity_id)
+    if e is None:
+        raise LookupError(f"no entity {a.entity_id!r} in this case (see `osint entities`)")
+    if a.json:
+        out_json(e)
+        return EXIT_OK
+    out(f"{e['type']}: {e['value']}")
+    out(f"sources: {', '.join(e['sources'])}  trust: {e['trust']}")
+    out(json.dumps(e["attrs"], indent=2, ensure_ascii=False, sort_keys=True, default=str))
+    for r in e["relations"]:
+        out(f"  ~ {r['src']} -{r['kind']}-> {r['dst']}")
+    for ev in e["evidence"]:
+        out(f"  # evidence {ev['sha256']} {ev['module']} {ev['url']}")
+    for n in e["notes"]:
+        out(f"  note ({n['actor']}): {n['text']}")
+    return EXIT_OK
+
+
+def cmd_note(a: argparse.Namespace) -> int:
+    if not a.text.strip():
+        raise ValueError("the note is empty")
+    with _open(a.case) as c:
+        c.add_note(a.entity_id, a.text, "cli")
+    out(f"note added to {a.entity_id}")
+    return EXIT_OK
+
+
+def cmd_findings(a: argparse.Namespace) -> int:
+    from .core.findings import describe
+    if (a.action == "list") != (a.id is None):
+        err("usage: osint findings [list] | confirm ID | reject ID | reopen ID")
+        return EXIT_USAGE
+    with _open(a.case) as c:
+        if a.action != "list":
+            rows = [c.set_finding_status(a.id, {"confirm": "confirmed", "reject": "rejected",
+                                                "reopen": "open"}[a.action], "cli")]
+        else:
+            rows = c.findings()
+    for f in rows:
+        mark = "!" if f["severity"] == "check" else " "
+        out_json(f) if a.json else out(f"{mark} {f['id']}  {f['status']:9}  {describe(f)}")
+    if a.action == "list" and not a.json:
+        out("Taken from the material automatically, not verified as fact." if rows else "no findings yet")
+    return EXIT_OK
 
 
 def _dot_str(s: str) -> str:
@@ -271,7 +406,7 @@ def cmd_graph(a: argparse.Namespace) -> int:
 
 def cmd_report(a: argparse.Namespace) -> int:
     with _open(a.case) as c:
-        out(str(c.report(a.format, out=Path(a.output) if a.output else None)))
+        out(str(c.report(a.format, out=Path(a.output) if a.output else None, lang=a.lang)))
     return EXIT_OK
 
 
@@ -488,6 +623,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = cmd("case", cmd_case, "manage cases", js=True)
     sp.add_argument("action", choices=["new", "list", "use", "show", "verify", "export"])
     sp.add_argument("name", nargs="?")
+    sp.add_argument("--title", help="free text, any script (new: the name may then be left out)")
     sp.add_argument("--desc")
     sp.add_argument("--scope", help="comma separated domains / IPs / CIDRs")
     sp.add_argument("-o", "--output")
@@ -496,13 +632,31 @@ def build_parser() -> argparse.ArgumentParser:
         sp = cmd(name, fn, f"{name} modules", js=True, case=True)
         sp.add_argument(arg)
         sp.add_argument("-m", "--modules", help="comma separated module names")
+        if name == "run":
+            sp.add_argument("--type", metavar="T", help="input type instead of detection, e.g. organization")
+        sp.add_argument("--country", metavar="CC", help="country of a phone number without +code, e.g. KR")
         sp.add_argument("--direct", action="store_true", help="allow direct requests to the target")
         sp.add_argument("--active", action="store_true", help="allow active collection (scope + TTY)")
+
+    sp = cmd("findings", cmd_findings, "key findings of the case (list / confirm / reject / reopen)", js=True,
+             case=True)
+    sp.add_argument("action", nargs="?", choices=["list", "confirm", "reject", "reopen"], default="list")
+    sp.add_argument("id", nargs="?")
+    sp = cmd("entities", cmd_entities, "list entities with their key attributes", js=True, case=True)
+    sp.add_argument("--type")
+    sp.add_argument("--q", help="part of the value")
+    sp.add_argument("--limit", type=int, default=1000)
+    cmd("show", cmd_show, "one entity: attributes, links, evidence, notes", js=True,
+        case=True).add_argument("entity_id")
+    sp = cmd("note", cmd_note, "add a note to an entity", case=True)
+    sp.add_argument("entity_id")
+    sp.add_argument("text")
 
     sp = cmd("graph", cmd_graph, "export the case graph", case=True)
     sp.add_argument("--format", choices=["json", "dot"], default="json")
     sp = cmd("report", cmd_report, "write a case report", case=True)
     sp.add_argument("--format", choices=["html", "md", "json"], default="html")
+    sp.add_argument("--lang", choices=["en", "ko"], default="en", help="language of the headings")
     sp.add_argument("-o", "--output")
 
     sp = cmd("approvals", cmd_approvals, "list / approve / deny AI requests", js=True, case=True)
@@ -534,7 +688,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _needs_name(a: argparse.Namespace) -> bool:
-    return a.command == "case" and a.action in ("new", "use") and not a.name
+    return a.command == "case" and not a.name and (a.action == "use" or a.action == "new" and not a.title)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -553,6 +707,17 @@ def main(argv: list[str] | None = None) -> int:
     except (InvalidCaseName, ValueError, KeyError, TypeError, FileExistsError) as e:
         err(str(e))
         return EXIT_USAGE
+    except BrokenPipeError:         # `osint ... | head`
+        os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
+        return 128 + signal.SIGPIPE
+    except sqlite3.OperationalError as e:
+        hint = {"database is locked": "another program is writing to this case; try again",
+                "database or disk is full": "the disk is full"}.get(str(e), "")
+        err(f"case database: {e}" + (f" ({hint})" if hint else ""))
+        return EXIT_PARTIAL
+    except (OSError, sqlite3.Error, RuntimeError) as e:      # disk full, damaged case, no zstd
+        err(str(e) or type(e).__name__)
+        return EXIT_PARTIAL
     except KeyboardInterrupt:
         return 130
 

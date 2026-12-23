@@ -3,13 +3,19 @@
 # (the wizard touches $XDG_RUNTIME_DIR/osint-os-firstboot.done on exit, also when skipped).
 set -euo pipefail
 STUDIO=/usr/local/bin/osint-studio
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/osint-os"
 [ -x "$STUDIO" ] || exit 0
 marker="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/osint-os-firstboot.done"
-# Wizard disabled by the user ("don't show again") -> no need to wait.
-if [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/osint-os/firstboot.done" ]; then
+# Wizard already completed in an earlier session -> no need to wait.
+if [ ! -e "$CONF/firstboot.done" ]; then
 	for _ in $(seq 1 1800); do
 		[ -e "$marker" ] && break
 		sleep 1
 	done
 fi
+# language chosen in the wizard a moment ago (this process still has the old one)
+case "$(head -c 11 "$CONF/locale" 2>/dev/null || true)" in
+	ko_KR.UTF-8) export LANG=ko_KR.UTF-8 ;;
+	en_US.UTF-8) export LANG=en_US.UTF-8 ;;
+esac
 exec "$STUDIO"

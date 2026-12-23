@@ -23,6 +23,10 @@ case "$1" in
 	*) die "usage: install-cli claude|codex" 64 ;;
 esac
 [ "$(id -u)" -eq 0 ] || die "must run as root" 77
+# npm would connect directly: no downloads in the Tor modes.
+# shellcheck source=SCRIPTDIR/../net-lib.sh
+. /usr/lib/osint-os/net-lib.sh
+[ "$(osint_net_mode)" = direct ] || die "downloads are off in Tor modes (switch with: osint net tor off)" 75
 npm=$(command -v npm) || die "npm is not installed (apt install npm)" 69
 for f in package.json package-lock.json; do
 	[ -f "$LOCKS/$name/$f" ] || die "lockfile $LOCKS/$name/$f missing" 66

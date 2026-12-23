@@ -85,7 +85,8 @@ if [ -e /run/live/medium ]; then
 else
 	ST=/var/lib/osint-autoupdate/status
 	if [ ! -r "$ST" ]; then
-		warn osint.autoupdate_status "no run recorded yet ($ST)"
+		if [ "$(cut -d. -f1 /proc/uptime)" -lt 10800 ]; then info osint.autoupdate_status "first run is due within 3 hours after the start"
+		else warn osint.autoupdate_status "no run recorded ($ST)"; fi
 	else
 		res="$(sed -n 's/^result=//p' "$ST" | head -n1 | tr -cd 'a-z-')"
 		age=$(( ($(date +%s) - $(stat -c %Y "$ST")) / 86400 ))
@@ -96,6 +97,21 @@ else
 				if [ "$age" -gt 7 ]; then warn osint.autoupdate_status "last run ${age} days ago (${res})"
 				else pass osint.autoupdate_status "last run: ${res} (${age} d ago)"; fi ;;
 		esac
+		# age of the last refresh that worked, whatever the last run did
+		ok="$(sed -n 's/^last_success=//p' "$ST" | head -n1 | tr -cd '0-9TZ:-')"
+		okd=9999
+		[ -z "$ok" ] || okd=$(( ($(date +%s) - $(date -u -d "$ok" +%s 2>/dev/null || echo 0)) / 86400 ))
+		if [ "$okd" -gt 30 ]; then fail osint.autoupdate_age "no successful security update for more than 30 days: run 'osint update'"
+		elif [ "$okd" -gt 7 ]; then warn osint.autoupdate_age "last successful security update ${okd} days ago"
+		else pass osint.autoupdate_age "last successful security update ${okd} day(s) ago"; fi
+	fi
+	# Kali's index has no expiry date, so a mirror that stopped updating is not noticed by apt.
+	rel="$(find /var/lib/apt/lists -maxdepth 1 -name '*kali-rolling_InRelease' 2>/dev/null | head -n1)"
+	if [ -n "$rel" ]; then
+		d="$(sed -n 's/^Date: //p' "$rel" 2>/dev/null | head -n1)"
+		rd=$(( ($(date +%s) - $(date -u -d "$d" +%s 2>/dev/null || echo 0)) / 86400 ))
+		if [ "$rd" -gt 14 ]; then warn apt.index_age "the package index is ${rd} days old: the mirror may be stale"
+		else pass apt.index_age "package index ${rd} day(s) old"; fi
 	fi
 	if [ -e /run/reboot-required ]; then
 		warn osint.reboot_required "security updates installed; restart to apply them"

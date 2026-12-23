@@ -56,7 +56,9 @@ TOOLS: dict[str, dict[str, Any]] = {
         }, ["name"]),
     },
     "run_passive": {
-        "description": "Run passive collection modules on an input and store findings in the case.",
+        "description": ("Run passive collection modules on an input and store findings in the case. Modules "
+                        "that look the name up in DNS need a target in the case scope or entered by the "
+                        "investigator."),
         "input_schema": _obj({"case": _case, "input": {"type": "string", "minLength": 1, "maxLength": 2000},
                               "modules": _modules, "level": _level_run}, ["case", "input"]),
     },
@@ -79,13 +81,23 @@ TOOLS: dict[str, dict[str, Any]] = {
         "input_schema": _obj({"case": _case, "entity_id": {"type": "string", "pattern": ENTITY_ID_RE}},
                              ["case", "entity_id"]),
     },
+    "findings": {
+        "description": "List the key findings of a case: points to check and facts, with their evidence.",
+        "input_schema": _obj({
+            "case": _case,
+            "severity": {"type": "string", "enum": ["check", "info"]},
+            "status": {"type": "string", "enum": ["open", "confirmed", "rejected"]},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 500},
+        }, ["case"]),
+    },
     "report": {
         "description": "Generate a case report file (md, html or json) for the investigator.",
         "input_schema": _obj({"case": _case, "format": {"type": "string", "enum": ["md", "html", "json"]}},
                              ["case"]),
     },
     "request_active": {
-        "description": ("Ask the human investigator to approve a direct/active collection run. Never runs "
+        "description": ("Ask the human investigator to approve a direct/active run, or (level 'passive') a "
+                        "DNS lookup of a name that is not in the case scope. Never runs "
                         "anything: returns a pending approval id. The human approves out-of-band; then "
                         "call run_approved."),
         "input_schema": _obj({
@@ -94,7 +106,7 @@ TOOLS: dict[str, dict[str, Any]] = {
             "target": {"type": "string", "minLength": 1, "maxLength": 2000,
                        "description": "Input text (action=run) or entity id (action=pivot)."},
             "modules": _modules,
-            "level": {"type": "string", "enum": ["direct", "active"]},
+            "level": {"type": "string", "enum": ["passive", "direct", "active"]},
             "reason": {"type": "string", "minLength": 1, "maxLength": 2000},
         }, ["case", "action", "target", "level", "reason"]),
     },

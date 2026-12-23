@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api.js';
 import { LANGS, useT } from '../lib/i18n.js';
-import { formatTs, visible } from '../lib/safe.js';
+import { formatTs, MAX_TITLE, visible } from '../lib/safe.js';
 import { LEVELS } from '../lib/visual.js';
 import { ScopeEditor } from './Cases.jsx';
 import { ConfirmDialog, LevelBadge, StateIcon, Switch } from './common.jsx';
@@ -45,30 +45,52 @@ export function SettingsPage({ section, setSection, system, systemError, refresh
   );
 }
 
-function SecuritySection({ system, error, refresh, utc }) {
+/** Plain title of a self-test check; the technical id stays visible next to it. */
+function checkTitle(id, t) {
+  const cpu = /^cpu\.vuln\.(.+)$/.exec(id);
+  if (cpu) return t('chk.cpu.vuln', { name: visible(cpu[1]) });
+  const key = `chk.${id}`;
+  return t(key) === key ? '' : t(key);
+}
+
+function CheckRow({ c }) {
+  const { t } = useT();
+  const title = checkTitle(c.id, t);
+  return (
+    <li className="status-row">
+      <StateIcon state={c.state} />
+      <span className={title ? '' : 'mono small'}>{title || visible(c.id)}<span className="sr-only"> · {t(`sec.${c.state}`)}</span></span>
+      <span className="muted small">{title && <span className="mono">{visible(c.id)} · </span>}{visible(c.detail)}</span>
+    </li>
+  );
+}
+
+/** Only WARN and FAIL ask for something (contract C6); the rest is there to be read. */
+export function SecuritySection({ system, error, refresh, utc }) {
   const { t } = useT();
   const [busy, setBusy] = useState(false);
   const doc = system?.doctor;
-  const bad = (doc?.checks || []).filter((c) => c.state !== 'ok').length;
+  const by = (...states) => (doc?.checks || []).filter((c) => states.includes(c.state));
+  const todo = [...by('problem'), ...by('attention'), ...by('unknown')];
   const recheck = async () => { setBusy(true); try { await refresh(true); } finally { setBusy(false); } };
+  const group = (label, rows, open = false) => rows.length > 0 && (
+    <details open={open}><summary>{label}</summary><ul className="status-rows">{rows.map((c, i) => <CheckRow key={`${c.id}-${i}`} c={c} />)}</ul></details>
+  );
   return (
-    <div>
+    <div className="security">
       <div className="row">
-        {doc && <span className="muted">{t('set.lastCheck', { time: formatTs(doc.checked_at, utc) })}</span>}
+        {doc && <span className="muted">{t('set.lastCheck', { time: formatTs(doc.checked_at, utc) })}
+          {doc.root_checked_at && <> · {t('set.rootCheck', { time: formatTs(doc.root_checked_at, utc) })}</>}</span>}
         <button type="button" className="btn secondary small" onClick={recheck} disabled={busy}>{t('set.recheck')}</button>
       </div>
-      {error && <p className="inline-error">{t('set.doctorError')}</p>}
-      {doc && <p className={`summary state-${doc.overall}`}><StateIcon state={doc.overall} /> {bad ? t('set.summary.bad', { n: bad }) : t('set.summary.ok')}</p>}
-      <ul className="status-rows">
-        {(doc?.checks || []).map((c) => (
-          <li key={c.id} className="status-row">
-            <StateIcon state={c.state} />
-            <span className="mono">{visible(c.id)}</span>
-            <span className={`state-word state-${c.state}`}>{t(`sec.${c.state}`)}</span>
-            <span className="muted">{visible(c.detail)}</span>
-          </li>
-        ))}
-      </ul>
+      {error && <p className="inline-error" role="alert">{t('set.doctorError')}</p>}
+      {!doc && !error && <div className="skeleton block" />}
+      {doc && <p className={`summary state-${doc.overall}`}><StateIcon state={doc.overall} /> {todo.length ? t('set.summary.bad', { n: todo.length })
+        : doc.overall === 'ok' ? t('set.summary.ok') : t('set.summary.unknown')}</p>}
+      {todo.length > 0 && <><h3>{t('set.todo')}</h3><ul className="status-rows">{todo.map((c, i) => <CheckRow key={`${c.id}-${i}`} c={c} />)}</ul></>}
+      {group(t('set.machine'), by('info'), true)}
+      {group(t('set.unchecked', { n: by('skip').length }), by('skip'))}
+      {group(t('set.passed', { n: by('ok').length }), by('ok'))}
     </div>
   );
 }
@@ -162,7 +184,7 @@ function ProviderCard({ p, onChange }) {
           <p className="muted">{p.configured ? t('set.keyStored') : t('set.noKey')}</p>
           {keyOpen ? (
             <form onSubmit={saveKey} className="row">
-              <label className="sr-only" htmlFor={`key-${p.id}`}>API key</label>
+              <label className="sr-only" htmlFor={`key-${p.id}`}>{t('set.apiKey')}</label>
               <input id={`key-${p.id}`} className="input mono" type="password" autoComplete="off" spellCheck={false}
                 value={key} maxLength={4096} onChange={(e) => setKey(e.target.value)} data-autofocus />
               <button type="submit" className="btn primary small" disabled={!key}>{t('set.saveKey')}</button>
@@ -256,23 +278,27 @@ function SourceKeyRow({ k, onChange }) {
 
 function CaseSection({ info, onSaved, ceiling, setCeiling }) {
   const { t } = useT();
+  const [title, setTitle] = useState(info?.title || '');
   const [desc, setDesc] = useState(info?.description || '');
   const [scope, setScope] = useState(info?.scope || []);
   const [ext, setExt] = useState(!!info?.allow_external_llm);
   const [msg, setMsg] = useState(null);
-  useEffect(() => { setDesc(info?.description || ''); setScope(info?.scope || []); setExt(!!info?.allow_external_llm); }, [info]);
+  useEffect(() => { setTitle(info?.title || ''); setDesc(info?.description || ''); setScope(info?.scope || []); setExt(!!info?.allow_external_llm); }, [info]);
   if (!info) return <p className="muted">{t('set.noCase')}</p>;
   const save = async (e) => {
     e.preventDefault();
     try {
-      const r = await api.patch(`/api/cases/${encodeURIComponent(info.name)}`, { description: desc, scope, allow_external_llm: ext });
+      const r = await api.patch(`/api/cases/${encodeURIComponent(info.name)}`, {
+        description: desc, scope, allow_external_llm: ext, ...(title.trim() ? { title: title.trim() } : {}) });
       setMsg(t('set.saved'));
       onSaved(r);
     } catch (x) { setMsg(x.message); }
   };
   return (
     <form className="form" onSubmit={save}>
-      <p className="mono">{info.name}</p>
+      <label htmlFor="cs-title">{t('set.caseTitle')}</label>
+      <input id="cs-title" className="input" value={title} maxLength={MAX_TITLE} onChange={(e) => setTitle(e.target.value)} aria-describedby="cs-folder" />
+      <p id="cs-folder" className="muted small">{t('set.caseFolder', { name: info.name })}</p>
       <label htmlFor="cs-desc">{t('nc.desc')}</label>
       <textarea id="cs-desc" className="input" rows={2} value={desc} maxLength={10000} onChange={(e) => setDesc(e.target.value)} />
       <label htmlFor="cs-scope">{t('nc.scope')}</label>

@@ -1,8 +1,10 @@
 """person.phone — offline phone-number normalisation (no network, no libphonenumber).
 
-* E.164 form from ``+<cc><nsn>``, ``00<cc><nsn>`` (international dialling prefix) or, when the
-  setting ``modules."person.phone".default_calling_code`` is set (e.g. ``"82"``), a national
-  number (one leading trunk ``0`` dropped, except where the 0 is part of the number: IT/SM/VA).
+* E.164 form from ``+<cc><nsn>``, ``00<cc><nsn>`` (international dialling prefix) or a national
+  number whose country is known: the run option ``phone_country`` (``"KR"``), else the setting
+  ``modules."person.phone".default_calling_code`` (``"82"``), else Korea for ``01x`` mobile numbers
+  on a system with a Korean locale. The trunk prefix (usually ``0``) is dropped, except where the 0
+  is part of the number (IT/SM/VA). ``country_from`` says which of these was used.
 * Country from the ITU-T E.164 country-code table below (prefix-free → longest match). NANP
   (+1) is narrowed by area code for Canada and the Caribbean/Pacific members.
 * Length sanity: E.164 allows at most 15 digits; for common countries the national
@@ -17,12 +19,13 @@ follow the national numbering plans as published to the ITU. Kept deliberately s
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import AsyncIterator
 
 from ...core.entities import Entity, Finding
-from ...core.module import Context, Module
-from ._common import mk, opt, rel
+from ...core.module import Context, Module, ModuleError
+from ._common import as_dict, mk, opt, rel
 from ._links import catalog_tools, search_links
 
 # ITU-T E.164 country calling codes -> ISO 3166-1 alpha-2 (or a label for non-geographic codes).
@@ -349,7 +352,10 @@ NANP_AREA: dict[str, str] = {
 }
 # Countries whose leading 0 is part of the national number (no trunk prefix to drop).
 _KEEP_LEADING_ZERO = {"39", "378", "379"}
+# National (trunk) prefixes other than 0; dropped only from numbers too long to be without one.
+_TRUNK = {"1": "1", "7": "8"}
 _E164_MAX = 15
+_KR_MOBILE = re.compile(r"01[016789]\d{7,8}")
 
 
 def split_calling_code(digits: str) -> tuple[str, str] | None:
@@ -359,6 +365,38 @@ def split_calling_code(digits: str) -> tuple[str, str] | None:
         if cc in CALLING_CODES or cc in NON_GEOGRAPHIC:
             return cc, digits[n:]
     return None
+
+
+def country_code(country: str) -> str | None:
+    """``"KR"`` -> ``"82"``; None for an unknown ISO 3166-1 alpha-2 code."""
+    c = country.strip().upper()
+    if c in NANP_AREA.values():
+        return "1"
+    return next((cc for cc, names in CALLING_CODES.items() if c in names), None)
+
+
+def korean_locale() -> bool:
+    loc = next((v for v in (os.environ.get(k, "") for k in ("LC_ALL", "LC_MESSAGES", "LANG")) if v), "")
+    return loc.lower().startswith("ko")
+
+
+def default_code(ctx: Context, value: str) -> tuple[str | None, str]:
+    """(calling code for a national number, where it came from); (None, "") when unknown."""
+    if value.startswith(("+", "00")):
+        return None, ""
+    wanted = as_dict(ctx.settings.get("options")).get("phone_country")
+    if wanted:
+        cc = country_code(str(wanted))
+        if cc is None:
+            raise ModuleError(f"unknown country {str(wanted)[:10]!r} (two letters, for example KR)",
+                              code="bad_input")
+        return cc, f"chosen for this run ({str(wanted).upper()})"
+    dcc = str(opt(ctx, "person.phone", "default_calling_code", "") or "").lstrip("+").strip()
+    if re.fullmatch(r"\d{1,3}", dcc) and (dcc in CALLING_CODES or dcc in NON_GEOGRAPHIC):
+        return dcc, "setting default_calling_code"
+    if _KR_MOBILE.fullmatch(value) and korean_locale():
+        return "82", "Korean mobile number format and Korean system language"
+    return None, ""
 
 
 def analyse(value: str, default_cc: str | None = None) -> dict[str, object]:
@@ -374,7 +412,12 @@ def analyse(value: str, default_cc: str | None = None) -> dict[str, object]:
         notes.append("assumed '00' is the international dialling prefix")
     elif default_cc:
         nat = value
-        if nat.startswith("0") and default_cc not in _KEEP_LEADING_ZERO:
+        trunk = _TRUNK.get(default_cc)
+        if trunk:
+            if len(nat) == 11 and nat.startswith(trunk):
+                nat = nat[1:]
+                notes.append(f"dropped national trunk prefix {trunk}")
+        elif nat.startswith("0") and default_cc not in _KEEP_LEADING_ZERO:
             nat = nat[1:]
             notes.append("dropped national trunk prefix 0")
         intl = default_cc + nat
@@ -382,8 +425,8 @@ def analyse(value: str, default_cc: str | None = None) -> dict[str, object]:
     else:
         out.update(
             valid=False,
-            reason="no country calling code: write the number as +<country code>… or set "
-            'modules."person.phone".default_calling_code',
+            reason="this is a national number and its country is not known: choose the country for this "
+            "run, or write the number with its country calling code (+82 10…)",
         )
         return out
     split = split_calling_code(intl)
@@ -435,9 +478,14 @@ def phone_query(info: dict[str, object]) -> str:
 class PhoneNumber(Module):
     name = "person.phone"
     title = "Phone number (offline)"
+    title_ko = "전화번호 (오프라인)"
     description = (
         "E.164 normalisation, country from the ITU calling code, length sanity check and "
         "search-engine links. Offline: no lookups, no carrier/HLR queries."
+    )
+    description_ko = (
+        "전화번호를 E.164 형식으로 바꾸고 국가 번호로 국가를 판단하며, 길이를 확인하고 검색 링크를 "
+        "만듭니다. 외부 조회는 하지 않습니다."
     )
     category = "person"
     input_types = frozenset({"phone"})
@@ -449,11 +497,10 @@ class PhoneNumber(Module):
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
-        dcc = str(opt(ctx, n, "default_calling_code", "") or "").lstrip("+").strip()
-        dcc = (
-            dcc if re.fullmatch(r"\d{1,3}", dcc) and (dcc in CALLING_CODES or dcc in NON_GEOGRAPHIC) else None
-        )
+        dcc, origin = default_code(ctx, entity.value)
         info = analyse(entity.value, dcc)
+        if origin:
+            info["country_from"] = origin
         links = search_links(phone_query(info)) if info.get("e164") else {}
         tools = catalog_tools("phone", 10)
         upd = mk("phone", entity.value, n, phone=info, search_links=links, catalog_tools=tools)

@@ -65,6 +65,54 @@ if [ -n "$present" ]; then
 	# shellcheck disable=SC2086
 	apt-get -y purge $present
 fi
+# ---- packages nobody needs here (audit L-4, 0.4.0) ------------------------------------------
+# Kali's metapackages pull in an SSH server, plain-text clients, NFS, mDNS, printers/scanners,
+# Bluetooth, smart cards, phone tethering, legacy VPNs (PPTP, L2TP, OpenConnect) and a media
+# player. NetworkManager keeps OpenVPN and WireGuard; screen reader and on-screen keyboard stay.
+# haveged: the kernel has seeded itself since 5.18. lynis: its timer never ran on live systems
+# and it phones home for versions; the root self-test replaces it.
+# The four metapackages must go first; everything else they bring is kept (marked manual).
+METAS="kali-linux-core kali-system-core kali-desktop-xfce kali-desktop-core"
+UNNEEDED="openssh-server openssh-sftp-server openssh-client-ssh1 ftp tnftp inetutils-telnet netcat-traditional nfs-common rpcbind
+avahi-daemon ipp-usb sane-utils sane-airscan bluez bluez-obexd libspa-0.2-bluetooth pcscd opensc opensc-pkcs11 usbmuxd parole
+haveged lynis openconnect network-manager-openconnect network-manager-openconnect-gnome
+network-manager-l2tp network-manager-l2tp-gnome network-manager-pptp network-manager-pptp-gnome
+network-manager-vpnc network-manager-vpnc-gnome vpnc pptp-linux xl2tpd strongswan-starter
+strongswan-charon strongswan-libcharon libstrongswan libcharon-extauth-plugins
+libstrongswan-standard-plugins"
+installed() { dpkg-query -W -f '${db:Status-Abbrev}' "$1" 2>/dev/null | grep -q '^ii'; }
+# shellcheck disable=SC2086 # newline -> space normalisation
+unneeded1=" $(printf '%s ' $METAS $UNNEEDED)"
+for m in $METAS; do
+	installed "$m" || continue
+	for k in $(dpkg-query -W -f '${Depends}, ${Recommends}' "$m" | tr ',|' '\n' | sed -e 's/([^)]*)//g' -e 's/[[:space:]]//g'); do
+		case "$unneeded1" in *" $k "*) continue ;; esac
+		if installed "$k"; then apt-mark manual "$k" >/dev/null; fi
+	done
+done
+present=""
+for p in $METAS $UNNEEDED; do if installed "$p"; then present="$present $p"; fi; done
+if [ -n "$present" ]; then
+	# shellcheck disable=SC2086 # word splitting of the package list is intended
+	plan="$(apt-get -s -o Debug::NoLocking=1 purge $present | sed -n 's/^\(Purg\|Remv\) \([^ ]*\).*/\2/p' | sort -u)"
+	for p in $plan; do
+		case "$unneeded1" in *" $p "*) ;; *) echo "E: removing unneeded packages would also remove $p" >&2; exit 1 ;; esac
+	done
+	# Kali marks kali-desktop-xfce as important; the removal plan was checked just above.
+	# shellcheck disable=SC2086
+	apt-get -y --allow-remove-essential purge $present
+fi
+# Orphaned libraries of all removals above. apt keeps whatever a kept package depends on or
+# recommends; the packages below must survive in any case.
+KEEP="network-manager network-manager-applet nm-connection-editor network-manager-openvpn network-manager-openvpn-gnome
+orca onboard pipewire-pulse wireplumber xfce4 xfce4-screensaver lightdm thunar gvfs-backends openssh-client
+firefox-esr tor nftables apparmor bubblewrap fcitx5-hangul gir1.2-webkit2-4.1 keepassxc
+theharvester dnsrecon waymore gitxray gallery-dl yt-dlp ffmpeg poppler-utils tesseract-ocr
+libimage-exiftool-perl live-boot live-config fonts-dejavu-core"
+for k in $KEEP; do if installed "$k"; then apt-mark manual "$k" >/dev/null; fi; done
+apt-get -y --purge autoremove
+for k in $KEEP; do installed "$k" || { echo "E: needed package $k is not installed" >&2; exit 1; }; done
+
 # Locales actually offered (installer: English, Korean). C.UTF-8 is built into glibc.
 if [ -f /etc/locale.gen ]; then
 	sed -i -E 's/^#[[:space:]]*(en_US\.UTF-8 UTF-8|ko_KR\.UTF-8 UTF-8)$/\1/' /etc/locale.gen

@@ -20,3 +20,7 @@ Code: `tools/osint_os/core/entities.py` (authoritative).
 ## Merge rule (case store)
 Same id → `attrs` shallow-merged (new keys win, lists unioned), `sources`/`tags` unioned,
 `first_seen=min`, `last_seen=max`. Relations are unique on `(src, kind, dst)`.
+
+## Files with the same name (0.4.0)
+A `file`/`image` entity is named after the file. Investigator input carries `attrs.sha256`; a second file with the same name
+but other content becomes `name (sha256:<first 8 hex>)`, so two files never share attributes.

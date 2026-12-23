@@ -6,8 +6,10 @@ invents words; what is left can still be misread, so check it against the pictur
 Languages: ``modules."media.ocr".languages`` (default English, Korean, Welsh; missing language
 packs are skipped). Pictures much larger or smaller than what tesseract is good at are first
 rescaled with ``ffmpeg``, also sandboxed, with the demuxer and decoder fixed to JPEG or PNG (so
-none of ffmpeg's other parsers can be reached by a crafted file). OCR reads letters only: it does not
-recognise people or faces.
+none of ffmpeg's other parsers can be reached by a crafted file). tesseract never gets a JPEG or PNG
+with an edge above 4000 pixels; other formats cannot be reduced here and are refused above
+``MAX_PIXELS_FIXED`` pixels over all pages, or when their size cannot be read. OCR reads letters only:
+it does not recognise people or faces.
 """
 
 from __future__ import annotations
@@ -19,9 +21,9 @@ from collections.abc import AsyncIterator
 
 from ...core.entities import Entity, Finding
 from ...core.module import BinResult, Context, Module, ModuleError
-from ._common import clip, info, mk, opt, opt_int
+from ._common import clip, info, mk, opt, opt_int, warn
 from ._files import input_path, read_all, safe_suffix
-from ._textscan import dates, findings
+from ._textscan import TYPES, dates, findings
 
 DEFAULT_MAX = 256 * 1024**2
 DEFAULT_LANGS = ("eng", "kor", "cym")
@@ -31,8 +33,86 @@ LARGE_EDGE = 2500       # longest edge of a reduced picture
 SMALL_EDGE = 2000       # longest edge of an enlarged one, at most MAX_ENLARGE times
 MAX_ENLARGE = 4
 RESCALE_OUTSIDE = (1000, 3000)
+MAX_EDGE = 4000         # longest edge tesseract gets when the picture can be rescaled
 MAX_PIXELS = 200_000_000
+MAX_PIXELS_FIXED = 40_000_000   # formats we do not rescale (one A4 page at 600 dpi is 35 million)
+MAX_TIFF_PAGES = 20
 SPARSE_BELOW = 5        # fewer words than this in page mode: retry as scattered text (signs, photos)
+
+
+def _total(pages: list[tuple[int, int]]) -> tuple[int, int] | None:
+    """Largest width, and the height that gives the pixels of all pages or frames together."""
+    if not pages:
+        return None
+    width = max(w for w, _ in pages)
+    return width, -(-sum(w * h for w, h in pages) // width)
+
+
+def _gif_size(data: bytes) -> tuple[int, int] | None:
+    """All frames of a GIF: a frame may be larger than the logical screen in the file header."""
+    pos = 13 + (3 << (data[10] & 7) + 1 if data[10] & 0x80 else 0)
+    frames: list[tuple[int, int]] = []
+    while pos + 10 <= len(data) and data[pos] in (0x21, 0x2C):
+        if data[pos] == 0x2C:
+            w, h, flags = struct.unpack("<HHB", data[pos + 5:pos + 10])
+            if not w or not h:
+                return None
+            frames.append((w, h))
+            pos += 11 + (3 << (flags & 7) + 1 if flags & 0x80 else 0)
+        else:
+            pos += 2
+        while pos < len(data) and data[pos]:        # sub-blocks up to the terminator
+            pos += 1 + data[pos]
+        pos += 1
+    return _total(frames)
+
+
+def _tiff_size(data: bytes) -> tuple[int, int] | None:
+    """All pages of a classic TIFF."""
+    order = "<" if data[:2] == b"II" else ">"
+    if len(data) < 8 or struct.unpack(order + "H", data[2:4])[0] != 42:
+        return None                         # BigTIFF is not read
+    pos = struct.unpack(order + "I", data[4:8])[0]
+    pages: list[tuple[int, int]] = []
+    while pos:
+        if len(pages) >= MAX_TIFF_PAGES or not 8 <= pos <= len(data) - 2:
+            return None
+        count = struct.unpack(order + "H", data[pos:pos + 2])[0]
+        end = pos + 2 + 12 * count
+        if end + 4 > len(data):
+            return None
+        dims = {}
+        for i in range(pos + 2, end, 12):
+            tag, kind = struct.unpack(order + "HH", data[i:i + 4])
+            if tag in (256, 257) and kind in (3, 4):        # SHORT or LONG
+                raw = data[i + 8:i + 10] if kind == 3 else data[i + 8:i + 12]
+                dims[tag] = max(dims.get(tag, 0), int.from_bytes(raw, "little" if order == "<" else "big"))
+        if not dims.get(256) or not dims.get(257):
+            return None
+        pages.append((dims[256], dims[257]))
+        pos = struct.unpack(order + "I", data[end:end + 4])[0]
+    return _total(pages)
+
+
+def fixed_size(data: bytes) -> tuple[int, int] | None:
+    """(width, height) of a GIF, BMP, WebP or TIFF from its header; None when it cannot be read."""
+    if data[:6] in (b"GIF87a", b"GIF89a") and len(data) >= 13:
+        return _gif_size(data)
+    if data[:2] == b"BM" and len(data) >= 26 and data[14:18] != b"\x0c\0\0\0":
+        w, h = struct.unpack("<ii", data[18:26])
+        return abs(w), abs(h)
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP" and len(data) >= 30:
+        kind = data[12:16]
+        if kind == b"VP8X":
+            return 1 + int.from_bytes(data[24:27], "little"), 1 + int.from_bytes(data[27:30], "little")
+        if kind == b"VP8 " and data[23:26] == b"\x9d\x01\x2a":
+            w, h = struct.unpack("<HH", data[26:30])
+            return w & 0x3FFF, h & 0x3FFF
+        if kind == b"VP8L" and data[20] == 0x2F:
+            bits = int.from_bytes(data[21:25], "little")
+            return 1 + (bits & 0x3FFF), 1 + (bits >> 14 & 0x3FFF)
+        return None
+    return _tiff_size(data) if data[:2] in (b"II", b"MM") else None
 
 
 def image_size(data: bytes) -> tuple[int, int] | None:
@@ -94,10 +174,12 @@ def parse_tsv(tsv: str, min_conf: int) -> tuple[str, int, float]:
 class Ocr(Module):
     name = "media.ocr"
     title = "Text in a picture (OCR)"
+    title_ko = "사진 속 글자 (OCR)"
     description = "Reads printed text in a local picture (signs, screenshots, documents) with tesseract."
+    description_ko = "사진 속 인쇄된 글자(간판, 화면 캡처, 문서)를 tesseract로 읽습니다."
     category = "media"
     input_types = frozenset({"image"})
-    output_types = frozenset({"email", "url", "phone", "username"})
+    output_types = TYPES
     level = "passive"
     hosts = ()
     requires_bins = ("tesseract", "ffmpeg")
@@ -119,10 +201,18 @@ class Ocr(Module):
 
     async def _rescale(self, ctx: Context, fname: str, data: bytes) -> tuple[str, bytes]:
         size = image_size(data)
-        if size is None or RESCALE_OUTSIDE[0] <= max(size) <= RESCALE_OUTSIDE[1]:
+        if size is None:
+            size = fixed_size(data)
+            if size is None:
+                raise ModuleError("cannot read the picture's size; convert it to PNG first", code="bad_input")
+            if size[0] * size[1] > MAX_PIXELS_FIXED:
+                raise ModuleError(f"picture too large for OCR ({size[0]}x{size[1]} in all); convert it to "
+                                  "PNG first", code="bad_input")
+            return fname, data
+        if RESCALE_OUTSIDE[0] <= max(size) <= RESCALE_OUTSIDE[1]:
             return fname, data
         if size[0] * size[1] > MAX_PIXELS:
-            raise ModuleError(f"picture too large for OCR ({size[0]}x{size[1]})")
+            raise ModuleError(f"picture too large for OCR ({size[0]}x{size[1]})", code="bad_input")
         kind = ("png_pipe", "png") if data.startswith(b"\x89PNG") else ("jpeg_pipe", "mjpeg")
         edge = max(size)
         target = LARGE_EDGE if edge > LARGE_EDGE else min(SMALL_EDGE, edge * MAX_ENLARGE)
@@ -134,15 +224,19 @@ class Ocr(Module):
              "-f", "image2pipe", "-c:v", "png", "pipe:1"],
             timeout=40.0, network=False, workdir_files={fname: data})
         if res.timed_out or res.returncode != 0 or not res.stdout.startswith(b"\x89PNG"):
+            if edge > MAX_EDGE:
+                raise ModuleError("could not reduce the picture; it is damaged or too large for OCR",
+                                  code="timeout" if res.timed_out else "error")
             ctx.log("warning", "could not rescale the picture; using the original")
             return fname, data
         return "scaled.png", res.stdout
 
-    async def _tesseract(self, ctx: Context, fname: str, data: bytes, langs: str, psm: str) -> BinResult:
+    async def _tesseract(self, ctx: Context, fname: str, data: bytes, langs: str, psm: str,
+                         timeout: float) -> BinResult:
         res = await ctx.run_bin(["tesseract", fname, "stdout", "-l", langs, "--psm", psm, "tsv"],
-                                timeout=130.0, network=False, workdir_files={fname: data})
+                                timeout=timeout, network=False, workdir_files={fname: data})
         if res.timed_out:
-            raise ModuleError("tesseract timed out")
+            raise ModuleError("tesseract timed out", code="timeout")
         if res.returncode != 0:
             raise ModuleError(f"tesseract failed (exit {res.returncode}): "
                               f"{clip(res.stderr.decode('utf-8', 'replace'), 200)}")
@@ -161,8 +255,14 @@ class Ocr(Module):
         langs = await self._languages(ctx)
         fname, data = await self._rescale(ctx, "input" + suffix, data)
         best = ("", 0, 0.0)
-        for psm in ("3", "11"):
-            res = await self._tesseract(ctx, fname, data, langs, psm)
+        for psm, limit in (("3", 130.0), ("11", 60.0)):
+            try:
+                res = await self._tesseract(ctx, fname, data, langs, psm, limit)
+            except ModuleError as e:
+                if psm == "3" or e.code != "timeout":
+                    raise
+                yield warn("the second pass, for scattered words, took too long; small texts may be missing")
+                break
             got = parse_tsv(res.stdout.decode("utf-8", "replace"), min_conf)
             if got[1] > best[1]:
                 best = got

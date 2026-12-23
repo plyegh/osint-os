@@ -100,7 +100,7 @@ async def test_ytdlp_video():
     assert len(r.evidence) == 1 and r.evidence[0].sha256 in ctx.evidence
 
 
-async def test_ytdlp_flat_playlist_and_generic_setting():
+async def test_ytdlp_flat_playlist_never_uses_the_generic_extractor():
     url = Entity("url", "https://www.youtube.com/playlist?list=PLsynth")
     ctx = _ctx(
         YtDlpMeta,
@@ -109,7 +109,8 @@ async def test_ytdlp_flat_playlist_and_generic_setting():
     )
     r = await run_module(YtDlpMeta, ctx, url)
     argv = ctx.bin_calls[0]["argv"]
-    assert "--use-extractors" not in argv and "1:2" in argv
+    # the removed setting has no effect: the generic extractor would fetch any URL it finds
+    assert argv[argv.index("--use-extractors") + 1] == "default,-generic" and "1:2" in argv
     entries = {e for e in r.values("url") if "watch?v=" in e}
     assert entries == {
         "https://www.youtube.com/watch?v=SYNTH000000",
@@ -132,8 +133,9 @@ async def test_ytdlp_flat_playlist_and_generic_setting():
 )
 async def test_ytdlp_empty_or_garbage(out):
     ctx = _ctx(YtDlpMeta, out, rc=1, err=b"ERROR: Unsupported URL\x1b[0m")
-    with pytest.raises(ModuleError, match="no metadata"):
+    with pytest.raises(ModuleError, match="Unsupported URL") as err:
         await run_module(YtDlpMeta, ctx, Entity("url", "https://example.org/x"))
+    assert err.value.code == "bad_input" and not ctx.evidence
 
 
 async def test_ytdlp_huge_and_hostile_output():
@@ -279,8 +281,9 @@ async def test_gallerydl_settings_clamped_and_array_form():
 )
 async def test_gallerydl_empty_or_garbage(out):
     ctx = _ctx(GalleryDlMeta, out, rc=64, err=b"[gallery-dl][error] Unsupported URL")
-    with pytest.raises(ModuleError, match="no metadata"):
+    with pytest.raises(ModuleError, match="Unsupported URL") as err:
         await run_module(GalleryDlMeta, ctx, Entity("url", "https://example.org/x"))
+    assert err.value.code == "bad_input" and not ctx.evidence
 
 
 async def test_gallerydl_huge_output_capped():

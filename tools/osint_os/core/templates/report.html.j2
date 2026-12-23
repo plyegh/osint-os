@@ -1,13 +1,13 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ lang }}">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OSINT OS report — {{ case.name }}</title>
+<title>{{ t.report }} — {{ case.title or case.name }}</title>
 <style>
-body{font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;margin:2rem auto;max-width:1100px;padding:0 1rem;color:#1b1f24;background:#fff}
+body{font:14px/1.45 system-ui,-apple-system,"Segoe UI","Noto Sans","Noto Sans CJK KR",sans-serif;margin:2rem auto;max-width:1100px;padding:0 1rem;color:#1b1f24;background:#fff}
 h1,h2,h3{line-height:1.2}h2{border-bottom:1px solid #d0d7de;padding-bottom:.3rem;margin-top:2rem}
 table{border-collapse:collapse;width:100%;margin:.5rem 0 1rem;table-layout:fixed}
 th,td{border:1px solid #d0d7de;padding:.3rem .5rem;text-align:left;vertical-align:top;word-break:break-word;overflow-wrap:anywhere}
@@ -15,56 +15,78 @@ th{background:#f6f8fa}code,pre{font:12px/1.4 ui-monospace,Menlo,Consolas,monospa
 pre{white-space:pre-wrap;word-break:break-word;margin:0;max-height:16rem;overflow:auto}
 .ok{color:#116329;font-weight:600}.bad{color:#a40e26;font-weight:600}
 .note{background:#fff8c5;border:1px solid #d4a72c;padding:.5rem .75rem;border-radius:4px}
-.muted{color:#57606a}
+.muted{color:#57606a}.check td:first-child{font-weight:600}
+@page{margin:16mm 14mm}
+@media print{
+body{margin:0;max-width:none;padding:0;font-size:10.5pt}
+pre{max-height:none;overflow:visible;font-size:8pt}
+h2,h3{break-after:avoid}tr{break-inside:avoid}.long tr{break-inside:auto}thead{display:table-header-group}
+.note,th{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
 </style>
 </head>
 <body>
-<h1>OSINT OS report — {{ case.name }}</h1>
-<p class="note">All collected values below are <strong>untrusted data</strong> from third parties. They are shown as text only; nothing in this report is a link or executable content.</p>
+<h1>{{ case.title or t.report }}</h1>
+<p class="muted">{% if case.title %}{{ t.report }} — {% endif %}{{ case.name }} · {{ generated.at }}</p>
+<p class="note">{{ t.untrusted }}</p>
 
-<h2>Case summary</h2>
+<h2>{{ t.findings }}</h2>
+{% if findings %}<p class="muted">{{ t.findings_note }}</p>
 <table>
-<tr><th style="width:14rem">Name</th><td>{{ case.name }}</td></tr>
-<tr><th>Description</th><td>{{ case.description }}</td></tr>
-<tr><th>Created</th><td>{{ case.created|iso }}</td></tr>
-<tr><th>External LLM allowed</th><td>{{ "yes" if case.allow_external_llm else "no" }}</td></tr>
-<tr><th>Entities / relations / evidence / runs</th><td>{{ counts.entities }} / {{ counts.relations }} / {{ counts.evidence }} / {{ counts.runs }}</td></tr>
-<tr><th>Audit chain</th><td class="{{ 'ok' if audit.ok else 'bad' }}">{{ "VERIFIED" if audit.ok else "BROKEN" }} — {{ audit.message }}</td></tr>
+<thead><tr><th style="width:12%">{{ t.kind }}</th><th>{{ t.finding }}</th><th style="width:12%">{{ t.status }}</th><th style="width:22%">{{ t.evidence }}</th></tr></thead>
+{% for f in findings %}<tr{% if f.severity == "check" %} class="check"{% endif %}><td>{{ t.to_check if f.severity == "check" else t.info }}</td><td>{{ f.text }}</td><td>{{ t[f.status] }}</td><td>{% for e in f.evidence %}<code>{{ e[:16] }}</code> {% endfor %}</td></tr>
+{% endfor %}</table>{% else %}<p class="muted">{{ t.no_findings }}</p>{% endif %}
+
+<h2>{{ t.notes }}</h2>
+{% if notes %}<table class="long">
+<thead><tr><th style="width:16%">{{ t.time }}</th><th style="width:28%">{{ t.about }}</th><th>{{ t.note }}</th></tr></thead>
+{% for n in notes %}<tr><td>{{ n.ts|iso }}</td><td><code>{{ n.entity_id }}</code></td><td style="white-space:pre-wrap">{{ n.text }}</td></tr>
+{% endfor %}</table>{% else %}<p class="muted">{{ t.no_notes }}</p>{% endif %}
+
+<h2>{{ t.summary }}</h2>
+<table>
+<tr><th style="width:14rem">{{ t.name }}</th><td>{{ case.name }}</td></tr>
+{% if case.title %}<tr><th>{{ t.title }}</th><td>{{ case.title }}</td></tr>
+{% endif %}<tr><th>{{ t.description }}</th><td>{{ case.description }}</td></tr>
+<tr><th>{{ t.created }}</th><td>{{ case.created|iso }}</td></tr>
+<tr><th>{{ t.llm }}</th><td>{{ t.yes if case.allow_external_llm else t.no }}</td></tr>
+<tr><th>{{ t.counts }}</th><td>{{ counts.entities }} / {{ counts.relations }} / {{ counts.evidence }} / {{ counts.runs }}</td></tr>
+<tr><th>{{ t.audit }}</th><td class="{{ 'ok' if audit.ok else 'bad' }}">{{ t.verified if audit.ok else t.broken }} — {{ audit.message }}</td></tr>
 </table>
 
-<h2>Scope</h2>
-{% if scope %}<ul>{% for s in scope %}<li><code>{{ s }}</code></li>{% endfor %}</ul>{% else %}<p class="muted">No scope defined (active collection disabled).</p>{% endif %}
+<h2>{{ t.scope }}</h2>
+{% if scope %}<ul>{% for s in scope %}<li><code>{{ s }}</code></li>{% endfor %}</ul>{% else %}<p class="muted">{{ t.no_scope }}</p>{% endif %}
 
-<h2>Entities</h2>
+<h2>{{ t.entities }}</h2>
 {% for type, items in entities_by_type.items() %}
 <h3>{{ type }} ({{ items|length }})</h3>
-<table>
-<tr><th style="width:28%">Value</th><th style="width:10%">Trust</th><th style="width:18%">Sources</th><th style="width:14%">Last seen</th><th>Attributes</th></tr>
+<table class="long">
+<thead><tr><th style="width:28%">{{ t.value }}</th><th style="width:10%">{{ t.trust }}</th><th style="width:18%">{{ t.sources }}</th><th style="width:14%">{{ t.last_seen }}</th><th>{{ t.attributes }}</th></tr></thead>
 {% for e in items %}
 <tr><td><code>{{ e.value }}</code></td><td>{{ e.trust }}</td><td>{{ e.sources|join(", ") }}</td><td>{{ e.last_seen|iso }}</td><td>{% if e.attrs %}<pre>{{ e.attrs|tojson_pretty|truncate_str(4000) }}</pre>{% endif %}</td></tr>
 {% endfor %}
 </table>
-{% else %}<p class="muted">No entities.</p>{% endfor %}
+{% else %}<p class="muted">{{ t.no_entities }}</p>{% endfor %}
 
-<h2>Relations</h2>
+<h2>{{ t.relations }}</h2>
 {% if relations %}<table>
-<tr><th>Source</th><th style="width:14%">Kind</th><th>Target</th><th style="width:16%">Module</th></tr>
+<thead><tr><th>{{ t.source }}</th><th style="width:14%">{{ t.kind }}</th><th>{{ t.target }}</th><th style="width:16%">{{ t.module }}</th></tr></thead>
 {% for r in relations %}<tr><td><code>{{ r.src }}</code></td><td>{{ r.kind }}</td><td><code>{{ r.dst }}</code></td><td>{{ r.source }}</td></tr>
-{% endfor %}</table>{% else %}<p class="muted">No relations.</p>{% endif %}
+{% endfor %}</table>{% else %}<p class="muted">{{ t.no_relations }}</p>{% endif %}
 
-<h2>Evidence</h2>
+<h2>{{ t.evidence }}</h2>
 {% if evidence %}<table>
-<tr><th style="width:36%">SHA-256</th><th>URL</th><th style="width:12%">Type</th><th style="width:8%">Size</th><th style="width:14%">Retrieved</th></tr>
+<thead><tr><th style="width:36%">SHA-256</th><th>URL</th><th style="width:12%">{{ t.type }}</th><th style="width:8%">{{ t.size }}</th><th style="width:14%">{{ t.retrieved }}</th></tr></thead>
 {% for ev in evidence %}<tr><td><code>{{ ev.sha256 }}</code></td><td><code>{{ ev.url|truncate_str }}</code></td><td>{{ ev.content_type }}</td><td>{{ ev.size }}</td><td>{{ ev.retrieved_at|iso }}</td></tr>
-{% endfor %}</table>{% else %}<p class="muted">No evidence.</p>{% endif %}
+{% endfor %}</table>{% else %}<p class="muted">{{ t.no_evidence }}</p>{% endif %}
 
-<h2>Timeline</h2>
+<h2>{{ t.timeline }}</h2>
 {% if timeline %}<table>
-<tr><th style="width:14%">Time</th><th style="width:14%">Event</th><th>Details</th></tr>
-{% for t in timeline %}<tr><td>{{ t.ts|iso }}</td><td>{{ t.kind }}</td><td><code>{{ t|details|truncate_str(600) }}</code></td></tr>
-{% endfor %}</table>{% else %}<p class="muted">Nothing happened yet.</p>{% endif %}
+<thead><tr><th style="width:14%">{{ t.time }}</th><th style="width:14%">{{ t.event }}</th><th>{{ t.details }}</th></tr></thead>
+{% for x in timeline %}<tr><td>{{ x.ts|iso }}</td><td>{{ x.kind }}</td><td><code>{{ x|details|truncate_str(600) }}</code></td></tr>
+{% endfor %}</table>{% else %}<p class="muted">{{ t.no_timeline }}</p>{% endif %}
 
-<h2>Generation</h2>
-<p class="muted">Generated {{ generated.at }} by {{ generated.engine }}. {{ generated.note }}</p>
+<h2>{{ t.generation }}</h2>
+<p class="muted">{{ t.generated }} {{ generated.at }} · {{ generated.engine }}. {{ generated.note }}</p>
 </body>
 </html>

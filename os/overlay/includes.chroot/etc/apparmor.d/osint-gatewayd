@@ -51,6 +51,7 @@ profile osint-gatewayd flags=(attach_disconnected) {
   /var/lib/osint-os/{,**} r,
   /etc/osint-os/{,**} r,
   /etc/maigret/{,**} r,
+  /etc/theHarvester/proxies.yaml r,
   /run/osint-os/net-mode r,
   deny /opt/osint-os/** wl,
   deny /usr/lib/python3*/** wl,
@@ -68,7 +69,8 @@ profile osint-gatewayd flags=(attach_disconnected) {
   @{PROC}/@{pid}/{,**} r,
   @{PROC}/@{pid}/{uid_map,gid_map,setgroups,oom_score_adj} rw,
   @{PROC}/sys/kernel/{cap_last_cap,osrelease,ngroups_max,random/**} r,
-  @{PROC}/sys/user/max_user_namespaces r,
+  # bwrap --disable-userns writes the limit of its own user namespace; the one of the host is root's
+  @{PROC}/sys/user/max_user_namespaces rw,
   @{PROC}/sys/kernel/overflow{u,g}id r,
   @{PROC}/{cpuinfo,meminfo,stat,filesystems,loadavg,uptime,version} r,
   @{sys}/devices/system/cpu/{,**} r,

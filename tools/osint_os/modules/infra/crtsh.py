@@ -48,7 +48,9 @@ def salvage_array(content: bytes, max_items: int) -> tuple[list[Any], bool]:
 class CrtSh(Module):
     name = "infra.crtsh"
     title = "crt.sh certificate transparency"
+    title_ko = "crt.sh 인증서 투명성 로그"
     description = "Sub-domains and certificates for a domain from crt.sh CT log search."
+    description_ko = "crt.sh의 인증서 투명성(CT) 로그에서 도메인의 하위 도메인과 인증서를 찾습니다."
     category = "infra"
     input_types = frozenset({"domain"})
     output_types = frozenset({"domain", "certificate"})

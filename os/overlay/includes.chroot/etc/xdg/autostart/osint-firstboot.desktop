@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=OSINT OS first-boot wizard
-Comment=Security notes, change the default password, choose the network mode
+Comment=Language, password and connection
 Exec=/usr/lib/osint-os/firstboot
 TryExec=/usr/bin/zenity
 Icon=/usr/share/osint-os/branding/icon-studio.svg

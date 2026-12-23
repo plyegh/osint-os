@@ -7,8 +7,9 @@ osint catalog stats | search <q> | show <id>
 osint modules [--json]
 osint case new <name> [--desc D] [--scope example.com,203.0.113.0/24]
 osint case list | use <name> | show [<name>] | verify [<name>] | export [<name>] [-o F]
-osint run <input> [-m mod1,mod2] [--direct] [--active] [--case NAME] [--json]
+osint run <input> [--type T] [--country KR] [-m mod1,mod2] [--direct] [--active] [--case NAME] [--json]
 osint pivot <entity-id> [-m ...] [--direct] [--active]
+osint findings | entities [--type T] [--q TEXT] | show <entity-id> | note <entity-id> <text>
 osint graph [--format json|dot]
 osint report [--format html|md|json] [-o FILE]
 osint approvals list | approve <id> | deny <id>   # approve/deny open a GUI confirmation dialog
@@ -30,3 +31,5 @@ osint studio                                     # start the GUI
   on a terminal, so sudo may prompt for the password (only read-only / protection-raising
   `osint-net` forms are NOPASSWD); without a terminal `sudo -n` is used and a password-gated
   action fails instead of hanging.
+
+A run stopped by a signal exits with 128 + the signal number.

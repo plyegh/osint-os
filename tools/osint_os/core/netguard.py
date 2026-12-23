@@ -24,7 +24,7 @@ from pathlib import Path
 import httpcore
 import httpx
 
-from .egress import IPAddress, parse_ip_literal
+from .egress import IPAddress, lookup_failed, parse_ip_literal
 from .module import EgressDenied
 
 Resolver = Callable[[str, int], Awaitable[list[str]]]
@@ -37,7 +37,7 @@ async def system_resolve(host: str, port: int) -> list[str]:
     try:
         infos = await loop.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except OSError as e:
-        raise EgressDenied(f"cannot resolve {host!r}: {e}") from e
+        raise lookup_failed(host) from e
     out: list[str] = []
     for info in infos:
         a = str(info[4][0]).split("%")[0]

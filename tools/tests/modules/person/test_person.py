@@ -14,7 +14,7 @@ from osint_os.modules.person.email_domain import EmailDomain
 from osint_os.modules.person.github import GitHubProfile
 from osint_os.modules.person.gravatar import Gravatar, gravatar_hashes
 from osint_os.modules.person.pgp import OpenPgpKey, PgpParseError, dearmor, parse_key
-from osint_os.modules.person.username_tools import Maigret, Sherlock
+from osint_os.modules.person.username_tools import Maigret
 
 # ------------------------------------------------------------------ GitHub
 GH_USER = {
@@ -188,7 +188,7 @@ async def test_pgp_module():
     assert not (await run_module(OpenPgpKey, ctx, email)).findings
 
 
-# ------------------------------------------------------------------ maigret / sherlock
+# ------------------------------------------------------------------ maigret
 MAIGRET_OUT = """[*] Checking username johndoe on:
 [+] GitHub: https://github.com/johndoe
 [+] Reddit: https://www.reddit.com/user/johndoe
@@ -198,13 +198,6 @@ MAIGRET_OUT = """[*] Checking username johndoe on:
 [+] Spoof: https://evil.example/x\x1b]8;;http://bad\x07
 \x1b[1;37m[\x1b[32m+\x1b[37m]\x1b[32m Keybase: \x1b[0mhttps://keybase.io/johndoe
 [*] Search completed with 3 results
-"""
-SHERLOCK_OUT = """[*] Checking username johndoe on:
-
-[+] GitHub: https://www.github.com/johndoe
-[+] [123ms] Chess: https://www.chess.com/member/johndoe
-
-[*] Search completed with 2 results
 """
 
 
@@ -231,25 +224,12 @@ async def test_maigret_module():
     assert "--no-recursion" in argv and "--no-extracting" in argv
 
 
-async def test_sherlock_module_and_failure():
-    ctx = FakeContext(Sherlock)
-    ctx.bins["sherlock"] = BinResult(0, SHERLOCK_OUT.encode(), b"")
-    r = await run_module(Sherlock, ctx, Entity("username", "johndoe"))
-    assert r.values("account") == {"https://www.github.com/johndoe", "https://www.chess.com/member/johndoe"}
-    argv = ctx.bin_calls[0]["argv"]
-    assert argv[0] == "sherlock" and "--local" in argv and argv[-2:] == ["--", "johndoe"]
-    ctx = FakeContext(Sherlock)
-    ctx.bins["sherlock"] = BinResult(1, b"", b"Traceback ...")
-    with pytest.raises(ModuleError, match="exit 1"):
-        await run_module(Sherlock, ctx, Entity("username", "johndoe"))
-
-
 async def test_username_wrapper_refuses_option_like_values():
-    ctx = FakeContext(Sherlock)
+    ctx = FakeContext(Maigret)
     bad = Entity("username", "x")
     object.__setattr__(bad, "value", "--help")  # bypass normalisation on purpose
     with pytest.raises(ModuleError, match="unsafe"):
-        await run_module(Sherlock, ctx, bad)
+        await run_module(Maigret, ctx, bad)
     assert not ctx.bin_calls
 
 

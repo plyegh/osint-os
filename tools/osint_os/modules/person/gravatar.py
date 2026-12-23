@@ -24,7 +24,9 @@ def gravatar_hashes(email: str) -> dict[str, str]:
 class Gravatar(Module):
     name = "person.gravatar"
     title = "Gravatar profile"
+    title_ko = "Gravatar 프로필"
     description = "Public Gravatar profile (display name, linked accounts, URLs) for an e-mail hash."
+    description_ko = "이메일 해시로 공개 Gravatar 프로필(표시 이름, 연결된 계정, URL)을 조회합니다."
     category = "person"
     input_types = frozenset({"email"})
     output_types = frozenset({"account", "url", "username"})

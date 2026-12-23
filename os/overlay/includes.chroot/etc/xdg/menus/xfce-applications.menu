@@ -1,0 +1,186 @@
+<!DOCTYPE Menu PUBLIC "-//freedesktop//DTD Menu 1.0//EN"
+  "http://www.freedesktop.org/standards/menu-spec/1.0/menu.dtd">
+
+<!-- OSINT OS (role 3): Kali's Xfce menu with an "OSINT OS" menu on top and Kali's tool categories
+     (kali-menu's applications-merged/kali-applications.menu) below one "Kali tools" entry. No
+     DefaultMergeDirs: it would merge that file into the top level again. -->
+<Menu>
+    <Name>Xfce</Name>
+
+    <DefaultAppDirs/>
+    <DefaultDirectoryDirs/>
+
+    <Include>
+        <Category>X-Xfce-Toplevel</Category>
+    </Include>
+
+    <Layout>
+        <Menuname>OSINT OS</Menuname>
+        <Separator/>
+        <Filename>xfce4-run.desktop</Filename>
+        <Separator/>
+        <Filename>xfce4-terminal-emulator.desktop</Filename>
+        <Filename>xfce4-file-manager.desktop</Filename>
+        <Filename>xfce4-mail-reader.desktop</Filename>
+        <Filename>xfce4-web-browser.desktop</Filename>
+        <Separator/>
+        <Menuname>Settings</Menuname>
+        <Menuname>Usual Applications</Menuname>
+        <Menuname>Kali tools</Menuname>
+        <Separator/>
+        <Merge type="all"/>
+        <Separator/>
+        <Filename>xfce4-about.desktop</Filename>
+        <Filename>xfce4-session-logout.desktop</Filename>
+    </Layout>
+
+    <Menu>
+        <Name>OSINT OS</Name>
+        <Directory>osint-os.directory</Directory>
+        <Include>
+            <Category>X-OSINT-OS</Category>
+        </Include>
+        <Layout>
+            <Filename>osint-studio.desktop</Filename>
+            <Filename>osint-cases.desktop</Filename>
+            <Separator/>
+            <Filename>osint-security.desktop</Filename>
+            <Filename>osint-update.desktop</Filename>
+            <Separator/>
+            <Filename>osint-setup.desktop</Filename>
+            <Filename>osint-set-password.desktop</Filename>
+            <Merge type="all"/>
+        </Layout>
+    </Menu>
+
+    <Menu>
+        <Name>Kali tools</Name>
+        <Directory>osint-kali-tools.directory</Directory>
+        <MergeFile>applications-merged/kali-applications.menu</MergeFile>
+    </Menu>
+
+    <Menu> <!-- nest all standard categories below Usual Applications -->
+        <Name>Usual Applications</Name>
+        <Directory>osint-apps.directory</Directory>
+
+        <Menu>
+            <Name>Accessories</Name>
+            <Directory>xfce-accessories.directory</Directory>
+            <Include>
+                <Or>
+                    <Category>Accessibility</Category>
+                    <Category>Core</Category>
+                    <Category>Legacy</Category>
+                    <Category>Utility</Category>
+                </Or>
+            </Include>
+            <Exclude>
+                <Or>
+                    <Filename>xfce4-file-manager.desktop</Filename>
+                    <Filename>xfce4-terminal-emulator.desktop</Filename>
+                    <Filename>xfce4-about.desktop</Filename>
+                    <Filename>xfce4-run.desktop</Filename>
+                </Or>
+            </Exclude>
+        </Menu>
+
+        <Menu>
+            <Name>Development</Name>
+            <Directory>xfce-development.directory</Directory>
+            <Include>
+                <Category>Development</Category>
+            </Include>
+        </Menu>
+
+        <Menu>
+            <Name>Education</Name>
+            <Directory>xfce-education.directory</Directory>
+            <Include>
+                <Category>Education</Category>
+            </Include>
+        </Menu>
+
+        <Menu>
+            <Name>Games</Name>
+            <Directory>xfce-games.directory</Directory>
+            <Include>
+                <Category>Game</Category>
+            </Include>
+        </Menu>
+
+        <Menu>
+            <Name>Graphics</Name>
+            <Directory>xfce-graphics.directory</Directory>
+            <Include>
+                <Category>Graphics</Category>
+            </Include>
+        </Menu>
+
+        <Menu>
+            <Name>Multimedia</Name>
+            <Directory>xfce-multimedia.directory</Directory>
+            <Include>
+                <Category>Audio</Category>
+                <Category>Video</Category>
+                <Category>AudioVideo</Category>
+            </Include>
+        </Menu>
+
+        <Menu>
+            <Name>Network</Name>
+            <Directory>xfce-network.directory</Directory>
+            <Include>
+                <Category>Network</Category>
+            </Include>
+            <Exclude>
+                <Or>
+                    <Filename>xfce4-mail-reader.desktop</Filename>
+                    <Filename>xfce4-web-browser.desktop</Filename>
+                </Or>
+            </Exclude>
+        </Menu>
+
+        <Menu>
+            <Name>Office</Name>
+            <Directory>xfce-office.directory</Directory>
+            <Include>
+                <Category>Office</Category>
+            </Include>
+        </Menu>
+
+        <Menu>
+            <Name>Settings</Name>
+            <Directory>xfce-settings.directory</Directory>
+            <Include>
+                <Category>Settings</Category>
+                <Category>Screensavers</Category>
+            </Include>
+        </Menu>
+
+        <Menu>
+            <Name>System</Name>
+            <Directory>xfce-system.directory</Directory>
+            <Include>
+                <Or>
+                    <Category>Emulator</Category>
+                    <Category>System</Category>
+                </Or>
+            </Include>
+            <Exclude>
+                <Or>
+                    <Filename>xfce4-session-logout.desktop</Filename>
+                </Or>
+            </Exclude>
+        </Menu>
+
+        <Menu>
+            <Name>Other</Name>
+            <Directory>xfce-other.directory</Directory>
+            <OnlyUnallocated/>
+            <Include>
+                <All/>
+            </Include>
+        </Menu>
+
+    </Menu> <!-- extra usual-apps nesting -->
+</Menu>

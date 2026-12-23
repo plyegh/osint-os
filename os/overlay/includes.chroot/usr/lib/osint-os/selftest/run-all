@@ -1,13 +1,16 @@
 #!/bin/bash
 # OSINT OS self-test runner (role 3; boot verification by role 13).
 #
-#   run-all [--json] [--tty DEVICE]
+#   run-all [--json|--quiet] [--report] [--tty DEVICE]
 #
-# Runs every checks.d/*.sh (bash, in name order; 60 s timeout each). Each check prints lines
-#   PASS|FAIL|WARN <id> <detail>
+# Runs every checks.d/*.sh (bash, in name order; 60 s timeout each, or the number in a line
+# "# timeout: N"). Each check prints lines
+#   PASS|FAIL|WARN|SKIP|INFO <id> <detail>       (meaning: lib.sh)
 # Text mode prints those lines; --json prints one JSON object instead. The last text line is
 #   OSINT-SELFTEST: PASS <n>/<m>   or   OSINT-SELFTEST: FAIL <n>/<m>
-# where n = PASS results and m = PASS + FAIL results (WARNs are reported, not counted).
+# where n = PASS results and m = PASS + FAIL results (the others are reported, not counted).
+# --report (root) writes the same JSON object to /run/osint-os/selftest.json (0644, replaced
+# atomically) for OSINT Studio; every local user can read it, so home paths are cut from the text.
 # --tty DEVICE additionally appends the text report to DEVICE (e.g. /dev/ttyS0) if writable.
 # Exit status: 0 = no FAIL, 1 = at least one FAIL, 64 = usage error.
 set -uo pipefail
@@ -16,16 +19,22 @@ export LC_ALL=C PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 CHECK_DIR="${HERE}/checks.d"
 
-json=0
+json=0 quiet=0 report=0
 tty=""
+readonly REPORT=/run/osint-os/selftest.json
+usage() { echo "usage: run-all [--json|--quiet] [--report] [--tty DEVICE]" >&2; exit 64; }
 while [ "$#" -gt 0 ]; do
 	case "$1" in
 		--json) json=1; shift ;;
+		--quiet) quiet=1; shift ;;
+		--report)
+			[ "$(id -u)" -eq 0 ] || { echo "run-all: --report needs root" >&2; exit 77; }
+			report=1; shift ;;
 		--tty)
-			[ "$#" -ge 2 ] || { echo "usage: run-all [--json] [--tty DEVICE]" >&2; exit 64; }
+			[ "$#" -ge 2 ] || usage
 			case "$2" in /dev/tty*|/dev/console) tty="$2" ;; *) echo "run-all: --tty must be /dev/tty* or /dev/console" >&2; exit 64 ;; esac
 			shift 2 ;;
-		*) echo "usage: run-all [--json] [--tty DEVICE]" >&2; exit 64 ;;
+		*) usage ;;
 	esac
 done
 
@@ -59,11 +68,12 @@ if [ "${#checks[@]}" -eq 0 ]; then
 fi
 for f in "${checks[@]}"; do
 	name="$(basename "$f" .sh)"
-	out="$(timeout 60 bash "$f" 2>&1)"
+	limit="$(sed -n 's/^# timeout: \([0-9]\{1,4\}\)$/\1/p' "$f" | head -n1)"
+	out="$(timeout "${limit:-60}" bash "$f" 2>&1)"
 	rc=$?
 	got=0
 	while IFS= read -r line; do
-		if [[ "$line" =~ ^(PASS|FAIL|WARN)\ ([^ ]+)(\ (.*))?$ ]]; then
+		if [[ "$line" =~ ^(PASS|FAIL|WARN|SKIP|INFO)\ ([^ ]+)(\ (.*))?$ ]]; then
 			add "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[4]}"
 			got=1
 		fi
@@ -75,9 +85,10 @@ for f in "${checks[@]}"; do
 	fi
 done
 
-npass=0; nfail=0; nwarn=0
+npass=0; nfail=0; nwarn=0; nskip=0; ninfo=0
 for s in "${R_STATUS[@]}"; do
-	case "$s" in PASS) npass=$((npass + 1)) ;; FAIL) nfail=$((nfail + 1)) ;; WARN) nwarn=$((nwarn + 1)) ;; esac
+	case "$s" in PASS) npass=$((npass + 1)) ;; FAIL) nfail=$((nfail + 1)) ;; WARN) nwarn=$((nwarn + 1)) ;;
+		SKIP) nskip=$((nskip + 1)) ;; INFO) ninfo=$((ninfo + 1)) ;; esac
 done
 total=$((npass + nfail))
 verdict=PASS
@@ -93,19 +104,37 @@ text_report() {
 	printf '%s\n' "$summary"
 }
 
+root=false
+[ "$(id -u)" -ne 0 ] || root=true
+json_report() {
+	local i
+	printf '{"version":1,"status":"%s","checked_at":"%s","root":%s,"pass":%d,"fail":%d,"warn":%d,"skip":%d,"info":%d,"total":%d,"results":[' \
+		"$verdict" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$root" "$npass" "$nfail" "$nwarn" "$nskip" "$ninfo" "$total"
+	for i in "${!R_STATUS[@]}"; do
+		[ "$i" -eq 0 ] || printf ','
+		printf '{"status":"%s","id":%s,"detail":%s}' "${R_STATUS[$i]}" \
+			"$(json_str "${R_ID[$i]}")" "$(json_str "${R_DETAIL[$i]:0:500}")"
+	done
+	printf ']}\n'
+}
+
 if [ "$json" -eq 1 ]; then
-	{
-		printf '{"status":"%s","pass":%d,"fail":%d,"warn":%d,"total":%d,"results":[' \
-			"$verdict" "$npass" "$nfail" "$nwarn" "$total"
-		for i in "${!R_STATUS[@]}"; do
-			[ "$i" -eq 0 ] || printf ','
-			printf '{"status":"%s","id":%s,"detail":%s}' "${R_STATUS[$i]}" \
-				"$(json_str "${R_ID[$i]}")" "$(json_str "${R_DETAIL[$i]}")"
-		done
-		printf ']}\n'
-	}
+	json_report
+elif [ "$quiet" -eq 1 ]; then
+	printf '%s\n' "$summary"
+	for i in "${!R_STATUS[@]}"; do
+		case "${R_STATUS[$i]}" in FAIL|WARN) printf '%s %s %s\n' "${R_STATUS[$i]}" "${R_ID[$i]}" "${R_DETAIL[$i]}" ;; esac
+	done
 else
 	text_report
+fi
+
+if [ "$report" -eq 1 ]; then
+	install -d -m 0755 -o root -g root "${REPORT%/*}"
+	tmp="$(mktemp "${REPORT%/*}/.selftest.XXXXXX")" \
+		&& json_report | sed -E 's#(/home/[^/" ]+)/[^" ,;:)]*#\1/...#g' >"$tmp" \
+		&& chmod 0644 "$tmp" && mv -f "$tmp" "$REPORT" \
+		|| { echo "run-all: could not write ${REPORT}" >&2; rm -f "${tmp:-}"; }
 fi
 
 if [ -n "$tty" ] && [ -w "$tty" ]; then

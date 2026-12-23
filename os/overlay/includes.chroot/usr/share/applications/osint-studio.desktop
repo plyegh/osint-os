@@ -2,11 +2,14 @@
 Type=Application
 Version=1.0
 Name=OSINT Studio
-GenericName=OSINT investigation workspace
-Comment=Cases, entity graph, evidence and the policy-guarded AI panel
+Name[ko]=OSINT Studio
+Comment=Cases, evidence, reports and the AI panel
+Comment[ko]=케이스, 증거, 보고서, AI 패널
 Exec=/usr/local/bin/osint-studio
 TryExec=/usr/local/bin/osint-studio
 Icon=/usr/share/osint-os/branding/icon-studio.svg
 Terminal=false
-Categories=Network;Security;
+Categories=X-OSINT-OS;
+Keywords=osint;case;investigation;
+Keywords[ko]=조사;케이스;증거;
 StartupNotify=true

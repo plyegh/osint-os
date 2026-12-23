@@ -19,7 +19,9 @@ API = "https://otx.alienvault.com/api/v1/indicators"
 class OtxPassiveDns(Module):
     name = "infra.otx_pdns"
     title = "AlienVault OTX passive DNS"
+    title_ko = "AlienVault OTX 과거 DNS 기록"
     description = "Historic hostname <-> IP resolutions for a domain or IP from AlienVault OTX."
+    description_ko = "AlienVault OTX에서 도메인이나 IP의 과거 호스트 이름과 IP 연결 기록을 찾습니다."
     category = "infra"
     input_types = frozenset({"domain", "ip"})
     output_types = frozenset({"domain", "ip", "asn"})

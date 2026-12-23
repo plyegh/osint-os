@@ -388,6 +388,22 @@ def test_approval_arm_delay_passes_after_wait(client: TestClient, monkeypatch: p
     assert r.status_code == 200
 
 
+def test_passive_dns_approval_out_of_scope(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """C7: the investigator decides about one name; without that name it is no such request."""
+    monkeypatch.setattr(srv, "ARM_DELAY", 0.0)
+    make_case(client)
+    args = {"target": "other.test", "modules": ["infra.dns"], "level": "passive"}
+    with api.open_case("acme") as c:
+        good, bad = (c.create_approval(actor="ai:ollama", tool="run:passive", args=x)["id"]
+                     for x in ({**args, "dns_name": "other.test"}, args))
+    views = {a: _view(client, a) for a in (good, bad)}
+    assert (views[good]["level"], views[bad]["level"]) == ("passive", "active")
+    codes = [client.post(f"/api/approvals/{a}/approve", headers=AUTH,
+                         json={"confirm": views[a]["confirm"], "authorised": True}).status_code
+             for a in (good, bad)]
+    assert codes == [200, 409]
+
+
 def test_approval_out_of_scope_refused(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(srv, "ARM_DELAY", 0.0)
     make_case(client)
@@ -561,3 +577,86 @@ def test_prefs_roundtrip(client: TestClient) -> None:
     from osint_os.studio.server import prefs_path
 
     assert prefs_path().stat().st_mode & 0o077 == 0
+
+
+# ----------------------------------------------------------------------------- 0.4.0
+def test_run_type_and_options_reach_the_engine(client: TestClient) -> None:
+    make_case(client)
+    # "acme" alone is a username; the chosen type decides (contract C2)
+    r = client.post("/api/cases/acme/runs", headers=AUTH, json={"input": "acme.example", "type": "keyword"})
+    assert r.status_code == 202, r.text
+    events = read_sse(client, f"/api/cases/acme/runs/{r.json()['run_id']}/events")
+    assert events[0][1]["data"]["entity"]["type"] == "keyword"
+    assert events[-1][1]["status"] == "nothing_to_run"
+    assert client.get("/api/cases/acme/runs", headers=AUTH).json()["history"][0]["status"] == "nothing_to_run"
+    for bad in ({"type": "nonsense"}, {"options": {"phone_country": "korea"}}, {"options": {"other": 1}}):
+        r = client.post("/api/cases/acme/runs", headers=AUTH, json={"input": "x", **bad})
+        assert r.status_code == 422, bad
+
+
+def test_phone_country_reaches_the_module(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = {}
+    real = srv.Case.run
+
+    def spy(self, text, **kw):  # type: ignore[no-untyped-def]
+        seen.update(kw)
+        return real(self, text, **kw)
+
+    make_case(client)
+    monkeypatch.setattr(srv.Case, "run", spy)
+    r = client.post("/api/cases/acme/runs", headers=AUTH,
+                    json={"input": "010-1234-5678", "type": "phone", "options": {"phone_country": "KR"}})
+    assert r.status_code == 202
+    read_sse(client, f"/api/cases/acme/runs/{r.json()['run_id']}/events")
+    assert seen["type"] == "phone" and seen["options"] == {"phone_country": "KR"}
+
+
+def test_case_title_is_free_text_and_the_folder_is_generated(client: TestClient) -> None:
+    r = client.post("/api/cases", headers=AUTH, json={"title": "실종자 조사, 서울 (2차)"})
+    assert r.status_code == 201, r.text
+    name = r.json()["name"]
+    assert name.startswith("case-") and r.json()["title"] == "실종자 조사, 서울 (2차)"
+    r = client.patch(f"/api/cases/{name}", headers=AUTH, json={"title": "새 제목"})
+    assert r.status_code == 200 and r.json()["title"] == "새 제목"
+    assert client.get("/api/cases", headers=AUTH).json()[0]["title"] == "새 제목"
+    assert client.post("/api/cases", headers=AUTH, json={"title": "x" * 121}).status_code == 422
+
+
+def test_findings_can_be_read_and_judged(client: TestClient) -> None:
+    make_case(client)
+    with api.open_case("acme") as case:
+        case.store.upsert_entity(Entity("email", "a@throwaway.example", attrs={"disposable": True}))
+    listed = client.get("/api/cases/acme/findings", headers=AUTH).json()
+    f = next(x for x in listed if x["kind"] == "disposable_email")
+    assert f["status"] == "open" and f["severity"] == "check"
+    r = client.put(f"/api/cases/acme/findings/{f['id']}", headers=AUTH, json={"status": "confirmed"})
+    assert r.status_code == 200, r.text
+    again = {x["id"]: x["status"] for x in client.get("/api/cases/acme/findings", headers=AUTH).json()}
+    assert again[f["id"]] == "confirmed"
+    url = "/api/cases/acme/findings/"
+    assert client.put(url + f["id"], headers=AUTH, json={"status": "maybe"}).status_code == 422
+    assert client.put(url + "0" * 16, headers=AUTH, json={"status": "open"}).status_code == 404
+    assert client.put(url + "..%2f..", headers=AUTH, json={"status": "open"}).status_code in (400, 404)
+    # cookie sessions need the CSRF header like every other change
+    code = client.post("/api/session/bootstrap", headers=AUTH).json()["code"]
+    client.post("/auth/exchange", json={"code": code}, headers={"Origin": ORIGIN})
+    assert client.put(url + f["id"], json={"status": "open"}).status_code == 403
+
+
+def test_a_damaged_case_is_shown_and_never_hides_the_others(client: TestClient) -> None:
+    make_case(client)
+    make_case(client, "broken")
+    (srv.Path(api.open_case("broken").path) / "case.db").write_bytes(b"not a database at all" * 50)
+    got = {c["name"]: c for c in client.get("/api/cases", headers=AUTH).json()}
+    assert got["broken"]["damaged"] is True and not got["acme"].get("damaged")
+    r = client.get("/api/cases/broken", headers=AUTH)
+    assert r.status_code == 409 and "damaged" in r.json()["detail"]
+    assert client.get("/api/approvals", headers=AUTH).status_code == 200
+
+
+def test_thumbnail_needs_a_picture_of_the_case(client: TestClient) -> None:
+    make_case(client)
+    assert client.get("/api/cases/acme/thumbnails/image:nope", headers=AUTH).status_code == 404
+    with api.open_case("acme") as case:
+        case.store.upsert_entity(Entity("image", "passwd.png", attrs={"path": "/etc/passwd"}))
+    assert client.get("/api/cases/acme/thumbnails/image:passwd.png", headers=AUTH).status_code == 404

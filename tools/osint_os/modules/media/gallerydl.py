@@ -5,7 +5,7 @@ argv (every flag verified in that release's ``gallery_dl/option.py``)::
 
     gallery-dl --config-ignore --no-download --no-postprocessors --no-input --no-colors
                --http-timeout 20 --retries 2 --range 1-<files> --post-range 1-<posts>
-               -o output.jsonl=true -o output.private=false -j -- <url>
+               -o output.private=false -j -- <url>
 
 ``-j`` selects ``DataJob``, which only collects extractor messages and prints them; it never
 downloads files and runs no post-processors (both are additionally disabled). No cookies, no
@@ -14,10 +14,12 @@ The ``generic:`` extractor needs an explicit prefix that a normalised ``url`` en
 ``--range`` / ``--post-range`` stop extraction early (StopExtraction). The URL is passed after
 ``--`` (argparse end of options) and the host is pre-checked (``_target.py``).
 
-Output (``output.jsonl``): one JSON array per line, message types from
+Output: one JSON array of messages (``output.jsonl`` is not used: in that mode gallery-dl exits 0
+and prints nothing at all when a request fails, while the array ends with ``[-1, {error, message}]``;
+the price is that a time-out leaves no partial results). Message types from
 ``gallery_dl/extractor/message.py``: ``[2, {post metadata}]`` (Directory), ``[3, url, {file
-metadata}]`` (Url), ``[6, url, {metadata}]`` (Queue: child page/gallery). Without jsonl (older
-releases) the same messages arrive as one JSON array; both forms are accepted.
+metadata}]`` (Url), ``[6, url, {metadata}]`` (Queue: child page/gallery). One message per line is
+accepted too.
 Metadata keys vary per site; we only read common ones (``category``, ``subcategory``, ``title``,
 ``description``/``content``, ``date``, ``tags``, author-like keys, ``extension``, ``width``,
 ``height``) and treat all of it as untrusted.
@@ -33,7 +35,7 @@ from typing import Any
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
-from ._common import as_dict, as_list, clip, mk, opt_int, rel, s, warn
+from ._common import as_dict, as_list, clip, mk, opt_int, rel, s, tool_error_code, tool_failed, warn
 from ._target import check_public_target, target_url, urls_in_text
 
 MAX_STDOUT = 20_000_000
@@ -120,9 +122,14 @@ def parse_messages(stdout: bytes, max_msgs: int) -> tuple[list[list[Any]], int]:
 class GalleryDlMeta(Module):
     name = "media.gallerydl"
     title = "Gallery/post metadata (gallery-dl, no download)"
+    title_ko = "갤러리·게시물 메타데이터 (gallery-dl, 다운로드 안 함)"
     description = (
         "Post metadata (title, author, date, tags, description) and the media/child URLs of a "
         "gallery or post page via gallery-dl -j. Lists URLs only: never downloads files."
+    )
+    description_ko = (
+        "게시물의 제목, 작성자, 날짜, 태그, 설명과 미디어 URL 목록을 gallery-dl로 읽습니다. 파일은 "
+        "받지 않습니다."
     )
     category = "media"
     input_types = frozenset({"url"})
@@ -131,6 +138,7 @@ class GalleryDlMeta(Module):
     hosts = ()  # contacted by the sandboxed binary (network=True), not by ctx.http
     requires_bins = ("gallery-dl",)
     timeout = 180.0
+    resolves_target = True
     catalog_refs = ("gallery-dl",)
 
     @staticmethod
@@ -151,8 +159,6 @@ class GalleryDlMeta(Module):
             "--post-range",
             f"1-{max_posts}",
             "-o",
-            "output.jsonl=true",
-            "-o",
             "output.private=false",
             "-j",
             "--",
@@ -172,11 +178,15 @@ class GalleryDlMeta(Module):
         if len(res.stdout) > MAX_STDOUT:
             yield warn("gallery-dl output exceeded the size cap; truncated")
         msgs, skipped = parse_messages(out, max_files + max_posts + 1000)
-        if not msgs:
-            err = clip(res.stderr[-400:].decode("utf-8", "replace"), 400).strip()
-            raise ModuleError(
-                f"gallery-dl returned no metadata (exit {res.returncode})" + (f": {err}" if err else "")
-            )
+        errors = [clip(f"{s(e.get('error'), 80) or 'error'}: {s(e.get('message'), 300) or ''}", 400)
+                  for e in (as_dict(m[1]) for m in msgs if m[0] == -1 and len(m) >= 2)]
+        if all(m[0] == -1 for m in msgs):  # nothing, or nothing but errors
+            if errors:
+                raise ModuleError(f"gallery-dl returned no metadata: {errors[0]}",
+                                  code=tool_error_code("\n".join(errors)))
+            if res.timed_out or res.stderr.strip():
+                raise tool_failed("gallery-dl", res)
+            raise ModuleError(f"gallery-dl returned no metadata (exit {res.returncode})")
         if skipped:
             yield warn(f"gallery-dl: ignored {skipped} malformed output item(s)")
         ev = await ctx.save_evidence(
@@ -190,7 +200,6 @@ class GalleryDlMeta(Module):
         posts: list[dict[str, Any]] = []
         files: list[tuple[str, dict[str, Any]]] = []
         children: list[tuple[str, dict[str, Any]]] = []
-        errors: list[str] = []
         category: str | None = None
         for m in msgs:
             kind = m[0]
@@ -204,11 +213,6 @@ class GalleryDlMeta(Module):
                 category = category or s(kw.get("category"), 100)
                 if u:
                     (files if kind == MSG_URL else children).append((u, kw))
-            elif kind == -1 and len(m) >= 2:
-                e = as_dict(m[1])
-                errors.append(
-                    clip(f"{s(e.get('error'), 80) or 'error'}: {s(e.get('message'), 300) or ''}", 400)
-                )
         for e in errors[:3]:
             yield warn(f"gallery-dl: {e}")
         site = category or "unknown"

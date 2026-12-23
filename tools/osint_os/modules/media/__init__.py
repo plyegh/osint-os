@@ -4,23 +4,30 @@ from __future__ import annotations
 
 from ...core.module import Module
 from .document_text import DocumentText
+from .email_file import EmailFile
 from .exif import Exif
 from .gallerydl import GalleryDlMeta
 from .hash_links import HashLinks
 from .hashes import FileHashes
+from .link_packs import FieldLinks, KoreaLinks
 from .links import GeoLinks, ReverseImageLinks
 from .ocr import Ocr
 from .overpass import Overpass
+from .sun import SunPosition
 from .ytdlp import YtDlpMeta
 
 MODULES: list[type[Module]] = [
     Exif,
     DocumentText,
     Ocr,
+    EmailFile,
     FileHashes,
     HashLinks,
     ReverseImageLinks,
     GeoLinks,
+    KoreaLinks,
+    FieldLinks,
+    SunPosition,
     Overpass,
     YtDlpMeta,
     GalleryDlMeta,

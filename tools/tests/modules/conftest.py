@@ -4,9 +4,10 @@ Replace with ``osint_os.core.testing.FakeContext`` once ⑤ ships it. Behaviour 
 documented runtime guarantees that matter for modules:
 * http: URL(+params) -> fixture map; refuses hosts not declared in ``module.hosts`` (plus the
   target host for ``direct`` modules), also for the final URL after a redirect; enforces max_bytes.
-* dns: (name, rdtype) -> list[str]; unknown -> [] (NXDOMAIN/NoAnswer never raise).
+* dns: (name, rdtype) -> list[str]; unknown -> [] (NXDOMAIN/NoAnswer). ``dns.offline = True`` or
+  ``dns.fail(name, rdtype)`` raise ModuleError(offline), as the engine does when nobody answers.
 * run_bin: argv[0] must be in ``module.requires_bins``; returns canned BinResult.
-* save_evidence: sha256 content addressing.
+* save_evidence: sha256 content addressing; an empty file is a bug in the module.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 import pytest
 
 from osint_os.core.entities import Entity, Evidence, LogEvent, Relation
-from osint_os.core.module import BinResult, EgressDenied, HttpResponse, Module
+from osint_os.core.module import BinResult, EgressDenied, HttpResponse, Module, ModuleError
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -112,6 +113,11 @@ class FakeDns:
     def __init__(self) -> None:
         self.answers: dict[tuple[str, str], list[str]] = {}
         self.calls: list[tuple[str, str]] = []
+        self.offline = False
+        self.failing: set[tuple[str, str]] = set()
+
+    def fail(self, name: str, rdtype: str) -> None:
+        self.failing.add((name.lower().rstrip("."), rdtype.upper()))
 
     def add(self, name: str, rdtype: str, answers: list[str]) -> None:
         self.answers[(name.lower().rstrip("."), rdtype.upper())] = answers
@@ -119,6 +125,8 @@ class FakeDns:
     async def resolve(self, name: str, rdtype: str) -> list[str]:
         k = (name.lower().rstrip("."), rdtype.upper())
         self.calls.append(k)
+        if self.offline or k in self.failing:
+            raise ModuleError("DNS: no answer", code="offline")
         return list(self.answers.get(k, []))
 
 
@@ -162,6 +170,7 @@ class FakeContext:
         entity_ids: list[str] | None = None,
         note: str = "",
     ) -> Evidence:
+        assert data, "empty evidence file"
         h = hashlib.sha256(data).hexdigest()
         self.evidence[h] = data
         return Evidence(

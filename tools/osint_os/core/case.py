@@ -1,18 +1,23 @@
 """A case: directory + SQLite store + evidence files + runtime (backs osint_os.api.Case)."""
 from __future__ import annotations
 
+import asyncio
 import contextlib
+import hashlib
 import os
 import re
+import shutil
+import tempfile
 import time
-from collections.abc import AsyncIterator, Mapping
+import unicodedata
+from collections.abc import AsyncIterator, Iterator, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..config import Config, load_config
-from .detect import detect
-from .entities import Entity
-from .errors import CaseNotFound, InvalidCaseName
+from .detect import detect, file_extension, sensitive_kind, typed_value
+from .entities import ENTITY_TYPES, Entity
+from .errors import CaseNotFound, InvalidCaseName, SensitiveInput
 from .evidence import EvidenceFiles
 from .fsutil import ensure_private_dir
 from .module import Module, RunEvent
@@ -25,7 +30,7 @@ if TYPE_CHECKING:          # httpx / dnspython load lazily (fast `osint --versio
     from .runtime import Runtime
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
-SETTINGS_KEYS = ("description", "scope", "allow_external_llm", "created")
+MAX_TITLE = 120
 RESOLVER_ACTORS = frozenset({"cli", "gui"})
 MAX_NOTE = 100_000
 
@@ -44,11 +49,26 @@ def cases_root(config: Config | None = None) -> Path:
     return Path(cfg.cases_dir).expanduser() if cfg.cases_dir else Path.home() / "cases"
 
 
+def _clean_title(v: Any) -> str:
+    no_control = (" " if unicodedata.category(c) in ("Cc", "Zl", "Zp") else c for c in str(v))
+    title = " ".join("".join(no_control).split())
+    if len(title) > MAX_TITLE:
+        raise ValueError(f"case title longer than {MAX_TITLE} characters")
+    return title
+
+
+def generated_names() -> Iterator[str]:
+    day = time.strftime("%Y%m%d")
+    return (f"case-{day}-{n}" for n in range(1, 10_000))
+
+
 def _clean_settings(kw: Mapping[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for k, v in kw.items():
         if k == "description":
             out[k] = str(v)[:10_000]
+        elif k == "title":
+            out[k] = _clean_title(v)
         elif k == "scope":
             out[k] = parse_scope(v.split(",") if isinstance(v, str) else list(v or []))
         elif k == "allow_external_llm":
@@ -65,6 +85,8 @@ _IMAGE_SUFFIXES = frozenset({".jpg", ".jpeg", ".png", ".gif", ".webp", ".tif", "
 
 
 _LOCAL_PREFIXES = ("/", "./", "../", "~/", "file:")
+_NOT_A_PATH = re.compile(r"^///[^\W\d_]+(?:\.[^\W\d_]+){2}$")      # what3words: ///filled.count.soap
+_OPTIONS = {"phone_country": re.compile(r"^[A-Z]{2}$")}
 
 
 def looks_like_local_path(text: str) -> bool:
@@ -87,17 +109,74 @@ def local_file_entity(text: str) -> Entity | None:
     p = Path(os.path.realpath(os.path.expanduser(t)))
     if not p.is_file():
         return None
+    if str(p).startswith(("/proc/", "/sys/", "/dev/", "/run/")):
+        raise ValueError(f"refusing to read {p}")
     ent = Entity(type="image" if p.suffix.lower() in _IMAGE_SUFFIXES else "file", value=p.name)
     ent.attrs["path"] = str(p)
     return ent
+
+
+_SENSITIVE_WORDS = {"kr_rrn": "a Korean resident registration number",
+                    "us_ssn": "a US social security number",
+                    "payment_card": "a payment card number"}
 
 
 class LocalFileDenied(PermissionError):
     """A local-path input from a caller that may not read local files (the AI gateway)."""
 
 
-def resolve_input(text: str, *, allow_local_files: bool = False) -> Entity:
+def clean_options(options: Mapping[str, Any] | None) -> dict[str, str]:
+    """Run options are a closed set: ``phone_country`` (ISO-3166 alpha-2)."""
+    out: dict[str, str] = {}
+    for k, v in (options or {}).items():
+        if v is None:
+            continue
+        if k not in _OPTIONS:
+            raise ValueError(f"unknown run option {str(k)[:40]!r}")
+        out[k] = str(v).strip().upper()
+        if not _OPTIONS[k].fullmatch(out[k]):
+            raise ValueError(f"invalid {k} {str(v)[:20]!r} (two-letter country code, e.g. KR)")
+    return out
+
+
+def _explicit_file(text: str, type_: str | None) -> Entity:
+    """A file entity for the local-path syntax, or for a type chosen as file/image."""
+    ent = local_file_entity(text if looks_like_local_path(text) else "./" + text.strip())
+    if ent is None:
+        raise FileNotFoundError(f"file not found: {text.strip()[:300]}")
+    if type_ is not None:
+        ent.type = type_
+    return ent
+
+
+def _resolve_local(text: str, type_: str | None) -> Entity | None:
+    """File input of the investigator, or None when ``text`` is not about a file."""
+    if type_ in ("file", "image"):
+        return _explicit_file(text, type_)
+    if type_ is not None:
+        return None
+    if looks_like_local_path(text) and not _NOT_A_PATH.match(text.strip()):
+        return _explicit_file(text, None)
+    # "report.pdf" or "photos/a.jpg" without "./": a file if there is one, never a domain lookup
+    if file_extension(text) and "://" not in text:
+        return local_file_entity("./" + text.strip())
+    return None
+
+
+def file_sha256(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        while block := fh.read(1 << 20):
+            h.update(block)
+    return h.hexdigest()
+
+
+def resolve_input(text: str, *, allow_local_files: bool = False, type: str | None = None) -> Entity:
     """The single resolver for run inputs, shared by ``Case.run`` and the AI gateway policy.
+
+    ``type`` (chosen by the investigator) replaces detection; a value that does not fit it raises
+    InvalidEntity. Input with an identity or payment number needs such a choice and is always
+    refused for callers that do not act for a human.
 
     Local files (``/``, ``./``, ``../``, ``~/``, ``file:``) are only accepted when the caller acts
     for the human investigator (CLI, Studio). Without ``allow_local_files`` every input in the
@@ -105,13 +184,21 @@ def resolve_input(text: str, *, allow_local_files: bool = False) -> Entity:
     file-existence oracle.
     """
     text = str(text)
+    if type is not None and type not in ENTITY_TYPES:
+        raise ValueError(f"unknown entity type {type[:40]!r}")
     if allow_local_files:
-        ent = local_file_entity(text)
+        ent = _resolve_local(text, type)
         if ent is not None:
             return ent
     elif looks_like_local_path(text):
         raise LocalFileDenied("local file paths are only accepted from the investigator "
                               "(osint CLI or OSINT Studio), not from AI clients")
+    kind = sensitive_kind(text)
+    if kind and (type is None or not allow_local_files):
+        raise SensitiveInput(f"this looks like {_SENSITIVE_WORDS[kind]}: nothing was looked up or stored. "
+                             "If that is wrong, choose the type yourself (--type)")
+    if type is not None:
+        return Entity(type=type, value=typed_value(type, text))
     cands = detect(text)
     if not cands:
         raise ValueError("empty or unsupported input")
@@ -127,28 +214,53 @@ class Case:
         self.config = config or load_config()
         self.registry = registry
         self.transport = transport
-        self.store = Store(path / "case.db")
+        self.store = Store(path / "case.db", must_exist=True)
         self.files = EvidenceFiles(path / "evidence", self.config.evidence_max_bytes)
 
     # ----------------------------------------------------------------- lifecycle
     @classmethod
-    def create(cls, root: Path, name: str, *, description: str = "", scope: list[str] | None = None,
-               allow_external_llm: bool = False, actor: str = "system", **kw: Any) -> Case:
+    def create(cls, root: Path, name: str | None = None, *, title: str = "", description: str = "",
+               scope: list[str] | None = None, allow_external_llm: bool = False,
+               actor: str = "system", **kw: Any) -> Case:
+        """Without ``name`` the folder is called ``case-YYYYMMDD-n``; ``title`` is free text."""
+        if name is None:
+            for name in generated_names():
+                try:
+                    return cls.create(root, name, title=title, description=description, scope=scope,
+                                      allow_external_llm=allow_external_llm, actor=actor, **kw)
+                except FileExistsError:
+                    continue
+            raise FileExistsError("no free case name left for today")
         validate_name(name)
         ensure_private_dir(root)
         path = root / name
         if path.exists() or path.is_symlink():
             raise FileExistsError(f"case {name!r} already exists")
-        settings = _clean_settings({"description": description, "scope": scope or [],
+        settings = _clean_settings({"title": title, "description": description, "scope": scope or [],
                                     "allow_external_llm": allow_external_llm})
-        ensure_private_dir(path)
-        for sub in ("evidence", "reports", "exports"):
-            ensure_private_dir(path / sub)
-        case = cls(path, **kw)
         settings["created"] = time.time()
-        case.store.set_settings(settings)
-        case.store.audit_append(actor, "case.create", {"name": name, **settings})
-        return case
+        # Built beside the final place and renamed when complete: nobody ever opens a half-made case,
+        # and a full disk leaves nothing behind.
+        tmp = Path(tempfile.mkdtemp(prefix=".new-", dir=root))
+        try:
+            for sub in ("evidence", "reports", "exports"):
+                ensure_private_dir(tmp / sub)
+            store = Store(tmp / "case.db")
+            try:
+                store.set_settings(settings)
+                store.audit_append(actor, "case.create", {"name": name, **settings})
+            finally:
+                store.close()
+            try:
+                os.rename(tmp, path)
+            except OSError as e:
+                if path.exists():
+                    raise FileExistsError(f"case {name!r} already exists") from e
+                raise
+        except BaseException:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise
+        return cls(path, **kw)
 
     @classmethod
     def open(cls, root: Path, name: str, **kw: Any) -> Case:
@@ -156,7 +268,9 @@ class Case:
         path = root / name
         if path.is_symlink() or not (path / "case.db").is_file():
             raise CaseNotFound(f"no case named {name!r} in {root}")
-        return cls(path, **kw)
+        case = cls(path, **kw)
+        case.store.mark_interrupted()
+        return case
 
     def close(self) -> None:
         self.store.close()
@@ -171,7 +285,8 @@ class Case:
     @property
     def settings(self) -> dict[str, Any]:
         raw = self.store.settings()
-        return {"description": raw.get("description", ""), "scope": raw.get("scope", []),
+        return {"title": raw.get("title", ""), "description": raw.get("description", ""),
+                "scope": raw.get("scope", []),
                 "allow_external_llm": bool(raw.get("allow_external_llm", False)),
                 "created": raw.get("created", 0.0)}
 
@@ -188,7 +303,23 @@ class Case:
         return self.store.audit_rows(limit)
 
     def verify_audit(self) -> tuple[bool, str]:
+        if self.store.count("audit") == 0:      # every case begins with a case.create entry
+            return False, "the audit log is empty"
         return self.store.verify_audit()
+
+    def verify_evidence(self) -> list[tuple[str, str]]:
+        """(sha256, problem) of every evidence file that is missing, changed or not in the database."""
+        known = {e["sha256"] for e in self.evidence()}
+        bad = [(sha, "missing or modified") for sha in sorted(known) if not self.files.verify(sha)]
+        return bad + [(sha, "not listed in the case") for sha in self.files.stored() if sha not in known]
+
+    def findings(self) -> list[dict[str, Any]]:
+        from .findings import findings
+        return findings(self)
+
+    def set_finding_status(self, finding_id: str, status: str, actor: str) -> dict[str, Any]:
+        from .findings import set_status
+        return set_status(self, finding_id, status, actor)
 
     # ----------------------------------------------------------------- graph data
     def entities(self, *, type: str | None = None, q: str | None = None,
@@ -232,7 +363,8 @@ class Case:
             if a["action"].startswith("module."):
                 p = a["params"]
                 items.append({"ts": a["ts"], "kind": a["action"], "run_id": p.get("run_id"),
-                              "module": p.get("module"), "message": p.get("message", "")})
+                              "module": p.get("module"), "message": p.get("message", ""),
+                              "code": p.get("code", "")})
         for e in self.store.evidence():
             items.append({"ts": e["retrieved_at"], "kind": "evidence", "sha256": e["sha256"],
                           "module": e["module"], "url": e["url"]})
@@ -248,44 +380,53 @@ class Case:
         self.store.audit_append(actor, "note.add", {"entity_id": entity_id, "chars": len(text)})
 
     # ----------------------------------------------------------------- runs
-    def _runtime(self) -> Runtime:
+    def _runtime(self, options: Mapping[str, Any] | None = None) -> Runtime:
         from .runtime import Runtime
         return Runtime(case_name=self.name, store=self.store, files=self.files, config=self.config,
-                       case_settings=self.settings, registry=self.registry, transport=self.transport)
+                       case_settings=self.settings, registry=self.registry, transport=self.transport,
+                       options=clean_options(options))
 
     async def run(self, text: str, *, modules: list[str] | None = None, level_max: str = "passive",
-                  actor: str = "cli", run_id: str | None = None,
-                  allow_local_files: bool = False) -> AsyncIterator[RunEvent]:
+                  actor: str = "cli", run_id: str | None = None, allow_local_files: bool = False,
+                  type: str | None = None,
+                  options: Mapping[str, Any] | None = None) -> AsyncIterator[RunEvent]:
         """Run modules on ``text``. ``allow_local_files=True`` only for callers acting for the
-        human investigator (CLI, Studio); the AI gateway never sets it."""
-        ent = resolve_input(str(text), allow_local_files=allow_local_files)
-        gen = self._runtime().run(ent, input_text=str(text), modules=modules, level_max=level_max,
+        human investigator (CLI, Studio); the AI gateway never sets it. ``type`` replaces
+        detection. A run without a module to run ends with status ``nothing_to_run``."""
+        runtime = self._runtime(options)
+        ent = resolve_input(str(text), allow_local_files=allow_local_files, type=type)
+        if "path" in ent.attrs:
+            ent.attrs["sha256"] = await asyncio.to_thread(file_sha256, ent.attrs["path"])
+        gen = runtime.run(ent, input_text=str(text), modules=modules, level_max=level_max,
                                   actor=actor, run_id=run_id)
         async with contextlib.aclosing(gen):     # closing us must close (and cancel) the run
             async for ev in gen:
                 yield ev
 
     async def pivot(self, entity_id: str, *, modules: list[str] | None = None,
-                    level_max: str = "passive", actor: str = "cli",
-                    allow_local_files: bool = False) -> AsyncIterator[RunEvent]:
+                    level_max: str = "passive", actor: str = "cli", allow_local_files: bool = False,
+                    options: Mapping[str, Any] | None = None) -> AsyncIterator[RunEvent]:
         d = self.store.get_entity(entity_id)
         if d is None:
             raise LookupError(f"no entity {entity_id!r}")
         attrs = dict(d["attrs"])
         if not allow_local_files:
             attrs.pop("path", None)     # AI callers never make modules read local files
+        elif attrs.get("sha256") and os.path.isfile(attrs.get("path") or ""):
+            if await asyncio.to_thread(file_sha256, attrs["path"]) != attrs["sha256"]:
+                raise ValueError(f"{attrs['path']} has changed since it was added; add it again")
         ent = Entity(type=d["type"], value=d["value"], attrs=attrs, sources=d["sources"],
                      tags=d["tags"], first_seen=d["first_seen"], last_seen=d["last_seen"], trust=d["trust"])
-        gen = self._runtime().run(ent, input_text=entity_id, modules=modules, level_max=level_max,
+        gen = self._runtime(options).run(ent, input_text=entity_id, modules=modules, level_max=level_max,
                                   actor=actor, seed=False)
         async with contextlib.aclosing(gen):
             async for ev in gen:
                 yield ev
 
     # ----------------------------------------------------------------- outputs
-    def report(self, fmt: str = "html", *, out: Path | None = None) -> Path:
+    def report(self, fmt: str = "html", *, out: Path | None = None, lang: str = "en") -> Path:
         from .report import write_report
-        path = write_report(self, fmt, out)
+        path = write_report(self, fmt, out, lang)
         self.store.audit_append("system", "report.generate", {"format": fmt, "path": str(path)})
         return path
 

@@ -73,11 +73,17 @@ def _norm_domain(v: str) -> str:
 
 def _norm_url(v: str) -> str:
     v = v.strip()
-    p = urlsplit(v)
+    try:
+        p = urlsplit(v)
+        port = p.port
+    except ValueError as e:         # unbalanced [ ], port out of range
+        raise InvalidEntity(f"bad url: {v!r}") from e
     if p.scheme.lower() not in ("http", "https") or not p.hostname:
         raise InvalidEntity(f"bad url: {v!r}")
     host = _norm_domain(p.hostname) if not _is_ip(p.hostname) else str(ipaddress.ip_address(p.hostname))
-    netloc = host + (f":{p.port}" if p.port else "")
+    if ":" in host:
+        host = f"[{host}]"          # IPv6
+    netloc = host + (f":{port}" if port else "")
     return urlunsplit((p.scheme.lower(), netloc, p.path or "/", p.query, ""))
 
 

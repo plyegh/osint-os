@@ -54,3 +54,10 @@ describe('human activation', () => {
     expect(actorName('mcp:foo')).toBe('MCP client foo');
   });
 });
+
+it('a passive request may leave the scope only when it names what is sent to DNS (C7)', () => {
+  const a = { id: 'x', status: 'pending', level: 'passive', confirm: 'n', target: { in_scope: false }, args: { dns_name: 'other.test' } };
+  const at = { armedAt: 0, now: ARM_MS, authorised: false, busy: false };
+  expect(approveState(a, at).enabled).toBe(true);
+  expect(approveState({ ...a, args: {} }, at).enabled).toBe(false);
+});
