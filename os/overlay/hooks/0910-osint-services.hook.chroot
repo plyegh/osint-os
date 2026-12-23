@@ -15,7 +15,8 @@ systemctl enable osint-autoupdate.timer
 # Network mode (tor-strict included) restored before the network is up, Tor started afterwards.
 systemctl enable osint-net-boot.service osint-net-resume.service
 # Root self-test after every boot: /run/osint-os/selftest.json for Studio and 'osint doctor'.
-systemctl enable osint-selftest-report.timer
+# Repeated after the login, when the session's parts can be checked too.
+systemctl enable osint-selftest-report.timer osint-selftest-login.service
 # debsecan's own cron job fetches its database in clear text to every network, also in the Tor
 # modes. 'osint security' asks for the same data through the network mode. The maintainer script
 # only writes the file when the package is first installed.

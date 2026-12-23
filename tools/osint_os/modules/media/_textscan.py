@@ -180,7 +180,7 @@ def candidates(text: str) -> Iterator[tuple[str, str]]:
 def findings(source: Entity, text: str, module: str, evidence: str) -> Iterator[Entity | Relation]:
     """Entities found in ``text``, each linked to ``source`` with a ``mentions`` relation."""
     for type_, value in candidates(text):
-        e = mk(type_, value, module, evidence=evidence, found_in=source.value)
+        e = mk(type_, value, module, evidence=evidence)
         if e is not None and e.id != source.id:
             yield e
-            yield rel(source, e, "mentions", module)
+            yield rel(source, e, "mentions", module, found_in=source.value)

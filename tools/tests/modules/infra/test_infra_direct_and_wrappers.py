@@ -198,3 +198,12 @@ async def test_theharvester_rejects_all_unsafe_sources():
     with pytest.raises(ModuleError, match="no allowed sources"):
         await run_module(TheHarvester, ctx, DOM)
     assert not ctx.bin_calls
+
+
+async def test_theharvester_offline_does_not_blame_the_target():
+    ctx = FakeContext(TheHarvester)
+    ctx.bins["theHarvester"] = BinResult(returncode=0, stdout=b"nothing", stderr=b"")
+    ctx.dns.offline = True
+    with pytest.raises(ModuleError, match="its data sources .* cannot be reached") as err:
+        await run_module(TheHarvester, ctx, DOM)
+    assert err.value.code == "offline"

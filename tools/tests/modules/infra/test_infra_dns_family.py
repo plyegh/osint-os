@@ -75,6 +75,7 @@ async def test_dns_module_empty_and_hostile():
 
 def test_origin_names():
     assert origin_name("192.0.2.1") == "1.2.0.192.origin.asn.cymru.com"
+    assert origin_name("::ffff:192.0.2.1") == "1.2.0.192.origin.asn.cymru.com"
     v6 = origin_name("2001:db8::1")
     assert v6.endswith(".origin6.asn.cymru.com") and v6.startswith("1.0.0.0.")
     assert v6.count(".") == 32 + 3

@@ -120,6 +120,7 @@ async def test_ocr_rescales_large_and_falls_back(tmp_path):
     calls = ctx.bin_calls
     assert all(c["network"] is False for c in calls)
     scale = calls[1]["argv"]
+    assert scale.index("-max_pixels") < scale.index("-i")       # a JPEG can hide a second, larger size
     assert scale[scale.index("-f") + 1] == "png_pipe" and "scale=2500:1406:flags=lanczos" in scale
     ocr = [c for c in calls if "tsv" in c["argv"]]
     assert ocr[0]["workdir_files"] == {"scaled.png": b"\x89PNG small"} and "eng+kor" in ocr[0]["argv"]
@@ -194,3 +195,27 @@ async def test_exif_reports_hints(tmp_path):
     a = r.get("image", "family.png").attrs
     assert a["ai_generated"]["tool"] is None and "JPEG" in a["type_mismatch"]
     assert sum(x.level == "warning" for x in r.logs) == 2
+
+
+async def test_identity_numbers_stay_in_the_evidence_only(tmp_path):
+    text = "이름: 홍길동\n주민등록번호: 900101-1234567\n카드: 4111 1111 1111 1111\n"
+    (tmp_path / "d.txt").write_text(text)
+    (tmp_path / "d.pdf").write_bytes(b"%PDF-")
+    ctx = FakeContext(DocumentText)
+    r = await run_module(DocumentText, ctx, _file_entity(tmp_path / "d.txt"))
+    attrs = r.get("file", "d.txt").attrs
+    assert attrs["fields"] == {"이름": "홍길동", "주민등록번호": "900101-*******",
+                               "카드": "**** **** **** 1111"}
+    assert "1234567" not in repr([(e.value, e.attrs) for e in r.entities])
+    assert list(ctx.evidence.values()) == [text.encode()]           # the original
+    (tmp_path / "d.png").write_bytes(_png(2000, 1500))
+    ctx = FakeContext(Ocr)
+    ctx.bins["tesseract"] = lambda argv, **_k: BinResult(
+        0, b"eng\n" if "--list-langs" in argv else _tsv((1, 91, "Kim"), (1, 91, "900101-1234567")), b"")
+    r = await run_module(Ocr, ctx, _file_entity(tmp_path / "d.png", "image"))
+    assert r.get("image", "d.png").attrs["ocr_text"] == "Kim 900101-*******"
+    assert b"900101-1234567" in next(iter(ctx.evidence.values()))
+    ctx = FakeContext(Exif)
+    ctx.bins["exiftool"] = BinResult(0, json.dumps([{"PDF:Title": "신청서 900101-1234567"}]).encode(), b"")
+    r = await run_module(Exif, ctx, _file_entity(tmp_path / "d.pdf"))
+    assert r.get("file", "d.pdf").attrs["exif"]["Title"] == "신청서 900101-*******"

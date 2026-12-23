@@ -7,11 +7,17 @@ import { middle, visible } from './safe.js';
 import { typeLabel } from './visual.js';
 
 const GROUP = { location: 'place', date: 'date', document_field: 'text', ocr_text: 'text', contacts: 'contact',
-  disposable_email: 'contact', ai_generated: 'file', type_mismatch: 'file', edited_with: 'file', hidden_text: 'text', module_failed: '' };
+  disposable_email: 'contact', email_suspicious: 'file', dangerous_attachment: 'file', ai_generated: 'file', type_mismatch: 'file', edited_with: 'file', hidden_text: 'text', module_failed: '' };
 const ICON = { location: 'geo', date: 'keyword', document_field: 'file', ocr_text: 'image', contacts: 'email', edited_with: 'file' };
 const FIELD = { place: 'place', date: 'date', contact: 'contact' };
 export const findingGroup = (f) => (f.kind === 'document_field' && FIELD[f.params?.group]) || (GROUP[f.kind] ?? 'text');
 export const isOpenCheck = (f) => f.severity === 'check' && f.status === 'open';
+
+// codes of core/findings.py; anything else is left out
+const SIGNS = ['from_missing', 'from_many', 'from_malformed', 'from_decoy', 'reply_to', 'return_path', 'auth_failed',
+  'repeated_header', 'long_header', 'link_text'];
+const FLAGS = ['hidden_name', 'double_extension', 'program'];
+const rows = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : []);
 
 const str = (v, max = 300) => {
   if (v === null || v === undefined) return '';
@@ -31,6 +37,12 @@ export function describeFinding(f, { t, lang, nodes, modules }) {
   const sub = item ? [item] : [];
   const out = (title, extra = [], value = '') => ({ title, sub: [...sub, ...extra.filter(Boolean)], value, icon: ICON[f.kind] || 'keyword' });
   switch (f.kind) {
+    case 'email_suspicious':
+      return out(t('finding.email_suspicious'), rows(p.signs).filter((x) => SIGNS.includes(x.code))
+        .map((x) => t(`finding.sign.${x.code}`, { shown: str(x.shown, 160), real: str(x.real, 160) })));
+    case 'dangerous_attachment':
+      return out(t('finding.dangerous_attachment', { name: str(p.name, 120) || '?' }),
+        [(Array.isArray(p.flags) ? p.flags : []).filter((x) => FLAGS.includes(x)).map((x) => t(`finding.flag.${x}`)).join(', ')]);
     case 'ai_generated':
       return out(t('finding.ai_generated'), [t('finding.ai_generated.sub', { tool: str(p.tool) || '?', basis: str(p.basis) || '?' })]);
     case 'type_mismatch':

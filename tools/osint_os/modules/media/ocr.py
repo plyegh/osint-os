@@ -19,6 +19,7 @@ import re
 import struct
 from collections.abc import AsyncIterator
 
+from ...core.detect import mask_sensitive
 from ...core.entities import Entity, Finding
 from ...core.module import BinResult, Context, Module, ModuleError
 from ._common import clip, info, mk, opt, opt_int, warn
@@ -219,7 +220,7 @@ class Ocr(Module):
         w, h = (max(1, round(x * target / edge)) for x in size)
         res = await ctx.run_bin(
             ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file,pipe",
-             "-f", kind[0], "-c:v", kind[1], "-i", fname, "-frames:v", "1",
+             "-max_pixels", str(MAX_PIXELS), "-f", kind[0], "-c:v", kind[1], "-i", fname, "-frames:v", "1",
              "-vf", f"scale={w}:{h}:flags=lanczos", "-pix_fmt", "gray",
              "-f", "image2pipe", "-c:v", "png", "pipe:1"],
             timeout=40.0, network=False, workdir_files={fname: data})
@@ -275,6 +276,7 @@ class Ocr(Module):
         ev = await ctx.save_evidence(text.encode("utf-8"), content_type="text/plain",
                                      note=f"{n}: recognised text ({langs})", entity_ids=[entity.id])
         yield ev
+        text = mask_sensitive(text)         # identity and card numbers stay in the evidence file only
         upd = mk(entity.type, entity.value, n, text_evidence=ev.sha256, ocr_text=clip(text, 2000),
                  ocr_words=words, ocr_confidence=round(conf), ocr_languages=langs, dates=dates(text))
         if upd:

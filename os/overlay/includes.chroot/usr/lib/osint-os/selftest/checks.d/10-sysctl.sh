@@ -66,7 +66,7 @@ for item in "${expected[@]}"; do
 		# Some keys (net.core.bpf_jit_harden, vm.mmap_rnd_bits) are root-only (0600): a key that
 		# exists but cannot be read is "needs root", not "missing" (`osint doctor` as the user).
 		if [ -e "/proc/sys/${key//.//}" ] && ! is_root; then
-			skip "$id" "needs root (checked after every boot; now: sudo osint doctor)"
+			skip "$id" "needs root (checked after every boot; now: sudo /usr/local/bin/osint doctor)"
 			continue
 		fi
 		if [ "$optional" -eq 1 ]; then warn "$id" "not supported by this kernel"; else fail "$id" "key missing"; fi

@@ -254,7 +254,7 @@ ${out}"
 
 # ---- 3. connection --------------------------------------------------------------------------
 network_step() {
-	local cur choice out rc=0 d=FALSE t=FALSE s=FALSE args=()
+	local cur choice out bar rc=0 d=FALSE t=FALSE s=FALSE args=()
 	cur="$(head -c 16 /run/osint-os/net-mode 2>/dev/null | tr -cd 'a-z-')" || cur=""
 	case "$cur" in tor) t=TRUE ;; tor-strict) s=TRUE ;; *) cur=direct d=TRUE ;; esac
 	choice="$(z --list --radiolist --width=860 --height=380 --print-column=2 --hide-column=2 \
@@ -272,17 +272,18 @@ network_step() {
 	esac
 	# Weakening changes need sudo with the user's own password; "tor strict" does not.
 	if [ "$choice" != tor-strict ] && pending; then problem "${T[torpw]}"; return 0; fi
-	# ask for the password before the progress window
+	# Ask for the password before the progress window. Both sudo calls run in this very shell: without
+	# a terminal sudo remembers the password per parent process, a pipeline would ask again.
 	[ "$choice" = tor-strict ] || SUDO_ASKPASS="$ASKPASS" sudo -A -v 2>/dev/null || return 0
 	out="$(mktemp)"
+	exec {bar}> >(z --progress --pulsate --auto-close --no-cancel --text="${T[torwait]}")
 	# shellcheck disable=SC2024 # the output file belongs to the user on purpose
-	{ SUDO_ASKPASS="$ASKPASS" sudo -A "$OSINT_NET" "${args[@]}" >"$out" 2>&1; echo "$?" >"$out.rc"; } \
-		| z --progress --pulsate --auto-close --no-cancel --text="${T[torwait]}" || true
-	rc="$(cat "$out.rc" 2>/dev/null || echo 1)"
+	SUDO_ASKPASS="$ASKPASS" sudo -A "$OSINT_NET" "${args[@]}" >"$out" 2>&1 || rc=$?
+	exec {bar}>&-   # end of input closes the window
 	[ "$rc" = 0 ] || problem "${T[netfail]}
 
 $(tail -c 600 "$out")"
-	rm -f "$out" "$out.rc"
+	rm -f "$out"
 }
 
 # ---- run ------------------------------------------------------------------------------------

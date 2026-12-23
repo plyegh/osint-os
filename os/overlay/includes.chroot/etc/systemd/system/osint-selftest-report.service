@@ -14,5 +14,6 @@ SuccessExitStatus=1
 ExecStart=/usr/lib/osint-os/selftest/run-all --quiet --report
 Nice=19
 IOSchedulingClass=idle
-TimeoutStartSec=20min
+# longer than the sum of the slow checks (95-tools.sh alone may take 40 min on a slow machine)
+TimeoutStartSec=90min
 SyslogIdentifier=osint-selftest

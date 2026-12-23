@@ -79,17 +79,21 @@ NET_MODES = ("direct", "tor", "tor-strict")
 
 
 def read_net_mode(mode_file: str | Path) -> str:
-    """Raw mode from ``/run/osint-os/net-mode``: "direct" | "tor" | "tor-strict" ("direct" if
-    the file is missing or unreadable)."""
+    """Raw mode from ``/run/osint-os/net-mode``: "direct" | "tor" | "tor-strict".
+
+    Not our OS (no such directory): "direct". On our OS the boot writes the file, so a missing or
+    unreadable one means that a step failed: "tor-strict", which never sends anything directly."""
+    p = Path(mode_file)
+    if not p.parent.is_dir():
+        return "direct"
     try:
-        p = Path(mode_file)
         if p.is_file():
             mode = p.read_text(encoding="utf-8", errors="replace")[:32].strip().lower()
             if mode in NET_MODES:
                 return mode
     except OSError:
         pass
-    return "direct"
+    return "tor-strict"
 
 
 def _env_proxy() -> str:

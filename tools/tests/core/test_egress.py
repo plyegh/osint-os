@@ -118,3 +118,14 @@ def test_peer_check() -> None:
     for bad in (("127.0.0.1", 443), ("10.0.0.1", 80), None, (), ("garbage", 1), ("fe80::1%eth0", 443, 0, 0)):
         with pytest.raises(EgressDenied):
             p.check_peer(bad)
+
+
+def test_direct_module_may_reach_an_international_target() -> None:
+    from osint_os.core.egress import EgressPolicy
+    from osint_os.core.entities import Entity
+
+    from . import dummies
+    policy = EgressPolicy.for_module(dummies.DirectModule, Entity("url", "https://münchen.de/a"))
+    assert policy.target == "xn--mnchen-3ya.de"
+    policy.check_url("https://münchen.de/b")
+    policy.check_url("https://www.xn--mnchen-3ya.de/b")

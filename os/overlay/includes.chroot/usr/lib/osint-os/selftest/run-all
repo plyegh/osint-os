@@ -10,7 +10,8 @@
 #   OSINT-SELFTEST: PASS <n>/<m>   or   OSINT-SELFTEST: FAIL <n>/<m>
 # where n = PASS results and m = PASS + FAIL results (the others are reported, not counted).
 # --report (root) writes the same JSON object to /run/osint-os/selftest.json (0644, replaced
-# atomically) for OSINT Studio; every local user can read it, so home paths are cut from the text.
+# atomically) for OSINT Studio; every local user can read it, so home paths are cut from the text,
+# also in the lines of --quiet, which go to the journal.
 # --tty DEVICE additionally appends the text report to DEVICE (e.g. /dev/ttyS0) if writable.
 # Exit status: 0 = no FAIL, 1 = at least one FAIL, 64 = usage error.
 set -uo pipefail
@@ -18,6 +19,9 @@ export LC_ALL=C PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 CHECK_DIR="${HERE}/checks.d"
+# The caller's directory may be a private home, which confined helpers must not enter (a denial there
+# would be reported as a failure).
+cd /
 
 json=0 quiet=0 report=0
 tty=""
@@ -106,14 +110,25 @@ text_report() {
 
 root=false
 [ "$(id -u)" -ne 0 ] || root=true
+# public <detail>: cut from the first path below a home directory to the end. File names may contain
+# any character, so there is no safe place to continue.
+public() {
+	local pre="${1%%/home/*}" rest
+	if [ "$pre" = "$1" ]; then printf '%s' "$1"; return; fi
+	rest="${1#*/home/}"
+	if [[ "$rest" == */* ]]; then printf '%s/home/%s/...' "$pre" "${rest%%/*}"; else printf '%s' "$1"; fi
+}
+# json_report [public]
 json_report() {
-	local i
+	local i detail
 	printf '{"version":1,"status":"%s","checked_at":"%s","root":%s,"pass":%d,"fail":%d,"warn":%d,"skip":%d,"info":%d,"total":%d,"results":[' \
 		"$verdict" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$root" "$npass" "$nfail" "$nwarn" "$nskip" "$ninfo" "$total"
 	for i in "${!R_STATUS[@]}"; do
 		[ "$i" -eq 0 ] || printf ','
+		detail="${R_DETAIL[$i]}"
+		[ "${1:-}" != public ] || detail="$(public "$detail")"
 		printf '{"status":"%s","id":%s,"detail":%s}' "${R_STATUS[$i]}" \
-			"$(json_str "${R_ID[$i]}")" "$(json_str "${R_DETAIL[$i]:0:500}")"
+			"$(json_str "${R_ID[$i]}")" "$(json_str "${detail:0:500}")"
 	done
 	printf ']}\n'
 }
@@ -123,7 +138,7 @@ if [ "$json" -eq 1 ]; then
 elif [ "$quiet" -eq 1 ]; then
 	printf '%s\n' "$summary"
 	for i in "${!R_STATUS[@]}"; do
-		case "${R_STATUS[$i]}" in FAIL|WARN) printf '%s %s %s\n' "${R_STATUS[$i]}" "${R_ID[$i]}" "${R_DETAIL[$i]}" ;; esac
+		case "${R_STATUS[$i]}" in FAIL|WARN) printf '%s %s %s\n' "${R_STATUS[$i]}" "${R_ID[$i]}" "$(public "${R_DETAIL[$i]}")" ;; esac
 	done
 else
 	text_report
@@ -132,7 +147,7 @@ fi
 if [ "$report" -eq 1 ]; then
 	install -d -m 0755 -o root -g root "${REPORT%/*}"
 	tmp="$(mktemp "${REPORT%/*}/.selftest.XXXXXX")" \
-		&& json_report | sed -E 's#(/home/[^/" ]+)/[^" ,;:)]*#\1/...#g' >"$tmp" \
+		&& json_report public >"$tmp" \
 		&& chmod 0644 "$tmp" && mv -f "$tmp" "$REPORT" \
 		|| { echo "run-all: could not write ${REPORT}" >&2; rm -f "${tmp:-}"; }
 fi

@@ -38,6 +38,14 @@ for p in $OSINT_PROFILES; do
 	fi
 done
 
+# Additions to profiles of packages (login screen, Tor): the text is in abstractions/osint/, the package's
+# local/ file only gets the include line. The profiles are compiled below.
+for a in lightdm-gtk-greeter:greeter system_tor:tor; do
+	l="/etc/apparmor.d/local/${a%%:*}"
+	[ -f "/etc/apparmor.d/${a%%:*}" ] || { echo "E: package profile ${a%%:*} missing" >&2; exit 1; }
+	grep -qxF "include <abstractions/osint/${a#*:}>" "$l" 2>/dev/null || echo "include <abstractions/osint/${a#*:}>" >>"$l"
+done
+
 # The upstream "firefox" profile (package apparmor) is an unconfined-mode naming profile with
 # the SAME attachment as osint-firefox; two profiles for one path conflict at exec, so the
 # upstream one is disabled (the standard disable/ symlink, survives package upgrades).
@@ -49,7 +57,7 @@ fi
 # Compile every OSINT OS profile now (no kernel load, no cache): a syntax error or a missing
 # abstraction fails the build instead of leaving a component unconfined at boot.
 if command -v apparmor_parser >/dev/null 2>&1; then
-	for p in $OSINT_PROFILES; do
+	for p in $OSINT_PROFILES lightdm-gtk-greeter system_tor; do
 		apparmor_parser -Q -T -K "/etc/apparmor.d/$p" \
 			|| { echo "E: apparmor_parser rejected /etc/apparmor.d/$p" >&2; exit 1; }
 	done

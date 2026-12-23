@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from osint_os.core.detect import detect, sensitive_kind, typed_value
+from osint_os.core.detect import detect, mask_all, mask_sensitive, sensitive_kind, typed_value
 from osint_os.core.entities import InvalidEntity
 
 
@@ -81,6 +81,8 @@ from osint_os.core.entities import InvalidEntity
     ("서울12가3456", "keyword", "서울12가3456"),
     ("CVE-2024-3094", "keyword", "CVE-2024-3094"),
     ("G-ABCDE12345", "keyword", "G-ABCDE12345"),
+    ("HL7611", "keyword", "HL7611"),                    # a Korean aircraft, not an account
+    ("1.2.3.4 5.6.7.8", "keyword", "1.2.3.4 5.6.7.8"),
     # files, versions and word triples are not domains
     ("report.pdf", "keyword", "report.pdf"),
     ("node.js", "keyword", "node.js"),
@@ -124,6 +126,15 @@ def test_ranked_and_fallbacks() -> None:
     ("９００１０１－１２３４５６７", "kr_rrn"),
     ("900101 – 1234567", "kr_rrn"), ("010203-3123456", "kr_rrn"),
     ("123-45-6789", "us_ssn"), ("4417 1234 5678 9113", "payment_card"), ("4417123456789113", "payment_card"),
+    ("900101.1234567", "kr_rrn"), ("900101_1234567", "kr_rrn"), ("900101 . 1234567", "kr_rrn"),
+    ("900101\u20101234567", "kr_rrn"), ("900101\u22121234567", "kr_rrn"), ("900101ㅡ1234567", "kr_rrn"),
+    ("9001\u200b01-1234567", "kr_rrn"),
+    ("홍길동 9001011234567", "kr_rrn"), ("주민번호는 9001011234567", "kr_rrn"),
+    ("id 9001011234568", "kr_rrn"), ("id 9001011234567", ""),           # the check digit decides
+    ("card 4111111111111111", "payment_card"), ("4111-1111-1111-1111 exp 12/27", "payment_card"),
+    ("카드4111 1111 1111 1111번", "payment_card"), ("card 4111111111111112", ""),
+    ("ab4111111111111111cd", ""), ("https://x.example/p/4111111111111111", ""), ("1703318400000", ""),
+    ("8801043012345", ""), ("900101-1234567-1", "kr_rrn"),
     ("110111-0006246", ""), ("110111-1234567", ""), ("901301-1234567", ""), ("010-1234-5678", ""),
     ("4417 1234 5678 9114", ""), ("20230601", ""), ("", ""),
 ])
@@ -134,6 +145,19 @@ def test_identity_and_card_numbers_are_flagged(text: str, kind: str) -> None:
         assert len(cands) == 1 and cands[0]["type"] == "keyword" and cands[0]["sensitive"] == kind
     else:
         assert not any("sensitive" in c for c in cands)
+
+
+def test_mask_sensitive() -> None:
+    assert mask_sensitive("홍길동 900101-1234567, 카드 4111-1111-1111-1111 (010-1234-5678)") == (
+        "홍길동 900101-*******, 카드 ****-****-****-1111 (010-1234-5678)")
+    assert mask_sensitive("㈜가 ９００１０１－１２３４５６７ 끝") == "㈜가 ９００１０１－******* 끝"
+    assert mask_sensitive("9001011234568 123-45-6789") == "900101******* ***-**-6789"
+    masked = mask_all({"a": ["900101-1234567", 1, None], "900101 1234567": {"b": True}})
+    assert masked == {"a": ["900101-*******", 1, None], "900101 *******": {"b": True}}
+    assert sensitive_kind(mask_sensitive("900101-1234567 4111111111111111")) == ""
+    text = "홍길동 ㈜ 900101-1234567 4111 1111 1111 1111\n" * 20_000        # 1 MB
+    start = time.perf_counter()
+    assert "1234567" not in mask_sensitive(text) and time.perf_counter() - start < 10
 
 
 def test_typed_value_uses_the_cleaned_up_form() -> None:

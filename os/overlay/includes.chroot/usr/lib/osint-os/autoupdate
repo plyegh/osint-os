@@ -144,7 +144,8 @@ PY
 }
 
 # ---- 1. indices + download ----------------------------------------------------------------
-if ! apt-get -q -o Acquire::Retries=2 update; then
+# Error-Mode=any: otherwise apt-get exits 0 when a download failed but older lists exist
+if ! apt-get -q -o Acquire::Retries=2 -o APT::Update::Error-Mode=any update; then
 	log "apt-get update failed (offline or mirror problem)"
 	write_status apt-update-failed 0 0 no
 	exit 1
@@ -156,7 +157,8 @@ if [ "${#pending[@]}" -eq 0 ]; then
 	exit 0
 fi
 log "${#pending[@]} package(s) have upgrades; downloading them"
-apt-get "${APT_OPTS[@]}" -d -y dist-upgrade >/dev/null || log "WARNING: download of some upgrades failed"
+dl=ok
+apt-get "${APT_OPTS[@]}" -d -y dist-upgrade >/dev/null || { dl=failed; log "WARNING: download of some upgrades failed"; }
 
 # ---- 2. select the security-critical subset ---------------------------------------------
 declare -A want=()
@@ -177,6 +179,10 @@ sel=()
 for p in "${!want[@]}"; do
 	is_installed "$p" && sel+=("$p")
 done
+if [ "${#sel[@]}" -eq 0 ] && [ "$dl" = failed ]; then
+	write_status download-failed 0 "${#pending[@]}" no
+	exit 1
+fi
 if [ "${#sel[@]}" -eq 0 ]; then
 	log "no security-critical upgrade pending; ${#pending[@]} other upgrade(s) downloaded for 'osint update'"
 	write_status downloaded 0 "${#pending[@]}" "$([ -e /run/reboot-required ] && echo yes || echo no)"

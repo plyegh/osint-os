@@ -60,3 +60,23 @@ tools.sandbox.tesseract
 tools.sandbox.theHarvester
 tools.sandbox.waymore
 tools.sandbox.yt-dlp
+# 0.4.0 review (H-1, M-1, M-3, M-4, M-5)
+firewall.mode
+firewall.nm_guard
+desktop.hangul_running
+desktop.hangul_typing
+desktop.keep_config
+firefox.bookmarks
+apparmor.fcitx5
+apparmor.probe.osint-fcitx5.code
+tools.gateway.dnsrecon
+tools.gateway.exiftool
+tools.gateway.ffmpeg
+tools.gateway.gallery-dl
+tools.gateway.gitxray
+tools.gateway.maigret
+tools.gateway.pdftotext
+tools.gateway.tesseract
+tools.gateway.theHarvester
+tools.gateway.waymore
+tools.gateway.yt-dlp

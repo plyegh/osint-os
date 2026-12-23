@@ -72,8 +72,8 @@ class Thumbnails:
         demuxer, decoder = ("png_pipe", "png") if png else ("jpeg_pipe", "mjpeg")
         res = await run_sandboxed(
             ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1",
-             "-protocol_whitelist", "file,pipe", "-f", demuxer, "-c:v", decoder, "-i", "input",
-             "-frames:v", "1", "-map_metadata", "-1", "-vf",
+             "-protocol_whitelist", "file,pipe", "-max_pixels", str(MAX_PIXELS),
+             "-f", demuxer, "-c:v", decoder, "-i", "input", "-frames:v", "1", "-map_metadata", "-1", "-vf",
              f"scale='min({EDGE},iw)':'min({EDGE},ih)':force_original_aspect_ratio=decrease:flags=area",
              "-pix_fmt", "rgb24", "-f", "image2pipe", "-c:v", "png", "pipe:1"],
             allowed_bins=("ffmpeg",), timeout=20.0, network=False, workdir_files={"input": data})

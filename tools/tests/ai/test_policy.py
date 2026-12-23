@@ -9,6 +9,7 @@ import pytest
 from osint_os.ai import policy as pol
 from osint_os.ai.policy import Policy, load_policy
 from osint_os.ai.untrusted import PREAMBLE
+from osint_os.core.entities import Entity
 
 from .conftest import unwrap
 
@@ -247,3 +248,32 @@ async def test_gateway_log_written(make_gw, tmp_path: Path) -> None:
     lines = [json.loads(x) for x in (tmp_path / "gw.jsonl").read_text().splitlines()]
     assert [x["result"] for x in lines] == ["ok", "denied: invalid actor"]
     assert oct((tmp_path / "gw.jsonl").stat().st_mode & 0o777) == "0o600"
+
+
+# ------------------------------------------------------------------ identity numbers (review M2, M3)
+RRN = "900101-1234567"
+
+
+async def test_identity_numbers_reach_neither_log_nor_model(make_gw, make_case, opener, tmp_path) -> None:
+    make_case("c1")
+    gw = make_gw()
+    calls = [("run_passive", {"case": "c1", "input": RRN}), ("graph_query", {"case": "c1", "q": f"x {RRN}"}),
+             ("run_passive", {"case": "c1", "input": "example.com", "modules": [RRN]}),
+             ("entity_get", {"case": "c1", "entity_id": f"file:{RRN}.txt"}),
+             ("request_active", {"case": "c1", "action": "run", "target": RRN, "level": "passive",
+                                 "reason": f"because {RRN}"}),
+             ("case_create", {"name": RRN}), ("case_create", {"name": "c2", "description": f"Kim {RRN}"}),
+             ("entity_get", {"case": RRN, "entity_id": "ip:192.0.2.1"}), (RRN, {})]
+    for tool, args in calls:
+        res = await gw.call("mcp:osint-ai", tool, args)
+        assert RRN not in str(res), tool
+    logged = (tmp_path / "gw.jsonl").read_text()
+    assert RRN not in logged and "[redacted: kr_rrn]" in logged and len(logged.splitlines()) == len(calls)
+    with opener("c1") as c:
+        assert RRN not in str(c.audit()) and "[redacted: kr_rrn]" in str(c.audit())
+        # stored by an older version, or typed by the investigator as a keyword
+        c.store.upsert_entity(Entity("file", "d.txt", attrs={"fields": {"주민등록번호": RRN}, "text": f"a {RRN}",
+                                                             "card": "4111 1111 1111 1111"}))
+    for tool, args in (("entity_get", {"entity_id": "file:d.txt"}), ("graph_query", {})):
+        text = str(await gw.call("mcp:osint-ai", tool, {"case": "c1", **args}))
+        assert "900101-*******" in text and RRN not in text and "4111 1111" not in text

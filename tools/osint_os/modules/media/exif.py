@@ -18,6 +18,7 @@ import math
 from collections.abc import AsyncIterator
 from typing import Any
 
+from ...core.detect import mask_all
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
 from ._common import clip, mk, opt_int, rel, warn
@@ -205,7 +206,7 @@ class Exif(Module):
         yield ev
         if tags.get("ExifTool:Error"):
             yield warn(f"exiftool: {clip(tags['ExifTool:Error'], 200)}")
-        meta = summarize(tags)
+        meta = mask_all(summarize(tags))
         gps = extract_gps(tags)
         ai = ai_declaration(tags)
         mismatch = type_mismatch(tags, safe_suffix(path))

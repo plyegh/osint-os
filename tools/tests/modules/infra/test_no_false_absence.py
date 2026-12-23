@@ -170,7 +170,7 @@ def test_tool_error_code():
 def test_module_metadata():
     asks_dns = {m.name for m in REGISTRY.values() if m.resolves_target}
     assert asks_dns == {"infra.dns", "infra.ptr", "infra.dnsrecon", "person.email_domain", "media.gallerydl",
-                        "media.ytdlp"}
+                        "media.ytdlp", "person.maigret"}
     for m in REGISTRY.values():
         i = m.info()
         assert i["title_ko"] and i["description_ko"], m.name

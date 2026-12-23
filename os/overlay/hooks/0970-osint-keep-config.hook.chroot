@@ -1,0 +1,10 @@
+#!/bin/sh
+# OSINT OS (role 3): last change of desktop files: Kali's packages keep our versions at upgrades, and
+# the picture of new users (lock screen, login) is ours. Runs after 0915, 0930 and 0960, which edit these files.
+set -e
+/usr/lib/osint-os/keep-config
+T=/usr/share/kali-menu/etc/xdg/menus/xfce-applications.menu
+cmp -s /etc/xdg/menus/xfce-applications.menu "$T" || { echo "E: $T is not our menu" >&2; exit 1; }
+# conffile of kali-themes; .face.icon is a link to it
+cp /usr/share/osint-os/branding/avatar.png /etc/skel/.face
+chmod 0644 /etc/skel/.face

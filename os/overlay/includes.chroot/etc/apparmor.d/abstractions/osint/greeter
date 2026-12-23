@@ -1,0 +1,12 @@
+# vim:syntax=apparmor
+# OSINT OS (role 3): additions to the package's profile of the login screen (lightdm-gtk-greeter), included
+# from /etc/apparmor.d/local/lightdm-gtk-greeter (hook 0920).
+
+  abi <abi/5.0>,
+
+  # wallpaper and logo
+  /usr/share/osint-os/branding/{,**} r,
+  # names of the keyboard layouts (the package's rule names the old directory): without them the panel
+  # shows the literal text "[layout]"
+  /usr/share/xkeyboard-config-2/{,**} r,
+  /etc/xdg/gtk-3.0/settings.ini r,

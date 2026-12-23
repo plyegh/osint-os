@@ -42,6 +42,7 @@ class RunState:
         self.status = "running"
         self.started = time.time()
         self.input = ""
+        self._found: set[str] = set()       # ids seen in this run, its input included
         self.counts = {"modules_total": 0, "modules_done": 0, "entities": 0, "errors": 0}
 
     def publish(self, ev: dict[str, Any]) -> None:
@@ -64,12 +65,14 @@ class RunState:
         if k == "started":
             self.counts["modules_total"] = len(ev.get("data", {}).get("modules", []))
             self.input = str(ev.get("data", {}).get("input", ""))[:4096]
+            self._found.add(str((ev.get("data", {}).get("entity") or {}).get("id")))
         elif k in ("module_finished", "module_error"):
             self.counts["modules_done"] += 1
             if k == "module_error":
                 self.counts["errors"] += 1
         elif k == "entity":
-            self.counts["entities"] += 1
+            self._found.add(str(ev.get("data", {}).get("id")))
+            self.counts["entities"] = len(self._found) - 1
         elif k == "finished":
             self.status = str(ev.get("data", {}).get("status", "ok"))
 

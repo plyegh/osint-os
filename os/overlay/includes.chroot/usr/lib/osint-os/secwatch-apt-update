@@ -25,4 +25,5 @@ if ! osint_net_setup; then
 	echo "secwatch-apt-update: network mode unknown, skipping apt-get update"
 	exit 0
 fi
-exec /usr/bin/apt-get -q -o Acquire::Retries=2 update
+# Error-Mode=any: a failed download is a failure even when older lists exist
+exec /usr/bin/apt-get -q -o Acquire::Retries=2 -o APT::Update::Error-Mode=any update

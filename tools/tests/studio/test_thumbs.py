@@ -67,6 +67,8 @@ def test_cache(root: Path, monkeypatch) -> None:
 
     async def fake(argv, **kw):
         calls.append(argv)
+        # a JPEG can declare a second, larger size that only the decoder sees
+        assert argv.index("-max_pixels") < argv.index("-i") and str(thumbs.MAX_PIXELS) in argv
         return BinResult(0, png(320, 160), b"", False)
     monkeypatch.setattr(thumbs, "run_sandboxed", fake)
 

@@ -23,6 +23,7 @@ fi
 # Running session: the engine must answer. Root asks as the session's user.
 U=osint
 uid="$(id -u "$U" 2>/dev/null)"
+wait_desktop
 if [ -z "$uid" ] || ! pgrep -u "$uid" -x xfce4-session >/dev/null 2>&1; then
 	skip desktop.hangul_running "no desktop session"
 elif ! is_root && [ "$(id -u)" != "$uid" ]; then
@@ -36,6 +37,15 @@ else
 		*"'hangul'"*) pass desktop.hangul_running "fcitx5 runs and offers Hangul" ;;
 		*) fail desktop.hangul_running "fcitx5 does not answer in the session of $U" ;;
 	esac
+	# The list above is only the configured group. Really type something, but not while somebody works.
+	if selftest_boot; then
+		typed="$("${run[@]}" /usr/bin/python3 -I - <"$(dirname "${BASH_SOURCE[0]}")/../hangul_typing.py" 2>&1 | tail -n1)"
+		if [ "$typed" = "typed ok" ]; then
+			pass desktop.hangul_typing "the keys g and k give a Hangul syllable"
+		else
+			fail desktop.hangul_typing "no Hangul: $(printf '%s' "$typed" | tr -cd '[:print:]' | cut -c1-200)"
+		fi
+	fi
 fi
 # No downloading add-on and no clipboard recorder.
 extra="$(find /usr/share/fcitx5/addon -name '*.conf' 2>/dev/null | grep -Ei 'cloud|pinyin|rime|lua' | tr '\n' ' ')"
@@ -63,4 +73,15 @@ if grep -qs '<Name>OSINT OS</Name>' /etc/xdg/menus/xfce-applications.menu \
 	pass desktop.menu "OSINT OS menu and favourites"
 else
 	warn desktop.menu "OSINT OS menu or favourites missing (replaced by an update?)"
+fi
+# Kali's packages copy their templates over our files now and then: the templates are ours (keep-config).
+lost=""
+while read -r t; do
+	case "$t" in *.kali-dist) continue ;; esac
+	cmp -s "/$t" "/etc/${t#*/etc/}" || lost="$lost $t"
+done < <(/usr/lib/osint-os/keep-config --list 2>/dev/null || echo "keep-config failed")
+if [ -z "$lost" ]; then
+	pass desktop.keep_config "package upgrades keep the menu and desktop settings"
+else
+	warn desktop.keep_config "a package upgrade can replace our version:$lost"
 fi

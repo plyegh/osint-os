@@ -36,6 +36,7 @@ from collections.abc import AsyncIterator, Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from ..core.detect import mask_all, sensitive_kind
 from . import tools as T
 from .untrusted import clean_text, envelope
 
@@ -200,7 +201,7 @@ class GatewayLog:
         self.path = path
 
     def write(self, **rec: Any) -> None:
-        rec = {"ts": time.time(), **rec}
+        rec = {"ts": time.time(), **{k: _short(v) if k == "args" else mask_all(v) for k, v in rec.items()}}
         line = json.dumps(rec, ensure_ascii=False, default=str)[:20_000] + "\n"
         try:
             from ..core.fsutil import ensure_private_dir
@@ -215,11 +216,15 @@ class GatewayLog:
             log.warning("gateway log write failed: %s", e)
 
 
-def _short(args: Mapping[str, Any]) -> dict[str, Any]:
-    out: dict[str, Any] = {}
-    for k, v in args.items():
-        out[k] = clean_text(v, 300) if isinstance(v, str) else v
-    return out
+def _short(value: Any) -> Any:
+    """Arguments as they go into the logs, which cannot be corrected later: short, and without
+    identity or payment numbers."""
+    if isinstance(value, str):
+        kind = sensitive_kind(value)
+        return f"[redacted: {kind}]" if kind else clean_text(value, 300)
+    if isinstance(value, Mapping):
+        return {k: _short(v) for k, v in value.items()}
+    return [_short(v) for v in value] if isinstance(value, list | tuple) else value
 
 
 def _consume_approval(case: Any, approval_id: str, actor: str) -> bool:
@@ -311,7 +316,7 @@ class PolicyGateway:
 
     def _audit(self, case: Any, actor: str, tool: str, args: Mapping[str, Any], result: str) -> None:
         result = clean_text(result, 1000)
-        self.log.write(actor=actor, tool=tool, case=args.get("case"), args=_short(args), result=result)
+        self.log.write(actor=actor, tool=tool, case=args.get("case"), args=args, result=result)
         if case is not None:
             try:
                 case.audit_event(actor, "ai.tool", {"tool": tool, "args": _short(args)}, result)
@@ -461,6 +466,8 @@ class PolicyGateway:
 
     async def _t_case_create(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         from .. import api
+        if any(sensitive_kind(str(a.get(k) or "")) for k in ("name", "description")):
+            raise Denied("a case name or description must not hold an identity or payment number")
         allow = is_external(actor) and self.policy.ai_created_cases_allow_external_llm
         with api.create_case(a["name"], description=a.get("description", ""), scope=[],
                              allow_external_llm=allow) as c:

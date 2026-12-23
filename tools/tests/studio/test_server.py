@@ -660,3 +660,51 @@ def test_thumbnail_needs_a_picture_of_the_case(client: TestClient) -> None:
     with api.open_case("acme") as case:
         case.store.upsert_entity(Entity("image", "passwd.png", attrs={"path": "/etc/passwd"}))
     assert client.get("/api/cases/acme/thumbnails/image:passwd.png", headers=AUTH).status_code == 404
+
+
+# ----------------------------------------------------------------------------- review of 0.4.0
+def test_case_without_a_title_is_called_by_its_folder(client: TestClient) -> None:
+    for body in ({}, {"title": None}):
+        r = client.post("/api/cases", headers=AUTH, json=body)
+        assert r.status_code == 201 and r.json()["title"] == ""
+    assert all(c["title"] == c["name"] for c in client.get("/api/cases", headers=AUTH).json())
+    name = r.json()["name"]
+    for blank in ("", "   ", "\u202e\u200b"):
+        assert client.post("/api/cases", headers=AUTH, json={"title": blank}).status_code == 422
+        assert client.patch(f"/api/cases/{name}", headers=AUTH, json={"title": blank}).status_code == 422
+    r = client.post("/api/cases", headers=AUTH, json={"title": "사건\u202egnp.exe"})
+    assert r.json()["title"] == "사건gnp.exe"
+
+
+def test_value_that_does_not_fit_its_type_is_422(client: TestClient) -> None:
+    make_case(client)
+    for bad in ({"input": "secret words", "type": "geo"}, {"input": "secret words", "type": "ip"},
+                {"input": "010-1234-5678", "options": {"phone_country": "ZZ"}}):
+        r = client.post("/api/cases/acme/runs", headers=AUTH, json=bad)
+        assert r.status_code == 422 and "secret" not in r.text, r.text
+    assert client.get("/api/cases/acme/runs", headers=AUTH).json()["history"] == []
+
+
+def test_approval_with_two_levels_cannot_be_approved(client: TestClient, monkeypatch) -> None:
+    monkeypatch.setattr(srv, "ARM_DELAY", 0.0)
+    make_case(client)
+    args = {"target": "other.test", "modules": ["infra.dnsrecon"], "level": "active", "level_max": "passive",
+            "dns_name": "x"}
+    with api.open_case("acme") as c:
+        aid = c.create_approval(actor="mcp:osint-ai", tool="run:active", args=args, reason="r")["id"]
+    view = _view(client, aid)
+    assert view["level"] == "active"
+    r = client.post(f"/api/approvals/{aid}/approve", headers=AUTH,
+                    json={"confirm": view["confirm"], "authorised": True})
+    assert r.status_code == 409 and "two different levels" in r.json()["detail"]
+
+
+def test_uploaded_file_name_never_holds_an_identity_number(client: TestClient) -> None:
+    make_case(client)
+    r = client.post("/api/cases/acme/files", params={"name": "900101-1234567 홍길동.txt"}, headers=AUTH,
+                    content=b"x")
+    assert r.status_code == 201 and r.json()["name"] == "900101-_______ 홍길동.txt"
+    assert r.json()["renamed"] is True and "1234567" not in client.get(
+        "/api/cases/acme/audit", headers=AUTH).text
+    assert client.post("/api/cases/acme/files", params={"name": "a.txt"}, headers=AUTH,
+                       content=b"x").json()["renamed"] is False

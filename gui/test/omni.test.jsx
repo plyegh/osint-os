@@ -88,6 +88,64 @@ describe('OmniInput', () => {
     expect(onRun).not.toHaveBeenCalled();
   });
 
+  it('a type chosen for an earlier text does not cover an identity number', async () => {
+    const input = await open();
+    const choose = async () => {
+      cands = [{ type: 'username', value: 'samsung' }];
+      await type(input, 'samsung');
+      await tick(260);
+      await click(view.host.querySelector('.type-chip'));
+      await click(menuItem('Organization'));
+      cands = [{ type: 'keyword', value: '900101-1234567', sensitive: 'kr_rrn' }];
+      await type(input, '900101-1234567');
+    };
+    await choose();
+    await key(input, 'Enter');                          // before and after the text was looked at
+    await key(input, 'Enter', { ctrlKey: true });
+    expect(onRun).not.toHaveBeenCalled();
+    await tick(260);
+    expect(view.host.querySelector('.banner.warn')).toBeTruthy();
+    await key(input, 'Enter');
+    await key(input, 'Enter', { ctrlKey: true });
+    expect(onRun).not.toHaveBeenCalled();
+    await click(view.host.querySelector('.type-chip'));  // a choice made for this very text counts
+    await click(menuItem('Organization'));
+    await key(input, 'Enter');
+    expect(onRun.mock.calls[0][0]).toMatchObject({ input: '900101-1234567', type: 'organization' });
+  });
+
+  it('keeps the chosen type while the text is corrected', async () => {
+    cands = [{ type: 'username', value: 'samsun' }];
+    const input = await open();
+    await type(input, 'samsun');
+    await tick(260);
+    await click(view.host.querySelector('.type-chip'));
+    await click(menuItem('Organization'));
+    await type(input, 'samsung');
+    await tick(260);
+    await key(input, 'Enter');
+    expect(onRun.mock.calls[0][0]).toMatchObject({ input: 'samsung', type: 'organization' });
+  });
+
+  it('leaves the type to the engine when the text could not be looked at', async () => {
+    const input = await open({ modules: [...modules, mod('person.k', 'passive', 'keyword')] });
+    cands = [{ type: 'username', value: 'samsung' }];
+    await type(input, 'samsung');
+    await tick(260);
+    await click(view.host.querySelector('.type-chip'));
+    await click(menuItem('Organization'));
+    const inner = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (url, init) => {
+      if (String(url).includes('/api/detect')) throw new Error('down');
+      return inner(url, init);
+    });
+    await type(input, '900101-1234567');
+    await tick(260);
+    await key(input, 'Enter', { ctrlKey: true });
+    expect(onRun).toHaveBeenCalledTimes(1);              // the server judges the text and refuses it
+    expect(onRun.mock.calls[0][0]).not.toHaveProperty('type');
+  });
+
   it('fill() opens the type menu for a run that had nothing to do', async () => {
     cands = [{ type: 'keyword', value: 'x' }];
     const ref = createRef();

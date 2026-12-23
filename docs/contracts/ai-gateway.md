@@ -43,6 +43,8 @@
   from documents), are collected text too: they are returned as
   `"_pairs": [{"key": {"untrusted": "..."}, "value": ...}]`. The full text of a document stays in the
   evidence store; the model gets the excerpt in `attrs.text` (2000 characters).
+* Korean resident/foreigner numbers and payment card numbers are masked in every result (`900101-*******`) and written as
+  `[redacted: ...]` in the gateway log and audit entries. `case_create` refuses a name or title that holds one.
 * No tool result may trigger another tool call automatically (no auto-chaining in the gateway).
 * Every call/approval/denial → case audit log (`actor="mcp:osint-ai"` / `"mcp:local"` for the
   socket, derived from the peer uid; `"ai:<provider>"` for Studio chat).

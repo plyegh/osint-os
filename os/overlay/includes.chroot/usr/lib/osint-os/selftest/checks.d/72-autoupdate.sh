@@ -91,7 +91,7 @@ else
 		res="$(sed -n 's/^result=//p' "$ST" | head -n1 | tr -cd 'a-z-')"
 		age=$(( ($(date +%s) - $(stat -c %Y "$ST")) / 86400 ))
 		case "$res" in
-			install-failed|plan-refused|apt-update-failed)
+			install-failed|plan-refused|apt-update-failed|download-failed)
 				warn osint.autoupdate_status "last run: ${res} (${age} d ago): run 'osint update'" ;;
 			*)
 				if [ "$age" -gt 7 ]; then warn osint.autoupdate_status "last run ${age} days ago (${res})"

@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 
+from ...core.detect import mask_sensitive
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
 from ._common import clip, info, mk, opt_int, warn
@@ -89,6 +90,7 @@ class DocumentText(Module):
         ev = await ctx.save_evidence(text.encode("utf-8"), content_type="text/plain",
                                      note=f"{n}: extracted text", entity_ids=[entity.id])
         yield ev
+        text = mask_sensitive(text)         # identity and card numbers stay in the evidence file only
         flat = " ".join(text.split())
         upd = mk(entity.type, entity.value, n, text_evidence=ev.sha256, pages=pages, words=len(flat.split()),
                  fields=fields(text) or None, dates=dates(text), text=clip(flat, EXCERPT))

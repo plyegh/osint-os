@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..config import Config, load_config
-from .detect import detect, file_extension, sensitive_kind, typed_value
+from .detect import INVISIBLE, detect, file_extension, mask_sensitive, sensitive_kind, typed_value
 from .entities import ENTITY_TYPES, Entity
 from .errors import CaseNotFound, InvalidCaseName, SensitiveInput
 from .evidence import EvidenceFiles
@@ -49,9 +49,11 @@ def cases_root(config: Config | None = None) -> Path:
     return Path(cfg.cases_dir).expanduser() if cfg.cases_dir else Path.home() / "cases"
 
 
-def _clean_title(v: Any) -> str:
-    no_control = (" " if unicodedata.category(c) in ("Cc", "Zl", "Zp") else c for c in str(v))
-    title = " ".join("".join(no_control).split())
+def clean_title(v: Any) -> str:
+    """One line without control, direction-changing or invisible characters."""
+    text = "" if v is None else str(v).translate(INVISIBLE)
+    no_control = (" " if unicodedata.category(c) in ("Cc", "Zl", "Zp") else c for c in text)
+    title = mask_sensitive(" ".join("".join(no_control).split()))     # often made from a file name
     if len(title) > MAX_TITLE:
         raise ValueError(f"case title longer than {MAX_TITLE} characters")
     return title
@@ -68,7 +70,7 @@ def _clean_settings(kw: Mapping[str, Any]) -> dict[str, Any]:
         if k == "description":
             out[k] = str(v)[:10_000]
         elif k == "title":
-            out[k] = _clean_title(v)
+            out[k] = clean_title(v)
         elif k == "scope":
             out[k] = parse_scope(v.split(",") if isinstance(v, str) else list(v or []))
         elif k == "allow_external_llm":
@@ -111,7 +113,9 @@ def local_file_entity(text: str) -> Entity | None:
         return None
     if str(p).startswith(("/proc/", "/sys/", "/dev/", "/run/")):
         raise ValueError(f"refusing to read {p}")
-    ent = Entity(type="image" if p.suffix.lower() in _IMAGE_SUFFIXES else "file", value=p.name)
+    # the name goes into ids, the audit log, reports and AI answers: no identity numbers there
+    ent = Entity(type="image" if p.suffix.lower() in _IMAGE_SUFFIXES else "file",
+                 value=mask_sensitive(p.name))
     ent.attrs["path"] = str(p)
     return ent
 
@@ -134,7 +138,9 @@ def clean_options(options: Mapping[str, Any] | None) -> dict[str, str]:
         if k not in _OPTIONS:
             raise ValueError(f"unknown run option {str(k)[:40]!r}")
         out[k] = str(v).strip().upper()
-        if not _OPTIONS[k].fullmatch(out[k]):
+        from ..modules.person.phone import country_code  # late: loads the modules
+
+        if not _OPTIONS[k].fullmatch(out[k]) or country_code(out[k]) is None:
             raise ValueError(f"invalid {k} {str(v)[:20]!r} (two-letter country code, e.g. KR)")
     return out
 
@@ -293,6 +299,8 @@ class Case:
     def update_settings(self, **kw: Any) -> None:
         actor = str(kw.pop("actor", "cli"))
         clean = _clean_settings(kw)
+        if clean.get("title") == "":
+            raise ValueError("a case title needs 1 to 120 visible characters")
         self.store.set_settings(clean)
         self.store.audit_append(actor, "case.update_settings", clean)
 
@@ -395,13 +403,19 @@ class Case:
         detection. A run without a module to run ends with status ``nothing_to_run``."""
         runtime = self._runtime(options)
         ent = resolve_input(str(text), allow_local_files=allow_local_files, type=type)
+        shown = str(text)
         if "path" in ent.attrs:
             ent.attrs["sha256"] = await asyncio.to_thread(file_sha256, ent.attrs["path"])
-        gen = runtime.run(ent, input_text=str(text), modules=modules, level_max=level_max,
+            shown = mask_sensitive(shown)
+        gen = runtime.run(ent, input_text=shown, modules=modules, level_max=level_max,
                                   actor=actor, run_id=run_id)
         async with contextlib.aclosing(gen):     # closing us must close (and cancel) the run
             async for ev in gen:
                 yield ev
+                if ev.kind == "started" and shown != str(text):
+                    yield RunEvent(kind="log", run_id=ev.run_id, ts=ev.ts, data={
+                        "level": "warning", "message": "the file name holds an identity or payment number; "
+                        "it is shown starred out here. Rename the file before you pass it on"})
 
     async def pivot(self, entity_id: str, *, modules: list[str] | None = None,
                     level_max: str = "passive", actor: str = "cli", allow_local_files: bool = False,

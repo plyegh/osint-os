@@ -4,7 +4,7 @@
 
 > **v0.5 변경 (2026-12-09)** — 사용자 요청: "숨은 도구 발굴, OS 검증팀·디자인팀 추가, ISO 산출물, 보안 최우선"
 > 1. **산출물 우선순위 변경**: 1차 산출물은 **라이브 ISO**(`kali-live` live-build, Kali 공식 `live-build-config`를 커밋 고정으로 확장). OVA(`kali-vm`)는 후순위.
-> 2. **역할 14개**: ⑬ OS 검증팀(QEMU BIOS/UEFI 부팅, 셀프테스트, lynis, 리스닝 포트·하드닝 회귀), ⑭ 디자인팀(UI/UX 토큰, Blender 3D 렌더 에셋). 역할↔디렉터리는 `CLAUDE.md` 표가 기준.
+> 2. **역할 14개**: ⑬ OS 검증팀(QEMU BIOS/UEFI 부팅, 셀프테스트, 리스닝 포트·하드닝 회귀), ⑭ 디자인팀(UI/UX 토큰, Blender 3D 렌더 에셋). 역할↔디렉터리는 `CLAUDE.md` 표가 기준.
 > 3. **Python 패키지 단일화**: `tools/osint_os/{core,catalog,modules/{infra,person,media},ai,studio}` (역할 경계는 그대로, 디렉터리만 패키지 구조로 정리).
 > 4. **GUI 셸**: pywebview 대신 **Debian 패키지 `python3-gi` + WebKitGTK 직접 사용**(pywebview의 Linux 백엔드와 동일 엔진, 서드파티 의존성 0, 내비게이션 정책·개발자도구 차단을 직접 통제).
 > 5. **수집 레벨 3단계**: `passive`(제3자 소스만) / `direct`(대상에 일반 요청, 스캔 없음) / `active`(스캔·브루트포스: `--active` + 케이스 scope + AI는 사람 승인).

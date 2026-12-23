@@ -353,7 +353,11 @@ export default function App() {
     setAdding(true);
     try {
       const failed = await runSeries(name, (one) => addAndRun(files, {
-        upload: (f) => uploadFile(name, f),
+        upload: async (f) => {
+          const added = await uploadFile(name, f);
+          if (added.renamed) toast(translate(prefs.lang, 'files.renamed'), 'warn');
+          return added;
+        },
         run: async (input, i, n) => { setAdding(false); return !!(await one({ kind: 'runs', body: { input, level_max: 'passive' } }, i, n)); },
         stopped: () => stopAll.current,
       }));

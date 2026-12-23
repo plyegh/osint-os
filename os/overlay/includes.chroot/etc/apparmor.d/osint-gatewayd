@@ -58,6 +58,7 @@ profile osint-gatewayd flags=(attach_disconnected) {
 
   # ---- system files the engine, python and the tools read ------------------------------------
   /usr/share/{,**} r,
+  /usr/share/dnsrecon/dnsrecon.py ixr,   # /usr/bin/dnsrecon is a link to it
   /usr/lib/{,**} r,
   /usr/lib/**.so* mr,
   /usr/libexec/{,**} r,
@@ -111,6 +112,8 @@ profile osint-gatewayd flags=(attach_disconnected) {
   /work/{,**} rwkl,
   /home/sandbox/{,**} rwkl,
   /newroot/{,**} rwkl,
+  # its mount point for --proc, seen without the /newroot prefix; the /proc of the host cannot be changed
+  /proc/ w,
   /oldroot/{,**} rwkl,
   # directory listings needed by python / shutil.which / bwrap (not the home directories)
   / r,
@@ -135,6 +138,8 @@ profile osint-gatewayd flags=(attach_disconnected) {
   capability dac_read_search,
   capability fowner,
   capability chown,
+  # --disable-userns: the namespace's own limit in /proc/sys/user can only be written with this one
+  capability sys_resource,
   capability sys_ptrace,
   capability kill,
 

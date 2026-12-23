@@ -9,7 +9,8 @@ servers), the last of the unbroken run of those servers from the top.
 SPF, DKIM and DMARC results are those the receiving server *recorded*; nothing is checked again and
 no DNS query is made. Attachments are never opened, run or saved: name, declared type, size and
 SHA-256 only. The parser is ``email`` from the standard library with limits on size, parts, headers and
-nesting. The header block is stored as evidence; the message itself stays in the analyst's file.
+nesting, in a child process that is killed when it takes too long. The header block is stored as
+evidence; the message itself stays in the analyst's file.
 """
 
 from __future__ import annotations
@@ -18,17 +19,24 @@ import asyncio
 import hashlib
 import html
 import ipaddress
+import json
 import re
+import resource
+import sys
 from collections.abc import AsyncIterator
 from datetime import UTC
 from email import policy
+from email.errors import InvalidHeaderDefect
 from email.message import EmailMessage
 from email.parser import BytesParser
 from email.utils import parsedate_to_datetime
 from typing import Any
+from urllib.parse import urlsplit
 
-from ...core.entities import Entity, Finding
+from ...core.detect import file_extension, known_tld, mask_all
+from ...core.entities import Entity, Finding, InvalidEntity, normalize
 from ...core.module import Context, Module, ModuleError
+from ...core.sandbox import run_worker
 from ._common import clip, dedupe, info, is_subdomain, mk, opt, rel, warn
 from ._files import input_path, read_all, safe_suffix
 from ._textscan import TYPES, findings
@@ -38,6 +46,9 @@ MAX_PARTS = 200
 MAX_DEPTH = 20
 MAX_HEADERS = 5000          # all parts together
 MAX_HEADER = 16_384         # characters of one header that are read
+MAX_MIME_HEADER = 2048      # Content-*: the parser needs quadratic time and reads them again and again
+PARSE_TIMEOUT = 45.0
+PARSE_MEMORY = 2 * 1024**3
 MAX_LINE_CHECKS = 20_000_000    # lines x open boundaries: the work of the parser
 MAX_HOPS = 50
 MAX_ATTACHMENTS = 50
@@ -52,15 +63,22 @@ _BRACKET_IP = re.compile(r"\[(?:IPv6:)?([0-9A-Fa-f:.]{3,45})\]", re.IGNORECASE)
 _PLAIN_IP = re.compile(r"(?<![\w.])(\d{1,3}(?:\.\d{1,3}){3})(?![\w.])")
 _RESULT = re.compile(r"\b(spf|dkim|dmarc|arc)\s{0,3}=\s{0,3}([a-z]{2,12})", re.IGNORECASE)
 _TAG = re.compile(r"<[^<>]{0,4000}>")
+_ANCHOR = re.compile(r"<a\b[^<>]{0,4000}>", re.IGNORECASE)
+_ANCHOR_HREF = re.compile(r"(?<![\w-])href\s{0,5}=\s{0,5}[\"']?\s{0,5}(https?://[^\s\"'<>]{3,2000})",
+                          re.IGNORECASE)
+_HOST = re.compile(r"(?<![\w.-])((?:[\w-]{1,63}\.){1,6}[^\W\d_]{2,24})(?![\w-])")
 _HREF = re.compile(r"\bhref\s{0,5}=\s{0,5}[\"']?(https?://[^\s\"'<>]{3,2000})", re.IGNORECASE)
 _ADDR = re.compile(r"[\w.+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,6}")
+_ANGLED = re.compile(r"<([^<>\s]{3,320})>")
 _HIDDEN = re.compile(r"[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]")
 _DOUBLE_EXT = re.compile(r"\.(?:pdf|docx?|xlsx?|pptx?|hwpx?|txt|jpe?g|png|gif|zip)\s{0,200}\.[a-z0-9]{1,5}$",
                          re.IGNORECASE)
 _PROGRAM = re.compile(r"\.(?:exe|scr|com|pif|bat|cmd|ps1|vbs|vbe|js|jse|wsf|hta|lnk|msi|jar|iso|img|vhdx?|"
                       r"apk|chm|cpl|dll|url)$", re.IGNORECASE)
+_SECOND_LEVEL = frozenset("co com or go ac ne re pe net org gov edu mil gob".split())
 _BASIC = ("From", "Sender", "To", "Cc", "Reply-To", "Return-Path", "Subject", "Date", "Message-ID",
           "X-Mailer", "User-Agent", "X-Originating-IP")
+_ADDRESS_HEADERS = ("From", "Sender", "Reply-To", "Return-Path", "To", "Cc")
 _AUTH = ("authentication-results", "arc-authentication-results", "received-spf")
 
 
@@ -75,6 +93,7 @@ def parse_message(data: bytes) -> EmailMessage:
     if lines * (levels + 1) > MAX_LINE_CHECKS:
         raise ModuleError("the message has too many lines and parts to read safely", code="bad_input")
     count = {"parts": 0, "headers": 0}
+    cut: list[str] = []
 
     class Limited(EmailMessage):
         def __init__(self, policy: Any = None) -> None:
@@ -87,10 +106,15 @@ def parse_message(data: bytes) -> EmailMessage:
             count["headers"] += 1
             if count["headers"] > MAX_HEADERS:
                 raise _TooMuch(f"more than {MAX_HEADERS} header lines")
-            super().set_raw(name, value[:MAX_HEADER])   # type: ignore[misc]
+            limit = MAX_MIME_HEADER if name.lower().startswith("content-") else MAX_HEADER
+            if len(value) > limit == MAX_MIME_HEADER:
+                cut.append(name)
+            super().set_raw(name, value[:limit])   # type: ignore[misc]
 
     try:
-        return BytesParser(Limited, policy=policy.default.clone(message_factory=Limited)).parsebytes(data)
+        msg = BytesParser(Limited, policy=policy.default.clone(message_factory=Limited)).parsebytes(data)
+        msg.cut_headers = cut                       # type: ignore[attr-defined]
+        return msg
     except _TooMuch as e:
         raise ModuleError(f"the message was not read: {e}", code="bad_input") from e
     except (RecursionError, ValueError, LookupError, AttributeError, TypeError) as e:
@@ -112,11 +136,58 @@ def _decoded(name: str, raw: str) -> str:
     return _HIDDEN.sub("", text)
 
 
-def _addresses(text: str) -> list[str]:
-    """Addresses of a header; the ones in <> when there are any (a display name can hold a decoy)."""
-    angled = re.findall(r"<([^<>\s]{3,320})>", text)
-    found = [a for a in angled if _ADDR.fullmatch(a)] or _ADDR.findall(text)
-    return dedupe(a.lower() for a in found)[:50]
+def _unquoted(text: str) -> str:
+    """``text`` without its quoted strings and comments; a quote or bracket that never closes is text."""
+    out: list[str] = []
+    i = 0
+    dead: set[str] = set()                  # openers without an end
+    while i < len(text):
+        c = text[i]
+        if c not in '"(' or c in dead:
+            out.append(c)
+            i += 1
+            continue
+        depth, j = 1, i + 1
+        while j < len(text) and depth:
+            if text[j] == "\\":
+                j += 1
+            elif c == "(" and text[j] == "(":
+                depth += 1
+            elif text[j] == ('"' if c == '"' else ")"):
+                depth -= 1
+            j += 1
+        if depth:
+            dead.add(c)
+            continue
+        out.append(" ")
+        i = j
+    return "".join(out)
+
+
+def _email(value: str) -> str | None:
+    try:
+        return normalize("email", value)
+    except InvalidEntity:
+        return None
+
+
+def read_addresses(name: str, raw: str) -> tuple[str, list[str], bool]:
+    """(header as shown, its addresses, readable by the rules). A display name can hold a decoy, so
+    when the header breaks the rules only the last ``<...>`` outside quotes counts."""
+    text = _clean(raw)
+    try:
+        header = policy.default.header_factory("To", text)      # Return-Path has the same form
+        broken = any(isinstance(d, InvalidHeaderDefect) for d in header.defects)
+        found = [a.addr_spec for a in header.addresses]
+    except (RecursionError, ValueError, LookupError, AttributeError, TypeError):
+        broken, found = True, []
+    if broken and text not in ("", "<>"):
+        bare = _unquoted(text)
+        found = _ANGLED.findall(bare) or _ANGLED.findall(text)[-1:] or _ADDR.findall(bare)
+        if name not in ("To", "Cc"):
+            found = found[-1:]
+    # shown as it stands: the rules drop comments and re-write names
+    return _decoded("Subject", text), dedupe(e for a in found if (e := _email(a)))[:50], not broken
 
 
 def _ip(text: str) -> str | None:
@@ -198,34 +269,126 @@ def read_headers(msg: EmailMessage, trusted_hosts: list[str]) -> dict[str, Any]:
             dkim.append({"domain": clip(tags.get("d", "").strip(), 255),
                          "selector": clip(tags.get("s", "").strip(), 255), "forgeable": i > line})
     basic: dict[str, str] = {}
+    addresses: dict[str, list[str]] = {}
+    signs: list[dict[str, Any]] = []
     for name, value in raw:
         key = next((b for b in _BASIC if b.lower() == name.lower()), None)
-        if key and key not in basic:
+        if not key or key in basic:
+            continue
+        if key in _ADDRESS_HEADERS:
+            shown, addresses[key], good = read_addresses(key, value)
+            basic[key] = clip(shown, 1000)
+            if key == "From":
+                signs = _from_signs(addresses[key], _decoded("Subject", value), good)
+        else:
             basic[key] = clip(_decoded(key, value), 1000)
     names = [k.lower() for k, _ in raw]
     repeated = [b for b in ("From", "Subject", "Date", "To") if names.count(b.lower()) > 1]
-    return {"headers": basic, "hops": hops, "auth": auth, "dkim": dkim, "repeated": repeated}
+    signs = signs or ([] if addresses.get("From") else [_sign("from_missing")])
+    signs += _reply_signs(addresses) + _auth_signs(auth)
+    if repeated:
+        signs.append(_sign("repeated_header", ", ".join(repeated)))
+    return {"headers": basic, "addresses": addresses, "hops": hops, "auth": auth, "dkim": dkim,
+            "signs": signs}
 
 
-def suspicious(headers: dict[str, str]) -> list[str]:
-    out: list[str] = []
-    sender = _addresses(headers.get("From", ""))
+# What looks wrong with a message: code -> words of the run log. ``core/findings.py`` holds the words
+# of the key findings.
+_SIGNS = {
+    "from_missing": "no readable From address",
+    "from_many": "more than one From address",
+    "from_malformed": "the From header breaks the rules; mail programs may show another sender",
+    "from_decoy": "the From name shows {shown} but the address is {real}",
+    "reply_to": "Reply-To {shown} is not the From address {real}",
+    "return_path": "Return-Path domain {shown} is not the From domain {real} (normal for newsletters)",
+    "auth_failed": "the receiving server recorded {shown}",
+    "repeated_header": "repeated header: {shown}",
+    "long_header": "{shown} is far too long and was cut; parts of the message may be missing here",
+    "link_text": "a link shows {shown} but leads to {real}",
+}
+
+
+def _sign(code: str, shown: str = "", real: str = "", *, weak: bool = False) -> dict[str, Any]:
+    """``weak``: common in honest mail; worth a line only beside other signs."""
+    out = {"code": code, "shown": clip(shown, 300), "real": clip(real, 300)}
+    return {k: v for k, v in out.items() if v} | ({"weak": True} if weak else {})
+
+
+def _from_signs(sender: list[str], text: str, readable: bool) -> list[dict[str, Any]]:
     if not sender:
-        return ["no readable From address"]
-    if len(sender) > 1:
-        out.append("more than one From address")
-    first = sender[0]
-    shown = headers["From"].partition("<")[0] if "<" in headers["From"] else ""
-    decoy = [a.lower() for a in _ADDR.findall(shown) if a.lower() != first]
+        return [_sign("from_missing")]
+    out = [_sign("from_many")] if len(sender) > 1 else []
+    text = text.lower()
+    for a in sender:
+        text = re.sub(rf"(?<![\w.+-]){re.escape(a)}(?![\w-]|\.\w)", " ", text)
+    decoy = next(iter(_ADDR.findall(text)), None)
     if decoy:
-        out.append(f"the From name shows {decoy[0]} but the address is {first}")
-    reply = _addresses(headers.get("Reply-To", ""))
+        out.append(_sign("from_decoy", decoy, sender[0]))
+    if not readable:
+        out.append(_sign("from_malformed", weak=True))
+    return out
+
+
+def _site(host: str) -> str:
+    """Rough registrable name: enough to tell shop.co.kr from evil.co.kr."""
+    labels = host.lower().rstrip(".").split(".")
+    second = len(labels) > 2 and len(labels[-1]) == 2 and labels[-2] in _SECOND_LEVEL
+    return ".".join(labels[-3 if second else -2:])
+
+
+def _reply_signs(addresses: dict[str, list[str]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    sender = addresses.get("From") or []
+    if not sender:
+        return out
+    first, domain = sender[0], sender[0].rpartition("@")[2]
+    reply = addresses.get("Reply-To") or []
     if reply and first not in reply:
-        out.append(f"Reply-To {reply[0]} is not the From address {first}")
-    back = _addresses(headers.get("Return-Path", ""))
-    a, b = first.rpartition("@")[2], back[0].rpartition("@")[2] if back else ""
-    if b and a != b and not is_subdomain(a, b) and not is_subdomain(b, a):
-        out.append(f"Return-Path domain {b} is not the From domain {a} (normal for newsletters)")
+        other = _site(reply[0].rpartition("@")[2]) != _site(domain)
+        out.append(_sign("reply_to", reply[0], first, weak=not other))
+    back = addresses.get("Return-Path") or []
+    path = back[0].rpartition("@")[2] if back else ""
+    if path and domain != path and not is_subdomain(domain, path) and not is_subdomain(path, domain):
+        out.append(_sign("return_path", path, domain, weak=True))
+    return out
+
+
+def _auth_signs(auth: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Failures count wherever they are recorded: nobody forges a "fail". A server that notes a failed
+    SPF or DKIM next to a passed DMARC saw forwarded mail."""
+    results = [a for a in auth if a["header"].lower() == "authentication-results"]
+    forwarded = [a for a in results
+                 if a["results"].get("dmarc") == "pass" and "fail" in a["results"].values()]
+    if not forwarded:
+        results += [a for a in auth if a["header"].lower() == "received-spf"]
+    failed = dedupe(f"{k}=fail" for a in results if a not in forwarded
+                    for k in ("dmarc", "spf", "dkim") if a["results"].get(k) == "fail")
+    return [_sign("auth_failed", ", ".join(sorted(failed)))] if failed else []
+
+
+def link_signs(source: str) -> list[dict[str, Any]]:
+    """Links of an HTML part whose text names another site than the one they open."""
+    source = source[:MAX_BODY]
+    low = source.lower()
+    out: list[dict[str, Any]] = []
+    for m in _ANCHOR.finditer(source):
+        href = _ANCHOR_HREF.search(html.unescape(m[0]))
+        if not href:
+            continue
+        end = low.find("</a", m.end(), m.end() + 3000)
+        text = html.unescape(_TAG.sub("", source[m.end():end if end >= 0 else m.end() + 500])).strip()
+        named = _HOST.search(_HIDDEN.sub("", text))
+        try:
+            target = urlsplit(href[1]).hostname or ""
+        except ValueError:
+            continue
+        if named and target and known_tld(named[1]) and not file_extension(named[1]) \
+                and _site(named[1]) != _site(target):
+            sign = _sign("link_text", named[1].lower(), target)
+            if sign not in out:
+                out.append(sign)
+                if len(out) >= 5:
+                    break
     return out
 
 
@@ -257,8 +420,8 @@ def _payload(part: EmailMessage) -> bytes:
     return data if isinstance(data, bytes) else b""
 
 
-def read_parts(msg: EmailMessage) -> tuple[str, list[dict[str, Any]]]:
-    """(text of the body, list of attachments)."""
+def read_parts(msg: EmailMessage) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]]]:
+    """(text of the body, list of attachments, signs in its links)."""
     plain: list[str] = []
     rich: list[str] = []
     files: list[dict[str, Any]] = []
@@ -300,17 +463,48 @@ def read_parts(msg: EmailMessage) -> tuple[str, list[dict[str, Any]]]:
             entry["flags"] = flags
         files.append({k: v for k, v in entry.items() if v is not None})
     body = "\n".join(plain) + "\n" + "\n".join(html_text(h) for h in rich)
-    return body[:MAX_BODY], files
+    return body[:MAX_BODY], files, [sign for h in rich[:20] for sign in link_signs(h)][:5]
 
 
 def analyse(data: bytes, trusted_hosts: list[str]) -> dict[str, Any]:
     msg = parse_message(data)
     out = read_headers(msg, trusted_hosts)
-    out["suspicious"] = suspicious(out["headers"])
-    if out["repeated"]:
-        out["suspicious"].append(f"repeated header: {', '.join(out['repeated'])}")
-    out["body"], out["attachments"] = read_parts(msg)
-    return out
+    out["body"], out["attachments"], links = read_parts(msg)
+    out["signs"] += links
+    if cut := dedupe(msg.cut_headers):              # type: ignore[attr-defined]
+        out["signs"].append(_sign("long_header", ", ".join(cut[:5])))
+    out["suspicious"] = [_SIGNS[x["code"]].format(shown=x.get("shown", ""), real=x.get("real", ""))
+                         for x in out["signs"]]
+    return mask_all(out)                            # the header block kept as evidence is not masked
+
+
+def worker(args: list[str]) -> None:
+    """Child process: the message on stdin, the result of ``analyse`` as JSON on stdout."""
+    for limit, value in ((resource.RLIMIT_AS, PARSE_MEMORY), (resource.RLIMIT_CPU, int(PARSE_TIMEOUT) + 10),
+                         (resource.RLIMIT_CORE, 0), (resource.RLIMIT_FSIZE, 0)):
+        resource.setrlimit(limit, (value, value))
+    try:
+        out: dict[str, Any] = {"result": analyse(sys.stdin.buffer.read(), json.loads(args[0]))}
+    except ModuleError as e:
+        out = {"error": str(e), "code": e.code}
+    json.dump(out, sys.stdout)
+
+
+async def analyse_apart(data: bytes, trusted_hosts: list[str]) -> dict[str, Any]:
+    """``analyse`` in a child process: a thread could not be stopped when it takes too long."""
+    res = await run_worker(__name__, [json.dumps(trusted_hosts)], stdin=data, timeout=PARSE_TIMEOUT)
+    if res.timed_out:
+        raise ModuleError(f"the message took longer than {PARSE_TIMEOUT:g}s to read; it may be built to "
+                          "block mail programs", code="timeout")
+    try:
+        out = json.loads(res.stdout) if res.returncode == 0 else {}
+    except ValueError:
+        out = {}
+    if "error" in out:
+        raise ModuleError(out["error"], code=out["code"])
+    if "result" not in out:
+        raise ModuleError("the message cannot be read within the memory and time limits", code="bad_input")
+    return out["result"]
 
 
 class EmailFile(Module):
@@ -345,7 +539,7 @@ class EmailFile(Module):
         hosts = opt(ctx, n, "trusted_hosts", [])
         hosts = [h.lower().strip(". ") for h in hosts if isinstance(h, str) and h.strip(". ")] \
             if isinstance(hosts, list) else []
-        r = await asyncio.to_thread(analyse, data, hosts)
+        r = await analyse_apart(data, hosts)
         if not r["headers"] and not r["hops"]:
             raise ModuleError("no e-mail headers in this file", code="bad_input")
         end = re.search(rb"\r?\n\r?\n|\r\r", data)
@@ -360,11 +554,13 @@ class EmailFile(Module):
             yield warn(f"e-mail: {len(flagged)} attachment(s) with a dangerous name; do not open them")
         upd = mk(entity.type, entity.value, n, evidence=ev.sha256, email={
             "headers": r["headers"], "hops": r["hops"], "auth_recorded": r["auth"],
-            "dkim_signatures": r["dkim"], "suspicious": r["suspicious"],
+            "dkim_signatures": r["dkim"], "suspicious": r["suspicious"], "signs": r["signs"],
             "attachments": r["attachments"][:MAX_ATTACHMENTS], "attachment_count": len(r["attachments"]),
             "text": clip(" ".join(r["body"].split()), EXCERPT),
             "note": "SPF, DKIM and DMARC are as recorded by the receiving server, not checked again. "
-                    "'forgeable' lines, and all of From, To, Subject and Date, are the sender's claim.",
+                    "'forgeable' lines, and all of From, To, Subject and Date, are the sender's claim. "
+                    "If your own servers passed the message on, name them in the setting trusted_hosts "
+                    "of media.email_file.",
         })
         if upd:
             yield upd
@@ -384,13 +580,13 @@ class EmailFile(Module):
         seen: set[str] = set()
 
         def add(type_: str, value: str, **attrs: Any) -> None:
-            e = mk(type_, value, self.name, evidence=evidence, **attrs)
+            e = mk(type_, value, self.name, evidence=evidence)      # attrs are facts about this mail only
             if e is not None and e.id not in seen:
                 seen.add(e.id)
                 out.extend((e, rel(entity, e, "mentions", self.name, **attrs)))
 
-        for key in ("From", "Sender", "Reply-To", "Return-Path", "To", "Cc"):
-            for address in _addresses(r["headers"].get(key, "")):
+        for key in _ADDRESS_HEADERS:
+            for address in r["addresses"].get(key, []):
                 add("email", address, role=key)
         for hop in r["hops"]:
             if "ip" in hop and ipaddress.ip_address(hop["ip"]).is_global:

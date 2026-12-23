@@ -36,7 +36,8 @@ export const OmniInput = forwardRef(function OmniInput({ modules, modulesError, 
   const { t, lang } = useT();
   const [text, setText] = useState('');
   const [det, setDet] = useState({ state: 'idle', cands: [], for: '' });
-  const [picked, setPicked] = useState(null);         // type chosen by hand; stays until the text is cleared
+  // type chosen by hand {type, for}: kept while the text is edited, but only `for` was judged by a person
+  const [picked, setPicked] = useState(null);
   const [open, setOpen] = useState(false);
   const [catalog, setCatalog] = useState([]);
   const [chosen, setChosen] = useState({ list: null, set: null });     // checks changed by hand, for this list only
@@ -51,8 +52,11 @@ export const OmniInput = forwardRef(function OmniInput({ modules, modulesError, 
 
   const query = text.trim();
   // an identity or payment number is never used unless a person chooses its type
-  const sensitive = !!query && !picked && det.for === query && det.cands.some((c) => c.sensitive);
-  const type = !query || sensitive ? null : picked || localPathType(query) || det.cands[0]?.type || (det.state === 'idle' || det.state === 'detecting' ? null : 'keyword');
+  const pickedHere = picked?.for === query;
+  const detected = det.for === query && det.state === 'detected';
+  const sensitive = !!query && !pickedHere && detected && det.cands.some((c) => c.sensitive);
+  const kept = pickedHere || det.state !== 'error' ? picked?.type : null;      // an unchecked text drops the choice
+  const type = !query || sensitive ? null : kept || localPathType(query) || det.cands[0]?.type || (det.state === 'idle' || det.state === 'detecting' ? null : 'keyword');
   const country = phoneCountry || defaultCountry(lang);
 
   useEffect(() => {
@@ -104,18 +108,20 @@ export const OmniInput = forwardRef(function OmniInput({ modules, modulesError, 
     },
   }), []);
 
+  // the type must be known for this text: chosen for it, a file path, or looked at by the engine
+  const ready = !!type && (pickedHere || localPathType(query) !== null || (det.for === query && det.state !== 'detecting'));
   const run = () => {
-    if (!plan.n || (plan.level === 'active' && !authorised)) return;
+    if (!ready || !plan.n || (plan.level === 'active' && !authorised)) return;
     const found = det.for === query ? det.cands.find((c) => c.type === type) : null;
     const body = { input: found?.value || query, modules: plan.names, level: plan.level, authorised };
-    if (localPathType(query) === null || picked) body.type = type;      // a file path is typed by the engine
+    // a file path is typed by the engine; so is a text that could not be checked here
+    if (pickedHere || (detected && (picked || localPathType(query) === null))) body.type = type;
     if (phone) body.options = { phone_country: country };
     onRun(body);
     setOpen(false);
     setMenu(false);
   };
   // Enter: wait for the type, then start; never start something the target can see
-  const ready = !!type && (picked || localPathType(query) !== null || (det.for === query && det.state !== 'detecting'));
   const submit = () => {
     if (!query) return;
     if (sensitive) { setEnter(false); setOpen(true); return; }
@@ -125,7 +131,7 @@ export const OmniInput = forwardRef(function OmniInput({ modules, modulesError, 
   };
   useEffect(() => { if (enter && (ready || sensitive)) { setEnter(false); submit(); } }); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const pick = (ty) => { setPicked(ty); setMenu(false); setOpen(true); inputRef.current?.focus(); };
+  const pick = (ty) => { setPicked({ type: ty, for: query }); setMenu(false); setOpen(true); inputRef.current?.focus(); };
   const onKeyDown = (e) => {
     if (e.nativeEvent?.isComposing || e.keyCode === 229) return;        // Enter that ends a Hangul syllable
     if (e.key === 'Escape') { if (menu) chipRef.current?.focus(); setOpen(false); setMenu(false); }

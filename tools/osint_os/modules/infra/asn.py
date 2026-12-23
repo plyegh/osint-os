@@ -18,8 +18,9 @@ from ._common import Lookups, clip, mk, rel, txt_join, warn
 
 def origin_name(ip: str) -> str:
     addr = ipaddress.ip_address(ip)
+    addr = getattr(addr, "ipv4_mapped", None) or addr       # ::ffff:8.8.8.8
     if addr.version == 4:
-        return ".".join(reversed(ip.split("."))) + ".origin.asn.cymru.com"
+        return ".".join(reversed(str(addr).split("."))) + ".origin.asn.cymru.com"
     nibbles = addr.exploded.replace(":", "")
     return ".".join(reversed(nibbles)) + ".origin6.asn.cymru.com"
 

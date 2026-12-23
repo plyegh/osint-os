@@ -10,7 +10,7 @@ ConditionACPower=true
 
 [Service]
 Type=oneshot
-# The helper takes no arguments; it skips everything unless /run/osint-os/net-mode is "direct",
+# The helper takes no arguments; in the Tor modes it downloads through Tor only (never direct), it
 # installs only allowlisted / KEV packages with --only-upgrade, never removes packages and
 # never reboots (HARDENING #44).
 ExecStart=/usr/lib/osint-os/autoupdate

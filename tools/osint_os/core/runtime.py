@@ -89,6 +89,7 @@ class Runtime:
             return cache[name]
         self.secret_lookup = cached
         self._evidence_seen: set[tuple[str, str]] = set()     # (module, sha256) of the current run
+        self._found: set[str] = set()       # ids of the entities of the current run, its input included
 
     # ----------------------------------------------------------------- selection
     def select(self, entity: Entity, modules: list[str] | None) -> list[type[Module]]:
@@ -132,6 +133,7 @@ class Runtime:
         stats: dict[str, Any] = {"modules": len(selected), "errors": 0, "skipped": 0, "entities": 0,
                                  "relations": 0, "evidence": 0}
         self._evidence_seen = set()
+        self._found = {entity.id}
         status = "cancelled"
         queue: asyncio.Queue[tuple[str, str, Any]] = asyncio.Queue()
         shared = SharedNet(self.config, transport=self.transport)
@@ -304,8 +306,10 @@ class Runtime:
             f.attrs.pop("path", None)
             if module not in f.sources:
                 f.sources.append(module)
-            stats["entities"] += 1
-            return self._ev("entity", run_id, module, self.store.upsert_entity(f))
+            row = self.store.upsert_entity(f)
+            self._found.add(row["id"])
+            stats["entities"] = len(self._found) - 1    # without the input, each once
+            return self._ev("entity", run_id, module, row)
         if isinstance(f, Relation):
             for eid in (f.src, f.dst):
                 if self.store.get_entity(eid) is None:

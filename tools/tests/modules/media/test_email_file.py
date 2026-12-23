@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
+import threading
 import time
+from pathlib import Path
 
 import pytest
 from conftest import FakeContext, run_module
 
 from osint_os.core.entities import Entity
 from osint_os.core.module import ModuleError
+from osint_os.modules.media import email_file
 from osint_os.modules.media.document_text import TEXT_SUFFIXES
-from osint_os.modules.media.email_file import EmailFile, analyse, html_text, parse_received
+from osint_os.modules.media.email_file import EmailFile, analyse, html_text, link_signs, parse_received
 
 EXE = b"MZ not really a program"
 MAIL = b"""\
@@ -189,3 +193,138 @@ def test_repeated_from_header():
 def test_html_text():
     out = html_text("<script>x()</script>Hi &amp; <b>you</b><a HREF='https://a.example/?x=1&amp;y=2'>z</a>")
     assert "x()" not in out and "Hi & " in out and out.endswith("https://a.example/?x=1&y=2")
+
+
+# ------------------------------------------------------------------ who really sent it (review H1)
+def _codes(got: dict, *, weak: bool = True) -> set[str]:
+    return {x["code"] for x in got["signs"] if weak or not x.get("weak")}
+
+
+@pytest.mark.parametrize("header", [
+    "help@bank.example <x@evil.example>",
+    "Bank <help@bank.example> <x@evil.example>",
+    '"Bank <help@bank.example>" <x@evil.example>',
+    "=?utf-8?q?Bank_=3Chelp=40bank.example=3E?= <x@evil.example>",
+    "=?utf-8?q?help=40bank=2Eexample?= <x@evil.example>",
+    "x@evil.example (Bank help@bank.example)",
+    "help@bank.example\u00a0<X@Evil.example>",
+    '"Bank help@bank.example <x@evil.example>',
+])
+def test_a_decoy_in_the_from_name_does_not_hide_the_sender(header):
+    got = analyse(f"From: {header}\nReply-To: x@evil.example\nReturn-Path: <b@evil.example>\n\nx".encode(),
+                  [])
+    assert got["addresses"]["From"] == ["x@evil.example"]
+    assert "the From name shows help@bank.example but the address is x@evil.example" in got["suspicious"]
+    shown = got["headers"]["From"].lower()
+    assert "x@evil.example" in shown and "help@bank.example" in shown
+    assert not _codes(got) & {"reply_to", "return_path", "from_missing", "from_many"}
+
+
+@pytest.mark.parametrize("header,address", [
+    ("Kim <kim@회사.한국>", "kim@xn--vf4b131b.xn--3e0b707e"),
+    ("=?utf-8?B?6rmA?= <kim@example.org>", "kim@example.org"),
+    ("O'Brien <o'b@example.org>", "o'b@example.org"),
+    ("Dr. Kim <kim@example.org>", "kim@example.org"),
+    ("kim@example.org <Kim@example.org>", "kim@example.org"),
+])
+def test_an_ordinary_from_header_is_not_suspicious(header, address):
+    got = analyse(f"From: {header}\n\nx".encode(), [])
+    assert got["addresses"]["From"] == [address] and not _codes(got, weak=False)
+
+
+def test_two_senders_and_none():
+    got = analyse(b"From: a@one.example, b@two.example\n\nx", [])
+    assert got["addresses"]["From"] == ["a@one.example", "b@two.example"] and _codes(got) == {"from_many"}
+    for data in (b"Subject: a\n\nx", b"From: <>\n\nx", b"From: nobody\n\nx"):
+        assert _codes(analyse(data, []), weak=False) == {"from_missing"}
+
+
+async def test_the_real_sender_becomes_the_entity(tmp_path):
+    data = b'From: Bank <help@bank.example> <x@evil.example>\nTo: "V, A" <v@example.net>\n\nhi'
+    r = await run_module(EmailFile, FakeContext(EmailFile), _entity(tmp_path, data))
+    assert r.values("email") == {"x@evil.example", "v@example.net"}
+    roles = {x.dst: x.attrs.get("role") for x in r.relations}
+    assert roles == {"email:x@evil.example": "From", "email:v@example.net": "To"}
+
+
+# ------------------------------------------------------------------ signs
+def test_signs_of_a_phishing_mail():
+    got = analyse(MAIL, [])
+    assert _codes(got, weak=False) == {"from_decoy", "reply_to", "auth_failed"}
+    assert {"code": "auth_failed", "shown": "dmarc=fail, spf=fail"} in got["signs"]
+
+
+def test_newsletters_and_forwarded_mail_are_not_alarming():
+    got = analyse(b"Received: from a (a [8.8.8.8]) by mx.example.net; Tue, 22 Dec 2026 10:00:05 +0000\n"
+                  b"Authentication-Results: mx.example.net; spf=fail; dkim=pass; dmarc=pass\n"
+                  b"Return-Path: <b@bounce.mailer.example>\nReply-To: help@shop.example\n"
+                  b"From: Shop <news@mail.shop.example>\n\nx", [])
+    assert _codes(got) == {"return_path", "reply_to"} and not _codes(got, weak=False)
+
+
+def test_link_text_that_names_another_site():
+    bad = link_signs('<a data-href="https://bank.example/" HREF="https://evil.example/x"><b>https://www.bank.example</b></a>')
+    assert bad == [{"code": "link_text", "shown": "www.bank.example", "real": "evil.example"}]
+    assert link_signs("<a href='&#104;ttps://evil.co.kr/'>shop.co.kr</a>")
+    for fine in ('<a href="https://click.bank.example/r?x">www.bank.example</a>',
+                 '<a href="https://files.example/1">report.pdf</a>',
+                 '<a href="https://evil.example/">Log on</a>',
+                 '<a href="https://www.shop.co.kr/">shop.co.kr</a>',
+                 '<a href="mailto:a@b.example">b.example</a>'):
+        assert link_signs(fine) == [], fine
+    start = time.monotonic()
+    for hostile in ("<a " * 330_000, "<a href=http://a.example/>" * 38_000,
+                    "<a href=http://a.example/>a." * 35_000):
+        link_signs(hostile)
+    assert time.monotonic() - start < 10
+
+
+# ------------------------------------------------------------------ time (review M1)
+def test_long_content_headers_are_cut_and_reported():
+    part = b"--b\nContent-Type: text/plain" + b";" * 16_000 + b"\n\nhi\n"
+    data = b"From: a@b.example\nContent-Type: multipart/mixed; boundary=b\n\n" + part * 60 + b"--b--\n"
+    start = time.monotonic()
+    got = analyse(data, [])
+    assert time.monotonic() - start < 20
+    assert "long_header" in _codes(got, weak=False) and got["body"].count("hi") == 60
+
+
+async def test_parser_process_is_killed_on_timeout(tmp_path, monkeypatch):
+    def children() -> set[str]:
+        task = Path(f"/proc/self/task/{threading.get_native_id()}/children")
+        return {p for p in task.read_text().split()
+                if b"email_file" in Path(f"/proc/{p}/cmdline").read_bytes()}
+    monkeypatch.setattr(email_file, "PARSE_TIMEOUT", 0.05)
+    with pytest.raises(ModuleError) as err:
+        await run_module(EmailFile, FakeContext(EmailFile), _entity(tmp_path))
+    assert err.value.code == "timeout" and not children()
+    monkeypatch.setattr(email_file, "PARSE_TIMEOUT", 30)
+    task = asyncio.create_task(run_module(EmailFile, FakeContext(EmailFile), _entity(tmp_path)))
+    async with asyncio.timeout(10):
+        while not children():
+            await asyncio.sleep(0.005)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert not children()
+
+
+# ------------------------------------------------------------------ identity numbers (review M3), M7
+async def test_identity_numbers_stay_in_the_evidence_only(tmp_path):
+    data = ("From: a@example.org\nSubject: 900101-1234567\nContent-Type: text/plain; charset=utf-8\n\n"
+            "주민등록번호 900101-1234567 카드 4111-1111-1111-1111").encode()
+    ctx = FakeContext(EmailFile)
+    r = await run_module(EmailFile, ctx, _entity(tmp_path, data))
+    seen = repr([(e.value, e.attrs) for e in r.entities]) + repr(r.logs) + repr(r.relations)
+    assert "1234567" not in seen and "4111-1111" not in seen and "900101-*******" in seen
+    assert b"900101-1234567" in next(iter(ctx.evidence.values()))
+
+
+async def test_facts_about_one_mail_stay_on_the_relation(tmp_path):
+    r = await run_module(EmailFile, FakeContext(EmailFile), _entity(tmp_path))
+    ip = r.get("ip", "8.8.4.4")
+    assert not {"role", "forgeable", "found_in"} & ip.attrs.keys()
+    link = next(x for x in r.relations if x.dst == ip.id)
+    assert link.attrs["role"] == "Received" and link.attrs["forgeable"] is True
+    phone = next(x for x in r.relations if x.dst.startswith("phone:"))
+    assert phone.attrs["found_in"] == "m.eml" and "found_in" not in r.get("phone", "+442079460958").attrs

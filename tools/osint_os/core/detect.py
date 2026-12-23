@@ -2,6 +2,7 @@
 
 A candidate may carry ``"sensitive"``: the text contains an identity or payment number. Such input
 is never run on its own; the investigator has to choose a type (``core/case.py resolve_input``).
+``mask_sensitive`` hides such numbers in text that is stored or shown.
 """
 from __future__ import annotations
 
@@ -10,12 +11,13 @@ import hashlib
 import ipaddress
 import re
 import unicodedata
+from typing import Any
 
 from ._tlds import TLDS
 from .entities import InvalidEntity, normalize
 
 _MAX_INPUT = 4096
-_INVISIBLE = dict.fromkeys([0x200B, 0x200E, 0x200F, 0xFEFF, *range(0x202A, 0x202F), *range(0x2066, 0x206A)])
+INVISIBLE = dict.fromkeys([0x200B, 0x200E, 0x200F, 0xFEFF, *range(0x202A, 0x202F), *range(0x2066, 0x206A)])
 _RESERVED_TLDS = frozenset({"test", "example", "invalid", "onion", "local", "internal"})
 FILE_EXTENSIONS = frozenset("""
 jpg jpeg png gif webp tif tiff bmp heic heif avif svg ico psd raw cr2 nef dng mp4 mkv avi mov webm wmv flv
@@ -52,8 +54,9 @@ _HEX_RE = re.compile(r"^[0-9a-fA-F]+$")
 _DOMAIN_HINT_RE = re.compile(r"^[^\s/@:]+\.[^\s/@:]+$")
 _W3W_RE = re.compile(r"^(?:///)?[^\W\d_]{2,30}(?:\.[^\W\d_]{2,30}){2}$")
 _VERSION_RE = re.compile(r"^[vV]?\d+(?:\.\d+)+(?:[-+.]?\w+)?$")
-# Known identifiers that are neither a user name nor a phone number: CVE, analytics ids, MGRS.
-_ID_RE = re.compile(r"^(?:(?i:CVE)-\d{4}-\d{4,}|(?:G|GTM|AW|DC)-[A-Z0-9]{5,12}|UA-\d{4,10}-\d{1,4}"
+# Known identifiers that are neither a user name nor a phone number: CVE, analytics ids, MGRS,
+# Korean aircraft registrations.
+_ID_RE = re.compile(r"^(?:(?i:CVE)-\d{4}-\d{4,}|(?:G|GTM|AW|DC)-[A-Z0-9]{5,12}|UA-\d{4,10}-\d{1,4}|HL\d{4}"
                     r"|\d{1,2}[C-HJ-NP-X][A-HJ-NP-Z]{2}(?:\d\d){1,5})$")
 
 
@@ -63,7 +66,7 @@ def file_extension(text: str) -> str:
     return ext if "." in text.strip(".") and "\n" not in text and ext in FILE_EXTENSIONS else ""
 
 
-def _known_tld(host: str) -> bool:
+def known_tld(host: str) -> bool:
     tld = host.rstrip(".").rpartition(".")[2].lower()
     try:
         tld = tld.encode("idna").decode("ascii")
@@ -75,9 +78,18 @@ def _known_tld(host: str) -> bool:
 # ------------------------------------------------------------------ numbers
 _PHONE_RE = re.compile(r"^\+?[\d\s().\-/]{7,28}$")
 _PHONE_EXT_RE = re.compile(r"(?i)\s*(?:,|;ext=|ext\.?|extension|내선)\s*\d{1,6}$")
-_RRN_RE = re.compile(r"(?<!\d)(\d{2})(\d{2})(\d{2})(?:\s?[-–]\s?|\s)([1-8])\d{6}(?!\d)")
+# A dash in any script (also the Hangul vowel and the Japanese long mark typed in its place).
+_DASH = "\\-\u00ad\u02d7\u1173\u2010-\u2015\u2043\u2212\u2e3a\u2e3b\u30fc\u3161"
+_RRN_RE = re.compile(rf"(?<!\d)(\d{{2}})(\d{{2}})(\d{{2}})"
+                     rf"(?:\s{{0,3}}[{_DASH}._]\s{{0,3}}|\s{{1,3}})([1-8])\d{{6}}(?!\d)")
+_RUN13_RE = re.compile(r"(?<![0-9A-Za-z])(\d{2})(\d{2})(\d{2})([1-8])\d{6}(?![0-9A-Za-z])")
+# Numbers given out since October 2020 have no check digit: right after a short Hangul name or the
+# word for the number, 13 digits are enough.
+_RRN_BEFORE_RE = re.compile(r"(?:(?:^|[\s,;|])[가-힣]{2,4}[\s,:;|]{1,3}"
+                            r"|(?:주민|등록|외국인|(?i:rrn|resident))[^\d\n]{0,20})$")
 _SSN_RE = re.compile(r"(?<![\d-])(?!000|666|9)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?![\d-])")
-_CARD_RE = re.compile(r"^(?:[2-6]\d{3}([ -]?)\d{4}\1\d{4}\1\d{4}|3[47]\d{2}([ -]?)\d{6}\2\d{5})$")
+_CARD_RE = re.compile(rf"(?<![0-9A-Za-z/])(?<!\d\.)(?:[2-6]\d{{3}}([ {_DASH}]?)\d{{4}}\1\d{{4}}\1\d{{4}}"
+                      rf"|3[47]\d{{2}}([ {_DASH}]?)\d{{6}}\2\d{{5}})(?![0-9A-Za-z])")
 _BIZ_RE = re.compile(r"^\d{3}-\d{2}-\d{5}$")
 _CORP_RE = re.compile(r"^\d{6}-\d{7}$")
 _DATE_RES = (re.compile(r"^(?P<y>(?:19|20)\d\d)([-./ ]?)(?P<m>\d{2})\2(?P<d>\d{2})$"),
@@ -124,25 +136,71 @@ def _rrn(yy: str, mm: str, dd: str, code: str) -> bool:
     return born is not None and born <= today and today.year - born.year <= 110
 
 
+def _normal(text: str) -> tuple[str, list[int] | None]:
+    """NFKC form without invisible characters, and where each character came from (None: unchanged)."""
+    if text.isascii() or (unicodedata.is_normalized("NFKC", text)
+                          and not any(chr(c) in text for c in INVISIBLE)):
+        return text, None
+    known: dict[str, str] = {}
+    out: list[str] = []
+    where: list[int] = []
+    for i, c in enumerate(text):
+        n = known.get(c)
+        if n is None:
+            n = known[c] = "" if ord(c) in INVISIBLE else unicodedata.normalize("NFKC", c)
+        out.append(n)
+        where.extend([i] * len(n))
+    return "".join(out), where
+
+
+def _rrn_checked(digits: str) -> bool:
+    return (11 - _checksum(digits, (2, 3, 4, 5, 6, 7, 8, 9, 2, 3, 4, 5)) % 11) % 10 == int(digits[12])
+
+
+def _sensitive_spans(text: str) -> list[tuple[int, int, str]]:
+    """(start, end, kind) of the identity and payment numbers in ``text``, most serious kind first."""
+    n, where = _normal(text)
+    found = [(m, "kr_rrn") for m in _RRN_RE.finditer(n) if _rrn(*m.groups())]
+    found += [(m, "kr_rrn") for m in _RUN13_RE.finditer(n) if _rrn(*m.groups())
+              and (_rrn_checked(m[0]) or _RRN_BEFORE_RE.search(n[max(0, m.start() - 30):m.start()]))]
+    found += [(m, "us_ssn") for m in _SSN_RE.finditer(n)]
+    found += [(m, "payment_card") for m in _CARD_RE.finditer(n) if _luhn(re.sub(r"\D", "", m[0]))]
+    spans = [(*m.span(), kind) for m, kind in found]
+    return spans if where is None else [(where[a], where[b - 1] + 1, k) for a, b, k in spans]
+
+
 def sensitive_kind(text: str) -> str:
     """``kr_rrn`` | ``us_ssn`` | ``payment_card`` when ``text`` holds such a number, else ""."""
-    n = unicodedata.normalize("NFKC", str(text)).translate(_INVISIBLE).strip()
-    if any(_rrn(*m.groups()) for m in _RRN_RE.finditer(n)):
-        return "kr_rrn"
-    if re.fullmatch(r"\d{13}", n) and n[6] in "12345678" and _rrn(n[:2], n[2:4], n[4:6], n[6]) \
-            and (11 - _checksum(n, (2, 3, 4, 5, 6, 7, 8, 9, 2, 3, 4, 5)) % 11) % 10 == int(n[12]):
-        return "kr_rrn"
-    if _SSN_RE.search(n):
-        return "us_ssn"
-    if _CARD_RE.match(n) and _luhn(re.sub(r"\D", "", n)):
-        return "payment_card"
-    return ""
+    spans = _sensitive_spans(str(text))
+    return spans[0][2] if spans else ""
+
+
+def mask_sensitive(text: str) -> str:
+    """``text`` with identity and payment numbers starred out: the birth date of a resident number
+    and the last four digits of the others stay (``900101-*******``, ``****-****-****-1111``)."""
+    chars = list(text)
+    for start, end, kind in _sensitive_spans(text):
+        digits = [i for i in range(start, end) if chars[i].isdecimal() or chars[i] == "*"]
+        for i in digits[6:] if kind == "kr_rrn" else digits[:-4]:
+            chars[i] = "*"
+    return "".join(chars)
+
+
+def mask_all(obj: Any) -> Any:
+    """``mask_sensitive`` for every string in nested dicts and lists, keys included."""
+    if isinstance(obj, str):
+        return mask_sensitive(obj)
+    if isinstance(obj, dict):
+        return {mask_all(k): mask_all(v) for k, v in obj.items()}
+    return [mask_all(v) for v in obj] if isinstance(obj, list | tuple) else obj
 
 
 def _phone(n: str) -> str | None:
     """Digits of a phone number (``+`` kept or restored from ``00``), or None."""
     tel = n.lower().startswith("tel:")
     v = _PHONE_EXT_RE.sub("", n[4:] if tel else n).strip()
+    if re.fullmatch(r"(?:\d{1,3}(?:\.\d{1,3}){3}[\s/-]*){2,8}", v):      # a list of IP addresses
+        return None
     v = re.sub(r"^(\+\d{1,3}[\s-]?)\(0\)", r"\1", v)
     digits = re.sub(r"\D", "", v)
     if not _PHONE_RE.match(v) or not 7 <= len(digits) <= 17:
@@ -256,7 +314,7 @@ def _dotted(v: str) -> tuple[list[tuple[str, str] | None], bool]:
         return [], True
     if not _DOMAIN_HINT_RE.match(v):
         return [], False
-    if _known_tld(v):
+    if known_tld(v):
         return [_try("domain", v)], False
     return [], bool(file_extension(v) or _VERSION_RE.match(v) or _W3W_RE.match(v))
 
@@ -270,7 +328,7 @@ def _bare_url(v: str) -> list[tuple[str, str] | None]:
     try:
         ip = str(ipaddress.ip_address(host))
     except ValueError:
-        if not _known_tld(host):
+        if not known_tld(host):
             return []
         url = _try("url", _plain_url(f"{'http' if m[2] == '80' else 'https'}://{v}"))
         return [url, _try("domain", host)] if url else []
@@ -295,7 +353,7 @@ def _numbers(n: str) -> tuple[list[tuple[str, str] | None], bool]:
 
 def detect(text: str) -> list[dict[str, str]]:
     """Ranked candidates, best first. Never raises for odd input; empty list for empty input."""
-    v = str(text).translate(_INVISIBLE).strip()
+    v = str(text).translate(INVISIBLE).strip()
     if not v or len(v) > _MAX_INPUT:
         return []
     kind = sensitive_kind(v)
@@ -352,8 +410,8 @@ def typed_value(type_: str, text: str) -> str:
     for c in detect(text):
         if c["type"] == type_:
             return c["value"]
-    v = str(text).translate(_INVISIBLE).strip()
-    if type_ == "url" and _known_tld(v) and (t := _try("url", f"https://{_refang(v)}")):
+    v = str(text).translate(INVISIBLE).strip()
+    if type_ == "url" and known_tld(v) and (t := _try("url", f"https://{_refang(v)}")):
         return t[1]
     return normalize(type_, v)
 

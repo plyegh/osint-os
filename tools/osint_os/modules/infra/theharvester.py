@@ -120,6 +120,9 @@ class TheHarvester(Module):
                 look.check()
             except EgressDenied:  # Tor mode: names are resolved by Tor, nothing to check here
                 pass
+            except ModuleError as e:    # about the data sources; the engine's text would blame the target
+                raise ModuleError(f"theHarvester found nothing and its data sources ({', '.join(srcs[:3])}) "
+                                  "cannot be reached: no internet connection", code=e.code) from e
             yield warn("theHarvester found nothing; it does not report sources that failed or refused, "
                        "so this is not proof that nothing exists")
             return

@@ -85,6 +85,9 @@ describe('describeFinding', () => {
         [f('date', { file: 'a.pdf', date: '07/12/2024', readings: ['2024-12-07', '2024-07-12'] }), '2024-07-12'],
         [f('contacts', { type: 'email', count: 7, values: ['a@b.example'] }), 'a@b.example, …'],
         [f('edited_with', { file: 'a.jpg', tool: 'GIMP', date: '2024' }), 'GIMP'],
+        [f('email_suspicious', { file: 'm.eml', signs: [{ code: 'from_decoy', shown: 'help@bank.example', real: 'x@evil.example' }, { code: 'nope' }, null] }), 'help@bank.example'],
+        [f('email_suspicious', { file: 'm.eml', signs: [{ code: 'link_text', shown: 'bank.example', real: 'evil.example' }] }), 'evil.example'],
+        [f('dangerous_attachment', { file: 'm.eml', name: 'a.pdf.exe', flags: ['double_extension', 'x'] }), translate(lang, 'finding.flag.double_extension')],
         [f('brand_new_kind', { value: 'zz' }), 'zz'],
       ];
       for (const [x, part] of text) {
@@ -94,6 +97,8 @@ describe('describeFinding', () => {
     }
   });
   it('survives odd parameters and groups labelled fields', () => {
+    expect(describeFinding(f('email_suspicious', { signs: 'x' }), ctx('en')).title).toContain('phishing');
+    expect(describeFinding(f('dangerous_attachment', { flags: 5 }), ctx('en')).title).toContain('?');
     expect(describeFinding(f('contacts', null), ctx('en')).title).toBeTruthy();
     expect(describeFinding(f('ocr_text', { text: { a: 1 } }), ctx('en')).title).not.toContain('object');
     expect(findingGroup(f('document_field', { group: 'place' }))).toBe('place');

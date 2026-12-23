@@ -16,6 +16,9 @@
 #               (leak protection: DNS, WebRTC, direct tools are blocked).
 # Fail closed: "tor on" opens the firewall only once Tor runs; "tor strict" filters first and keeps
 # the filter (and the recorded mode) when Tor cannot start.
+# A failed boot step or ruleset leaves the system without a network, never open: nftables.service needs
+# osint-net-boot.service, and NetworkManager starts only with a loaded firewall (its drop-in
+# osint-firewall.conf).
 # Clock: NTP is not sent through Tor, so systemd-timesyncd is stopped in both Tor modes.
 # Writes /run/osint-os/net-mode ("direct" | "tor" | "tor-strict") for the engine and the same value
 # to /var/lib/osint-os/net-mode, which `boot` reads. While strict is requested the filter is also in
@@ -28,6 +31,8 @@ set -euo pipefail
 umask 022
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH LC_ALL=C
+# not in the caller's directory: the AppArmor profile gives this script and its children no home
+cd /
 
 readonly STATE_DIR=/run/osint-os
 readonly MODE_FILE="${STATE_DIR}/net-mode"
@@ -182,6 +187,8 @@ tor_active() { systemctl is-active --quiet "$TOR_DAEMON" 2>/dev/null && socks_li
 # 0 once the Tor daemon runs and its SOCKS port listens (it may still be bootstrapping).
 start_tor() {
 	local i
+	# an earlier failure must neither end the wait below at once nor use up the start limit
+	systemctl reset-failed "$TOR_DAEMON" 2>/dev/null || true
 	systemctl start --no-block "$TOR_UNIT" "$TOR_DAEMON" || return 1
 	for ((i = 0; i < TOR_WAIT; i++)); do
 		tor_active && return 0
@@ -215,11 +222,12 @@ strict_state() {
 		*) echo false ;;
 	esac
 }
-# Requested mode from the state file: direct | tor | tor-strict (anything else: direct).
+# Requested mode from the state file: direct | tor | tor-strict. Missing or damaged (the boot step did
+# not run): the mode that was asked for at boot.
 current_mode() {
 	local m
 	m="$(head -c 16 "$MODE_FILE" 2>/dev/null | tr -cd 'a-z-')" || true
-	case "$m" in tor|tor-strict) echo "$m" ;; *) echo direct ;; esac
+	case "$m" in direct|tor|tor-strict) echo "$m" ;; *) boot_mode ;; esac
 }
 # Mode kept for the next boot. No file = direct (default); anything unreadable = tor-strict.
 saved_mode() {
@@ -227,6 +235,12 @@ saved_mode() {
 	[ -e "$SAVED_MODE" ] || { echo direct; return; }
 	m="$(head -c 16 "$SAVED_MODE" 2>/dev/null)" || m=""
 	case "$m" in direct|tor) echo "$m" ;; *) echo tor-strict ;; esac
+}
+# Saved mode; the kernel command line "osint.net=tor-strict" (live boot menu entry) raises it.
+boot_mode() {
+	local args
+	read -r args </proc/cmdline || true
+	case " $args " in *" osint.net=tor-strict "*) echo tor-strict ;; *) saved_mode ;; esac
 }
 strict_requested() { [ "$(current_mode)" = tor-strict ]; }
 
@@ -237,13 +251,13 @@ do_status() {
 	if systemctl is-active --quiet "$CLOCK_UNIT" 2>/dev/null; then ntp=on; fi
 	mode="$(current_mode)"
 	saved="$(saved_mode)"
-	# Requested strict but the filter is not loaded (e.g. nft -f run by hand), or the reverse.
-	if [ "$fw" = loaded ]; then
-		if [ "$mode" = tor-strict ]; then
-			[ "$strict" = true ] || consistent=false
-		else
-			[ "$strict" = false ] || consistent=false
-		fi
+	# No firewall at all, or requested strict without the filter (e.g. nft -f run by hand), or the reverse.
+	if [ "$fw" != loaded ]; then
+		consistent=false
+	elif [ "$mode" = tor-strict ]; then
+		[ "$strict" = true ] || consistent=false
+	else
+		[ "$strict" = false ] || consistent=false
 	fi
 	# JSON/text keep "tor" + tor_strict (Studio contract); the state file says tor-strict.
 	[ "$mode" != tor-strict ] || mode=tor
@@ -258,10 +272,12 @@ do_status() {
 		printf 'next boot:  %s\n' "$saved"
 		printf 'clock sync: %s%s\n' "$ntp" "$([ "$mode" = direct ] || echo ' (NTP is off in Tor modes; a wrong clock can stop Tor)')"
 		if [ "$consistent" = false ]; then
-			if [ "$strict" = true ]; then
+			if [ "$fw" != loaded ]; then
+				printf 'WARNING:    the firewall is NOT loaded; without it the network stays off after a restart (check: systemctl status nftables osint-net-boot)\n'
+			elif [ "$strict" = true ]; then
 				printf 'WARNING:    firewall is in tor-strict but net-mode says %s\n' "$mode"
 			else
-				printf 'WARNING:    tor-strict requested but NOT enforced by the firewall (run: sudo osint-net tor strict)\n'
+				printf 'WARNING:    tor-strict requested but NOT enforced by the firewall (run: sudo /usr/lib/osint-os/osint-net tor strict)\n'
 			fi
 		fi
 	fi
@@ -271,7 +287,7 @@ do_status() {
 # Takes no input besides the root-owned net-mode file; never weakens anything (LAN stays at the
 # file's default "deny"; mode_policy is only ever set to strict here).
 do_reapply() {
-	table_loaded || exit 0
+	table_loaded || die "firewall table missing"
 	if strict_requested; then
 		set_mode_strict
 		info "reapplied tor-strict after a ruleset reload"
@@ -279,13 +295,11 @@ do_reapply() {
 	sync_onlink
 }
 
-# Before nftables.service: only files are written, the ruleset is loaded afterwards.
-# Kernel command line "osint.net=tor-strict" (live boot menu entry) raises the mode for this boot.
+# Before nftables.service: only files are written, the ruleset is loaded afterwards. At boot there is
+# no state file yet; when this runs later (nftables restarted after an update) the current mode stays.
 do_boot() {
-	local mode args
-	mode="$(saved_mode)"
-	read -r args </proc/cmdline || true
-	case " $args " in *" osint.net=tor-strict "*) mode="tor-strict" ;; esac
+	local mode
+	mode="$(current_mode)"
 	if [ "$mode" = tor-strict ]; then save_strict_fragment; else rm -f "$NFT_MODE"; fi
 	write_mode "$mode" volatile
 	info "network mode at boot: ${mode}"
@@ -326,6 +340,8 @@ case "$ACTION" in
 		start_tor || die "Tor did not start; everything except Tor stays blocked (tor-strict)"
 		info "mode: tor-strict (only Tor may egress)" ;;
 	tor-off)
+		# first, so that a strict filter that cannot be loaded does not block the way back
+		table_loaded || rm -f "$NFT_MODE"
 		ensure_table
 		write_mode direct
 		set_mode_open

@@ -16,6 +16,13 @@ N=/usr/lib/osint-os/osint-net
 TD=tor@default.service
 mode() { head -c 16 /run/osint-os/net-mode 2>/dev/null | tr -cd 'a-z-'; }
 filter() { nft list chain inet osint mode_policy 2>/dev/null | grep -q '"tor-strict"'; }
+# blocks <when>: real packets are refused (lib.sh); without a route nothing can be said
+probed=0
+blocks() {
+	local rc=0
+	strict_probe || rc=$?
+	case "$rc" in 0) probed=1 ;; 1) bad+=("$1: ${STRICT_DETAIL}") ;; esac
+}
 socks() { ss -H -ltn | awk '$4 == "127.0.0.1:9050" { f = 1 } END { exit !f }'; }
 last() { printf '%s' "$1" | tail -n1 | cut -c1-200; }
 before="$(mode)"
@@ -30,12 +37,18 @@ systemctl mask --runtime "$TD" >/dev/null 2>&1
 { [ "$(mode)" = tor-strict ] && filter; } || bad+=("failed 'tor strict' left mode $(mode) without the filter")
 "$N" tor on >/dev/null 2>&1
 { [ "$(mode)" = tor-strict ] && filter; } || bad+=("failed 'tor on' removed the strict filter")
+blocks "strict without Tor"
 systemctl reload nftables.service 2>/dev/null
 filter || bad+=("a firewall reload removed the strict filter")
+systemctl restart nftables.service 2>/dev/null
+filter || bad+=("a firewall restart removed the strict filter")
+blocks "after a firewall restart"
 systemctl unmask --runtime "$TD" >/dev/null 2>&1
 systemctl daemon-reload
-if [ "${#bad[@]}" -eq 0 ]; then
-	pass osint.tor_fail_closed "with Tor broken: 'tor on' changes nothing, strict stays strict"
+if [ "${#bad[@]}" -eq 0 ] && [ "$probed" = 0 ]; then
+	skip osint.tor_fail_closed "blocking not checked: ${STRICT_DETAIL}"
+elif [ "${#bad[@]}" -eq 0 ]; then
+	pass osint.tor_fail_closed "with Tor broken: 'tor on' changes nothing, strict stays strict and refuses UDP and TCP"
 else
 	fail osint.tor_fail_closed "$(IFS=';'; echo "${bad[*]}")"
 fi
@@ -46,6 +59,7 @@ out="$("$N" tor strict 2>&1)" || bad+=("tor strict failed: $(last "$out")")
 systemctl is-active --quiet "$TD" || bad+=("$TD not active")
 socks || bad+=("SOCKS port not listening")
 { [ "$(mode)" = tor-strict ] && filter; } || bad+=("mode $(mode), filter missing")
+blocks "strict with Tor"
 out="$("$N" tor on 2>&1)" || bad+=("tor on failed: $(last "$out")")
 { [ "$(mode)" = tor ] && ! filter && socks; } || bad+=("tor on: wrong state")
 out="$("$N" tor off 2>&1)" || bad+=("tor off failed: $(last "$out")")

@@ -64,6 +64,17 @@ def test_tor_strict_mode_file(tmp_path: Path) -> None:
     assert c.as_settings()["net"]["strict"] is True
 
 
+def test_missing_mode_file_on_our_os_is_never_direct(tmp_path: Path) -> None:
+    cfgf = tmp_path / "c.toml"
+    for name, content, strict in (("run/net-mode", None, True), ("run/net-mode", "junk", True),
+                                  ("elsewhere/net-mode", None, False)):
+        (tmp_path / "run").mkdir(exist_ok=True)
+        if content:
+            (tmp_path / name).write_text(content)
+        cfgf.write_text(f'[net]\nmode_file = "{tmp_path / name}"\n')
+        assert load_config([cfgf]).tor_strict is strict
+
+
 def test_explicit_proxy_kind(tmp_path: Path) -> None:
     mode = tmp_path / "net-mode"
     mode.write_text("direct")

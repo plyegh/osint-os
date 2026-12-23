@@ -52,6 +52,7 @@ class Maigret(Module):
     input_types = frozenset({"username"})
     output_types = frozenset({"account"})
     level = "passive"
+    resolves_target = True  # some sites have the name as a host: <name>.example.com
     hosts = ()  # profile sites are contacted by the sandboxed tool, not by ctx.http
     requires_bins = ("maigret",)
     timeout = 900.0

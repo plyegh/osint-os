@@ -30,8 +30,8 @@ KERNEL_BAD = [
     ("kernel.call_trace", re.compile(r"Call Trace:")),
     ("user.segfault", re.compile(r"segfault at|traps: .* general protection")),
 ]
-# Checks that cannot run in the live verification boot (no saved disk state, no session yet).
-ALLOWED_SKIPS = {"desktop.hangul_running", "osint.autoupdate_status"}
+# Checks that cannot run in the live verification boot (no saved disk state, program not started there).
+ALLOWED_SKIPS = {"osint.autoupdate_status", "apparmor.firefox", "apparmor.studio", "apparmor.ai_agent"}
 CRITICAL_UNITS = ("nftables", "apparmor", "osint-selftest", "osint-net-boot", "osint-net-resume", "systemd-sysctl", "live-config")
 
 out_lines = []

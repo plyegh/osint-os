@@ -1,0 +1,3 @@
+# OSINT OS (role 3): never install this file of kali-defaults-desktop (hook 0915 removes it from the image): it puts
+# OffSec and Kali web links in the bookmarks bar of new Firefox profiles.
+path-exclude=/usr/share/firefox-esr/distribution/distribution.ini

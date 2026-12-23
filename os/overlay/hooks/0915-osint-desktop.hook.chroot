@@ -20,6 +20,10 @@ done
 sed -i "s/^favorites=.*/favorites=${fav#,}/" "$W"
 grep -q '^favorites=osint-studio.desktop,' "$W" || die "favourites not set"
 
+# ---- Firefox: no OffSec / Kali web links in the bookmarks bar --------------------------------
+# /etc/dpkg/dpkg.cfg.d/osint-os keeps it away. No diversion: kali-defaults-desktop already has one.
+rm -f /usr/share/firefox-esr/distribution/distribution.ini
+
 # ---- entries hidden for good (kali-menu's documented override: a link to /dev/null) ---------
 install -d -m 0755 /etc/kali-menu/applications
 for f in kali-www kali-tools kali-docs kali-bugs kali-forums kali-nethunter offsec-training \
@@ -28,12 +32,6 @@ for f in kali-www kali-tools kali-docs kali-bugs kali-forums kali-nethunter offs
 done
 /usr/share/kali-menu/update-kali-menu
 [ ! -e /usr/share/applications/offsec-training.desktop ] || die "kali-menu override does not work"
-
-# ---- Firefox: no OffSec / Kali web links in the bookmarks bar --------------------------------
-D=/usr/share/firefox-esr/distribution/distribution.ini
-if [ "$(dpkg-divert --truename "$D")" = "$D" ]; then
-	dpkg-divert --local --rename --divert "$D.osint-disabled" --add "$D"
-fi
 
 # ---- thumbnails (HARDENING, audit M-8) ------------------------------------------------------
 # Opening a folder with collected files must not start GStreamer, Poppler or FreeType on them.

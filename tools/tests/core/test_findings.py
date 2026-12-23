@@ -32,7 +32,12 @@ def case(tmp_path, cfg):
                    "생년월일": "2001-02-03"},
         "text": TAGGED, "text_evidence": sha["media.document_text"], "has_gps": False})
     geo = Entity("geo", "37.5665,126.978", sources=["media.exif"])
-    for e in (img, doc, geo, Entity("image", "phone.jpg", attrs={"exif": {"Software": "17.5.1"}}),
+    mail = Entity("file", "m.eml", trust="analyst", attrs={"email": {
+        "signs": [{"code": "from_decoy", "shown": "help@bank.example", "real": "x@evil.example"},
+                  {"code": "return_path", "shown": "a.example", "real": "b.example", "weak": True}],
+        "attachments": [{"name": "invoice.pdf.exe", "sha256": "ef" * 32,
+                         "flags": ["double extension", "can run code when opened"]}, {"name": "a.pdf"}]}})
+    for e in (img, doc, mail, geo, Entity("image", "phone.jpg", attrs={"exif": {"Software": "17.5.1"}}),
               Entity("email", "x@mailinator.com", trust="analyst", attrs={"disposable": True}),
               Entity("email", "a@example.com", sources=["media.document_text"]),
               Entity("email", "b@example.com", sources=["media.document_text"]),
@@ -83,6 +88,92 @@ def test_contract_shape_and_rules(case) -> None:
     assert [(f["params"]["type"], f["params"]["count"], f["params"]["values"]) for f in contacts] == [
         ("email", 2, ["a@example.com", "b@example.com"])]
     assert len(by_kind(rows, "edited_with")) == 1   # 17.5.1 is a phone's firmware
+
+
+def test_mail_findings(case) -> None:
+    rows = findings(case)
+    bad, = by_kind(rows, "email_suspicious")
+    assert bad["severity"] == "check" and bad["entity_id"] == "file:m.eml"
+    assert bad["params"] == {"file": "m.eml", "signs": [
+        {"code": "from_decoy", "shown": "help@bank.example", "real": "x@evil.example"},
+        {"code": "return_path", "shown": "a.example", "real": "b.example"}]}
+    exe, = by_kind(rows, "dangerous_attachment")
+    assert exe["params"] == {"file": "m.eml", "name": "invoice.pdf.exe",
+                             "flags": ["double_extension", "program"]}
+    assert "shows help@bank.example but the address is x@evil.example" in describe(bad)
+    assert "실제 주소는 x@evil.example" in describe(bad, "ko") and "이중 확장자" in describe(exe, "ko")
+    assert "invoice.pdf.exe" in case.report("md").read_text() and "이중 확장자" in case.report(
+        "html", lang="ko").read_text()
+
+
+def test_every_sign_and_flag_of_the_module_has_words() -> None:
+    from osint_os.core import findings as f
+    from osint_os.modules.media import email_file
+    assert set(f.SIGNS) == set(email_file._SIGNS)
+    got = email_file.analyse(b"From: a@b.example\nContent-Type: application/x; "
+                             b"name=\"a\xe2\x80\xae.pdf.exe\"\n\nx", [])
+    assert {f._ATTACHMENT_FLAGS[x] for x in got["attachments"][0]["flags"]} == set(f.ATTACHMENT_FLAGS)
+
+
+def test_weak_signs_alone_are_no_finding(tmp_path, cfg) -> None:
+    with Case.create(tmp_path / "cases", "e", config=cfg) as c:
+        c.store.upsert_entity(Entity("file", "n.eml", attrs={"email": {
+            "signs": [{"code": "return_path", "shown": "a", "real": "b", "weak": True}], "attachments": []}}))
+        assert c.findings() == []
+
+
+def _one(cfg, tmp_path, name: str, **attrs):
+    with Case.create(tmp_path / "cases", None, title="t", config=cfg) as c:
+        c.store.upsert_entity(Entity("file", name, attrs=attrs))
+        return c.findings()
+
+
+def test_flags_and_stray_spaces_are_no_hidden_message(tmp_path, cfg) -> None:
+    england = "\U0001f3f4" + "".join(chr(0xE0000 + ord(c)) for c in "gbeng") + "\U000e007f"
+    assert _one(cfg, tmp_path, "a.txt", text=f"go {england}!", fields={"Team": england}) == []
+    stray, = _one(cfg, tmp_path, "a.txt", text="한국\u200b어")
+    assert stray["severity"] == "info" and stray["params"]["characters"] == ["U+200B"]
+    secret = "".join(chr(0xE0000 + ord(c)) for c in "send money")
+    said, = _one(cfg, tmp_path, "a.txt", text=f"hi{secret} \U0001f3f4{secret}", fields={"x": secret})
+    assert said["severity"] == "check" and said["params"]["text"] == "send money"      # once
+    bits, = _one(cfg, tmp_path, "a.txt", text="a" + "\u200b\u200c" * 8)
+    assert bits["severity"] == "check"
+    assert _one(cfg, tmp_path, "a.txt", text="a\u202eb")[0]["severity"] == "check"
+
+
+def test_empty_fields_and_log_files_are_left_out(tmp_path, cfg) -> None:
+    kept = _one(cfg, tmp_path, "a.txt",
+                fields={"Contact": "none", "Phone": "Disabled", "Name": "Kim", "주소": "없음"})
+    assert [f["params"]["value"] for f in kept] == ["Kim"]
+    for name in ("syslog.log", "syslog.log (sha256:0a1b2c3d)"):
+        assert _one(cfg, tmp_path, name, fields={"name": "eth0"}) == []
+
+
+def test_a_verdict_does_not_cover_what_comes_later(case) -> None:
+    group = by_kind(findings(case), "contacts")[0]["id"]
+    case.set_finding_status(group, "rejected", "gui")
+    for n in (1, 2):                    # each new list can be judged, too
+        case.store.upsert_entity(Entity("email", f"new{n}@example.com", sources=["m"]))
+        old, *_, new = by_kind(findings(case), "contacts")
+        assert new["status"] == "open" and new["params"]["values"] == [f"new{n}@example.com"]
+        assert new["id"] != group
+        case.set_finding_status(new["id"], "confirmed", "gui")
+    assert len(by_kind(findings(case), "contacts")) == 3
+    case.set_finding_status(group, "open", "gui")          # undo: nothing is lost
+    merged, = by_kind(findings(case), "contacts")
+    assert merged["status"] == "open" and merged["params"]["count"] == 4
+
+    failed = by_kind(findings(case), "module_failed")[0]["id"]
+    case.set_finding_status(failed, "rejected", "gui")
+    case.store.start_run("r9", "cli", "x", "file:case.pdf", "passive", [])
+    case.store.audit_append("cli", "module.error", {"run_id": "r9", "module": "media.hashes",
+                                                    "code": "timeout", "message": "timed out"})
+    again, = by_kind(findings(case), "module_failed")
+    assert again["status"] == "open" and again["params"]["code"] == "timeout"
+    hidden = by_kind(findings(case), "hidden_text")[0]["id"]
+    case.set_finding_status(hidden, "rejected", "gui")
+    case.store.upsert_entity(Entity("file", "case.pdf", attrs={"text": "x\u2066y"}))
+    assert by_kind(findings(case), "hidden_text")[0]["status"] == "open"
 
 
 def test_nothing_found_is_not_a_finding(tmp_path, cfg) -> None:

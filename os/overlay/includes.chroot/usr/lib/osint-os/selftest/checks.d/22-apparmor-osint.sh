@@ -2,7 +2,7 @@
 # AppArmor profiles for OSINT OS's own components (HARDENING #47, hook 0920):
 #   allow-list, enforce: osint-net, osint-lan-prefixes, osint-gatewayd
 #   "allow all" + deny rules, enforce: osint-studio, osint-firefox, osint-ai-agent, osint-fcitx5
-# timeout: 240
+# timeout: 600
 # Checks: each profile loaded in enforce mode; the upstream "firefox" profile (same attachment)
 # not loaded; running processes carry the intended label; aa-exec probes show the deny rules
 # work and the allowed paths still work; no AppArmor denials for the allow-list profiles.
@@ -84,12 +84,12 @@ label_of() { # <pid> -> AppArmor label ("unconfined", "osint-studio (enforce)", 
 		|| l="$(tr -d '\0' <"/proc/$1/attr/current" 2>/dev/null)" || l="?"
 	printf '%s\n' "$l"
 }
-# check_running <id> <expected profile> <description> <pid>... ; no pids -> informational PASS
+# check_running <id> <expected profile> <description> <pid>... ; no pids -> SKIP (nothing was checked)
 check_running() {
 	local id="$1" want="$2" what="$3" pid l bad=""
 	shift 3
 	if [ "$#" -eq 0 ]; then
-		pass "$id" "$what not running (profile loaded; attachment checked when it runs)"
+		skip "$id" "$what not running: attachment not checked"
 		return
 	fi
 	for pid in "$@"; do
@@ -144,6 +144,7 @@ else
 fi
 mapfile -t st < <(pgrep -f -- 'osint_os([.]studio[.]server|/studio/shell[.]py)' || true)
 check_running apparmor.studio osint-studio "OSINT Studio" "${st[@]}"
+wait_desktop
 mapfile -t fx < <(pids_exe /usr/bin/fcitx5)
 check_running apparmor.fcitx5 osint-fcitx5 "Hangul input (fcitx5)" "${fx[@]}"
 mapfile -t ff < <(pids_exe /usr/lib/firefox-esr/firefox-esr)
@@ -198,6 +199,36 @@ else
 				fail "apparmor.probe.$p.cases" "$home/cases readable"
 			fi
 		done
+	fi
+	# Input method (review M-4): programs that parse hostile data cannot give it settings or add-ons,
+	# and it maps no code from places a user process can write to.
+	for p in osint-firefox osint-studio; do
+		grep -qx "$p (enforce)" "$pf" || continue
+		probe_dir=""
+		for d in "$home/.config/fcitx5" "$home/.local/share/fcitx5"; do
+			if [ -d "$d" ]; then probe_dir="$d"; break; fi
+		done
+		if [ -z "$probe_dir" ]; then
+			skip "apparmor.probe.$p.input" "no fcitx5 directory in $home yet"
+			continue
+		fi
+		out="$(timeout 10 "$AAX" -p "$p" -- /usr/bin/touch "$probe_dir/.osint-probe" 2>&1)" && out=ALLOWED
+		rm -f "$probe_dir/.osint-probe"
+		case "$out" in
+			*"Permission denied"*) pass "apparmor.probe.$p.input" "input method settings not writable" ;;
+			*) fail "apparmor.probe.$p.input" "input method settings: ${out:-no answer}" ;;
+		esac
+	done
+	if grep -qx "osint-fcitx5 (enforce)" "$pf" && [ -s "$rcfile" ]; then
+		map() { timeout 10 "$AAX" -p osint-fcitx5 -- /usr/bin/python3 -I -c '
+import mmap, sys
+with open(sys.argv[1], "rb") as f:
+    mmap.mmap(f.fileno(), 0, flags=mmap.MAP_PRIVATE, prot=mmap.PROT_READ | mmap.PROT_EXEC)' "$1" >/dev/null 2>&1; }
+		if map /etc/os-release && ! map "$rcfile"; then
+			pass apparmor.probe.osint-fcitx5.code "no code from the home directory"
+		else
+			fail apparmor.probe.osint-fcitx5.code "code from the home directory can be loaded (or the probe does not work)"
+		fi
 	fi
 	# Root helper: works (firewall readable), but no home directory access even as root.
 	if grep -qx "osint-net (enforce)" "$pf"; then

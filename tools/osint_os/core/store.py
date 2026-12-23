@@ -19,7 +19,7 @@ from typing import Any
 from . import audit
 from .entities import Entity, Evidence, Relation
 from .errors import CaseDamaged
-from .fsutil import boot_and_start, private_umask, process_alive
+from .fsutil import boot_and_start, pid_namespace, private_umask, process_alive
 from .schema import migrate, schema_version
 
 _JSON_LIMIT = 2_000_000  # bytes per JSON column
@@ -152,17 +152,25 @@ class Store:
                 name = ent.value
                 for cut in (0, 8, 64):
                     ent.value = f"{name} (sha256:{sha[:cut]})" if cut else name
-                    row = c.execute("SELECT attrs_json FROM entities WHERE id = ?", (ent.id,)).fetchone()
-                    if row is None or self._same_file(json.loads(row["attrs_json"]), ent.attrs):
+                    row = c.execute("SELECT attrs_json, last_seen FROM entities WHERE id = ?",
+                                    (ent.id,)).fetchone()
+                    if row is None or self._same_file(json.loads(row["attrs_json"]), ent.attrs,
+                                                      row["last_seen"]):
                         break
             return self._upsert_entity(c, ent)
 
     @staticmethod
-    def _same_file(old: dict[str, Any], new: dict[str, Any]) -> bool:
+    def _same_file(old: dict[str, Any], new: dict[str, Any], seen: float) -> bool:
         if old.get("sha256"):
             return bool(old["sha256"] == new["sha256"])
-        # cases of 0.3.0 without the hashes module: the same path is taken as the same file
-        return not old.get("path") or old["path"] == new.get("path")
+        # cases of 0.3.0 without the hashes module: the same path is the same file, unless something
+        # was written there since
+        if not old.get("path"):
+            return True
+        try:
+            return bool(old["path"] == new.get("path") and os.stat(old["path"]).st_ctime <= seen)
+        except OSError:
+            return False
 
     def _upsert_entity(self, c: sqlite3.Connection, ent: Entity) -> dict[str, Any]:
         eid = ent.id
@@ -272,7 +280,7 @@ class Store:
                   modules: list[str]) -> None:
         with self.tx() as c:
             boot, start = boot_and_start()
-            owner = {"owner": {"pid": os.getpid(), "start": start, "boot": boot}}
+            owner = {"owner": {"pid": os.getpid(), "start": start, "boot": boot, "pidns": pid_namespace()}}
             c.execute("INSERT INTO runs(id, actor, input, entity_id, level_max, modules_json, started,"
                       " stats_json) VALUES (?,?,?,?,?,?,?,?)",
                       (run_id, actor, text[:4096], entity_id, level_max, _dumps(modules), time.time(),
@@ -281,13 +289,14 @@ class Store:
     def mark_interrupted(self) -> int:
         """Runs still "running" whose process is gone (killed, power cut) become ``interrupted``.
         Their end is the time of their last audit entry: when it really stopped is not known."""
-        boot = boot_and_start()[0]
+        boot, ns = boot_and_start()[0], pid_namespace()
         dead = []
         for r in self._q("SELECT id, started, stats_json FROM runs WHERE status = 'running'"):
             o = json.loads(r["stats_json"]).get("owner")
-            if o:
+            if o and (o.get("boot") != boot or o.get("pidns", ns) == ns):
                 alive = o.get("boot") == boot and process_alive(int(o["pid"]), int(o["start"]))
-            else:                       # started by 0.3.0, which did not write down who runs it
+            else:       # started in a container whose processes we cannot see, or by 0.3.0, which did
+                        # not write down who runs it
                 alive = time.time() - r["started"] < 86400
             if not alive:
                 dead.append((r["id"], r["started"]))

@@ -166,3 +166,11 @@ def test_dialog_language_follows_the_studio_setting(tmp_path: Path, monkeypatch:
     (Path(conf) / "studio.json").write_text("[broken")
     assert shell.ui_language() == "en"
     assert set(shell.DIALOG_TEXT["en"]) == set(shell.DIALOG_TEXT["ko"])
+
+
+def test_file_dialog_offers_what_the_modules_read() -> None:
+    from osint_os.modules.media.document_text import TEXT_SUFFIXES
+    from osint_os.modules.media.ocr import IMAGE_SUFFIXES
+    read = {x.lstrip(".") for x in TEXT_SUFFIXES | IMAGE_SUFFIXES}
+    read |= {"pdf", "eml", "hwp", "hwpx", "heic", "heif"}
+    assert read - set(shell.KNOWN_FILES) <= {"pnm", "ppm", "pgm", "pbm"}

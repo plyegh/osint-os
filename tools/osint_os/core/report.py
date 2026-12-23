@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 import jinja2
 
 from .. import __version__
+from .detect import mask_sensitive
 from .findings import describe
 from .fsutil import write_private
 
@@ -124,6 +125,8 @@ def report_data(case: Case, lang: str = "en") -> dict[str, Any]:
     entities = case.entities(limit=1_000_000)
     by_type: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for e in entities:
+        if isinstance(e["attrs"].get("path"), str):     # the real name of the file is needed in the case only
+            e["attrs"]["path"] = mask_sensitive(e["attrs"]["path"])
         by_type[e["type"]].append(e)
     audit_rows = case.store.count("audit")
     s = case.settings

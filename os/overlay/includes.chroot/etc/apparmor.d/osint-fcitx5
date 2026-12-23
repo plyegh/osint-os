@@ -20,6 +20,12 @@ profile osint-fcitx5 /usr/bin/fcitx5 flags=(attach_disconnected) {
   deny /usr/bin/sudo x,
   deny @{HOME}/.mozilla/{,**} mrwlkx,
   deny /var/lib/osint-ai/{,**} mrwlkx,
+  # Add-ons are shared libraries and may be named in a file below ~/.local/share/fcitx5: no code from
+  # places a user process can write to.
+  deny @{HOME}/** m,
+  deny /{,var/}tmp/** m,
+  deny /dev/shm/** m,
+  deny @{run}/user/** m,
 
   # Site-specific additions and overrides.
   include if exists <local/osint-fcitx5>

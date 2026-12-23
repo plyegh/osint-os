@@ -131,3 +131,27 @@ def test_every_module_with_a_dns_lookup_declares_it() -> None:
     missing = [n for n, cls in REAL.items() if cls.level == "passive" and not cls.resolves_target
                and n not in exempt and re.search(r"ctx\.dns\.|check_public_target\(", inspect.getsource(cls))]
     assert missing == []
+
+
+async def test_invented_username_needs_an_approval(make_gw, make_case, opener, monkeypatch) -> None:
+    """Some profile sites carry the user name as a host name, so maigret looks it up in DNS."""
+    from osint_os.modules.person.username_tools import Maigret
+    ran = []
+
+    async def run(self, ctx, entity):
+        ran.append(entity.value)
+        return
+        yield
+    monkeypatch.setattr(Maigret, "run", run)
+    monkeypatch.setattr(Maigret, "requires_bins", ())
+    from .conftest import REGISTRY
+    monkeypatch.setitem(REGISTRY, "person.maigret", Maigret)
+    make_case("c1")
+    gw = make_gw()
+    call = {"case": "c1", "input": "passport_x1234567", "modules": ["person.maigret"]}
+    assert not (await gw.call("ai:ollama", "run_passive", call))["ok"] and ran == []
+    with opener("c1") as c:
+        async for _ in c.run("@typed_name", modules=["person.maigret"], actor="gui"):
+            pass
+    assert (await gw.call("ai:ollama", "run_passive", {**call, "input": "typed_name"}))["ok"]
+    assert ran == ["typed_name"] * 2

@@ -1,0 +1,37 @@
+#!/bin/sh
+# keep-config - OSINT OS (role 3). Root only; called at image build (hook 0970) and by update bundles.
+#
+#   keep-config          keep our versions of the files below when Kali's packages are upgraded
+#   keep-config --list   print every path (no leading /) that the call above changes
+#
+# kali-menu and kali-themes do not own these files; their postinst copies a template from
+# /usr/share/<package>/ over them, now and then by force. So the template is diverted (a later package
+# version lands next to it as *.kali-dist) and our file takes its place. Idempotent; run it again after
+# changing one of the files. (Firefox's distribution.ini belongs to its package: /etc/dpkg/dpkg.cfg.d/osint-os.)
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH LC_ALL=C
+
+X=etc/xdg/xfce4/xfconf/xfce-perchannel-xml
+FILES="etc/xdg/menus/xfce-applications.menu
+etc/lightdm/lightdm-gtk-greeter.conf
+etc/xdg/xfce4/panel/default.xml
+etc/xdg/xfce4/whiskermenu/defaults.rc
+$X/thunar.xml $X/xfwm4.xml $X/xfce4-desktop.xml $X/xfce4-power-manager.xml"
+
+case "$#:${1:-}" in 0:|1:--list) ;; *) echo "usage: keep-config [--list]" >&2; exit 64 ;; esac
+cd /
+n=0
+for f in $FILES; do
+	for p in kali-menu kali-themes; do
+		t="usr/share/$p/$f"
+		[ -e "$t" ] && [ -f "$f" ] || continue
+		n=$((n + 1))
+		if [ "$#" -eq 1 ]; then printf '%s\n' "$t" "$t.kali-dist"; continue; fi
+		if [ "$(dpkg-divert --truename "/$t")" = "/$t" ]; then
+			dpkg-divert --local --rename --divert "/$t.kali-dist" --add "/$t" >/dev/null
+		fi
+		install -m 0644 -o root -g root "$f" "$t"
+	done
+done
+[ "$n" -gt 0 ] || { echo "keep-config: no template found (package layout changed?)" >&2; exit 1; }

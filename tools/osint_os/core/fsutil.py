@@ -35,6 +35,14 @@ def boot_and_start() -> tuple[str, int]:
     return boot, _start_ticks(os.getpid()) or 0
 
 
+def pid_namespace() -> int:
+    """Inode of our PID namespace (0 when unknown): a pid means nothing in another one."""
+    try:
+        return os.stat("/proc/self/ns/pid").st_ino
+    except OSError:
+        return 0
+
+
 def process_alive(pid: int, start: int) -> bool:
     """True if ``pid`` still is the process that began at ``start`` (pids are used again)."""
     return start != 0 and _start_ticks(pid) == start

@@ -1,5 +1,5 @@
 #!/bin/bash
-# OSINT OS 0.3.0 -> 0.4.0 (role 9): what the changed build hooks (0905, 0910, 0915) mean for an installed
+# OSINT OS 0.3.0 -> 0.4.0 (role 9): what the changed build hooks (0905-0920, 0960, 0970) mean for an installed
 # system. Phases: ../README. The files themselves (units, menu, AppArmor, Hangul defaults) are in rootfs/.
 # Live-only parts of 0.4.0 (boot menu entry "Tor only", no console auto-login) do not apply here.
 set -euo pipefail
@@ -15,7 +15,14 @@ HIDDEN=(kali-www kali-tools kali-docs kali-bugs kali-forums kali-nethunter offse
 	exploit-database vulnhub kali-maltego-installer)
 
 units=(sysinit.target.wants/osint-net-boot.service multi-user.target.wants/osint-net-resume.service
-	timers.target.wants/osint-selftest-report.timer)
+	timers.target.wants/osint-selftest-report.timer user@1000.service.wants/osint-selftest-login.service)
+
+GREETER=etc/lightdm/lightdm-gtk-greeter.conf
+BOOKMARKS=usr/share/firefox-esr/distribution/distribution.ini
+FACE=etc/skel/.face
+KALI_FACE=ca145ca4857daa11ed5dea6cd782ec67   # md5 of the picture of kali-themes, as dpkg records it
+BRANDING=/usr/share/osint-os/branding
+APPARMOR_LOCAL=(lightdm-gtk-greeter:greeter system_tor:tor)   # hook 0920
 
 kali_menu() { if [ -x /usr/share/kali-menu/update-kali-menu ]; then /usr/share/kali-menu/update-kali-menu; fi; }
 
@@ -34,21 +41,29 @@ files() {
 	printf '%s\n' "$WHISKER" "$TUMBLER" "$X/thunar.xml" "$X/xfwm4.xml" "$NOAUTO" \
 		"$SCHEMAS/90_osint-os.gschema.override" "$SCHEMAS/gschemas.compiled" \
 		etc/zsh/zshrc etc/bash.bashrc etc/updatedb.conf etc/gtk-3.0/settings.ini etc/gtk-4.0/settings.ini \
-		etc/cron.d/debsecan "${units[@]/#/etc/systemd/system/}"
+		"$GREETER" "$BOOKMARKS" "$FACE" etc/cron.d/debsecan "${units[@]/#/etc/systemd/system/}"
 	printf 'etc/kali-menu/applications/%s.desktop\n' "${HIDDEN[@]}"
+	printf 'etc/apparmor.d/local/%s\n' "${APPARMOR_LOCAL[@]%%:*}"
+	sh rootfs/usr/lib/osint-os/keep-config --list
 }
 
 apply() {
 	local f v s
 	cd /
 	# hook 0910
-	systemctl enable osint-net-boot.service osint-net-resume.service osint-selftest-report.timer
+	systemctl enable osint-net-boot.service osint-net-resume.service osint-selftest-report.timer osint-selftest-login.service
 	rm -f etc/cron.d/debsecan   # clear-text downloads outside the network mode
 
-	chmod 0755 usr/lib/osint-os/menu-action   # hook 0900; not executable in git
+	# hook 0920
+	for f in "${APPARMOR_LOCAL[@]}"; do
+		s="etc/apparmor.d/local/${f%%:*}" v="include <abstractions/osint/${f#*:}>"
+		[ -f "etc/apparmor.d/${f%%:*}" ] || continue
+		grep -qxsF "$v" "$s" || printf '%s\n' "$v" >>"$s"
+		apparmor_parser -Q -T -K "etc/apparmor.d/${f%%:*}"
+	done
 
-	# hook 0915, without its Firefox step (it does nothing in the image either: kali-defaults-desktop already
-	# diverts distribution.ini). Every edit leaves a value alone that somebody already set.
+	# hook 0915. Every edit leaves a value alone that somebody already set.
+	rm -f "$BOOKMARKS"   # profiles that exist keep their bookmarks
 	[ ! -f "$WHISKER" ] || sed -i "s/^favorites=$OLD_FAV\$/favorites=$NEW_FAV/" "$WHISKER"
 	install -d -m 0755 etc/kali-menu/applications
 	for f in "${HIDDEN[@]}"; do
@@ -88,9 +103,21 @@ apply() {
 		grep -q '^gtk-recent-files-enabled=' "$s" || sed -i '/^\[Settings\]/a gtk-recent-files-enabled=0' "$s"
 		chmod 0644 "$s"
 	done
+
+	# hooks 0960, 0970: last, the desktop files are complete now
+	[ ! -f "$GREETER" ] || sed -i -E "s|^(default-user-image *= *)$BRANDING/logo-256\.png\$|\1$BRANDING/avatar.png|" "$GREETER"
+	if [ "$(md5sum "$FACE" 2>/dev/null | cut -d' ' -f1)" = "$KALI_FACE" ]; then install -m 0644 "$BRANDING/avatar.png" "$FACE"; fi
+	usr/lib/osint-os/keep-config
 }
 
-undo() { kali_menu; }
+# The saved files are back; dpkg must not go on putting Kali's templates aside.
+undo() {
+	local t
+	while read -r t; do
+		dpkg-divert --local --no-rename --divert "$t.kali-dist" --remove "$t" >/dev/null
+	done < <(dpkg-divert --list '/usr/share/kali-*' | sed -n 's/^local diversion of \(.*\) to \1\.kali-dist$/\1/p')
+	kali_menu
+}
 
 # The four metapackages leave; what they brought stays (hook 0905), also after a later autoremove.
 before_removal() {
@@ -117,10 +144,14 @@ before_removal() {
 # The removal of openssh-server also takes the mask of its alias (hook 0910: masks stay for a later install).
 after_removal() { [ -e /etc/systemd/system/sshd.service ] || ln -sfn /dev/null /etc/systemd/system/sshd.service; }
 
-# Nothing has to be written: Hangul input reaches every user through /etc/xdg/fcitx5 and Xsession.d, and the
+# Hangul needs no change here: it reaches every user through /etc/xdg/fcitx5 and Xsession.d, and the
 # menu favourites through defaults.rc (Xfce stores them per user only once changed). Own settings win.
 user() {
 	local p="$HOME/.config/fcitx5/profile"
+	if [ -f "$HOME/.face" ] && [ ! -L "$HOME/.face" ] \
+		&& [ "$(md5sum "$HOME/.face" | cut -d' ' -f1)" = "$KALI_FACE" ]; then
+		cat "$BRANDING/avatar.png" >"$HOME/.face"
+	fi
 	if [ -f "$p" ] && ! grep -qx 'Name=hangul' "$p"; then
 		echo "your own input settings (~/.config/fcitx5/profile) have no Hangul; they were not changed"
 	else

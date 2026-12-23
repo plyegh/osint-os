@@ -235,8 +235,9 @@ DIALOG_TEXT = {
     "ko": {"open": "파일 추가", "add": "추가", "save": "사본 저장", "save_ok": "저장", "cancel": "취소",
            "known": "사진과 문서", "all": "모든 파일"},
 }
-KNOWN_FILES = ("jpg", "jpeg", "png", "gif", "webp", "tif", "tiff", "bmp", "heic", "avif", "pdf", "txt",
-               "csv", "md", "json", "log", "eml", "html", "htm", "doc", "docx", "odt", "xls", "xlsx")
+KNOWN_FILES = ("jpg", "jpeg", "png", "gif", "webp", "tif", "tiff", "bmp", "heic", "heif", "avif", "pdf",
+               "txt", "csv", "tsv", "md", "json", "xml", "log", "srt", "vtt", "ics", "eml", "html", "htm",
+               "doc", "docx", "odt", "hwp", "hwpx", "xls", "xlsx")
 
 
 def ui_language() -> str:

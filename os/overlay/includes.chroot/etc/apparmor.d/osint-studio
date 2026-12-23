@@ -40,6 +40,8 @@ profile osint-studio /usr/local/bin/osint-studio flags=(attach_disconnected) {
   deny @{HOME}/.mozilla/{,**} mrwlkx,
   deny @{HOME}/.cache/mozilla/{,**} mrwlkx,
   deny /var/lib/osint-ai/{,**} mrwlkx,
+  # the input method sees every key: no settings or add-ons for it from here
+  deny @{HOME}/{.config,.local/share}/fcitx5/{,**} wl,
 
   # Site-specific additions and overrides.
   include if exists <local/osint-studio>

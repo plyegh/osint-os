@@ -221,7 +221,6 @@ def test_signals_stop_a_run_cleanly(tmp_path: Path, sig, rc) -> None:
         from osint_os.core.module import Module
         class M(Module):
             name = title = description = "test.wait"; category = "infra"; input_types = frozenset({"keyword"})
-            requires_bins = ("sleep",)
             async def run(self, ctx, e):
                 try:
                     await asyncio.sleep(30)
@@ -373,3 +372,83 @@ def test_abandoned_consumer_still_closes_the_run(case: Case) -> None:
         await gen.aclose()
     asyncio.run(go())
     assert case.store.runs()[-1]["status"] == "cancelled"
+
+
+# ------------------------------------------------------------------ review of 0.4.0
+async def test_identity_number_in_a_file_name_is_starred_out(case: Case, tmp_path: Path) -> None:
+    f = tmp_path / "900101-1234567 홍길동.txt"
+    f.write_text("a")
+    ev = await collect(case.run(str(f), allow_local_files=True))
+    assert ev[0].data["entity"]["id"] == "file:900101-******* 홍길동.txt" and ev[-1].data["status"] == "ok"
+    assert ev[1].kind == "log" and "Rename the file" in ev[1].data["message"]
+    assert "900101-1234567" not in str([case.audit(), case.store.runs(), case.timeline(), case.findings()])
+    for fmt in ("html", "md", "json"):
+        assert "900101-1234567" not in case.report(fmt).read_text()
+    assert (await collect(case.pivot(ev[0].data["entity"]["id"], allow_local_files=True)))[-1].data[
+        "status"] == "ok"                                           # the real path is still known
+
+
+async def test_old_case_file_changed_since_is_another_entity(case: Case, tmp_path: Path) -> None:
+    f = tmp_path / "a.txt"
+    f.write_text("new content")
+    case.store.upsert_entity(Entity("file", "a.txt", attrs={"path": str(f), "text": "old"}, first_seen=1000.0,
+                                    last_seen=1000.0))
+    await collect(case.run(str(f), allow_local_files=True))
+    assert len(case.entities(type="file")) == 2 and case.entity("file:a.txt")["attrs"]["text"] == "old"
+
+
+async def test_a_run_counts_what_it_found_not_its_input(case: Case) -> None:
+    class Repeats(Module):
+        name, title, description, category = "test.repeats", "r", "r", "infra"
+        input_types = frozenset({"keyword"})
+
+        async def run(self, ctx, entity):
+            for value in (entity.value, "a", "a", entity.value, "b"):
+                yield Entity("keyword", value)
+    case.registry = {"test.repeats": Repeats}
+    ev = await collect(case.run("some words"))
+    assert ev[-1].data["entities"] == 2 and case.store.runs()[-1]["stats"]["entities"] == 2
+    from osint_os.studio.streams import RunState
+    st = RunState("c4", "r")
+    for e in ev:
+        st.publish(e.to_dict())
+    assert st.summary()["entities"] == 2
+
+
+def test_run_of_another_pid_namespace_is_not_called_dead(case: Case, tmp_path: Path) -> None:
+    _child_run(case, "elsewhere")
+    with case.store.tx() as c:
+        c.execute("UPDATE runs SET stats_json = json_set(stats_json, '$.owner.pidns', 1)")
+    with Case.open(tmp_path / "cases", "c4") as again:
+        assert again.store.runs()[0]["status"] == "running"
+        with again.store.tx() as c:
+            c.execute("UPDATE runs SET started = ?", (time.time() - 90_000,))
+        assert again.store.mark_interrupted() == 1                  # nobody runs for a day
+
+
+def test_titles(tmp_path: Path, cfg) -> None:
+    with Case.create(tmp_path / "cases", title=None, config=cfg) as c:
+        assert c.settings["title"] == ""
+        c.update_settings(title="사건\u202egnp\u200b.exe\n2")
+        assert c.settings["title"] == "사건gnp.exe 2"
+        c.update_settings(title="900101-1234567 홍길동.pdf")
+        assert c.settings["title"] == "900101-******* 홍길동.pdf" and "1234567" not in str(c.audit())
+        for blank in ("  ", "\u202e", None):
+            with pytest.raises(ValueError):
+                c.update_settings(title=blank)
+
+
+async def test_unknown_country_is_refused_before_the_run(case: Case) -> None:
+    with pytest.raises(ValueError, match="phone_country"):
+        await collect(case.run("010-1234-5678", options={"phone_country": "ZZ"}))
+    assert case.store.runs() == []
+
+
+def test_international_host_in_a_url_is_in_scope() -> None:
+    from osint_os.core.egress import target_host
+    from osint_os.core.scope import in_scope, parse_scope
+    scope = parse_scope(["münchen.de", "2001:db8::/32"])
+    assert target_host(Entity("url", "https://www.münchen.de/x")) == "www.xn--mnchen-3ya.de"
+    assert in_scope(Entity("url", "https://münchen.de/"), scope)
+    assert in_scope(Entity("url", "http://[2001:db8::1]:8080/"), scope)
+    assert not in_scope(Entity("url", "https://munchen.de/"), scope)

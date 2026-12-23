@@ -14,6 +14,7 @@ import shutil
 import signal
 import stat
 import subprocess  # nosec B404 - fixed argv lists only
+import sys
 import tempfile
 import time
 from collections.abc import Mapping
@@ -320,6 +321,23 @@ async def run_sandboxed(argv: list[str], *, allowed_bins: tuple[str, ...], timeo
         return await _communicate(proc, stdin, timeout, limits)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+_WORKER = ("import importlib, sys; sys.path.append(sys.argv[1]); "
+           "importlib.import_module(sys.argv[2]).worker(sys.argv[3:])")
+
+
+async def run_worker(module: str, args: list[str], *, stdin: bytes, timeout: float) -> BinResult:
+    """Run ``worker(args)`` of one of our own modules in a child Python process that is killed on
+    time-out or cancellation. For parsing in Python only; tools go through ``run_sandboxed``."""
+    if not module.startswith("osint_os."):
+        raise ValueError(f"not one of our modules: {module!r}")
+    root = str(Path(__file__).resolve().parents[2])
+    proc = await asyncio.create_subprocess_exec(  # nosec B603 - fixed argv, no shell
+        sys.executable, "-I", "-c", _WORKER, root, module, *args,
+        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        env={"PATH": SAFE_PATH, "LANG": "C.UTF-8"}, cwd="/", start_new_session=True)
+    return await _communicate(proc, stdin, timeout, SandboxLimits(max_stdout=64 << 20))
 
 
 async def _communicate(proc: asyncio.subprocess.Process, stdin: bytes | None, timeout: float,

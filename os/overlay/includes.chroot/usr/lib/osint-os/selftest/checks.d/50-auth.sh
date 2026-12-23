@@ -151,7 +151,7 @@ R=/etc/polkit-1/rules.d/10-osint-ai.rules
 rdir="$(stat -c '%a %U %G' /etc/polkit-1/rules.d 2>/dev/null)"   # polkitd must be able to read it
 if [ "$(id -u)" -ne 0 ] && [ ! -x /etc/polkit-1/rules.d ]; then
 	# 0750 root:polkitd is the hardened mode: an ordinary user cannot look inside.
-	skip auth.polkit_ai_denied "needs root (checked after every boot; now: sudo osint doctor); rules.d is ${rdir:-?}"
+	skip auth.polkit_ai_denied "needs root (checked after every boot; now: sudo /usr/local/bin/osint doctor); rules.d is ${rdir:-?}"
 elif [ -f "$R" ] && [ "$(stat -c '%a %U %G' "$R" 2>/dev/null)" = "644 root root" ] \
 	&& { [ "$rdir" = "750 root polkitd" ] || [ "$rdir" = "755 root root" ]; } \
 	&& grep -Eq '^[[:space:]]*if \(subject\.user == "osint-ai"\) \{$' "$R" \

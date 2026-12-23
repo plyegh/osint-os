@@ -1,7 +1,7 @@
 """Start every program named in a module's requires_bins inside the engine sandbox.
 
 Read from stdin by checks.d/95-tools.sh with the application's Python, as the investigator user.
-Prints one self-test line per program. The arguments are real ones where a plain --version would
+Prints one self-test line (tools.<argument>.<program>) per program. The arguments are real ones where a plain --version would
 not load the tool's data files; nothing gets a network."""
 import asyncio
 import re
@@ -18,14 +18,17 @@ ARGS = {
     "dnsrecon": ["--help"],
     "gitxray": ["--help"],
     "waymore": ["--help"],
+    "tesseract": ["--list-langs"],
 }
+NEEDS = {"tesseract": ("eng", "kor")}   # lines that must be in the output
 BROKEN = re.compile(r"Traceback \(most recent|FileNotFoundError|ModuleNotFoundError|ImportError|PermissionError"
                     r"|error while loading shared|cannot open shared object|bwrap: |Operation not permitted")
+WHERE = sys.argv[1]
 NONZERO_OK = {"theHarvester", "waymore", "gitxray"}   # exit != 0 without network / for --help
 
 
 def line(status, name, detail):
-    print(status, f"tools.sandbox.{name}", re.sub(r"[^\x20-\x7e]", " ", detail)[:200], flush=True)
+    print(status, f"tools.{WHERE}.{name}", re.sub(r"[^\x20-\x7e]", " ", detail)[:200], flush=True)
 
 
 async def main():
@@ -48,10 +51,15 @@ async def main():
             continue
         text = (res.stdout + b"\n" + res.stderr).decode("utf-8", "replace")
         m = BROKEN.search(text)
-        if m:
+        missing = [x for x in NEEDS.get(name, ()) if x not in text.split()]
+        if res.timed_out:
+            line("FAIL", name, "no end within 240 s")
+        elif m:
             line("FAIL", name, f"does not start in the sandbox: {text[m.start():][-200:]}")
         elif res.returncode != 0 and name not in NONZERO_OK:
             line("FAIL", name, f"exit {res.returncode}: {text.strip()[-150:]}")
+        elif missing:
+            line("FAIL", name, f"missing: {', '.join(missing)}")
         elif not text.strip():
             line("FAIL", name, "no output")
         else:

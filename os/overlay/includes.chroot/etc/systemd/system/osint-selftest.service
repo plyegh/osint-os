@@ -21,7 +21,7 @@ ExecStart=/usr/lib/osint-os/selftest/run-all --report --tty /dev/ttyS0
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=osint-selftest
-TimeoutStartSec=30min
+TimeoutStartSec=90min
 
 [Install]
 WantedBy=multi-user.target

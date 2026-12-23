@@ -50,13 +50,18 @@ def parse_ip_literal(host: str) -> IPAddress | None:
         return None
 
 
+def url_host(url: httpx.URL) -> str:
+    """Host in ASCII (punycode), the form of scopes and ``domain`` entities; ``.host`` decodes it."""
+    return url.raw_host.decode("ascii")
+
+
 def target_host(entity: Entity | None) -> str | None:
     if entity is None:
         return None
     if entity.type in ("domain", "ip"):
         return entity.value
     if entity.type == "url":
-        return httpx.URL(entity.value).host or None
+        return url_host(httpx.URL(entity.value)) or None
     if entity.type == "email":
         return entity.value.rpartition("@")[2]
     return None
@@ -107,7 +112,7 @@ class EgressPolicy:
             raise EgressDenied(f"{self.module}: scheme {u.scheme!r} not allowed")
         if u.userinfo:
             raise EgressDenied(f"{self.module}: credentials in URL are not allowed")
-        host = (u.host or "").lower().rstrip(".")
+        host = url_host(u).lower().rstrip(".")
         if not host:
             raise EgressDenied(f"{self.module}: URL has no host")
         ip = parse_ip_literal(host)

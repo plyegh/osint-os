@@ -37,11 +37,11 @@ if [ "$st" = "enabled enabled" ]; then
 else
 	fail service.net_mode "osint-net-boot / osint-net-resume: ${st} (expected enabled)"
 fi
-st="$(unit_enabled_state osint-selftest-report.timer)"
-if [ "$st" = enabled ]; then
-	pass service.selftest_report "root self-test after every boot"
+st="$(unit_enabled_state osint-selftest-report.timer) $(unit_enabled_state osint-selftest-login.service)"
+if [ "$st" = "enabled enabled" ]; then
+	pass service.selftest_report "root self-test after every boot and every login"
 else
-	fail service.selftest_report "osint-selftest-report.timer: ${st} (expected enabled)"
+	fail service.selftest_report "osint-selftest-report.timer, osint-selftest-login.service: ${st} (expected enabled)"
 fi
 
 # Packages removed from the image (hook 0905); a dependency of a later update may bring one back.

@@ -194,6 +194,8 @@ if [ -s "$OUTDIR/net.pcap" ]; then
 		pcap_result=FAIL; log "network capture: $(grep '^FAIL' "$OUTDIR/pcap-check.txt" | head -3 | tr '\n' ' ')"
 	fi
 	rm -f "$OUTDIR/net.pcap"
+else
+	pcap_result=FAIL; log "network capture: missing or empty"
 fi
 {
 	echo "RESULT=$result"
