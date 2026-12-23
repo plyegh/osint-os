@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { addAndRun, AddFilesButton } from './components/AddFiles.jsx';
 import { AIPanel } from './components/AIPanel.jsx';
 import { CasesPage, NewCaseDialog } from './components/Cases.jsx';
 import { Dialog, ExternalLinkDialog, Toasts } from './components/common.jsx';
@@ -9,7 +10,7 @@ import { OmniInput } from './components/Omni.jsx';
 import { EvidencePage, ReportsPage, TimelinePage } from './components/Pages.jsx';
 import { SettingsPage } from './components/Settings.jsx';
 import { NavRail, PAGES, StatusBar, TopBar } from './components/Shell.jsx';
-import { api, onAuthLost, path } from './lib/api.js';
+import { api, onAuthLost, path, uploadFile } from './lib/api.js';
 import { I18nContext, translate, useT } from './lib/i18n.js';
 import { middle, suggestCaseName, visible } from './lib/safe.js';
 import { LEVEL_ORDER } from './lib/visual.js';
@@ -47,7 +48,8 @@ export default function App() {
   const [results, setResults] = useState([]);
   const [toasts, setToasts] = useState([]);
   const [extUrl, setExtUrl] = useState(null);
-  const [newCase, setNewCase] = useState(null);      // {name, pendingRun}
+  const [newCase, setNewCase] = useState(null);      // {name, pendingRun, pendingFiles}
+  const [adding, setAdding] = useState(false);
   const [pivotFor, setPivotFor] = useState(null);
   const [showKeys, setShowKeys] = useState(false);
   const [announce, setAnnounce] = useState('');
@@ -59,6 +61,7 @@ export default function App() {
   const composerRef = useRef(null);
   const pending = useRef({ nodes: [], edges: [], timer: null });
   const esRef = useRef(null);
+  const runEnd = useRef(null);      // resolves the promise of the followed run
   const announceAt = useRef(0);
   const announceAcc = useRef({ n: 0, errors: 0 });
 
@@ -183,8 +186,10 @@ export default function App() {
     });
   }, []);
 
-  const followRun = useCallback((name, runId) => {
+  const followRun = useCallback((name, runId) => new Promise((resolve) => {
     esRef.current?.close();
+    runEnd.current?.(false);      // another run takes the view
+    runEnd.current = resolve;
     setRun({ run_id: runId, case: name, modules_total: 0, modules_done: 0, entities: 0, errors: 0, done: false });
     setResults([]);
     const es = new EventSource(path.runEvents(name, runId));
@@ -231,20 +236,25 @@ export default function App() {
       setDataVersion((v) => v + 1);
       api.get(path.case(name)).then(setCaseInfo).catch(() => {});
       loadCases();
+      resolve(true);
     });
     es.onerror = () => {
-      if (es.readyState === EventSource.CLOSED) setRun((r) => (r ? { ...r, done: true } : r));
+      if (es.readyState !== EventSource.CLOSED) return;
+      setRun((r) => (r ? { ...r, done: true } : r));
+      resolve(false);
     };
-  }, [flush, loadGraph, loadCases, toast, prefs.lang]);
+  }), [flush, loadGraph, loadCases, toast, prefs.lang]);
   useEffect(() => () => esRef.current?.close(), []);
 
   const startRun = useCallback(async (name, body, kind = 'runs') => {
     try {
       const r = await api.post(`/api/cases/${encodeURIComponent(name)}/${kind}`, body);
-      followRun(name, r.run_id);
+      const ended = followRun(name, r.run_id);
       go('investigate');
+      return await ended;
     } catch (e) {
       toast(translate(prefs.lang, 'run.failed', { msg: e.message }), 'error');
+      return false;
     }
   }, [followRun, go, toast, prefs.lang]);
 
@@ -253,6 +263,23 @@ export default function App() {
     if (!caseName) { setNewCase({ name: suggestCaseName(input), pendingRun: body }); return; }
     startRun(caseName, body);
   }, [caseName, startRun]);
+
+  const addFiles = useCallback(async (files, name = caseName) => {
+    if (!name) { setNewCase({ name: '', pendingFiles: files }); return; }
+    setAdding(true);
+    try {
+      const failed = await addAndRun(files, {
+        upload: (f) => uploadFile(name, f),
+        run: (input) => { setAdding(false); return startRun(name, { input, level_max: 'passive' }); },
+      });
+      if (failed.length) {
+        const names = failed.map((f) => visible(middle(f.name, 40)) + (f.reason ? ` (${visible(f.reason)})` : '')).join(', ');
+        toast(translate(prefs.lang, 'files.notAnalysed', { names }), 'error');
+      }
+    } finally {
+      setAdding(false);
+    }
+  }, [caseName, startRun, toast, prefs.lang]);
 
   const stopRun = useCallback(() => {
     if (run && !run.done) api.post(`/api/cases/${encodeURIComponent(run.case)}/runs/${encodeURIComponent(run.run_id)}/cancel`).catch(() => {});
@@ -324,6 +351,7 @@ export default function App() {
         <TopBar cases={cases} caseName={caseName} onCase={openCase} onNewCase={() => setNewCase({ name: '' })}
           omni={<OmniInput ref={omniRef} modules={modules} modulesError={modulesError} reloadModules={loadModules}
             ceiling={ceiling} onRun={onOmniRun} onOpenExternal={setExtUrl} />}
+          addFiles={<AddFilesButton onFiles={(files) => addFiles(files)} busy={adding} />}
           netMode={netMode} secState={secState} pending={pendingCount} onApprovals={focusQueue}
           aiOpen={dock.open && dock.tab === 'ai'} onToggleAI={() => setDock((d) => ({ open: !(d.open && d.tab === 'ai'), tab: 'ai' }))}
           onSettings={() => go('settings', 'security')} />
@@ -390,10 +418,12 @@ export default function App() {
         onCreate={async (body) => {
           await api.post('/api/cases', body);
           const pend = newCase.pendingRun;
+          const files = newCase.pendingFiles;
           setNewCase(null);
           await loadCases();
           openCase(body.name);
           if (pend) startRun(body.name, pend);
+          else if (files) addFiles(files, body.name);
         }} />}
       {pivotFor && caseName && <PivotDialog entityId={pivotFor} node={graph.nodes.get(pivotFor)} modules={modules} ceiling={ceiling}
         onClose={() => setPivotFor(null)} onRun={(body) => { setPivotFor(null); startRun(caseName, body, 'pivot'); }} />}

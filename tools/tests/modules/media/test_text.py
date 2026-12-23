@@ -1,0 +1,196 @@
+"""media.document_text, media.ocr and the AI / file-type hints of media.exif."""
+from __future__ import annotations
+
+import json
+import struct
+
+import pytest
+from conftest import FakeContext, run_module
+
+from osint_os.core.entities import Entity
+from osint_os.core.module import BinResult, ModuleError
+from osint_os.modules.media import _textscan as ts
+from osint_os.modules.media.document_text import DocumentText, decode_text
+from osint_os.modules.media.exif import Exif, ai_declaration, type_mismatch
+from osint_os.modules.media.ocr import Ocr, image_size, parse_tsv
+
+
+def _file_entity(path, type_="file") -> Entity:
+    e = Entity(type_, str(path.name))
+    e.attrs["path"] = str(path)
+    return e
+
+
+TEXT = """CASE FILE
+Name: Jane Q. Example
+DOB: 01/01/2006
+Contact: jane@example.org, https://example.org/a?b=1). Call +44 20 7946 0958 or @jane_q
+See: https://example.org/a?b=1
+Last seen 7 December 2024\f"""
+
+
+def test_textscan():
+    assert ts.fields(TEXT)["Name"] == "Jane Q. Example" and ts.fields(TEXT)["DOB"] == "01/01/2006"
+    assert ts.dates(TEXT) == ["01/01/2006", "7 December 2024"]
+    got = set(ts.candidates(TEXT))
+    assert {("email", "jane@example.org"), ("url", "https://example.org/a?b=1"),
+            ("phone", "+44 20 7946 0958"), ("username", "jane_q")} == got
+    assert ts.fields("This is a long sentence with a colon: here") == {}
+
+
+def test_textscan_is_linear_on_hostile_text():
+    for s in ("a" * 1_000_000, "a@" * 500_000, "a." * 500_000, "+1 " * 300_000, "A: " * 300_000,
+              "@a" * 500_000):
+        ts.fields(s)
+        ts.dates(s)
+        list(ts.candidates(s))
+
+
+async def test_document_pdf(tmp_path):
+    p = tmp_path / "CASE FILE.pdf"
+    p.write_bytes(b"%PDF-1.7 fake")
+    ctx = FakeContext(DocumentText)
+    ctx.bins["pdftotext"] = BinResult(0, TEXT.encode(), b"")
+    ent = _file_entity(p)
+    r = await run_module(DocumentText, ctx, ent)
+    call = ctx.bin_calls[0]
+    assert call["network"] is False and call["workdir_files"] == {"input.pdf": p.read_bytes()}
+    assert str(p) not in " ".join(call["argv"])
+    a = r.get("file", "CASE FILE.pdf").attrs
+    assert a["pages"] == 1 and a["fields"]["Name"] == "Jane Q. Example" and "path" not in a
+    assert (ent.id, "email:jane@example.org") in r.rels("mentions")
+    assert len(r.evidence) == 1
+
+
+async def test_document_edges(tmp_path):
+    pdf = tmp_path / "scan.pdf"
+    pdf.write_bytes(b"%PDF-1.4")
+    ctx = FakeContext(DocumentText)
+    ctx.bins["pdftotext"] = BinResult(0, b"\f\f", b"")
+    r = await run_module(DocumentText, ctx, _file_entity(pdf))
+    assert not r.evidence and any("no text" in x.message for x in r.logs)
+    ctx.bins["pdftotext"] = BinResult(1, b"", b"Syntax Error")
+    with pytest.raises(ModuleError, match="Syntax Error"):
+        await run_module(DocumentText, ctx, _file_entity(pdf))
+    for name, data, runs in (("n.txt", "이름: 홍길동\n".encode(), True), ("n.txt", b"\0\1", False),
+                             ("n.bin", b"x: y", False)):
+        q = tmp_path / name
+        q.write_bytes(data)
+        c = FakeContext(DocumentText)
+        r = await run_module(DocumentText, c, _file_entity(q))
+        assert bool(r.evidence) is runs and not c.bin_calls
+    assert decode_text("한글".encode("utf-16")) == "한글"
+
+
+def _png(w: int, h: int) -> bytes:
+    return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", w, h) + b"\0" * 9
+
+
+def _tsv(*rows: tuple[int, float, str]) -> bytes:
+    head = "level\tpage\tblock\tpar\tline\tword\tl\tt\tw\th\tconf\ttext\n"
+    return (head + "".join(f"5\t1\t1\t1\t{ln}\t1\t0\t0\t9\t9\t{c}\t{w}\n" for ln, c, w in rows)).encode()
+
+
+def test_image_size_and_tsv():
+    assert image_size(_png(8000, 4500)) == (8000, 4500)
+    jpeg = b"\xff\xd8\xff\xe0\0\4ab\xff\xc0\0\x11\x08" + struct.pack(">HH", 582, 327)
+    assert image_size(jpeg) == (327, 582)
+    for bad in (b"", b"GIF89a", b"\xff\xd8\xff", b"\xff\xd8\xff\xe0\0\0" * 5000, b"\x89PNG\r\n\x1a\n"):
+        assert image_size(bad) is None
+    text, n, conf = parse_tsv(_tsv((1, 95, "Llandudno"), (1, 90, "Pier"), (2, 99, "ye"),
+                                   (2, 99, "—"), (3, 30, "ghost"),
+                                   (4, 80, "우사"), (5, 90, "EXIT")).decode(), 60)
+    assert text == "Llandudno Pier\n우사\nEXIT" and n == 4 and 85 < conf < 95
+    assert parse_tsv("junk\n5\t1\n", 60) == ("", 0, 0.0)
+
+
+async def test_ocr_rescales_large_and_falls_back(tmp_path):
+    p = tmp_path / "big.png"
+    p.write_bytes(_png(8000, 4500))
+    ctx = FakeContext(Ocr)
+    ctx.bins["ffmpeg"] = BinResult(0, b"\x89PNG small", b"")
+
+    def tess(argv, *_a, **_k):
+        if "--list-langs" in argv:
+            return BinResult(0, b"List of available languages (2):\neng\nkor\n", b"")
+        return BinResult(0, _tsv((1, 91, "@llandudno_pier"), (1, 91, "https://example.org")), b"")
+    ctx.bins["tesseract"] = tess
+    ent = _file_entity(p, "image")
+    r = await run_module(Ocr, ctx, ent)
+    calls = ctx.bin_calls
+    assert all(c["network"] is False for c in calls)
+    scale = calls[1]["argv"]
+    assert scale[scale.index("-f") + 1] == "png_pipe" and "scale=2500:1406:flags=lanczos" in scale
+    ocr = [c for c in calls if "tsv" in c["argv"]]
+    assert ocr[0]["workdir_files"] == {"scaled.png": b"\x89PNG small"} and "eng+kor" in ocr[0]["argv"]
+    assert [c["argv"][c["argv"].index("--psm") + 1] for c in ocr] == ["3", "11"]     # few words: second pass
+    assert r.get("image", "big.png").attrs["ocr_words"] == 2
+    assert (ent.id, "username:llandudno_pier") in r.rels("mentions")
+
+
+async def test_ocr_enlarges_small(tmp_path):
+    p = tmp_path / "s.png"
+    for size, want in (((327, 582), "scale=1124:2000:"), ((100, 40), "scale=400:160:")):
+        p.write_bytes(_png(*size))
+        ctx = FakeContext(Ocr)
+        ctx.bins["ffmpeg"] = BinResult(1, b"", b"bad file")         # falls back to the original
+        ctx.bins["tesseract"] = lambda argv, *_a, **_k: BinResult(0, b"eng\n", b"")
+        r = await run_module(Ocr, ctx, _file_entity(p, "image"))
+        assert any(a.startswith(want) for a in ctx.bin_calls[1]["argv"])
+        assert ctx.bin_calls[2]["argv"][1] == "input.png" and not r.evidence
+
+
+async def test_ocr_edges(tmp_path):
+    svg = tmp_path / "x.svg"
+    svg.write_bytes(b"<svg/>")
+    ctx = FakeContext(Ocr)
+    await run_module(Ocr, ctx, _file_entity(svg, "image"))
+    assert not ctx.bin_calls
+    p = tmp_path / "x.png"
+    p.write_bytes(_png(60000, 60000))
+    ctx.bins["tesseract"] = BinResult(0, b"eng\n", b"")
+    with pytest.raises(ModuleError, match="too large"):
+        await run_module(Ocr, ctx, _file_entity(p, "image"))
+    ctx.bins["tesseract"] = BinResult(1, b"", b"bwrap: denied")
+    with pytest.raises(ModuleError, match="does not start: bwrap"):
+        await run_module(Ocr, ctx, _file_entity(p, "image"))
+    ctx.bins["tesseract"] = BinResult(0, b"List of available languages (1):\nosd\n", b"")
+    with pytest.raises(ModuleError, match="language pack"):
+        await run_module(Ocr, ctx, _file_entity(p, "image"))
+
+
+AI = "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"
+
+
+def test_ai_declaration():
+    assert ai_declaration({"JUMBF:ActionsSoftwareAgentName": "GPT-4o", "JUMBF:ActionsDigitalSourceType": [AI]}
+                          ) == {
+        "source_type": "trainedAlgorithmicMedia", "tool": "GPT-4o", "basis": "C2PA",
+        "signature_verified": False}
+    assert ai_declaration({"XMP-iptcExt:DigitalSourceType": AI})["basis"] == "IPTC"
+    assert ai_declaration({"PNG:Parameters": "a cat\nSteps: 20, Sampler: x"})["basis"] == "PNG parameters"
+    for no in ({}, {"JUMBF:ActionsSoftwareAgentName": "Photoshop"}, {"PNG:Parameters": "x"},
+               {"XMP:DigitalSourceType": "http://cv.iptc.org/newscodes/digitalsourcetype/digitalCapture"},
+               {1: AI}):
+        assert ai_declaration(no) is None
+
+
+def test_type_mismatch():
+    jpeg = {"File:FileTypeExtension": "jpg", "File:FileType": "JPEG"}
+    assert type_mismatch(jpeg, ".png") == "named .png but the content is JPEG"
+    assert type_mismatch(jpeg, ".jpeg") is None and type_mismatch(jpeg, "") is None
+    assert type_mismatch({}, ".png") is None
+    assert type_mismatch({"File:FileTypeExtension": "txt"}, ".log") is None
+    assert type_mismatch({"File:FileTypeExtension": "mpo"}, ".jpg") is None
+
+
+async def test_exif_reports_hints(tmp_path):
+    p = tmp_path / "family.png"
+    p.write_bytes(b"\xff\xd8\xff")
+    ctx = FakeContext(Exif)
+    ctx.bins["exiftool"] = BinResult(0, json.dumps([{"File:FileType": "JPEG", "File:FileTypeExtension": "jpg",
+                                                     "JUMBF:ActionsDigitalSourceType": AI}]).encode(), b"")
+    r = await run_module(Exif, ctx, _file_entity(p, "image"))
+    a = r.get("image", "family.png").attrs
+    assert a["ai_generated"]["tool"] is None and "JPEG" in a["type_mismatch"]
+    assert sum(x.level == "warning" for x in r.logs) == 2

@@ -7,7 +7,7 @@ export const PAGES = [
   ['timeline', '≡', 'Alt+4'], ['reports', '▧', 'Alt+5'], ['settings', '⚙', 'Alt+6'],
 ];
 
-export function TopBar({ cases, caseName, onCase, onNewCase, omni, netMode, secState, pending, onApprovals,
+export function TopBar({ cases, caseName, onCase, onNewCase, omni, addFiles, netMode, secState, pending, onApprovals,
   aiOpen, onToggleAI, onSettings }) {
   const { t } = useT();
   return (
@@ -22,6 +22,7 @@ export function TopBar({ cases, caseName, onCase, onNewCase, omni, netMode, secS
         <option value="__new__">{t('top.newCase')}</option>
       </select>
       {omni}
+      {addFiles}
       <div className="topbar-right">
         <button type="button" className={`pill net-${netMode}`} onClick={onSettings} title={t(`net.${netMode}`)}
           aria-label={`${t('net.label')}: ${t(`net.${netMode}`)}`}>

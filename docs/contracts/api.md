@@ -56,6 +56,6 @@ class Case:
 * `level_max="active"` raises `PermissionError` unless the case has a non-empty `scope` and
   the caller passed it explicitly; the AI gateway never passes it without a human approval.
 * Case layout: `<cases_root>/<name>/case.db` (SQLite WAL), `evidence/<aa>/<sha256>`,
-  `reports/`, `exports/`. Dirs 0700, files 0600. Names match `^[a-z0-9][a-z0-9._-]{0,63}$`.
+  `reports/`, `exports/`, `files/` (added through Studio). Dirs 0700, files 0600. Names match `^[a-z0-9][a-z0-9._-]{0,63}$`.
 * Audit log: table `audit(seq, ts, actor, action, params_json, result, prev_hash, hash)` with
   `hash = sha256(prev_hash || canonical_json(row_without_hash))` — tamper-evident.

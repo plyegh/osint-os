@@ -25,6 +25,32 @@ export const path = {
   runEvents: (c, run) => `/api/cases/${enc(c)}/runs/${enc(run)}/events`,
 };
 
+async function readReply(r) {
+  if (r.status === 401) listeners.forEach((fn) => fn());
+  if (r.status === 204) return null;
+  let data = null;
+  const ct = r.headers.get('content-type') || '';
+  if (ct.includes('application/json')) data = await r.json();
+  if (!r.ok) {
+    let detail = data && data.detail;
+    if (Array.isArray(detail)) detail = detail.map((d) => d.msg).join('; ');
+    throw new ApiError(r.status, detail || `HTTP ${r.status}`);
+  }
+  return data;
+}
+
+/** Copy one File of the investigator into the case. The raw file is the request body. */
+export async function uploadFile(caseName, file) {
+  return readReply(await fetch(`${path.case(caseName)}/files?name=${enc(file.name)}`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'X-OSINT-Studio': '1', 'Content-Type': 'application/octet-stream' },
+    body: file,
+    credentials: 'same-origin',
+    cache: 'no-store',
+    redirect: 'error',
+  }));
+}
+
 export async function request(method, url, body, { signal } = {}) {
   const headers = { Accept: 'application/json' };
   if (method !== 'GET') headers['X-OSINT-Studio'] = '1';
@@ -38,17 +64,7 @@ export async function request(method, url, body, { signal } = {}) {
     redirect: 'error',
     signal,
   });
-  if (r.status === 401) listeners.forEach((fn) => fn());
-  if (r.status === 204) return null;
-  let data = null;
-  const ct = r.headers.get('content-type') || '';
-  if (ct.includes('application/json')) data = await r.json();
-  if (!r.ok) {
-    let detail = data && data.detail;
-    if (Array.isArray(detail)) detail = detail.map((d) => d.msg).join('; ');
-    throw new ApiError(r.status, detail || `HTTP ${r.status}`);
-  }
-  return data;
+  return readReply(r);
 }
 
 export const api = {

@@ -5,6 +5,9 @@ with networking disabled; no user-controlled string reaches argv. (exiftool has 
 end-of-options marker — ``--TAG`` means "exclude tag" — so a constant filename is the guard.)
 GPS coordinates become a ``geo`` entity (``located_at``); camera, software, authorship and
 date fields are kept as attributes. The raw JSON is stored as evidence.
+Two integrity hints are raised to the entity and the log: ``ai_generated`` (the file itself
+declares it: C2PA / IPTC digital source type or generator parameters — absence proves nothing,
+and the C2PA signature is not verified) and ``type_mismatch`` (extension vs. real format).
 """
 
 from __future__ import annotations
@@ -97,6 +100,48 @@ def extract_gps(tags: dict[str, Any]) -> tuple[float, float] | None:
     return lat, lon
 
 
+_AI_SOURCE = ("trainedalgorithmicmedia", "compositewithtrainedalgorithmicmedia")
+_EXT_ALIASES = {"jpeg": "jpg", "jpe": "jpg", "mpo": "jpg", "tiff": "tif", "heif": "heic"}
+# Only extensions with one well-known format: .log, .bin or .docx would raise false alarms.
+_CHECKED_EXT = frozenset({"jpg", "png", "gif", "webp", "bmp", "tif", "heic", "avif", "pdf", "mp3", "wav"})
+
+
+def _strings(v: Any) -> list[str]:
+    return [x for x in (v if isinstance(v, list) else [v])[:100] if isinstance(x, str)]
+
+
+def ai_declaration(tags: dict[str, Any]) -> dict[str, Any] | None:
+    """What the file says about being AI-generated, or None if it says nothing."""
+    source = tool = basis = None
+    c2pa = False
+    for full, v in list(tags.items())[:5000]:
+        if not isinstance(full, str):
+            continue
+        group, _, key = full.partition(":")
+        c2pa = c2pa or group == "JUMBF"
+        if key.endswith("DigitalSourceType"):
+            for x in _strings(v):
+                kind = x.rstrip("/").rsplit("/", 1)[-1]
+                if kind.lower() in _AI_SOURCE:
+                    source, basis = kind, basis or ("C2PA" if group == "JUMBF" else "IPTC")
+        elif group == "JUMBF" and key.endswith(("SoftwareAgentName", "SoftwareAgent", "GeneratorInfoName")):
+            tool = tool or next((clip(x, 100) for x in _strings(v) if x.strip()), None)
+        elif group == "PNG" and key == "Parameters" and any("Steps:" in x for x in _strings(v)):
+            source, basis = source or "generator parameters", basis or "PNG parameters"
+    if source is None:
+        return None
+    return {"source_type": clip(source, 80), "tool": tool, "basis": basis, "signature_verified": False}
+
+
+def type_mismatch(tags: dict[str, Any], suffix: str) -> str | None:
+    real = str(tags.get("File:FileTypeExtension") or "").lower().lstrip(".")
+    named = suffix.lower().lstrip(".")
+    want = _EXT_ALIASES.get(named, named)
+    if not real or want not in _CHECKED_EXT or _EXT_ALIASES.get(real, real) == want:
+        return None
+    return f"named .{named} but the content is {clip(tags.get('File:FileType', real), 20)}"
+
+
 def summarize(tags: dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for full, v in list(tags.items())[:5000]:
@@ -154,7 +199,15 @@ class Exif(Module):
             yield warn(f"exiftool: {clip(tags['ExifTool:Error'], 200)}")
         meta = summarize(tags)
         gps = extract_gps(tags)
-        upd = mk(entity.type, entity.value, n, evidence=ev.sha256, exif=meta or None, has_gps=gps is not None)
+        ai = ai_declaration(tags)
+        mismatch = type_mismatch(tags, safe_suffix(path))
+        if ai:
+            yield warn("this file declares itself AI-generated "
+                       f"({ai['tool'] or 'unknown tool'}, {ai['basis']})")
+        if mismatch:
+            yield warn(f"file type mismatch: {mismatch}")
+        upd = mk(entity.type, entity.value, n, evidence=ev.sha256, exif=meta or None, has_gps=gps is not None,
+                 ai_generated=ai, type_mismatch=mismatch)
         if upd:
             yield upd
         if gps:
