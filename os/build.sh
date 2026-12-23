@@ -139,7 +139,8 @@ if [ "$ARCH" = arm64 ]; then
   # Without console= the arm64 kernel makes the serial port named by the ACPI SPCR table its main
   # console: in UTM/QEMU the installer and the disk passphrase prompt would appear there and the
   # window would stay black. Force the screen (kept in the installed system's GRUB too).
-  CONSOLE=" console=tty0"
+  # acpi=nospcr is needed as well: with console=tty0 alone the installer still picks the SPCR port.
+  CONSOLE=" console=tty0 acpi=nospcr"
   ARCH_OPTS=(--debian-installer live --memtest none --bootappend-install "net.ifnames=0${CONSOLE}")
 fi
 # Installed systems (debian-installer from this ISO) boot through their own GRUB: give it the

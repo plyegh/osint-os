@@ -110,7 +110,7 @@ grep -q 'file=/cdrom/preseed/osint-easy.cfg' "$EX/install_start.cfg" || die "GRU
 R "SHIPPED_INSTALL_APPEND=$APPEND"
 
 if [ "$ISO_ARCH" = arm64 ]; then   # else the installer runs on the serial port, not on the screen
-	case " ${APPEND%% ---*} " in *" console=tty0 "*) ;; *) die "arm64 easy-install entry lacks console=tty0" ;; esac
+	case " ${APPEND%% ---*} " in *" console=tty0 acpi=nospcr "*) ;; *) die "arm64 easy-install entry lacks console=tty0 acpi=nospcr" ;; esac
 fi
 
 # Test-only late_command: serial console + self-test on the installed GRUB, no splash.
