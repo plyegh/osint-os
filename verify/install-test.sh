@@ -153,6 +153,7 @@ if [ "$UEFI" -eq 1 ]; then
 fi
 
 # --- phase 1: install --------------------------------------------------------------------
+iresult=SKIPPED   # --boot-only
 if [ -z "$BOOT_ONLY" ]; then
 log "phase 1: installing ($FW, TCG; timeout ${ITIMEOUT}s)"
 "${BASE[@]}" "${QEMU_CDROM[@]}" -serial "file:$OUTDIR/serial-install.log" \
