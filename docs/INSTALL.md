@@ -1,6 +1,8 @@
 # Installing OSINT OS in a virtual machine
 
-OSINT OS ships as one live ISO (`osint-os-<version>-amd64.iso`, < 2 GiB). The same ISO runs as a
+OSINT OS ships as one live ISO per CPU type (< 2 GiB each): `osint-os-<version>-amd64.iso` for
+Intel/AMD PCs and Intel Macs, `osint-os-<version>-arm64.iso` for **Apple Silicon Macs (M1 and later)**
+and other 64-bit Arm hosts. The ISO runs as a
 live system (nothing is kept after shutdown) **or installs itself onto the VM disk**. Installing
 takes three answers.
 
@@ -43,6 +45,24 @@ Windows (PowerShell): `Get-FileHash osint-os-*.iso -Algorithm SHA256` and compar
     -cdrom osint-os-<version>-amd64.iso -boot d -nic user,model=virtio-net-pci -vga virtio
   ```
   (libvirt / virt-manager: NAT network, no `spicevmc` / `qemu-vdagent` channel, no shared folders.)
+
+### Mac: UTM (Apple Silicon: M1 and later)
+
+Use the **arm64** ISO. The amd64 ISO only runs under slow CPU emulation on these Macs.
+
+1. UTM → **+** → **Virtualize** (not *Emulate*) → **Linux**.
+2. Leave **Use Apple Virtualization** *off* (the QEMU backend is the tested one), leave *Boot from
+   kernel image* off, and choose the arm64 ISO as **Boot ISO Image**.
+3. Memory **4096 MiB** or more (8192 with OSINT Studio + AI agents), CPU cores **4**.
+4. Storage **40 GiB**.
+5. Shared directory: **none**.
+6. Before the first start, open the VM's settings: *Network* → **Shared Network** (NAT);
+   *Sharing* → clipboard sharing **off**, directory share **none**.
+7. Start the VM and follow section 3. After the install, clear the ISO from the VM's CD/DVD drive
+   if it boots into the ISO menu again.
+
+The arm64 image is UEFI only. Its kernel command line has the same policy as amd64, with the arm64
+spellings (`kpti=1`, `ssbd=force-on`) and without the x86-only parameters.
 
 ## 3. Install (easy)
 
@@ -87,7 +107,7 @@ install from this ISO, easy or manual, gets the hardening listed above
 
 ## 5. Live session instead of installing
 
-Choose **Live system (amd64)**. User `osint`, password `osint` (public; only for the screen
+Choose **Live system**. User `osint`, password `osint` (public; only for the screen
 lock). There is no `sudo` until you choose your own password in the first-boot wizard. Nothing
 is kept after shutdown unless you export it.
 
