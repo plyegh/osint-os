@@ -2,6 +2,8 @@
 #
 #   tag v*            -> build, SBOM, vulnerability gate, provenance attestation, DRAFT release
 #   workflow_dispatch -> build, SBOM, gate (artifacts only, no attestation, no release)
+#   workflow_dispatch + draft_from_run=<run id> -> no build; DRAFT pre-release for testing with the
+#                        exact files of that run (it must be a successful build-iso run)
 #
 # amd64 and arm64 (Apple Silicon / UTM) ISOs are built natively, each on a runner of its own
 # architecture; tags always build both.
@@ -22,6 +24,10 @@ on:
         type: choice
         options: [both, amd64, arm64]
         default: both
+      draft_from_run:
+        description: "Skip the build: put the assets of this finished build-iso run into a draft pre-release"
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -37,6 +43,7 @@ env:
 jobs:
   build:
     name: build ISO + SBOM + scan gate (${{ matrix.arch }})
+    if: ${{ inputs.draft_from_run == '' || inputs.draft_from_run == null }}
     strategy:
       fail-fast: false
       matrix:
@@ -157,16 +164,31 @@ jobs:
     needs: [build, attest]
     # attest is skipped (not failed) while the repository is private
     if: >-
-      ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success'
-          && (needs.attest.result == 'success' || needs.attest.result == 'skipped') }}
+      ${{ !cancelled() && (needs.attest.result == 'success' || needs.attest.result == 'skipped')
+          && ((startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success')
+              || (github.event_name == 'workflow_dispatch' && inputs.draft_from_run != '')) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: read        # draft_from_run: read the other run and its artifacts
     steps:
+      - name: The source run is a successful build-iso run of this repository
+        if: inputs.draft_from_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ inputs.draft_from_run }}
+        run: |
+          [[ "$RUN" =~ ^[0-9]+$ ]] || { echo "::error::draft_from_run must be a run id"; exit 1; }
+          got="$(gh api "repos/$REPO/actions/runs/$RUN" --jq '[(.path|split("@")[0]), .conclusion, .head_repository.full_name] | join(" ")')"
+          echo "$got"
+          [ "$got" = ".github/workflows/build-iso.yml success $REPO" ] || { echo "::error::not a successful build-iso run"; exit 1; }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: release-assets-*
           path: parts
+          run-id: ${{ inputs.draft_from_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Merge the per-architecture assets
         run: |
           mkdir out
@@ -190,9 +212,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          FROM_RUN: ${{ inputs.draft_from_run }}
+          SHA: ${{ github.sha }}
           REPO: ${{ github.repository }}
           ATTESTED: ${{ needs.attest.result }}
         run: |
+          opts=(--verify-tag)
+          if [ -n "$FROM_RUN" ]; then
+            # Test build: not a v* tag (publishing it must not start a release build).
+            TAG="test-$(basename "$(find out -name '*.iso' | sort | head -n 1)" .iso)-$FROM_RUN"
+            opts=(--prerelease --target "$SHA")
+          fi
           if [ "$ATTESTED" = success ]; then
             ATTEST_LINE="gh attestation verify osint-os-*.iso --repo ${REPO}"
           else
@@ -213,5 +243,5 @@ jobs:
           SBOM: *.spdx.json / *.cdx.json. Vulnerability scan: *.grype.json, *.scan-summary.txt,
           *.debsecan.txt. See SECURITY.md.
           EOF
-          gh release create "$TAG" --repo "$REPO" --draft --verify-tag \
+          gh release create "$TAG" --repo "$REPO" --draft "${opts[@]}" \
             --title "OSINT OS $TAG" --notes-file notes.md out/*
