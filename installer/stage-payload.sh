@@ -22,7 +22,8 @@
 # before it is used: the in-hook MANIFEST check only proves self-consistency.
 #
 # Fail closed: every downloaded wheel must match a hash in its lock (pip --require-hashes and an
-# independent re-check below); only binary wheels for CPython 3.14 / manylinux_2_28 x86_64.
+# independent re-check below); only binary wheels for CPython 3.14 / manylinux_2_28 of the
+# image architecture (WHEEL_ARCH=x86_64|aarch64, default: the build host, like os/build.sh).
 # Network: PyPI only (files.pythonhosted.org). Set PIP_INDEX_URL to use a mirror; hashes still
 # apply. Needs python3 with the venv module on the build host.
 set -euo pipefail
@@ -33,11 +34,14 @@ REPO="$(cd "${HERE}/.." && pwd)"
 DEST="${1:?usage: stage-payload.sh <dest>}"
 PYVER="${PYVER:-3.14}"
 GLIBC_MINOR="${GLIBC_MINOR:-28}"   # wheels must run on glibc 2.${GLIBC_MINOR} (Kali has newer)
-PLATFORM="manylinux_2_${GLIBC_MINOR}_x86_64"
+WHEEL_ARCH="${WHEEL_ARCH:-$(uname -m)}"
+case "$WHEEL_ARCH" in x86_64|aarch64) ;; *) echo "stage-payload: unsupported WHEEL_ARCH=$WHEEL_ARCH" >&2; exit 1 ;; esac
+PLATFORM="manylinux_2_${GLIBC_MINOR}_${WHEEL_ARCH}"
 # pip does not expand --platform to older compatible manylinux tags: list them explicitly.
 PLATFORM_ARGS=()
-for ((m = GLIBC_MINOR; m >= 5; m--)); do PLATFORM_ARGS+=(--platform "manylinux_2_${m}_x86_64"); done
-PLATFORM_ARGS+=(--platform manylinux2014_x86_64 --platform manylinux2010_x86_64 --platform manylinux1_x86_64)
+for ((m = GLIBC_MINOR; m >= 5; m--)); do PLATFORM_ARGS+=(--platform "manylinux_2_${m}_${WHEEL_ARCH}"); done
+PLATFORM_ARGS+=(--platform "manylinux2014_${WHEEL_ARCH}")
+[ "$WHEEL_ARCH" != x86_64 ] || PLATFORM_ARGS+=(--platform manylinux2010_x86_64 --platform manylinux1_x86_64)
 PYTHON="${PYTHON:-python3}"
 
 log() { printf '[stage-payload] %s\n' "$*" >&2; }

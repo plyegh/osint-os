@@ -62,20 +62,34 @@ if [ -f "$ISO.sha256" ]; then
 	else r FAIL iso.sha256_file "does not match $(basename "$ISO").sha256"; fi
 else r WARN iso.sha256_file "no $(basename "$ISO").sha256 next to the ISO"; fi
 
+ISO_ARCH=amd64
+if xorriso -osirrox on -indev "$ISO" -find /boot/grub -maxdepth 1 2>/dev/null | grep -q arm64-efi; then ISO_ARCH=arm64; fi
+r INFO iso.arch "$ISO_ARCH"
 et="$(xorriso -indev "$ISO" -report_el_torito plain 2>/dev/null)"
 printf '%s\n' "$et" >"$OUT/el-torito.txt"
-if grep -qE 'El Torito boot img : +[0-9]+ +BIOS +y' <<<"$et" && grep -qE 'El Torito boot img : +[0-9]+ +UEFI +y' <<<"$et"; then
+if [ "$ISO_ARCH" = arm64 ]; then
+	if grep -qE 'El Torito boot img : +[0-9]+ +UEFI +y' <<<"$et"; then r PASS iso.el_torito "bootable UEFI El Torito entry (arm64 has no BIOS)"
+	else r FAIL iso.el_torito "missing UEFI El Torito entry"; fi
+elif grep -qE 'El Torito boot img : +[0-9]+ +BIOS +y' <<<"$et" && grep -qE 'El Torito boot img : +[0-9]+ +UEFI +y' <<<"$et"; then
 	r PASS iso.el_torito "bootable BIOS + UEFI El Torito entries (el-torito.txt)"
 else r FAIL iso.el_torito "missing BIOS or UEFI El Torito entry"; fi
 
 ISOX="$WORK/isofiles"; mkdir -p "$ISOX"
-xorriso -osirrox on -indev "$ISO" -extract /isolinux/live.cfg "$ISOX/live.cfg" \
-	-extract /boot/grub/grub.cfg "$ISOX/grub.cfg" -extract /isolinux/splash.png "$ISOX/isolinux-splash.png" \
-	-extract /boot/grub/theme/theme.txt "$ISOX/grub-theme.txt" -extract /boot/grub/splash.png "$ISOX/grub-splash.png" \
-	>/dev/null 2>&1
+# one xorriso run per file: a missing file (arm64 has no /isolinux) aborts the rest of a run
+while read -r from to; do
+	xorriso -osirrox on -indev "$ISO" -extract "$from" "$ISOX/$to" >/dev/null 2>&1
+done <<'EOF'
+/isolinux/live.cfg live.cfg
+/isolinux/splash.png isolinux-splash.png
+/boot/grub/grub.cfg grub.cfg
+/boot/grub/theme/theme.txt grub-theme.txt
+/boot/grub/splash.png grub-splash.png
+EOF
 cp "$ISOX"/*.cfg "$OUT/" 2>/dev/null
 # Boot-entry hardening: every *live* entry must carry the os/build.sh HARDEN list.
-HARDEN="$(sed -n 's/^HARDEN="\(.*\)"$/\1/p' "$REPO/os/build.sh")"
+HV=HARDEN; [ "$ISO_ARCH" = amd64 ] || HV=HARDEN_ARM64
+HARDEN="$(sed -n "s/^$HV=\"\(.*\)\"\$/\1/p" "$REPO/os/build.sh")"
+[ -n "$HARDEN" ] || die "no $HV list in os/build.sh"
 check_entries() { # file kind
 	local f="$1" kind="$2" bad=""
 	[ -s "$f" ] || { r FAIL "boot.$kind.hardening" "$kind config missing on ISO"; return; }
@@ -87,19 +101,19 @@ check_entries() { # file kind
 	if [ -z "$bad" ]; then r PASS "boot.$kind.hardening" "all live entries carry the os/build.sh HARDEN list"
 	else r FAIL "boot.$kind.hardening" "$bad"; fi
 }
-check_entries "$ISOX/live.cfg" isolinux
+[ "$ISO_ARCH" = arm64 ] || check_entries "$ISOX/live.cfg" isolinux
 check_entries "$ISOX/grub.cfg" grub
-if grep -qE '^\s*append .*username=kali' "$ISOX/live.cfg" 2>/dev/null; then
-	r FAIL boot.isolinux.username "isolinux/live.cfg has entries with username=kali/hostname=kali (osint expected)"
+if grep -qE '^\s*(append|linux) .*(username|hostname)=kali' "$ISOX/live.cfg" "$ISOX/grub.cfg" 2>/dev/null; then
+	r FAIL boot.isolinux.username "a boot menu has entries with username=kali/hostname=kali (osint expected)"
 else r PASS boot.isolinux.username "no username=kali entries"; fi
 # Easy installer: both menus offer it, it loads the shipped preseed, and the preseed never
 # contains the user's secrets or a pre-answered "erase the disk" confirmation.
 xorriso -osirrox on -indev "$ISO" -extract /boot/grub/install_start.cfg "$ISOX/install_start.cfg" \
 	-extract /preseed/osint-easy.cfg "$ISOX/osint-easy.cfg" -extract /preseed/osint-pick-disk.sh "$ISOX/osint-pick-disk.sh" \
 	>/dev/null 2>&1 || true
-if grep -q 'file=/cdrom/preseed/osint-easy.cfg' "$ISOX/live.cfg" 2>/dev/null \
+if { [ "$ISO_ARCH" = arm64 ] || grep -q 'file=/cdrom/preseed/osint-easy.cfg' "$ISOX/live.cfg" 2>/dev/null; } \
 	&& grep -q 'file=/cdrom/preseed/osint-easy.cfg' "$ISOX/install_start.cfg" 2>/dev/null; then
-	r PASS install.menu "BIOS + UEFI menus have 'Install OSINT OS (easy ...)'"
+	r PASS install.menu "every boot menu ($ISO_ARCH) has 'Install OSINT OS (easy ...)'"
 else r FAIL install.menu "easy-install entry missing from isolinux/live.cfg or boot/grub/install_start.cfg"; fi
 if [ -s "$ISOX/osint-easy.cfg" ] && [ -s "$ISOX/osint-pick-disk.sh" ]; then
 	leak="$(grep -E '^\s*d-i\s+(passwd/(user|root)-password|passwd/user-password-crypted|partman-crypto/passphrase|partman-lvm/confirm\s)' "$ISOX/osint-easy.cfg" || true)"
@@ -108,6 +122,7 @@ if [ -s "$ISOX/osint-easy.cfg" ] && [ -s "$ISOX/osint-pick-disk.sh" ]; then
 else r FAIL install.preseed "/preseed/osint-easy.cfg or osint-pick-disk.sh missing on ISO"; fi
 
 for f in isolinux-splash.png grub-splash.png grub-theme.txt; do
+	[ "$ISO_ARCH$f" != arm64isolinux-splash.png ] || continue
 	if [ -s "$ISOX/$f" ]; then r PASS "branding.boot.$f" "present on ISO ($(stat -c %s "$ISOX/$f") bytes)"
 	else r FAIL "branding.boot.$f" "missing on ISO"; fi
 done

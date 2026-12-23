@@ -67,11 +67,16 @@ jobs:
             export DEBIAN_FRONTEND=noninteractive
             apt-get update -q && apt-get install -y -q --no-install-recommends ca-certificates grype python3 >/dev/null
             grype db update
-            sbom="$(ls scan/sbom/*.spdx.json | head -n 1)"
-            grype "sbom:$sbom" --distro debian:unstable -c installer/ci/grype.yaml -o table > scan/grype-all.txt || true
-            grype "sbom:$sbom" --distro debian:unstable -c installer/ci/grype.yaml -o json --file scan/grype.json || true
             apt-cache dumpavail | awk "/^Package: /{p=\$2} /^Version: /{print p, \$2}" > scan/kali-available.txt
-            python3 -I installer/ci/release-gate.py scan/grype.json scan/kali-available.txt scan/grype.txt'
+            rc=0
+            for sbom in scan/sbom/*.spdx.json; do   # one per architecture
+              n="$(basename "$sbom" .spdx.json)"
+              grype "sbom:$sbom" --distro debian:unstable -c installer/ci/grype.yaml -o table > "scan/$n.grype-all.txt" || true
+              grype "sbom:$sbom" --distro debian:unstable -c installer/ci/grype.yaml -o json --file "scan/$n.grype.json" || true
+              python3 -I installer/ci/release-gate.py "scan/$n.grype.json" scan/kali-available.txt "scan/$n.gate.txt" || rc=1
+              { echo "== $n"; head -n 40 "scan/$n.gate.txt"; } >> scan/grype.txt
+            done
+            exit "$rc"'
       - name: Result
         id: result
         env:

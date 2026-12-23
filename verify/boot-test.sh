@@ -49,8 +49,12 @@ done
 [ -n "$ISO" ] && [ -f "$ISO" ] || die "usage: boot-test.sh ISO [--uefi] [--mode kernel|menu] [--timeout S]"
 case "$MODE" in kernel|menu) ;; *) die "--mode must be kernel or menu" ;; esac
 [ "$MEM" -le 4096 ] && [ "$SMP" -le 2 ] || die "resource cap: at most 2 vCPUs / 4096 MB (build host is shared)"
-for t in qemu-system-x86_64 xorriso python3; do command -v "$t" >/dev/null || die "missing $t"; done
-if pgrep -f "^qemu-system-x86_64 " >/dev/null; then die "another qemu-system-x86_64 is running (one at a time)"; fi
+for t in xorriso python3; do command -v "$t" >/dev/null || die "missing $t"; done
+# shellcheck source=SCRIPTDIR/lib/arch.sh
+. "$HERE/lib/arch.sh"
+iso_arch_setup "$ISO" "$REPO" || die "cannot set up QEMU for this ISO"
+[ "$ISO_ARCH" != arm64 ] || UEFI=1   # arm64 has no BIOS
+if [ "${VERIFY_PARALLEL:-0}" != 1 ] && pgrep -f "^qemu-system-" >/dev/null; then die "another qemu-system is running (one at a time)"; fi
 
 FW=bios; [ "$UEFI" -eq 1 ] && FW=uefi
 OUTDIR="${OUTDIR:-/tmp/verify/boot-${MODE}-${FW}}"
@@ -77,15 +81,15 @@ shot() { # shot NAME -> sets NONBLACK (0.000-1.000)
 }
 
 # shellcheck disable=SC2054  # commas are QEMU option syntax
-QEMU=(qemu-system-x86_64 -name osint-verify -machine pc -accel tcg,thread=multi -cpu max
-	-smp "$SMP" -m "$MEM" -vga std -display none
+QEMU=("$QEMU_BIN" -name osint-verify "${QEMU_MACHINE[@]}"
+	-smp "$SMP" -m "$MEM" -display none
 	-monitor "unix:$MON,server,nowait" -serial "file:$SERIAL"
 	-nic user,model=virtio-net-pci
-	-drive "file=$ISO,media=cdrom,readonly=on,if=ide,index=2"
+	"${QEMU_CDROM[@]}"
 	-no-reboot)
 if [ "$UEFI" -eq 1 ]; then
-	CODE=/usr/share/OVMF/OVMF_CODE_4M.fd VARS=/usr/share/OVMF/OVMF_VARS_4M.fd
-	[ -f "$CODE" ] && [ -f "$VARS" ] || die "OVMF not found"
+	CODE=$FW_CODE VARS=$FW_VARS
+	[ -f "$CODE" ] && [ -f "$VARS" ] || die "UEFI firmware not found ($CODE)"
 	cp "$VARS" "$WORK/vars.fd"
 	QEMU+=(-drive "if=pflash,format=raw,unit=0,readonly=on,file=$CODE"
 		-drive "if=pflash,format=raw,unit=1,file=$WORK/vars.fd")
@@ -93,7 +97,7 @@ fi
 
 {
 	echo "ISO=$ISO"; echo "MODE=$MODE"; echo "FW=$FW"; echo "ACCEL=tcg"; echo "SMP=$SMP"; echo "MEM=$MEM"
-	echo "QEMU_VERSION=$(qemu-system-x86_64 --version | head -1)"
+	echo "ARCH=$ISO_ARCH"; echo "QEMU_VERSION=$("$QEMU_BIN" --version | head -1)"
 } >"$OUTDIR/result.env"
 
 if [ "$MODE" = menu ]; then
@@ -114,19 +118,26 @@ fi
 
 # --- kernel mode ---------------------------------------------------------------------------
 EX="$WORK/iso"; mkdir -p "$EX"
-xorriso -osirrox on -indev "$ISO" -extract /live/vmlinuz "$EX/vmlinuz" \
-	-extract /live/initrd.img "$EX/initrd.img" -extract /isolinux/live.cfg "$EX/live.cfg" >/dev/null 2>&1 \
-	|| die "cannot extract kernel/initrd/live.cfg from ISO"
+xorriso -osirrox on -indev "$ISO" -extract /boot/grub/grub.cfg "$EX/grub.cfg" >/dev/null 2>&1 || die "no grub.cfg in ISO"
+KPATH=/live/vmlinuz IPATH=/live/initrd.img
+if [ "$ISO_ARCH" = arm64 ]; then   # versioned names, no ISOLINUX copy: take those of the default entry
+	KPATH="$(awk '$1=="linux" && $2 ~ "^/live/" {print $2; exit}' "$EX/grub.cfg")"
+	IPATH="$(awk '$1=="initrd" && $2 ~ "^/live/" {print $2; exit}' "$EX/grub.cfg")"
+fi
+xorriso -osirrox on -indev "$ISO" -extract "$KPATH" "$EX/vmlinuz" -extract "$IPATH" "$EX/initrd.img" >/dev/null 2>&1 \
+	|| die "cannot extract $KPATH / $IPATH from ISO"
+if [ "$ISO_ARCH" = arm64 ]; then APPEND="$(grub_append "$EX/grub.cfg" '^/live/')"; else
+xorriso -osirrox on -indev "$ISO" -extract /isolinux/live.cfg "$EX/live.cfg" >/dev/null 2>&1 || die "no isolinux/live.cfg"
 APPEND="$(awk '/^label live-amd64$/{f=1;next} /^label /{f=0} f && $1=="append"{ $1=""; sub(/^ /,""); print; exit }' "$EX/live.cfg")"
-[ -n "$APPEND" ] || die "no 'label live-amd64' append line in isolinux/live.cfg"
+fi
+[ -n "$APPEND" ] || die "no default live entry in the boot menu"
 # The shipped entry must carry every hardening parameter os/build.sh sets.
-HARDEN="$(sed -n 's/^HARDEN="\(.*\)"$/\1/p' "$REPO/os/build.sh")"
 missing=""
 for p in $HARDEN; do case " $APPEND " in *" $p "*) ;; *) missing+=" $p" ;; esac; done
 echo "SHIPPED_APPEND=$APPEND" >>"$OUTDIR/result.env"
 echo "HARDEN_MISSING=${missing# }" >>"$OUTDIR/result.env"
 [ -z "$missing" ] || log "WARNING: shipped live entry lacks:$missing"
-CMDLINE="$APPEND console=ttyS0,115200 console=tty0 osint.selftest=1 systemd.show_status=1"
+CMDLINE="$APPEND console=${SERIAL_TTY},115200 console=tty0 osint.selftest=1 systemd.show_status=1"
 [ "$DIAG" -eq 0 ] || CMDLINE+=" systemd.journald.forward_to_console=1"
 echo "CMDLINE=$CMDLINE" >>"$OUTDIR/result.env"
 QEMU+=(-kernel "$EX/vmlinuz" -initrd "$EX/initrd.img" -append "$CMDLINE")

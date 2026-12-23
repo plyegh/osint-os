@@ -24,6 +24,7 @@ set -euo pipefail
 export LC_ALL=C
 
 HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+REPO="$(cd "$HERE/.." && pwd)"
 die() { echo "install-test: $*" >&2; exit 2; }
 log() { printf '[install-test %s] %s\n' "$(date +%H:%M:%S)" "$*" >&2; }
 
@@ -43,8 +44,12 @@ while [ "$#" -gt 0 ]; do
 	esac
 done
 [ -n "$ISO" ] && [ -f "$ISO" ] || die "usage: install-test.sh ISO [--out DIR]"
-for t in qemu-system-x86_64 qemu-img xorriso python3 cpio gzip openssl; do command -v "$t" >/dev/null || die "missing $t"; done
-if pgrep -f "^qemu-system-x86_64 " >/dev/null; then die "another qemu-system-x86_64 is running (one at a time)"; fi
+for t in qemu-img xorriso python3 cpio gzip openssl; do command -v "$t" >/dev/null || die "missing $t"; done
+# shellcheck source=SCRIPTDIR/lib/arch.sh
+. "$HERE/lib/arch.sh"
+iso_arch_setup "$ISO" "$REPO" || die "cannot set up QEMU for this ISO"
+[ "$ISO_ARCH" != arm64 ] || UEFI=1   # arm64 has no BIOS
+if [ "${VERIFY_PARALLEL:-0}" != 1 ] && pgrep -f "^qemu-system-" >/dev/null; then die "another qemu-system is running (one at a time)"; fi
 
 FW=bios; [ "$UEFI" -eq 1 ] && FW=uefi
 OUTDIR="${OUTDIR:-/tmp/verify/install-$FW}"
@@ -82,30 +87,40 @@ else
 fi
 export OSINT_TEST_USERPW OSINT_TEST_LUKSPW
 
-R "ISO=$ISO"; R "FW=$FW"; R "ACCEL=tcg"; R "QEMU_VERSION=$(qemu-system-x86_64 --version | head -1)"
+R "ISO=$ISO"; R "FW=$FW"; R "ARCH=$ISO_ARCH"; R "ACCEL=tcg"; R "QEMU_VERSION=$("$QEMU_BIN" --version | head -1)"
 R "ISO_SHA256=$(sha256sum "$ISO" | cut -d' ' -f1)"
 
 # --- shipped easy-install entry ----------------------------------------------------------
 EX="$WORK/iso"; mkdir -p "$EX"
 xorriso -osirrox on -indev "$ISO" -extract /install/gtk/vmlinuz "$EX/vmlinuz" \
-	-extract /install/gtk/initrd.gz "$EX/initrd.gz" -extract /isolinux/live.cfg "$EX/live.cfg" \
+	-extract /install/gtk/initrd.gz "$EX/initrd.gz" \
 	-extract /boot/grub/install_start.cfg "$EX/install_start.cfg" \
 	-extract /preseed/osint-easy.cfg "$EX/osint-easy.cfg" >/dev/null 2>&1 \
 	|| die "cannot extract installer kernel / menus / preseed from the ISO"
+if [ "$ISO_ARCH" = arm64 ]; then
+	grep -A1 "Install OSINT OS (easy" "$EX/install_start.cfg" >"$EX/easy.cfg"
+	APPEND="$(grub_append "$EX/easy.cfg" '^/install/')"
+else
+xorriso -osirrox on -indev "$ISO" -extract /isolinux/live.cfg "$EX/live.cfg" >/dev/null 2>&1 || die "no isolinux/live.cfg"
 APPEND="$(awk '/^label install-easy$/{f=1;next} /^label /{f=0} f && $1=="append"{ $1=""; sub(/^ /,""); print; exit }' "$EX/live.cfg")"
-[ -n "$APPEND" ] || die "no 'label install-easy' entry in isolinux/live.cfg"
+fi
+[ -n "$APPEND" ] || die "no easy-install entry in the boot menu"
 grep -q "Install OSINT OS (easy" "$EX/install_start.cfg" || die "GRUB (UEFI) menu lacks the easy-install entry"
 grep -q 'file=/cdrom/preseed/osint-easy.cfg' "$EX/install_start.cfg" || die "GRUB easy-install entry does not load the preseed"
 R "SHIPPED_INSTALL_APPEND=$APPEND"
 
+if [ "$ISO_ARCH" = arm64 ]; then   # else the installer runs on the serial port, not on the screen
+	case " ${APPEND%% ---*} " in *" console=tty0 acpi=nospcr "*) ;; *) die "arm64 easy-install entry lacks console=tty0 acpi=nospcr" ;; esac
+fi
+
 # Test-only late_command: serial console + self-test on the installed GRUB, no splash.
 mkdir -p "$WORK/extra"
-cat >"$WORK/extra/osint-test-late.sh" <<'EOF'
+sed "s/@TTY@/$SERIAL_TTY/" >"$WORK/extra/osint-test-late.sh" <<'EOF'
 #!/bin/sh
 # install-test.sh only (not shipped): make the installed system testable over the serial port.
 cat >/target/etc/default/grub.d/99-osint-install-test.cfg <<'G'
 GRUB_CMDLINE_LINUX_DEFAULT=""
-GRUB_CMDLINE_LINUX="${GRUB_CMDLINE_LINUX:-} console=tty0 console=ttyS0,115200 osint.selftest=1"
+GRUB_CMDLINE_LINUX="${GRUB_CMDLINE_LINUX:-} console=tty0 console=@TTY@,115200 osint.selftest=1"
 GRUB_TERMINAL="console serial"
 GRUB_SERIAL_COMMAND="serial --speed=115200"
 G
@@ -125,22 +140,23 @@ CMDLINE="${APPEND%% ---*} $SECRETS preseed/late_command=/osint-test-late.sh ---$
 
 [ -n "$BOOT_ONLY" ] || qemu-img create -q -f qcow2 "$DISK" "${DISK_GB}G"
 # shellcheck disable=SC2054  # commas are QEMU option syntax
-BASE=(qemu-system-x86_64 -name osint-install-test -machine pc -accel tcg,thread=multi -cpu max
-	-smp 2 -m 4096 -vga std -display none -monitor "unix:$MON,server,nowait"
+BASE=("$QEMU_BIN" -name osint-install-test "${QEMU_MACHINE[@]}"
+	-smp 2 -m 4096 -display none -monitor "unix:$MON,server,nowait"
 	-nic user,model=virtio-net-pci -drive "file=$DISK,if=virtio,format=qcow2,cache=unsafe"
 	-no-reboot)
 if [ "$UEFI" -eq 1 ]; then
-	CODE=/usr/share/OVMF/OVMF_CODE_4M.fd VARS=/usr/share/OVMF/OVMF_VARS_4M.fd
-	[ -f "$CODE" ] && [ -f "$VARS" ] || die "OVMF not found"
+	CODE=$FW_CODE VARS=$FW_VARS
+	[ -f "$CODE" ] && [ -f "$VARS" ] || die "UEFI firmware not found ($CODE)"
 	cp "$VARS" "$WORK/vars.fd"
 	BASE+=(-drive "if=pflash,format=raw,unit=0,readonly=on,file=$CODE"
 		-drive "if=pflash,format=raw,unit=1,file=$WORK/vars.fd")
 fi
 
 # --- phase 1: install --------------------------------------------------------------------
+iresult=SKIPPED   # --boot-only
 if [ -z "$BOOT_ONLY" ]; then
 log "phase 1: installing ($FW, TCG; timeout ${ITIMEOUT}s)"
-"${BASE[@]}" -drive "file=$ISO,media=cdrom,readonly=on,if=ide,index=2" -serial "file:$OUTDIR/serial-install.log" \
+"${BASE[@]}" "${QEMU_CDROM[@]}" -serial "file:$OUTDIR/serial-install.log" \
 	-kernel "$EX/vmlinuz" -initrd "$WORK/initrd-test.gz" -append "$CMDLINE" & QPID=$!
 t0=$(date +%s) n=0 iresult=""
 while :; do

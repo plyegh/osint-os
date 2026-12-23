@@ -29,6 +29,9 @@ while [ "$#" -gt 0 ]; do
 	esac
 done
 
+# arm64 virtual machines have a PL011 serial port instead of a 16550.
+if [ "$tty" = /dev/ttyS0 ] && [ -c /dev/ttyAMA0 ]; then tty=/dev/ttyAMA0; fi
+
 json_str() {
 	local s="$1" out="" c i
 	s="${s//\\/\\\\}"

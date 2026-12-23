@@ -27,12 +27,18 @@ die() { printf '[ci-build] ERROR: %s\n' "$*" >&2; exit 1; }
 
 [ -f os/build.sh ] || die "run from the repository root"
 
-log "installing build dependencies from the Kali archive"
+ARCH="$(dpkg --print-architecture)"
+case "$ARCH" in
+	amd64) BOOT_PKGS=(isolinux syslinux syslinux-common syslinux-efi grub-pc-bin grub-efi-amd64-bin grub-efi-amd64-unsigned) ;;
+	arm64) BOOT_PKGS=(grub-efi-arm64-bin grub-efi-arm64-unsigned) ;;   # UEFI only
+	*) die "unsupported architecture $ARCH" ;;
+esac
+
+log "installing build dependencies from the Kali archive ($ARCH)"
 apt-get update -q
 apt-get install -y -q --no-install-recommends \
 	ca-certificates kali-archive-keyring live-build debootstrap git gnupg xorriso squashfs-tools \
-	cpio dosfstools mtools isolinux syslinux syslinux-common syslinux-efi grub-pc-bin \
-	grub-efi-amd64-bin grub-efi-amd64-unsigned python3 python3-venv syft grype debsecan
+	cpio dosfstools mtools wget file "${BOOT_PKGS[@]}" python3 python3-venv syft grype debsecan
 git config --global --add safe.directory "$REPO"
 
 log "building ISO"

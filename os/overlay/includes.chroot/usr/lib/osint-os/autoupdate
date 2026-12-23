@@ -74,7 +74,7 @@ fi
 # 0 if $1 is on the security-critical allowlist.
 is_security_pkg() {
 	case "$1" in
-		linux-image-amd64|linux-image-[0-9]*) return 0 ;;
+		linux-image-amd64|linux-image-arm64|linux-image-[0-9]*) return 0 ;;
 		firefox-esr|firefox-esr-l10n-*) return 0 ;;
 		libwebkit2gtk-*|libwebkitgtk-*|libjavascriptcoregtk-*|gir1.2-webkit*|gir1.2-javascriptcore*|webkit2gtk-driver) return 0 ;;
 		openssl|openssl-provider-*|libssl[0-9]*|libssl-dev) return 0 ;;
