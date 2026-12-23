@@ -141,6 +141,8 @@ jobs:
           path: parts
       - name: Merge the per-architecture assets
         run: |
+          # a single matching artifact is unpacked straight into parts/
+          if [ -f parts/SHA256SUMS ]; then mv parts out; exit 0; fi
           mkdir out
           for d in parts/release-assets-*/; do
             for s in SHA256SUMS SHA512SUMS; do cat "$d$s" >> "out/$s"; rm "$d$s"; done
@@ -191,6 +193,8 @@ jobs:
           github-token: ${{ github.token }}
       - name: Merge the per-architecture assets
         run: |
+          # a single matching artifact is unpacked straight into parts/
+          if [ -f parts/SHA256SUMS ]; then mv parts out; exit 0; fi
           mkdir out
           for d in parts/release-assets-*/; do
             for s in SHA256SUMS SHA512SUMS; do cat "$d$s" >> "out/$s"; rm "$d$s"; done
