@@ -109,6 +109,10 @@ grep -q "Install OSINT OS (easy" "$EX/install_start.cfg" || die "GRUB (UEFI) men
 grep -q 'file=/cdrom/preseed/osint-easy.cfg' "$EX/install_start.cfg" || die "GRUB easy-install entry does not load the preseed"
 R "SHIPPED_INSTALL_APPEND=$APPEND"
 
+if [ "$ISO_ARCH" = arm64 ]; then   # else the installer runs on the serial port, not on the screen
+	case " ${APPEND%% ---*} " in *" console=tty0 "*) ;; *) die "arm64 easy-install entry lacks console=tty0" ;; esac
+fi
+
 # Test-only late_command: serial console + self-test on the installed GRUB, no splash.
 mkdir -p "$WORK/extra"
 sed "s/@TTY@/$SERIAL_TTY/" >"$WORK/extra/osint-test-late.sh" <<'EOF'
