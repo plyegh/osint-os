@@ -12,6 +12,14 @@ params=(slab_nomerge init_on_alloc=1 init_on_free=1 page_alloc.shuffle=1 randomi
 	"mitigations=auto,nosmt" spectre_v2=on spec_store_bypass_disable=on "l1tf=full,force" "mds=full,nosmt" tsx=off
 	"tsx_async_abort=full,nosmt" kvm.nx_huge_pages=force random.trust_cpu=off random.trust_bootloader=off)
 
+if [ "$(uname -m)" = aarch64 ]; then
+	# Must match HARDEN_ARM64= in os/build.sh (kpti / ssbd are the arm64 spellings of pti / SSBD).
+	params=(slab_nomerge init_on_alloc=1 init_on_free=1 page_alloc.shuffle=1 randomize_kstack_offset=on
+		debugfs=off kpti=1 lockdown=integrity apparmor=1 security=apparmor
+		iommu.strict=1 iommu.passthrough=0 efi=disable_early_pci_dma
+		"mitigations=auto,nosmt" ssbd=force-on random.trust_cpu=off random.trust_bootloader=off)
+fi
+
 read -r -a cmdline </proc/cmdline
 for p in "${params[@]}"; do
 	found=0

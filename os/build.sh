@@ -16,7 +16,7 @@ REPO="$(cd "${HERE}/.." && pwd)"
 . "${HERE}/live-build-config.lock"
 
 VERSION="${VERSION:-$(cat "${REPO}/VERSION" 2>/dev/null || echo 0.0.0-dev)}"
-ARCH="${ARCH:-amd64}"
+ARCH="${ARCH:-$(dpkg --print-architecture)}"   # amd64 | arm64 (native builds: run on a host of that arch)
 BUILD_MIRROR="${BUILD_MIRROR:-http://http.kali.org/kali}"
 PUBLIC_MIRROR="${PUBLIC_MIRROR:-https://kali.download/kali}"
 WORK="${WORK:-/var/tmp/osint-os-build}"
@@ -27,6 +27,7 @@ log() { printf '[build] %s\n' "$*" >&2; }
 die() { printf '[build] ERROR: %s\n' "$*" >&2; exit 1; }
 
 [ "$(id -u)" -eq 0 ] || die "must run as root"
+case "$ARCH" in amd64|arm64) ;; *) die "unsupported ARCH=$ARCH (amd64 or arm64)" ;; esac
 for bin in lb debootstrap git gpg xorriso mksquashfs; do
   command -v "$bin" >/dev/null || die "missing build dependency: $bin"
 done
@@ -122,6 +123,20 @@ echo "$BUILD_MIRROR" > .mirror
 #                      RDSEED or a bootloader seed; the kernel's jitter entropy still seeds the
 #                      CRNG at boot (since 5.18), so boot does not stall.
 HARDEN="slab_nomerge init_on_alloc=1 init_on_free=1 page_alloc.shuffle=1 randomize_kstack_offset=on vsyscall=none debugfs=off pti=on lockdown=integrity apparmor=1 security=apparmor intel_iommu=on amd_iommu=force_isolation iommu=force iommu.strict=1 iommu.passthrough=0 efi=disable_early_pci_dma mitigations=auto,nosmt spectre_v2=on spec_store_bypass_disable=on l1tf=full,force mds=full,nosmt tsx=off tsx_async_abort=full,nosmt kvm.nx_huge_pages=force random.trust_cpu=off random.trust_bootloader=off"
+# arm64 (Apple Silicon VMs: UTM, Parallels, VMware Fusion). Same policy; the x86-only parameters
+# (vsyscall, pti, intel/amd IOMMU, spectre_v2/l1tf/mds/tsx, kvm.nx_huge_pages) do not exist there.
+#   kpti=1         : arm64 spelling of pti=on (force kernel page-table isolation)
+#   ssbd=force-on  : arm64 spelling of spec_store_bypass_disable=on
+#   Spectre v2/BHB : on by default on arm64 (only an opt-out exists)
+HARDEN_ARM64="slab_nomerge init_on_alloc=1 init_on_free=1 page_alloc.shuffle=1 randomize_kstack_offset=on debugfs=off kpti=1 lockdown=integrity apparmor=1 security=apparmor iommu.strict=1 iommu.passthrough=0 efi=disable_early_pci_dma mitigations=auto,nosmt ssbd=force-on random.trust_cpu=off random.trust_bootloader=off"
+FAILSAFE="noeject memtest noapic noapm nodma nomce nolapic nomodeset nosmp nosplash vga=normal"
+ARCH_OPTS=()
+if [ "$ARCH" = arm64 ]; then
+  HARDEN=$HARDEN_ARM64
+  FAILSAFE="noeject nomodeset nosmp nosplash"
+  # Kali's auto/config leaves the installer out of arm64 live images; ours installs to disk too.
+  ARCH_OPTS=(--debian-installer live --memtest none)
+fi
 # Installed systems (debian-installer from this ISO) boot through their own GRUB: give it the
 # same hardened command line (checked at boot by selftest 15-kernel.sh).
 install -d -m 0755 kali-config/variant-osint/includes.chroot/etc/default/grub.d
@@ -136,11 +151,12 @@ lb config -- --variant osint \
   --firmware-binary false --firmware-chroot false \
   --iso-application "OSINT OS" --iso-publisher "OSINT OS project" --iso-volume "OSINT_OS_${VERSION//[^0-9A-Za-z]/_}" \
   --bootappend-live "boot=live components quiet splash noeject hostname=osint username=osint ${HARDEN}" \
-  --bootappend-live-failsafe "boot=live components noeject memtest noapic noapm nodma nomce nolapic nomodeset nosmp nosplash vga=normal hostname=osint username=osint ${HARDEN}" \
+  --bootappend-live-failsafe "boot=live components ${FAILSAFE} hostname=osint username=osint ${HARDEN}" \
   --apt-source-archives false \
   --cache-packages true \
   --chroot-squashfs-compression-type zstd \
-  --chroot-squashfs-compression-level 19
+  --chroot-squashfs-compression-level 19 \
+  "${ARCH_OPTS[@]}"
 # zstd -19 with 1 MiB blocks: about the same size as xz with 128 KiB blocks (measured on rc9's
 # /usr/lib: 354 vs 353 MiB) but several times faster to decompress, i.e. less CPU and a faster
 # live boot / first application start on weak machines (docs/optimization.md).
@@ -168,8 +184,9 @@ strip_unsigned_local_pool() {
 # Every live boot entry (ISOLINUX + GRUB) must carry the hardened command line and the osint
 # user/hostname: the bootloader templates use @APPEND_LIVE@, i.e. --bootappend-live above.
 check_boot_entries() {
-  local f line p bad=0
-  for f in binary/isolinux/live.cfg binary/boot/grub/grub.cfg; do
+  local f line p bad=0 menus=(binary/boot/grub/grub.cfg)
+  [ "$ARCH" != amd64 ] || menus+=(binary/isolinux/live.cfg)   # arm64 is UEFI/GRUB only
+  for f in "${menus[@]}"; do
     [ -f "$f" ] || die "boot menu $f missing"
     while IFS= read -r line; do
       for p in $HARDEN username=osint hostname=osint; do

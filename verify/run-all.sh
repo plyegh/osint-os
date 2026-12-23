@@ -86,7 +86,8 @@ menu() { # fw-flag label
 	fi
 	eval "T_MENU_${2^^}=$(( $(date +%s) - t ))"
 }
-menu "" bios
+ISO_ARCH="$(sed -n 's/^INFO iso.arch //p' "$SCR/static.txt")"
+if [ "$ISO_ARCH" = arm64 ]; then MENU_BIOS=ok T_MENU_BIOS=n/a; else menu "" bios; fi   # arm64: UEFI only
 menu "--uefi" uefi
 
 # ---- 4. full boot + self-test ------------------------------------------------------------
@@ -150,14 +151,14 @@ nline() { grep -cE "^$1 " "$2" 2>/dev/null; }
 	echo "| Size | $size bytes ($(awk -v s="$size" 'BEGIN{printf "%.2f GiB", s/1073741824}')) |"
 	echo "| SHA-256 | \`$sha\` |"
 	echo "| App payload expected | $EXPECT_APP |"
-	echo "| Host | $(nproc) CPUs, no KVM → QEMU **TCG** ($(qemu-system-x86_64 --version | head -1)); guest 2 vCPU / 4096 MB |"
+	echo "| Host | $(nproc) CPUs, no KVM → QEMU **TCG** ($(sed -n 's/^QEMU_VERSION=//p' "$SCR/menu-uefi/result.env" 2>/dev/null)); guest 2 vCPU / 4096 MB |"
 	echo
 	echo "## Summary"
 	echo
 	echo "| Item | Result | Evidence |"
 	echo "|---|---|---|"
 	echo "| Static ISO check | $(st $static_rc) ($(nline PASS "$REP/static-check.txt") pass, $(nline FAIL "$REP/static-check.txt") fail, $(nline WARN "$REP/static-check.txt") warn, $(nline NA "$REP/static-check.txt") n/a) | [static-check.txt](static-check.txt) |"
-	echo "| BIOS boot (SeaBIOS → ISOLINUX menu) | $(st "$MENU_BIOS") | [menu-bios.png](menu-bios.png) |"
+	[ "$ISO_ARCH" = arm64 ] || echo "| BIOS boot (SeaBIOS → ISOLINUX menu) | $(st "$MENU_BIOS") | [menu-bios.png](menu-bios.png) |"
 	echo "| UEFI boot (OVMF → GRUB menu) | $(st "$MENU_UEFI") | [menu-uefi.png](menu-uefi.png) |"
 	if [ "$BOOT_RC" != skip ]; then
 		echo "| Full boot + self-test | $(envv RESULT) | [serial.log](serial.log), [serial-check.txt](serial-check.txt) |"
