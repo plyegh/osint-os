@@ -22,8 +22,10 @@ import secrets
 import shutil
 import socket
 import sys
+import tempfile
 import threading
 import time
+import unicodedata
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -37,10 +39,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .. import __version__, api
 from ..config import user_config_dir
-from ..core.case import Case
+from ..core.case import Case, local_file_entity
 from ..core.entities import LEVEL_ORDER, Entity, InvalidEntity
 from ..core.errors import CaseNotFound, InvalidCaseName
-from ..core.fsutil import write_private
+from ..core.fsutil import ensure_private_dir, private_umask, write_private
 from ..core.runtime import entity_from_id
 from ..core.scope import in_scope
 from . import system
@@ -59,6 +61,10 @@ RUN_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 ARM_DELAY = 1.5            # seconds: approve refused if the confirm nonce is younger (ux.md §6.2)
 NONCE_TTL = 900.0
 MAX_BODY = 1 << 20
+MAX_UPLOAD = 512 << 20     # one added case file; streamed to disk, never held in memory
+UPLOAD_PATH = re.compile(r"/api/cases/[^/]{1,64}/files")
+UPLOAD_RESERVE = 256 << 20  # free space that must remain after an upload
+MAX_CASE_FILES = 2000
 ACTOR = "gui"
 TARGET_KEYS = ("entity_id", "entity", "target", "input", "value", "text")
 
@@ -308,10 +314,69 @@ def _ai(module: str) -> Any:
         raise _err(503, "AI layer not installed") from e
 
 
+def upload_name(raw: str) -> str:
+    """Safe file name for an added file. Letters of any script stay (the investigator must
+    recognise it); separators, control/format characters and leading dots or dashes do not."""
+    base = unicodedata.normalize("NFC", raw).replace("\\", "/").rsplit("/", 1)[-1]
+    base = "".join(c if c.isalnum() or c in " ._-()+,=@#" or unicodedata.category(c).startswith("M")
+                   else "_" for c in base)
+    base = " ".join(base.split()).lstrip(".-_ ").rstrip(". ")
+    stem, dot, ext = base.rpartition(".")
+    if not dot or not 0 < len(ext) <= 10:
+        stem, ext = base, ""
+    while len(stem.encode()) > 150:
+        stem = stem[:-1]
+    return (f"{stem}.{ext}" if ext else stem) or "file"
+
+
+def _link_unique(tmp: str, root: Path, name: str) -> Path:
+    """Give ``tmp`` its final name without ever replacing an existing file."""
+    stem, dot, ext = name.rpartition(".")
+    if not dot:
+        stem, ext = name, ""
+    for i in range(1, MAX_CASE_FILES + 2):
+        target = root / (name if i == 1 else f"{stem} ({i}){dot}{ext}")
+        try:
+            os.link(tmp, target, follow_symlinks=False)
+            return target
+        except FileExistsError:
+            continue
+    raise _err(409, "too many files with this name")
+
+
+async def save_upload(request: Request, root: Path, name: str) -> tuple[Path, int, str]:
+    """Stream the raw request body into ``root`` (0600, no overwrite): (path, size, sha256)."""
+    declared = request.headers.get("content-length", "")
+    if not declared.isdigit() or int(declared) == 0:
+        raise _err(400, "the file is empty")
+    ensure_private_dir(root)
+    if sum(1 for _ in root.iterdir()) >= MAX_CASE_FILES:
+        raise _err(409, f"a case can hold at most {MAX_CASE_FILES} added files")
+    if shutil.disk_usage(root).free < int(declared) + UPLOAD_RESERVE:
+        raise _err(507, "not enough free disk space for this file")
+    with private_umask():
+        fd, tmp = tempfile.mkstemp(dir=root, prefix=".tmp-")
+    digest, size = hashlib.sha256(), 0
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            async for chunk in request.stream():
+                size += len(chunk)
+                digest.update(chunk)
+                await asyncio.to_thread(fh.write, chunk)
+            fh.flush()
+            await asyncio.to_thread(os.fsync, fh.fileno())
+        if size != int(declared):
+            raise _err(400, "the upload was cut off")
+        return _link_unique(tmp, root, name), size, digest.hexdigest()
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tmp)
+
+
 # --------------------------------------------------------------------------- app factory
 def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, Any] | None = None,
                native_confirm: str = "active", static_dir: Path = STATIC_DIR,
-               max_body: int = MAX_BODY) -> FastAPI:
+               max_body: int = MAX_BODY, max_upload: int = MAX_UPLOAD) -> FastAPI:
     studio = Studio(auth, registry=registry, native_confirm=native_confirm)
     studio.host = host
 
@@ -528,6 +593,19 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
         except OverflowError as e:
             raise _err(429, str(e)) from e
         return {"run_id": st.run_id}
+
+    @app.post("/api/cases/{name}/files", dependencies=authed, status_code=201)
+    async def add_file(
+        name: str, request: Request,
+        filename: Annotated[str, Query(alias="name", min_length=1, max_length=1000)],
+    ) -> dict[str, Any]:
+        """Copy a file of the investigator into the case (raw body). Returns the run input."""
+        with _mapped_errors(), studio.case(name) as case:
+            path, size, sha = await save_upload(request, case.path / "files", upload_name(filename))
+            case.audit_event(ACTOR, "file.add", {"file": path.name, "size": size, "sha256": sha})
+            ent = local_file_entity(str(path))
+            return {"input": str(path), "name": path.name, "size": size, "sha256": sha,
+                    "type": ent.type if ent else "file"}
 
     @app.post("/api/cases/{name}/runs", dependencies=authed, status_code=202)
     async def start_run(name: str, body: RunRequest) -> dict[str, Any]:
@@ -810,7 +888,8 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
 
         app.mount("/", StaticFiles(directory=static_dir, html=True), name="static")
 
-    return GuardMiddleware(app, allowed_host=lambda: studio.host, max_body=max_body)  # type: ignore[return-value]
+    return GuardMiddleware(app, allowed_host=lambda: studio.host, max_body=max_body,
+                           upload_path=UPLOAD_PATH, max_upload=max_upload)  # type: ignore[return-value]
 
 
 # --------------------------------------------------------------------------- entry point

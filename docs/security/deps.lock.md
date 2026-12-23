@@ -429,6 +429,10 @@ Version is from the test-build manifest. The hash source is APT (signed `InRelea
 | dnsrecon | 1.6.3-1 | GPL-2.0 | 0 | clean (tracker) |
 | ~~amass~~ (removed 2026-12-22) | 5.1.3-0kali1 | Apache-2.0 | 0 | not shipped: `amass enum` starts an unauthenticated engine on :4000 (CLAUDE.md rule 5) |
 | libimage-exiftool-perl | 13.55+dfsg-1 | Artistic/GPL | 0 | clean (tracker) |
+| poppler-utils | 26.11.0-3 | GPL-2.0 | 15 open, 0 fixable | see "Text extraction (0.3.0)" |
+| tesseract-ocr | 5.5.4-1 | Apache-2.0 | 0 | clean (tracker; all 16 entries resolved) |
+| tesseract-ocr-eng, -kor, -cym (+ -osd) | 1:4.1.0-2 | Apache-2.0 | 0 | data only, clean (tracker) |
+| ffmpeg (was already in the image through yt-dlp; now listed explicitly) | see os-package-cves | LGPL/GPL | see os-package-cves | used by media.ocr with a fixed demuxer and decoder |
 | yt-dlp | 2026.11.23-1 | Unlicense | 0 | clean (tracker) |
 | gallery-dl | 1.32.21-1 | GPL-2.0 | 0 | clean (tracker) |
 | gitxray | 1.0.20-0kali1 | AGPL-3.0 | 0 | clean (tracker) |
@@ -453,6 +457,24 @@ Notes:
 - `torbrowser-launcher` was removed on 2026-12-20 (it downloaded an unpinned Tor Browser at runtime, review finding L-12).
 - `nodejs`/`npm` are not in the image, so `install-cli` cannot work offline. If a user runs `apt install npm`, the npm version they get is not pinned (review finding I-4).
 - Base image for CI: `docker.io/kalilinux/kali-rolling@sha256:007d88a0…` (index digest, `.github/workflows/build-iso.yml`). Upstream live-build-config: commit `adb2e389…` (`os/live-build-config.lock`).
+
+### Text extraction (0.3.0): poppler-utils, tesseract, ffmpeg
+
+Checked 2026-12-23 against the Debian tracker (sid), OSV, CISA KEV and EPSS. No KEV entry. No open
+entry has a fixed version, so nothing blocks under the release-gate policy. Open in poppler 26.11.0-3:
+
+| CVE | Where | EPSS | Reachable through `pdftotext`? |
+|---|---|---|---|
+| CVE-2026-131842 | `pdfdetach` path traversal | 0.003 | no, `pdfdetach` is never run |
+| CVE-2026-131846, -93653 | Splash renderer (overflow, DoS) | 0.002, 0.001 | not expected, pdftotext uses the text output device |
+| CVE-2026-131847 | NSS signing, use after free | 0.001 | not expected, no signing |
+| CVE-2019-9543, -9545 | JBIG2 recursion (low) | 0.033, 0.017 | possibly, crash of a sandboxed process |
+| the other 9 (e.g. CVE-2017-2820, 2026-131844) | marked "unimportant" by Debian | up to 0.044 | not assessed one by one |
+
+This judgement comes from the advisory texts, not from a code audit. Therefore every one of these
+programs runs in the bubblewrap sandbox without network, sees only the one input file under a
+constant name, and has a time and output limit. ffmpeg is told the demuxer and decoder (PNG or
+JPEG only), so a crafted file cannot select another parser.
 
 ## Data pins (signed data packs, `installer/datapack/sources.json`, added 2026-12-22)
 Data only (no code is executed). Bump a pin only in a reviewed PR after reading the upstream diff.

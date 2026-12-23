@@ -101,6 +101,17 @@ install from this ISO, easy or manual, gets the hardening listed above
   `osint run example.com`, `osint report --format html`. AI agents: `osint ai setup claude`.
 * Updates: `sudo apt update && sudo apt full-upgrade` (Kali rolling), app/tool pins:
   `osint update --check`.
+* A new OSINT OS version on an installed system, without a new ISO, when the release has an
+  update bundle (`installer/build-update.sh`; only possible if the pinned libraries did not change):
+
+  ```
+  sha256sum osint-os-update-0.3.0.tar.gz     # must equal the published value; the bundle is not signed
+  tar xzf osint-os-update-0.3.0.tar.gz
+  sudo bash osint-os-update-0.3.0/apply.sh
+  ```
+
+  Close OSINT Studio first. Cases, settings and keys stay. It needs the Kali mirror (about 8 MB),
+  and puts the old version back if a step fails. A live session cannot be updated: use the new ISO.
 * Security: a weekly security watch ranks known vulnerabilities of the installed packages
   (CISA KEV, EPSS, CVSS/CWE) and tells you what `osint update` fixes: `osint security`.
   See [security-watch.md](security-watch.md).

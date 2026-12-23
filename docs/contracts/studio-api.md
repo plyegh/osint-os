@@ -32,6 +32,8 @@ GET  /api/suggest?q=&category=&limit=
 GET  /api/modules
 POST /api/cases/{name}/runs {input, modules?, level_max}   -> {run_id}
 GET  /api/cases/{name}/runs/{run_id}/events                 -> text/event-stream of RunEvent
+POST /api/cases/{name}/files?name=  (raw file body, <= 512 MiB) -> 201 {input, name, size, sha256, type}
+     copies a file of the investigator to <case>/files/ (0600, never overwrites); `input` goes to /runs
 POST /api/cases/{name}/pivot {entity_id, modules?, level_max} -> {run_id}
 GET  /api/cases/{name}/graph | /entities?type=&q= | /entities/{id} | /evidence | /timeline | /audit
 GET  /api/cases/{name}/evidence/{sha256}                    -> download

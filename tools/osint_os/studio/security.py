@@ -15,6 +15,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -159,8 +160,11 @@ class GuardMiddleware:
     """Host/Origin/Sec-Fetch checks, body limit, security headers — for every request."""
 
     def __init__(self, app: ASGIApp, *, allowed_host: Callable[[], str | None],
-                 max_body: int = 1 << 20) -> None:
+                 max_body: int = 1 << 20, upload_path: re.Pattern[str] | None = None,
+                 max_upload: int = 0) -> None:
         self.app = app
+        self.upload_path = upload_path          # POST to a full match may be up to max_upload
+        self.max_upload = max_upload
         self.allowed_host = allowed_host
         self.max_body = max_body
 
@@ -185,9 +189,13 @@ class GuardMiddleware:
         if problem:
             await _plain(send_wrapped, problem[0], problem[1])
             return
+        limit = self.max_body
+        if self.upload_path is not None and scope["method"] == "POST" and self.upload_path.fullmatch(
+                scope["path"]):
+            limit = self.max_upload
         cl = headers.get("content-length")
         if cl is not None:
-            if not cl.isdigit() or int(cl) > self.max_body:
+            if not cl.isdigit() or len(cl) > 15 or int(cl) > limit:
                 await _plain(send_wrapped, 413, "request body too large")
                 return
         if headers.get("transfer-encoding", "").lower() == "chunked" and scope["method"] in (
@@ -201,7 +209,7 @@ class GuardMiddleware:
             msg = await receive()
             if msg["type"] == "http.request":
                 received += len(msg.get("body", b""))
-                if received > self.max_body:
+                if received > limit:
                     raise _BodyTooLarge()
             return msg
 

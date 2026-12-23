@@ -13,6 +13,18 @@ else
 	warn osint.cli "osint CLI not installed"
 fi
 
+# Text extraction (media.document_text, media.ocr): programs and language data.
+missing=""
+for b in pdftotext tesseract ffmpeg; do
+	command -v "$b" >/dev/null 2>&1 || missing="$missing $b"
+done
+langs="$(timeout 20 tesseract --list-langs 2>&1 | grep -cxE 'eng|kor|cym')" || true
+if [ -z "$missing" ] && [ "$langs" = 3 ]; then
+	pass osint.text_tools "pdftotext, tesseract (eng kor cym), ffmpeg"
+else
+	fail osint.text_tools "missing:${missing:- none}; tesseract languages found: ${langs:-0} of 3"
+fi
+
 N=/usr/lib/osint-os/osint-net
 if [ -x "$N" ] && [ "$(stat -c '%a %U' "$N")" = "755 root" ]; then
 	pass osint.net_tool "$N 0755 root"
