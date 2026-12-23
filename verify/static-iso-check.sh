@@ -126,6 +126,10 @@ if { [ "$ISO_ARCH" = arm64 ] || grep -q 'file=/cdrom/preseed/osint-easy.cfg' "$I
 	&& grep -q 'file=/cdrom/preseed/osint-easy.cfg' "$ISOX/install_start.cfg" 2>/dev/null; then
 	r PASS install.menu "every boot menu ($ISO_ARCH) has 'Install OSINT OS (easy ...)'"
 else r FAIL install.menu "easy-install entry missing from isolinux/live.cfg or boot/grub/install_start.cfg"; fi
+# The UEFI theme shows six entries without a hint at more: the easy installer must be one of them.
+above="$(awk '/^source[[:space:]]+\/boot\/grub\/install_start\.cfg/ {print n + 0; exit} /^menuentry / {n++}' "$ISOX/grub.cfg" 2>/dev/null)"
+if [ "${above:-99}" -le 5 ]; then r PASS install.menu_visible "easy installer is UEFI menu entry $((above + 1)) of 6 on the first screen"
+else r FAIL install.menu_visible "easy installer is below the first screen of the UEFI menu ($above entries above it)"; fi
 if [ -s "$ISOX/osint-easy.cfg" ] && [ -s "$ISOX/osint-pick-disk.sh" ]; then
 	leak="$(grep -E '^\s*d-i\s+(passwd/(user|root)-password|passwd/user-password-crypted|partman-crypto/passphrase|partman-lvm/confirm\s)' "$ISOX/osint-easy.cfg" || true)"
 	if [ -z "$leak" ]; then r PASS install.preseed "no password / passphrase / LVM-erase answer preseeded"

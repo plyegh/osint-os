@@ -74,12 +74,18 @@ if [ -d "${HERE}/overlay/bootloaders" ]; then
 fi
 # GRUB: "Tor only" live entry, a copy of Kali's forensic entry with our parameter (ISOLINUX has it
 # in our own live.cfg.in). check_boot_entries verifies the result.
+# The theme shows six entries and does not hint at more: the USB persistence entries move below the
+# installer, or "Install OSINT OS" is off the screen.
 GRUB_TPL=kali-config/common/bootloaders/grub-pc/grub.cfg
-awk '/^menuentry "Live system \(.*forensic mode\)"/ { copy = 1 }
+awk '/^menuentry "Live system with USB/ { hold = 1 }
+     hold { held = held $0 "\n"; if (/^}/) hold = 0; next }
+     /^submenu .Utilities/ { printf "%s\n", held; held = "" }
+     /^menuentry "Live system \(.*forensic mode\)"/ { copy = 1 }
      copy { block = block $0 "\n"; if (/^}/) { copy = 0; tor = block
               sub(/"Live system [^"]*"/, "\"Live system (Tor only: no direct connections)\" --hotkey=t", tor)
               sub(/noswap noautomount/, "osint.net=tor-strict", tor); printf "%s%s", tor, block } next }
-     { print }' "$GRUB_TPL" > "$GRUB_TPL.osint"
+     { print }
+     END { if (held != "") exit 1 }' "$GRUB_TPL" > "$GRUB_TPL.osint" || die "cannot reorder $GRUB_TPL (upstream menu changed?)"
 mv "$GRUB_TPL.osint" "$GRUB_TPL"
 [ "$(grep -c 'osint\.net=tor-strict' "$GRUB_TPL")" -eq 1 ] || die "cannot add the Tor-only entry to $GRUB_TPL (upstream menu changed?)"
 if [ -d "${HERE}/overlay/includes.binary" ]; then

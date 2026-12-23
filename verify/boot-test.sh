@@ -168,13 +168,15 @@ while :; do
 	if [ "$el" -ge "$TIMEOUT" ]; then log "timeout after ${el}s"; result=TIMEOUT; break; fi
 done
 if [ -n "$QPID" ]; then
-	shot "at-selftest"
+	# A slow run passes the screen saver's idle time (black display): input wakes it.
+	wake() { python3 "$HERE/lib/hmp.py" "$MON" "sendkey shift" "mouse_move 40 40" >/dev/null 2>&1 || true; sleep 8; }
+	wake; shot "at-selftest"
 	log "waiting up to ${SETTLE}s for a desktop-like screen"
 	ts=$(date +%s)
 	while :; do
 		awk -v n="$NONBLACK" 'BEGIN{exit !(n >= 0.30)}' && { t_desktop=$(( $(date +%s) - t0 )); break; }
 		[ $(( $(date +%s) - ts )) -lt "$SETTLE" ] || break
-		sleep 30; shot "$(printf 'settle-%03ds' $(( $(date +%s) - t0 )))"
+		sleep 22; wake; shot "$(printf 'settle-%03ds' $(( $(date +%s) - t0 )))"
 	done
 	[ -n "${t_desktop:-}" ] && sleep 20  # let the panel/wallpaper finish drawing
 	shot "final"

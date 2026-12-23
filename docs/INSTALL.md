@@ -101,22 +101,52 @@ install from this ISO, easy or manual, gets the hardening listed above
   `osint run example.com`, `osint report --format html`. AI agents: `osint ai setup claude`.
 * Updates: `sudo apt update && sudo apt full-upgrade` (Kali rolling), app/tool pins:
   `osint update --check`.
-* A new OSINT OS version on an installed system, without a new ISO, when the release has an
-  update bundle (`installer/build-update.sh`; only possible if the pinned libraries did not change):
-
-  ```
-  sha256sum osint-os-update-0.4.0.tar.gz     # must equal the published value; the bundle is not signed
-  tar xzf osint-os-update-0.4.0.tar.gz
-  sudo bash osint-os-update-0.4.0/apply.sh
-  ```
-
-  Close OSINT Studio first. Cases, settings and keys stay. It needs the Kali mirror (about 8 MB),
-  and puts the old version back if a step fails. A live session cannot be updated: use the new ISO.
+* A new OSINT OS version, without reinstalling: section 5.
 * Security: a weekly security watch ranks known vulnerabilities of the installed packages
   (CISA KEV, EPSS, CVSS/CWE) and tells you what `osint update` fixes: `osint security`.
   See [security-watch.md](security-watch.md).
 
-## 5. Live session instead of installing
+## 5. Update an installed system to a new OSINT OS version
+
+When a release has an update bundle (`osint-os-update-<version>.tar.gz`), an installed system goes to
+that version without a new ISO: cases, settings and API keys stay. A bundle updates
+exactly one version (0.3.0 to 0.4.0); after skipping releases, apply the bundles one after the other.
+
+1. Take a VM snapshot, if your VM program has them.
+2. Download the bundle inside the VM. Copy its SHA-256 from the release page.
+3. Close OSINT Studio. In 0.3.0 the network mode must be *Direct* for this step.
+4. In a terminal (one command; put your file name and the published SHA-256 at the end):
+
+   ```sh
+   sudo bash -c 'set -eu; d=$(mktemp -d /root/osint-update.XXXXXX); trap "rm -rf $d" EXIT; cp -- "$1" "$d/b.tgz"; echo "$2  $d/b.tgz" | sha256sum -c --quiet -; tar -C "$d" --no-same-owner -xzf "$d/b.tgz"; bash "$d"/osint-os-update-*/apply.sh ${3:-}' update ~/Downloads/osint-os-update-0.4.0.tar.gz PUT-THE-PUBLISHED-SHA256-HERE
+   ```
+
+   Add ` --check` at the very end to see what would change; nothing is changed then.
+5. Restart the VM. `osint --version` shows the new version, `osint doctor` checks the system.
+
+Why this long command: it copies the bundle to a directory that only root can change, compares the
+SHA-256 *there* and starts the update from there. With "check, unpack, sudo" in your home directory,
+any program running as you could swap the script in between. `apply.sh` refuses to run from a
+directory that other users can change. The bundle is **not signed yet**, so the SHA-256 on the release
+page is the only proof of origin. Once the project has a release key, the signature check
+(`gpgv`, key in `/usr/share/osint-os/keys/`) goes into this command, before unpacking.
+
+What it does:
+
+* installs new packages from Kali's signed archive, replaces system files and the app, and removes
+  packages that the release no longer contains. It stops before changing anything if that removal
+  would also take a program you installed;
+* **keeps** every file under `/etc` that you changed yourself, lists it, and puts the new version next to it
+  (`*.dpkg-dist`) for you to merge;
+* puts the old version back if a step fails, also after a power cut (run the same command again; libraries
+  that Kali upgraded together with a new package stay upgraded). Old packages are removed last, when the
+  new version is complete and verified; if only that fails, run the command again;
+* refuses live sessions (use the new ISO), other versions, and older versions.
+
+Download: about 35 MB for 0.3.0 to 0.4.0 (23 MB package lists, 12 MB packages; 0.2.0 to 0.3.0 needed
+about 85 MB, 75 MB of it package lists). A bundle without new packages needs no network at all.
+
+## 6. Live session instead of installing
 
 Choose **Live system**. User `osint`, password `osint` (public; only for the screen
 lock). There is no `sudo` until you choose your own password in the first-boot wizard. Nothing

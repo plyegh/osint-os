@@ -48,7 +48,7 @@ jobs:
         run: bandit -q -r tools/osint_os installer --severity-level medium
       - name: pytest (offline)
         working-directory: tools
-        run: pytest -q tests ../installer/ci/tests/test_release_gate.py
+        run: pytest -q tests ../installer/ci/tests/test_release_gate.py ../installer/ci/tests/test_update.py
       - name: install-tool / osint-update harness (temp root, local https, throwaway gpg key)
         # Runs the real root helpers in their test mode, which they honour only for a NON-root
         # caller (the runner user). Must not be skipped: only the two root-only checks may skip.
