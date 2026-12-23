@@ -49,7 +49,7 @@ for t in qemu-img xorriso python3 cpio gzip openssl; do command -v "$t" >/dev/nu
 . "$HERE/lib/arch.sh"
 iso_arch_setup "$ISO" "$REPO" || die "cannot set up QEMU for this ISO"
 [ "$ISO_ARCH" != arm64 ] || UEFI=1   # arm64 has no BIOS
-if pgrep -f "^qemu-system-" >/dev/null; then die "another qemu-system is running (one at a time)"; fi
+if [ "${VERIFY_PARALLEL:-0}" != 1 ] && pgrep -f "^qemu-system-" >/dev/null; then die "another qemu-system is running (one at a time)"; fi
 
 FW=bios; [ "$UEFI" -eq 1 ] && FW=uefi
 OUTDIR="${OUTDIR:-/tmp/verify/install-$FW}"

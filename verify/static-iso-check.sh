@@ -75,10 +75,16 @@ elif grep -qE 'El Torito boot img : +[0-9]+ +BIOS +y' <<<"$et" && grep -qE 'El T
 else r FAIL iso.el_torito "missing BIOS or UEFI El Torito entry"; fi
 
 ISOX="$WORK/isofiles"; mkdir -p "$ISOX"
-xorriso -osirrox on -indev "$ISO" -extract /isolinux/live.cfg "$ISOX/live.cfg" \
-	-extract /boot/grub/grub.cfg "$ISOX/grub.cfg" -extract /isolinux/splash.png "$ISOX/isolinux-splash.png" \
-	-extract /boot/grub/theme/theme.txt "$ISOX/grub-theme.txt" -extract /boot/grub/splash.png "$ISOX/grub-splash.png" \
-	>/dev/null 2>&1
+# one xorriso run per file: a missing file (arm64 has no /isolinux) aborts the rest of a run
+while read -r from to; do
+	xorriso -osirrox on -indev "$ISO" -extract "$from" "$ISOX/$to" >/dev/null 2>&1
+done <<'EOF'
+/isolinux/live.cfg live.cfg
+/isolinux/splash.png isolinux-splash.png
+/boot/grub/grub.cfg grub.cfg
+/boot/grub/theme/theme.txt grub-theme.txt
+/boot/grub/splash.png grub-splash.png
+EOF
 cp "$ISOX"/*.cfg "$OUT/" 2>/dev/null
 # Boot-entry hardening: every *live* entry must carry the os/build.sh HARDEN list.
 HV=HARDEN; [ "$ISO_ARCH" = amd64 ] || HV=HARDEN_ARM64

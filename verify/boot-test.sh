@@ -54,7 +54,7 @@ for t in xorriso python3; do command -v "$t" >/dev/null || die "missing $t"; don
 . "$HERE/lib/arch.sh"
 iso_arch_setup "$ISO" "$REPO" || die "cannot set up QEMU for this ISO"
 [ "$ISO_ARCH" != arm64 ] || UEFI=1   # arm64 has no BIOS
-if pgrep -f "^qemu-system-" >/dev/null; then die "another qemu-system is running (one at a time)"; fi
+if [ "${VERIFY_PARALLEL:-0}" != 1 ] && pgrep -f "^qemu-system-" >/dev/null; then die "another qemu-system is running (one at a time)"; fi
 
 FW=bios; [ "$UEFI" -eq 1 ] && FW=uefi
 OUTDIR="${OUTDIR:-/tmp/verify/boot-${MODE}-${FW}}"
@@ -118,9 +118,14 @@ fi
 
 # --- kernel mode ---------------------------------------------------------------------------
 EX="$WORK/iso"; mkdir -p "$EX"
-xorriso -osirrox on -indev "$ISO" -extract /live/vmlinuz "$EX/vmlinuz" \
-	-extract /live/initrd.img "$EX/initrd.img" -extract /boot/grub/grub.cfg "$EX/grub.cfg" >/dev/null 2>&1 \
-	|| die "cannot extract kernel/initrd/grub.cfg from ISO"
+xorriso -osirrox on -indev "$ISO" -extract /boot/grub/grub.cfg "$EX/grub.cfg" >/dev/null 2>&1 || die "no grub.cfg in ISO"
+KPATH=/live/vmlinuz IPATH=/live/initrd.img
+if [ "$ISO_ARCH" = arm64 ]; then   # versioned names, no ISOLINUX copy: take those of the default entry
+	KPATH="$(awk '$1=="linux" && $2 ~ "^/live/" {print $2; exit}' "$EX/grub.cfg")"
+	IPATH="$(awk '$1=="initrd" && $2 ~ "^/live/" {print $2; exit}' "$EX/grub.cfg")"
+fi
+xorriso -osirrox on -indev "$ISO" -extract "$KPATH" "$EX/vmlinuz" -extract "$IPATH" "$EX/initrd.img" >/dev/null 2>&1 \
+	|| die "cannot extract $KPATH / $IPATH from ISO"
 if [ "$ISO_ARCH" = arm64 ]; then APPEND="$(grub_append "$EX/grub.cfg" '^/live/')"; else
 xorriso -osirrox on -indev "$ISO" -extract /isolinux/live.cfg "$EX/live.cfg" >/dev/null 2>&1 || die "no isolinux/live.cfg"
 APPEND="$(awk '/^label live-amd64$/{f=1;next} /^label /{f=0} f && $1=="append"{ $1=""; sub(/^ /,""); print; exit }' "$EX/live.cfg")"
