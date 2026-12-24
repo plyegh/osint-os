@@ -84,3 +84,13 @@ case.export_data(fmt, out: Path) -> Path      # csv | graphml | stix | geojson; 
 osint_os.api.import_case(path, *, name=None, actor) -> Case                  # core.importer.ImportRefused(ValueError) with .code
 osint_os.core.watch.auto_status() -> {"enabled": bool, "available": bool}; auto_set(enabled: bool)
 ```
+
+After the first review of 0.6.0:
+```python
+case.watch_sources(entity_id) -> list[dict]  # {module, resolves_target, chosen: bool, why: "" | not_connected | gave_nothing | not_checked | cannot_change | above_level}
+    # over all runs of the entity, not only the last one; "chosen" is the default selection of add_watch
+case.gone() -> dict[str, dict]     # entity id or relation id -> {since, module, watch_id}: a watch saw it leave and no source has shown it since
+case.settings["imported"]          # None | {at, sha256, missing_evidence}
+change["role"]                     # str: kind of the relation that tied the subject to the watched entity ("" if none)
+Module.info()["resolves_target"]   # bool
+```
