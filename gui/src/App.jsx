@@ -12,6 +12,7 @@ import { EvidencePage, ReportsPage, TimelinePage } from './components/Pages.jsx'
 import { RunLogView } from './components/RunLog.jsx';
 import { SettingsPage } from './components/Settings.jsx';
 import { NavRail, PAGES, RunStrip, StatusBar, TopBar } from './components/Shell.jsx';
+import { StartScreen } from './components/Start.jsx';
 import { api, onAuthLost, path, uploadFile } from './lib/api.js';
 import { isOpenCheck } from './lib/findings.js';
 import { I18nContext, translate, useT } from './lib/i18n.js';
@@ -23,8 +24,10 @@ const emptyGraph = () => ({ nodes: new Map(), edges: new Map(), reset: true });
 const VIEWS = [['findings', 'find.view'], ['graph', 'graph.view'], ['table', 'table.view'], ['log', 'log.view']];
 const isTyping = (el) => el && (['input', 'textarea', 'select'].includes(el.tagName.toLowerCase()) || el.isContentEditable);
 
+/** route '' = nothing asked for: the case list, or the start screen while there are no cases. */
 function parseHash() {
-  const [, route = 'cases', sub = ''] = (window.location.hash || '#/cases').split('/');
+  if (!window.location.hash) return { route: '', sub: '' };
+  const [, route = 'cases', sub = ''] = window.location.hash.split('/');
   return { route: PAGES.some(([p]) => p === route) ? route : 'cases', sub };
 }
 
@@ -36,6 +39,7 @@ export default function App() {
   const [cases, setCases] = useState([]);
   const [casesState, setCasesState] = useState({ loading: true, error: null });
   const [caseName, setCaseName] = useState(null);
+  const [prefsRead, setPrefsRead] = useState(false);
   const [caseInfo, setCaseInfo] = useState(null);
   const [system, setSystem] = useState(null);
   const [systemError, setSystemError] = useState(false);
@@ -63,6 +67,7 @@ export default function App() {
   const [evidenceFocus, setEvidenceFocus] = useState(null);
 
   const omniRef = useRef(null);
+  const fileRef = useRef(null);
   const graphApi = useRef(null);
   const positions = useRef(new Map());
   const queueRef = useRef(null);
@@ -147,7 +152,7 @@ export default function App() {
 
   useEffect(() => {
     api.get('/api/health').then((h) => setVersion(h.version)).catch(() => {});
-    api.get('/api/prefs').then((p) => { setPrefsState((cur) => ({ ...cur, ...p })); if (p.lastCase) setCaseName(p.lastCase); }).catch(() => {});
+    api.get('/api/prefs').then((p) => { setPrefsState((cur) => ({ ...cur, ...p })); if (p.lastCase) setCaseName(p.lastCase); }).catch(() => {}).finally(() => setPrefsRead(true));
     loadCases();
     loadSystem();
     loadModules();
@@ -447,8 +452,10 @@ export default function App() {
     );
   }
   const openChecks = (findings.list || []).filter(isOpenCheck).length;
-  const needsCase = ['investigate', 'evidence', 'timeline', 'reports'].includes(loc.route);
-  const route = needsCase && !caseName ? 'cases' : loc.route;
+  const asked = loc.route || (casesState.loading || casesState.error || cases.length ? 'cases' : 'investigate');
+  const route = ['evidence', 'timeline', 'reports'].includes(asked) && !caseName ? 'cases' : asked;
+  const emptyCase = caseInfo?.counts?.entities === 0 && !graph.nodes.size && findings.list?.length === 0 && !live;
+  const start = <StartScreen onChoose={(types) => omniRef.current?.choose(types)} onPickFile={() => fileRef.current?.click()} busy={adding} />;
 
   return (
     <I18nContext.Provider value={i18n}>
@@ -458,7 +465,7 @@ export default function App() {
           omni={<OmniInput ref={omniRef} modules={modules} modulesError={modulesError} reloadModules={loadModules}
             ceiling={ceiling} onRun={onOmniRun} onOpenExternal={setExtUrl}
             phoneCountry={prefs.phoneCountry} onPhoneCountry={(c) => setPrefs({ phoneCountry: c })} />}
-          addFiles={<AddFilesButton onFiles={(files) => addFiles(files)} busy={adding} disabled={live} />}
+          addFiles={<AddFilesButton pickRef={fileRef} onFiles={(files) => addFiles(files)} busy={adding} disabled={live} />}
           netMode={netMode} status={status} pending={pendingCount} onApprovals={focusQueue}
           aiOpen={dockOpen && dock.tab === 'ai'} onToggleAI={() => setDock((d) => ({ open: !(d.open && d.tab === 'ai'), tab: 'ai' }))}
           onSettings={(s) => go('settings', s)} />
@@ -470,7 +477,8 @@ export default function App() {
           <div className="main-scroll">
           {route === 'cases' && <CasesPage cases={cases} {...casesState} onOpen={openCase} onNew={() => setNewCase({ title: '' })}
             onRetry={loadCases} utc={prefs.utc} />}
-          {route === 'investigate' && (
+          {route === 'investigate' && !caseName && prefsRead && start}
+          {route === 'investigate' && caseName && (
             <div className="investigate">
               <div className="view-switch" role="tablist" aria-label={t('nav.investigate')}>
                 {VIEWS.map(([v, key]) => (
@@ -479,7 +487,8 @@ export default function App() {
                 ))}
                 {caseInfo && <span className="muted small case-line">{middle(caseTitle(caseInfo), 60)}</span>}
               </div>
-              {view === 'findings' && <FindingsView findings={findings} graph={graph} modules={modules} onSelect={selectEntity} onRetry={retryCheck}
+              {view === 'findings' && emptyCase && start}
+              {view === 'findings' && !emptyCase && <FindingsView findings={findings} graph={graph} modules={modules} onSelect={selectEntity} onRetry={retryCheck}
                 onInvestigate={(value) => omniRef.current?.fill(value)} busy={live} />}
               {view === 'graph' && <GraphView graph={graph} selected={selected} onSelect={selectEntity}
                 onOpenInspector={(id) => { setSelected(id); setDock({ open: true, tab: 'inspector' }); }}

@@ -1,0 +1,8 @@
+{"type": "FeatureCollection", "features": [
+ {"id": "S2A_52SCG_20260603_0_L2A", "properties": {"datetime": "2026-06-03T02:16:00.123000Z", "eo:cloud_cover": 3.14159, "platform": "sentinel-2a"},
+  "assets": {"thumbnail": {"href": "https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/52/S/CG/2026/6/S2A_52SCG_20260603_0_L2A/thumbnail.jpg"}}},
+ {"id": "S2B_52SCG_20260608_0_L2A", "properties": {"datetime": "2026-06-08T02:16:00Z", "eo:cloud_cover": 90, "platform": "sentinel-2b"},
+  "assets": {"thumbnail": {"href": "s3://bucket/x.jpg"}}},
+ {"id": "S2C_52SCG_20260611_0_L2A", "properties": {"datetime": "2026-06-11T02:16:00Z"}, "assets": {}},
+ {"id": "../evil", "properties": {"datetime": "2026-06-11T02:16:00Z"}},
+ {"id": "S2A_X", "properties": {"datetime": "2026-13-45T02:16:00Z"}}, 7]}

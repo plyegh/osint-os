@@ -155,7 +155,7 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
     groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for eid, e in entities.items():
         a, name = e["attrs"], _clip(e["value"])
-        if e["trust"] != "analyst" and e["type"] in CONTACT_TYPES:
+        if e["trust"] != "analyst" and e["type"] in CONTACT_TYPES and not a.get("match"):  # D2: a candidate
             groups[e["type"]].append(e)
         text_module = "media.ocr" if a.get("ocr_text") else "media.document_text"
         text_ev = [a["text_evidence"]] if isinstance(a.get("text_evidence"), str) else None
@@ -172,6 +172,11 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
         if mail := _dict(a.get("email")):
             _mail(name, mail, lambda kind, params, key="", eid=eid: add(
                 kind, "check", eid, "media.email_file", params, key=key))
+        for old in _list(_dict(a.get("sanctions_check")).get("lists")):
+            if _dict(old).get("outdated") is True:
+                p = {k: _clip(old.get(k, ""), 40) for k in ("list", "list_date")}
+                add("list_outdated", "info", eid, "person.sanctions", {
+                    "input": name, **p, "days": old.get("age_days")}, key=f"{p['list']}\0{p['list_date']}")
         if a.get("disposable") is True:
             add("disposable_email", "check", eid, "person.email_domain", {"email": name})
         # a log file is full of "name: eth0"; nobody filled it in as a form
@@ -200,7 +205,17 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
 
     for r in store.relations():
         src, dst = entities.get(r["src"]), entities.get(r["dst"])
-        if not src or not dst or r["kind"] != "located_at":
+        if not src or not dst:
+            continue
+        if r["kind"] == "mentions" and r["source"] == "person.sanctions" and (
+                m := _dict(r["attrs"].get("match"))):
+            p = {k: _clip(m.get(k, "")) for k in ("matched_name", "list", "list_date", "ref", "by")}
+            sha = r["attrs"].get("evidence")
+            add("sanctions_candidate", "check", src["id"], r["source"], {
+                "input": _clip(src["value"]), "score": m.get("score"), **p, "candidate_id": dst["id"]},
+                key=f"{p['list']}\0{p['ref']}\0{p['matched_name']}",
+                evidence=[sha] if isinstance(sha, str) else [])
+        if r["kind"] != "located_at":
             continue
         if src["type"] in ("file", "image") and dst["type"] == "geo":
             lat, _, lon = dst["value"].partition(",")
@@ -251,6 +266,11 @@ def set_status(case: Case, finding_id: str, status: str, actor: str) -> dict[str
 
 # ---------------------------------------------------------------- words for the CLI and the report
 KINDS: dict[str, tuple[str, str]] = {       # in display order: kind -> (en, ko)
+    "sanctions_candidate": (
+        "{input}: possible match on the {list} sanctions list of {list_date}, check it: {matched_name} "
+        "(no. {ref}, similarity {score}/100)",
+        "{input}: {list} 제재 명단({list_date})에 일치할 수 있는 항목이 있음, 확인 필요: {matched_name} "
+        "(번호 {ref}, 유사도 {score}/100)"),
     "email_suspicious": ("{file} has signs of a forged or phishing mail: {signs}",
                          "{file}: 위조나 피싱이 의심되는 메일: {signs}"),
     "dangerous_attachment": ("{file} carries the attachment {name} ({flags}); do not open it",
@@ -270,6 +290,8 @@ KINDS: dict[str, tuple[str, str]] = {       # in display order: kind -> (en, ko)
     "ocr_text": ("Text in the picture {file}: {text}", "사진 속 글자 ({file}): {text}"),
     "date": ("Date {date} {readings} ({file})", "날짜 {date} {readings} ({file})"),
     "contacts": ("Found: {count} × {type}: {values}", "찾음: {type} {count}개: {values}"),
+    "list_outdated": ("{input} was checked against a {list} list that was {days} days old ({list_date})",
+                      "{input}: {days}일 지난 {list} 명단({list_date})으로 확인함"),
     "edited_with": ("{file} was saved with {tool} {date}", "{file}: {tool}로 저장됨 {date}"),
 }
 

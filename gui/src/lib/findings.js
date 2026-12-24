@@ -7,8 +7,9 @@ import { middle, visible } from './safe.js';
 import { typeLabel } from './visual.js';
 
 const GROUP = { location: 'place', date: 'date', document_field: 'text', ocr_text: 'text', contacts: 'contact',
-  disposable_email: 'contact', email_suspicious: 'file', dangerous_attachment: 'file', ai_generated: 'file', type_mismatch: 'file', edited_with: 'file', hidden_text: 'text', module_failed: '' };
+  sanctions_candidate: 'match', list_outdated: 'match', disposable_email: 'contact', email_suspicious: 'file', dangerous_attachment: 'file', ai_generated: 'file', type_mismatch: 'file', edited_with: 'file', hidden_text: 'text', module_failed: '' };
 const ICON = { location: 'geo', date: 'keyword', document_field: 'file', ocr_text: 'image', contacts: 'email', edited_with: 'file' };
+export const LISTS_COMMAND = 'osint data update sanctions';
 const FIELD = { place: 'place', date: 'date', contact: 'contact' };
 export const findingGroup = (f) => (f.kind === 'document_field' && FIELD[f.params?.group]) || (GROUP[f.kind] ?? 'text');
 export const isOpenCheck = (f) => f.severity === 'check' && f.status === 'open';
@@ -37,6 +38,13 @@ export function describeFinding(f, { t, lang, nodes, modules }) {
   const sub = item ? [item] : [];
   const out = (title, extra = [], value = '') => ({ title, sub: [...sub, ...extra.filter(Boolean)], value, icon: ICON[f.kind] || 'keyword' });
   switch (f.kind) {
+    case 'sanctions_candidate':        // a candidate, never an identification (contract D2)
+      return out(t('finding.sanctions_candidate', { name: str(p.matched_name) || '?' }), [
+        t('finding.sanctions_candidate.sub', { list: str(p.list, 40) || '?', date: str(p.list_date, 40) || '?', ref: str(p.ref, 60) || '?', score: str(p.score, 10) || '?' }),
+        p.by === 'id' ? '' : t('finding.sanctions_candidate.note')]);
+    case 'list_outdated':
+      return out(t('finding.list_outdated', { list: str(p.list, 40) || '?', days: str(p.days, 10) || '?' }),
+        [t('finding.list_outdated.sub', { date: str(p.list_date, 40) || '?', command: LISTS_COMMAND })]);
     case 'email_suspicious':
       return out(t('finding.email_suspicious'), rows(p.signs).filter((x) => SIGNS.includes(x.code))
         .map((x) => t(`finding.sign.${x.code}`, { shown: str(x.shown, 160), real: str(x.real, 160) })));

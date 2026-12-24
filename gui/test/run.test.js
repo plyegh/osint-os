@@ -1,6 +1,6 @@
 // Run state, notices, history and finding sentences: pure functions.
 import { describe, expect, it } from 'vitest';
-import { nextLinks } from '../src/lib/attrs.js';
+import { facts, nextLinks } from '../src/lib/attrs.js';
 import { describeFinding, findingGroup } from '../src/lib/findings.js';
 import { duration, groupByDay, historyItems } from '../src/lib/history.js';
 import { translate } from '../src/lib/i18n.js';
@@ -116,5 +116,13 @@ describe('nextLinks', () => {
     });
     expect(links.map((l) => l.label)).toEqual(['Google', 'Naver', 'Dart', 'Adsb']);
     expect(links.filter((l) => l.manual).map((l) => l.label)).toEqual(['Dart']);
+  });
+});
+
+describe('facts of the sanctions check', () => {
+  const t = (k, v) => (v ? `${k}:${JSON.stringify(v)}` : k);
+  it('never reads as an all-clear when no list was checked', () => {
+    const f = facts({ type: 'person', attrs: { sanctions_check: { candidates: 0, lists: [], not_checked: ['OFAC', 'UN'] } } }, t, 'en');
+    expect(f).toEqual([{ key: 'sanctionsNot', value: 'OFAC, UN' }]);
   });
 });

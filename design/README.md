@@ -28,7 +28,7 @@ PNG optimisation · a size/dimension summary.
 | `branding/wallpaper.png` | same render, downscaled in Blender | 1920×1080 palette, 0.84 MiB | |
 | `branding/logo.svg` | `svg/build_svg.py` + `blender/wordmark_svg.py` | 3.6 KB | 1 s |
 | `branding/logo-256.png`, `logo-64.png`, `icon-studio-256.png` | `rsvg-convert` from the SVGs | 5 / 2 / 6 KiB | <1 s |
-| hand-authored: `logo-mark.svg`, `icon-studio.svg`, `entities/*.svg` (19), `levels/*.svg` (3) | — | 0.3–0.9 KB each | — |
+| hand-authored: `logo-mark.svg`, `icon-studio.svg`, `entities/*.svg` (21), `levels/*.svg` (3) | — | 0.3–0.9 KB each | — |
 
 \* Cycles on CPU, 4 cores (Ubuntu 24.04 container, no GPU), while an ISO build ran.
 Total shipped branding payload ≈ **2.9 MiB** (target < 6 MB).
@@ -52,7 +52,7 @@ bootloader splashes under `os/overlay/`.
   Blender's font loader → `svg/wordmark.json` → `logo.svg`, so no font is needed at runtime.
 * Mark geometry is defined once in `blender/common.py::MARK` and mirrored in
   `branding/logo-mark.svg` (64-unit grid).
-* `palette.py` derives the 19 entity colours (CVD-aware greedy max-min in OKLab);
+* `palette.py` derives the 21 entity colours (CVD-aware greedy max-min in OKLab);
   `check_contrast.py` verifies them and every text pair.
 * `svg/preview_icons.py` writes `previews/icons.png` (review sheet, not shipped).
 

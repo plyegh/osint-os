@@ -72,6 +72,23 @@ export function facts(ent, t, lang) {
   if (isObj(a.btc_explorer)) { add('balance', a.btc_explorer.balance_btc && `${a.btc_explorer.balance_btc} BTC`); add('transactions', a.btc_explorer.tx_count); }
   if (isObj(a.shodan)) { add('ports', list(a.shodan.ports)); add('operator', a.shodan.org); }
   if (isObj(a.internetdb)) { add('ports', list(a.internetdb.ports)); }
+  if (isObj(a.sanctions_check)) {
+    const c = a.sanctions_check;
+    const names = list((Array.isArray(c.lists) ? c.lists : []).map((l) => isObj(l) && `${text(l.list)} (${text(l.list_date)})`));
+    if (names) add('sanctions', Number(c.candidates) > 0 ? t('fact.sanctionsHits', { n: Number(c.candidates), lists: names }) : t('fact.sanctionsNone', { lists: names }));
+    add('sanctionsNot', list(c.not_checked));
+  }
+  if (isObj(a.ripestat)) { add('operator', a.ripestat.holder); }
+  if (isObj(a.tor)) { add('tor', t(a.tor.exit === true ? 'fact.torExit' : 'fact.torRelay')); }
+  const move = isObj(a.adsb) ? a.adsb : isObj(a.ais) ? a.ais : null;
+  if (move) {
+    add('name', move.name);
+    add('callsign', move.callsign);
+    add('model', move.type_name || move.type);
+    add('destination', move.destination);
+  }
+  add('registration', ent.type === 'aircraft' ? a.registration : '');
+  if (isObj(a.wikidata)) { add('about', a.wikidata.description); }
   if (isObj(a.pgp)) { add('keyCreated', fileDate(a.pgp.created)); add('keyNames', list(a.pgp.uids)); }
   if (Array.isArray(a.gleif_records) && isObj(a.gleif_records[0])) {
     const g = a.gleif_records[0];

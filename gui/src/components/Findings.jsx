@@ -67,7 +67,7 @@ export function FindingsView({ findings, graph, modules, onSelect, onRetry, onIn
   const failed = rowsFailed(shown);
   const rejected = (list || []).filter((f) => f.status === 'rejected');
   const checks = shown.filter(isOpenCheck).length;
-  const groups = ['place', 'date', 'text', 'contact', 'file'].map((g) => [g, shown.filter((f) => findingGroup(f) === g).length]).filter(([, n]) => n);
+  const groups = ['match', 'place', 'date', 'text', 'contact', 'file'].map((g) => [g, shown.filter((f) => findingGroup(f) === g).length]).filter(([, n]) => n);
   const chips = [['all', t('find.all'), shown.length], ...(checks ? [['check', t('find.check'), checks]] : []),
     ...groups.map(([g, n]) => [g, t(`find.group.${g}`), n])];
   const active = chips.some(([k]) => k === filter) ? filter : 'all';

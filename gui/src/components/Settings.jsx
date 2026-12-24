@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api.js';
+import { LISTS_COMMAND } from '../lib/findings.js';
 import { LANGS, useT } from '../lib/i18n.js';
 import { formatTs, MAX_TITLE, visible } from '../lib/safe.js';
 import { LEVELS } from '../lib/visual.js';
 import { ScopeEditor } from './Cases.jsx';
-import { ConfirmDialog, LevelBadge, StateIcon, Switch } from './common.jsx';
+import { ConfirmDialog, CopyButton, LevelBadge, StateIcon, Switch } from './common.jsx';
 
 const SECTIONS = ['security', 'network', 'ai', 'sources', 'case', 'appearance', 'about'];
 
@@ -28,7 +29,7 @@ export function SettingsPage({ section, setSection, system, systemError, refresh
         {cur === 'security' && <SecuritySection system={system} error={systemError} refresh={refreshSystem} utc={utc} />}
         {cur === 'network' && <NetworkSection net={system?.net} refresh={refreshSystem} running={running} />}
         {cur === 'ai' && <ProvidersSection />}
-        {cur === 'sources' && <SourcesSection />}
+        {cur === 'sources' && <><SanctionsLists /><h3>{t('src.keys')}</h3><SourcesSection /></>}
         {cur === 'case' && <CaseSection info={caseInfo} onSaved={onCaseSaved} ceiling={ceiling} setCeiling={setCeiling} />}
         {cur === 'appearance' && (
           <div className="form">
@@ -201,6 +202,19 @@ function ProviderCard({ p, onChange }) {
       )}
       {msg && <p className="small" role="status">{visible(msg)}</p>}
     </li>
+  );
+}
+
+/** The lists are only downloaded on request (contract D3), and Studio has no call for it. */
+function SanctionsLists() {
+  const { t } = useT();
+  return (
+    <div className="card lists-card">
+      <h3>{t('lists.title')}</h3>
+      <p>{t('lists.why')}</p>
+      <p>{t('lists.how')}</p>
+      <div className="row"><code className="command mono">{LISTS_COMMAND}</code><CopyButton value={LISTS_COMMAND} label={t('lists.copy')} /></div>
+    </div>
   );
 }
 

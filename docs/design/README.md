@@ -34,8 +34,8 @@ Naming: `color.bg.surface-1` → `--color-bg-surface-1`, `font.size.base` → `-
 * Dark only (v0.1). Canvas `#0B0F14`, three surface steps, one accent **lens teal `#2FD3BE`**.
 * Status: success `#4CC38A`, warning `#E9B44C`, danger `#F6807A` (solid danger button
   `#B8322D` + white), info `#6AAEF5`. Levels reuse them: passive / direct / active.
-* 19 entity colours chosen by `design/palette.py` to maximise the worst-case separation under
-  protanopia, deuteranopia and tritanopia; all ≥ 4.5:1 on the graph canvas. With 19
+* 21 entity colours chosen by `design/palette.py` to maximise the worst-case separation under
+  protanopia, deuteranopia and tritanopia; all ≥ 4.5:1 on the graph canvas. With 21
   categories colour alone can't be enough, so **icon + label are mandatory** (ux.md §8.2).
 * Type: Inter (UI, with `cv05`/`cv08` so l / I / 1 differ in usernames), Fira Code with
   ligatures off and slashed zero for hashes/IPs, Noto Sans CJK for Korean/Japanese/Chinese.
@@ -195,17 +195,23 @@ text.inverse (label on node fill)        entity.geo                             
 entity.crypto_address (label/node)       graph.canvas                                       7.42   4.5  PASS
 entity.crypto_address (chip text)        bg.surface-3                                       5.68   4.5  PASS
 text.inverse (label on node fill)        entity.crypto_address                              7.42   4.5  PASS
+entity.aircraft (label/node)             graph.canvas                                       9.02   4.5  PASS
+entity.aircraft (chip text)              bg.surface-3                                       6.91   4.5  PASS
+text.inverse (label on node fill)        entity.aircraft                                    9.02   4.5  PASS
+entity.vessel (label/node)               graph.canvas                                       6.39   4.5  PASS
+entity.vessel (chip text)                bg.surface-3                                       4.90   4.5  PASS
+text.inverse (label on node fill)        entity.vessel                                      6.39   4.5  PASS
 graph.node-label                         graph.canvas                                      16.33   4.5  PASS
 graph.edge-label                         graph.canvas                                       6.72   4.5  PASS
 graph.edge (line)                        graph.canvas                                       2.03   1.0  PASS
 
-137/137 pairs pass WCAG 2.x AA (4.5:1 text, 3:1 large text/UI).
+143/143 pairs pass WCAG 2.x AA (4.5:1 text, 3:1 large text/UI).
 
 Entity palette, minimum OKLab distance between any two types (higher = easier):
   normal  0.041  (closest: email / phone)
-  protan  0.038  (closest: keyword / geo)
-  deutan  0.039  (closest: keyword / geo)
-  tritan  0.039  (closest: certificate / geo)
+  protan  0.037  (closest: domain / aircraft)
+  deutan  0.038  (closest: hash / aircraft)
+  tritan  0.039  (closest: account / vessel)
   Colour is never the only signal: every entity shows its type icon + label.
 ```
 

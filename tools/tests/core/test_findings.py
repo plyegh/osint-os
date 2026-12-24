@@ -41,10 +41,16 @@ def case(tmp_path, cfg):
               Entity("email", "x@mailinator.com", trust="analyst", attrs={"disposable": True}),
               Entity("email", "a@example.com", sources=["media.document_text"]),
               Entity("email", "b@example.com", sources=["media.document_text"]),
-              Entity("domain", "plain.example")):
+              Entity("domain", "plain.example"),
+              Entity("person", "Zdenko Quarlov", trust="analyst", attrs={"sanctions_check": {"lists": [
+                  {"list": "UN", "list_date": "2026-11-01", "age_days": 53, "outdated": True}]}}),
+              Entity("person", "QUARLOV, Z [UN 1]", attrs={"match": {"list": "UN"}})):
         s.upsert_entity(e)
     s.upsert_relation(Relation(img.id, geo.id, "located_at", source="media.exif"))
     s.upsert_relation(Relation("domain:plain.example", geo.id, "located_at", source="x"))
+    s.upsert_relation(Relation("person:Zdenko Quarlov", "person:QUARLOV, Z [UN 1]", "mentions",
+                               source="person.sanctions", attrs={"match": {
+                                   "score": 90, "matched_name": "QUARLOV, Z", "list": "UN", "ref": "1"}}))
     for run, ent in (("r1", "image:a.png"), ("r2", "image:a.png"), ("r3", "file:case.pdf")):
         s.start_run(run, "cli", "x", ent, "passive", [])
     for action, run, mod, extra in (("error", "r1", "media.ocr", {"code": "timeout", "message": "timed out"}),

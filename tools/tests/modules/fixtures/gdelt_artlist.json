@@ -1,0 +1,6 @@
+{"articles": [
+ {"url": "https://news.example.com/2026/acme?id=1", "url_mobile": "", "title": "Acme \d opens	a plant", "seendate": "20261220T101500Z", "socialimage": "", "domain": "news.example.com", "language": "English", "sourcecountry": "United States"},
+ {"url": "https://copy.example.org/acme", "title": "ACME \d opens	a plant", "seendate": "20261220T111500Z", "domain": "copy.example.org", "language": "English", "sourcecountry": "Canada"},
+ {"url": "javascript:alert(1)", "title": "bad", "seendate": "x", "domain": "x"},
+ {"url": "https://ko.example.net/1", "title": "에크미 공장", "seendate": "yesterday", "domain": "ko.example.net", "language": "Korean", "sourcecountry": "South Korea"}
+]}

@@ -1,0 +1,4 @@
+{"type": "FeatureCollection", "dataUpdatedTime": "2025-12-17T19:33:20Z", "features": [
+ {"mmsi": 230000000, "type": "Feature", "geometry": {"type": "Point", "coordinates": [24.95, 60.15]},
+  "properties": {"mmsi": 230000000, "sog": 0.1, "cog": 360.0, "navStat": 5, "rot": 0, "posAcc": true, "raim": false,
+   "heading": 511, "timestamp": 20, "timestampExternal": 1766000000000}}]}

@@ -70,6 +70,8 @@
   --color-entity-hash: #98c0f7;
   --color-entity-geo: #dce19c;
   --color-entity-crypto-address: #c69b18;
+  --color-entity-aircraft: #b0a8fc;
+  --color-entity-vessel: #c8818e;
   --font-family-ui: "Inter Variable", "Inter", "Noto Sans", "Noto Sans CJK KR", "Noto Sans CJK JP", "Noto Sans CJK SC", "Noto Sans CJK TC", "DejaVu Sans", sans-serif;
   --font-family-mono: "Fira Code", "JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono CJK KR", monospace;
   --font-family-ui-ko: "Noto Sans CJK KR", "Inter Variable", "Inter", "Noto Sans", sans-serif;

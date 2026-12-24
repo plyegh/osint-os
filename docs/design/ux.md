@@ -94,6 +94,12 @@ bottom-right, "Skip for now" only where marked. Steps:
    data to an external LLM is **off per case** until you turn it on.
 6. **Done** — summary list with ✓/• per step and "Open OSINT Studio".
 
+### 3.1b Start screen "What do you have?" (contract D4, `gui/src/components/Start.jsx`)
+Shown on Investigate when no case is open or the open case is empty, and first when there are no cases yet. No route of
+its own. One tile per kind of input (4 × 4, fits 1024 × 640). A tile sets the type and moves the focus to the top input, where an
+example stands as placeholder; Photo and Document open the file picker. Nothing runs before Enter or the run button. Text that was
+typed but not used yet stays. Tiles are plain buttons in tab order.
+
 ### 3.2 Start an investigation from a single input
 Wireframe: `wireframes/03-investigate.md`.
 
