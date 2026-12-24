@@ -177,3 +177,17 @@ def test_hostile_input_is_fast_and_never_raises() -> None:
         start = time.perf_counter()
         detect(text)
         assert time.perf_counter() - start < 0.5, text[:20]
+
+
+@pytest.mark.parametrize("text,want", [
+    ("icao:71BE10", ("aircraft", "71be10")), ("hex 4ca7b4", ("aircraft", "4ca7b4")),
+    ("IMO 9074729", ("vessel", "imo:9074729")), ("mmsi:440123456", ("vessel", "440123456")),
+])
+def test_transport_needs_a_prefix(text, want) -> None:
+    c = detect(text)[0]
+    assert (c["type"], c["value"]) == want
+
+
+@pytest.mark.parametrize("text", ["71be10", "440123456", "9074729", "imo:9074728", "mmsi:12345678", "facade"])
+def test_bare_numbers_are_no_aircraft_or_vessel(text) -> None:
+    assert not {c["type"] for c in detect(text)} & {"aircraft", "vessel"}

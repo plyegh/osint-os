@@ -56,6 +56,7 @@ _W3W_RE = re.compile(r"^(?:///)?[^\W\d_]{2,30}(?:\.[^\W\d_]{2,30}){2}$")
 _VERSION_RE = re.compile(r"^[vV]?\d+(?:\.\d+)+(?:[-+.]?\w+)?$")
 # Known identifiers that are neither a user name nor a phone number: CVE, analytics ids, MGRS,
 # Korean aircraft registrations.
+_TRANSPORT_RE = re.compile(r"(?i)^(?:(icao|hex)|(?:imo|mmsi))\s*:?\s*[0-9a-f]{6,9}$")      # never bare digits
 _ID_RE = re.compile(r"^(?:(?i:CVE)-\d{4}-\d{4,}|(?:G|GTM|AW|DC)-[A-Z0-9]{5,12}|UA-\d{4,10}-\d{1,4}|HL\d{4}"
                     r"|\d{1,2}[C-HJ-NP-X][A-HJ-NP-Z]{2}(?:\d\d){1,5})$")
 
@@ -372,6 +373,8 @@ def detect(text: str) -> list[dict[str, str]]:
         cands.append(_try("url", _plain_url(v)))
     elif _EMAIL_RE.match(v):
         cands.append(_try("email", v))
+    elif (m := _TRANSPORT_RE.match(n)) and (t := _try("aircraft", n) if m[1] else _try("vessel", n)):
+        cands.append(t)
     elif (geo := _try("geo", _geo(n))) is not None:
         cands.append(geo)
     else:
