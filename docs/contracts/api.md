@@ -71,3 +71,16 @@ outdated, hits}], not_checked: [{list, reason: missing|damaged|unsupported}], le
 "No candidate" may only be said when `lists` is not empty, `candidates == 0` and `left_out == 0`.
 Findings: `list_missing` {input, lists[], reason}; `list_left_out` {input, count, candidates}; `sanctions_candidate` disappears when its list was checked again without it,
 unless it has a verdict.
+
+## 0.6.0 additions (docs/releases/0.6.0.md, E1..E4)
+```python
+case.watches() -> list[dict]        # {id, entity_id, modules, every, created, last_run, last_run_id, unseen, not_checked}
+case.add_watch(entity_id, *, modules=None, every="manual", actor) -> dict   # ValueError, LookupError, PermissionError
+case.remove_watch(watch_id, *, actor) -> bool
+case.run_watch(watch_id, *, actor, run_id=None) -> AsyncIterator[RunEvent]  # passive; ends with "finished" whose data has "changes": int
+case.changes(*, since=0.0, watch_id=None, limit=500) -> list[dict]
+    # {id, watch_id, entity_id, run_id, ts, module, kind: added|removed|changed, subject, attr, old, new}; newest first
+case.export_data(fmt, out: Path) -> Path      # csv | graphml | stix | geojson; case.export(out) stays the archive
+osint_os.api.import_case(path, *, name=None, actor) -> Case                  # core.importer.ImportRefused(ValueError) with .code
+osint_os.core.watch.auto_status() -> {"enabled": bool, "available": bool}; auto_set(enabled: bool)
+```
