@@ -248,7 +248,8 @@ def _print_event(ev: RunEvent) -> None:
         case "log":
             out(f"  . {d.get('level', 'info')} {m}: {d.get('message', '')}")
         case "module_finished":
-            out(f"  = {m} ok ({d.get('findings', 0)} findings, {d.get('seconds', 0)}s)")
+            word = {"nothing": "nothing found", "not_checked": "NOT CHECKED"}.get(d.get("outcome", ""), "ok")
+            out(f"  = {m} {word} ({d.get('findings', 0)} findings, {d.get('seconds', 0)}s)")
         case "module_error":
             out(f"  ! {m} [{d.get('code', 'error')}]: {d.get('message', '')}")
         case "finished" if d["status"] == "nothing_to_run":
