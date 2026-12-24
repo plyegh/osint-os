@@ -27,8 +27,9 @@ done
 
 st="$(unit_enabled_state tor.service)"
 case "$st" in
+	disabled|static|indirect|masked*) pass service.tor "not started at boot (${st})" ;;
 	enabled|enabled-runtime) warn service.tor "tor.service enabled at boot (expected: started on demand by osint-net)" ;;
-	*) pass service.tor "not started at boot (${st})" ;;
+	*) warn service.tor "tor.service: ${st} (expected: installed, disabled)" ;;
 esac
 
 st="$(unit_enabled_state osint-net-boot.service) $(unit_enabled_state osint-net-resume.service)"
@@ -44,17 +45,20 @@ else
 	fail service.selftest_report "osint-selftest-report.timer, osint-selftest-login.service: ${st} (expected enabled)"
 fi
 
-# Packages removed from the image (hook 0905); a dependency of a later update may bring one back.
+# Packages left out of the image (the list of hook 0905 and of the build's final check); a dependency of a
+# later update may bring one back.
+LIST=/usr/lib/osint-os/removed-packages.txt
+mapfile -t forbidden < <(sed -n 's/^forbid //p' "$LIST" 2>/dev/null)
 back=()
-for p in openssh-server tnftp inetutils-telnet netcat-traditional nfs-common rpcbind avahi-daemon ipp-usb \
-	sane-utils bluez pcscd opensc usbmuxd parole haveged lynis openconnect strongswan-starter \
-	network-manager-l2tp network-manager-pptp exim4-base; do
-	[ "$(dpkg-query -W -f='${db:Status-Abbrev}' "$p" 2>/dev/null)" != "ii " ] || back+=("$p")
+for p in "${forbidden[@]}"; do
+	case "$(dpkg-query -W -f='${db:Status-Status} ' "$p" 2>/dev/null)" in ""|"not-installed "|"config-files ") ;; *) back+=("$p") ;; esac
 done
-if [ "${#back[@]}" -eq 0 ]; then
-	pass packages.forbidden "no unneeded servers, printers, smart-card or legacy tools"
+if [ "${#forbidden[@]}" -eq 0 ]; then
+	fail packages.forbidden "$LIST missing or empty"
+elif [ "${#back[@]}" -eq 0 ]; then
+	pass packages.forbidden "none of ${#forbidden[@]} servers, privileged helpers and legacy tools that OSINT OS leaves out"
 else
-	warn packages.forbidden "installed again: ${back[*]}"
+	fail packages.forbidden "installed again: ${back[*]} (reasons: $LIST; remove: sudo apt purge NAME)"
 fi
 
 # Inert daemons / generators that must not start at boot (HARDENING #35): rsync/saned SysV
@@ -67,7 +71,8 @@ for u in rsync.service saned.service saned.socket regenerate-ssh-host-keys.servi
 	fi
 	st="$(unit_enabled_state "$u")"
 	case "$st" in
-		enabled|enabled-runtime|static-enabled) fail "$id" "enabled at boot (${st})" ;;
-		*) pass "$id" "not started at boot (${st})" ;;
+		disabled|masked*|not-found) pass "$id" "not started at boot (${st})" ;;
+		static|indirect|generated|transient) pass "$id" "not started at boot by itself (${st})" ;;
+		*) fail "$id" "can start by itself (${st})" ;;
 	esac
 done

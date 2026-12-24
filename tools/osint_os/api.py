@@ -14,7 +14,7 @@ from .core.case import cases_root as _cases_root
 from .core.detect import detect as _detect
 from .core.errors import CaseDamaged, CaseNotFound, InvalidCaseName, SensitiveInput
 from .core.module import RunEvent
-from .core.runtime import default_registry, missing_bins, unavailable_reason
+from .core.registry import default_registry, missing_bins, unavailable_reason
 
 __all__ = ["Case", "CaseDamaged", "CaseNotFound", "InvalidCaseName", "RunEvent", "SensitiveInput",
            "cases_root", "create_case", "detect", "import_case", "list_cases", "list_modules", "open_case",

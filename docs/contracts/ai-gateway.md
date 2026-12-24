@@ -11,7 +11,7 @@
   *stricter*). Defaults: `level_max = "passive"`, `allow_direct = false`,
   `allow_active = false`, `max_calls_per_minute = 30`, `max_run_modules = 20`.
 * Tools exposed: `detect`, `suggest`, `list_modules`, `case_list`, `case_create`,
-  `run_passive`, `pivot_passive`, `graph_query`, `entity_get`, `findings`, `report`, `request_active`,
+  `run_passive`, `pivot_passive`, `graph_query`, `entity_get`, `findings`, `changes`, `report`, `request_active`,
   `run_approved`.
   * `findings` is read-only: the key findings of a case (0.4.0 C5), filtered by severity / status.
     No AI tool can confirm or reject a finding.

@@ -32,12 +32,18 @@ sysctl_value() {
 	tr -s ' \t' ' ' <"$path"
 }
 
-# unit_state <unit> -> "active" | "inactive" | "masked" | "not-found" | other is-enabled value
+# unit_enabled_state <unit> -> what "systemctl is-enabled" says ("enabled", "disabled", "masked", "static"...).
+#   "not-found"     there is neither a system unit nor a user unit of this name
+#   "user:<state>"  no system unit, but one that each user's service manager runs: not the same as "not installed"
+#   "unknown"       systemctl gave no answer; never a reason for a PASS
 unit_enabled_state() {
-	local s
-	s="$(systemctl is-enabled "$1" 2>/dev/null)" || true
-	[ -n "$s" ] || s="not-found"
-	printf '%s\n' "$s"
+	local s u
+	s="$(systemctl is-enabled "$1" 2>/dev/null | head -n1)" || true
+	if [ "$s" = not-found ]; then
+		u="$(systemctl --global is-enabled "$1" 2>/dev/null | head -n1)" || true
+		case "$u" in not-found) ;; "") s=unknown ;; *) s="user:${u}" ;; esac
+	fi
+	printf '%s\n' "${s:-unknown}"
 }
 
 # strict_probe: 0 when tor-strict really blocks. Sends one UDP datagram and one TCP connection request

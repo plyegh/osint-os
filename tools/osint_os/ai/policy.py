@@ -522,6 +522,12 @@ class PolicyGateway:
         limit = min(a.get("limit", 100), self.policy.max_items)
         return {"total": len(rows), "findings": rows[:limit]}
 
+    async def _t_changes(self, actor: str, a: dict[str, Any], case: Any) -> Any:
+        # reads only: what the investigator has not seen yet stays marked as new
+        rows = case.changes(since=a.get("since", 0), limit=min(a.get("limit", 100), self.policy.max_items))
+        keep = ("id", "entity_id", "last_run", "not_checked")
+        return {"changes": rows, "watches": [{k: w[k] for k in keep} for w in case.watches()]}
+
     async def _t_report(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         path = await asyncio.to_thread(case.report, a.get("format", "md"))
         return {"path": str(path), "bytes": path.stat().st_size}

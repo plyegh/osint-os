@@ -34,7 +34,7 @@ else
 	chmod 0755 /etc/polkit-1/rules.d
 fi
 chmod 0644 /usr/lib/osint-os/selftest/lib.sh /usr/lib/osint-os/selftest/tools_sandbox.py /usr/lib/osint-os/selftest/hangul_typing.py \
-	/usr/lib/osint-os/net-lib.sh /usr/lib/osint-os/apt-tor.conf /usr/lib/osint-os/selftest/checks.d/*.sh
+	/usr/lib/osint-os/net-lib.sh /usr/lib/osint-os/removed-packages.txt /usr/lib/osint-os/apt-tor.conf /usr/lib/osint-os/selftest/checks.d/*.sh
 
 for f in /etc/nftables.conf /etc/sysctl.d/90-osint-hardening.conf /etc/modprobe.d/osint-blacklist.conf \
 	/etc/firefox-esr/policies/policies.json /etc/live/config.conf.d/osint.conf \

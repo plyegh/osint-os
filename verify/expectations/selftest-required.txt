@@ -80,3 +80,20 @@ tools.gateway.tesseract
 tools.gateway.theHarvester
 tools.gateway.waymore
 tools.gateway.yt-dlp
+# 0.6.0
+packages.forbidden
+osint.watch_units
+osint.watch_timer
+osint.watch_sandbox
+apparmor.probe.osint-studio.watch
+tools.watch.dnsrecon
+tools.watch.exiftool
+tools.watch.ffmpeg
+tools.watch.gallery-dl
+tools.watch.gitxray
+tools.watch.maigret
+tools.watch.pdftotext
+tools.watch.tesseract
+tools.watch.theHarvester
+tools.watch.waymore
+tools.watch.yt-dlp

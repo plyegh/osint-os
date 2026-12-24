@@ -94,7 +94,7 @@ Hash source for every Python row: `--hash=sha256:` in the lock file, enforced by
 | networkx | 2.8.8 | 1 | `230d388117af870f…` | BSD License | clean (OSV 2026-12-09) |
 | parso | 0.8.8 | 1 | `240c5454e1bd2bcd…` | MIT License | clean (OSV 2026-12-09) |
 | pexpect | 4.9.0 | 1 | `7236d1e080e4936b…` | ISC License (ISCL) | clean (OSV 2026-12-09) |
-| pillow | 13.0.0 | 1 | `02464da86f561f41…` | MIT-CMU | clean (OSV 2026-12-09) |
+| pillow | 13.0.0 | 1 | `02464da86f561f41…` | MIT-CMU | GHSA-rr9w-vmjp-9cg9 (Moderate, published 2026-12-22, no fixed release); exception until 2027-01-22, see [exceptions.md](exceptions.md) |
 | platformdirs | 4.14.10 | 1 | `07e98f10d92bf06a…` | MIT | clean (OSV 2026-12-09) |
 | prompt-toolkit | 3.0.53 | 1 | `01c0891d7f9237d5…` | BSD License | clean (OSV 2026-12-09) |
 | propcache | 0.5.4 | 1 | `004e685b315646c4…` | Apache-2.0 | clean (OSV 2026-12-09) |
@@ -503,3 +503,15 @@ Debian tracker, CISA KEV and OSV. Hashes come from the signed Kali index at buil
 
 New data, no code: the list of top-level domains in `core/_tlds.py`, from Debian `publicsuffix` 20261007.0728-1 (MPL-2.0).
 Removed in 0.4.0: about 140 packages (HARDENING.md), `person.sherlock`, `infra.subfinder`.
+
+## 0.6.0: outlines of the Map page (data only)
+Natural Earth 1:110m, public domain, from https://github.com/nvkelso/natural-earth-vector at v5.1.2, commit
+`f1890d9f152c896d250a77557a5751a93d494776`. `gui/scripts/make_world.py` checks both hashes, then writes `gui/src/map/world.json`
+(51040 bytes, sha256 `4d76c9045a7c71450f4883b42889d6dceb7774cdd2e0fc0306ff93892fc51bca`). Only that file is shipped; the program loads nothing from outside.
+
+| Input | sha256 |
+|---|---|
+| `geojson/ne_110m_land.geojson` | `9e0729ee253ca7d7a5c4ae9395fb1902264c5377c52e224d13dd85010e2835d9` |
+| `geojson/ne_110m_admin_0_boundary_lines_land.geojson` | `d42479fd79552cca4eec7f85fcdca717a790d29ff06be7676f1af0568c6d3f7c` |
+
+0.6.0 added no Python or npm package.

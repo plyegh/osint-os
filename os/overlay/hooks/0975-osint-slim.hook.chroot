@@ -1,0 +1,70 @@
+#!/bin/bash
+# OSINT OS (role 2): languages other than English and Korean and package documentation stay out of the image
+# (0.6.0: about 100 MB of the ISO). Kept: every licence text, whatever its name, and the man pages in
+# English and Korean. dpkg reads the rules below, so later updates do not bring the files back; this
+# hook applies the same rules to what is installed now. Systems installed from an older ISO are not changed.
+set -euo pipefail
+export LC_ALL=C
+CFG=/etc/dpkg/dpkg.cfg.d/osint-slim
+die() { echo "E: [osint-slim] $*" >&2; exit 1; }
+
+cat >"$CFG" <<'C'
+# OSINT OS: dpkg does not install translations and man pages in other languages than English and Korean, nor
+# package documentation; licence texts are always installed. To use another language or the documentation,
+# delete this file, then:  sudo apt-get install --reinstall <package>
+path-exclude=/usr/share/locale/*/*
+path-include=/usr/share/locale/en/*
+path-include=/usr/share/locale/en[_@]*/*
+path-include=/usr/share/locale/ko/*
+path-include=/usr/share/locale/ko[_@]*/*
+path-exclude=/usr/share/man/*
+path-include=/usr/share/man/man*
+path-include=/usr/share/man/en/*
+path-include=/usr/share/man/en[_@.]*
+path-include=/usr/share/man/ko/*
+path-include=/usr/share/man/ko[_@.]*
+path-exclude=/usr/share/doc/*/*
+path-include=/usr/share/doc/*/*[Cc][Oo][Pp][Yy][Rr][Ii][Gg][Hh][Tt]*
+path-include=/usr/share/doc/*/*[Ll][Ii][Cc][Ee][Nn][CcSs][Ee]*
+path-include=/usr/share/doc/*/*[Cc][Oo][Pp][Yy][Ii][Nn][Gg]*
+path-include=/usr/share/doc/*/*[Cc][Oo][Pp][Yy][Ll][Ee][Ff][Tt]*
+path-include=/usr/share/doc/*/*[Nn][Oo][Tt][Ii][Cc][Ee]*
+path-include=/usr/share/doc/*/*[Aa][Uu][Tt][Hh][Oo][Rr]*
+path-include=/usr/share/doc/*/*[Cc][Rr][Ee][Dd][Ii][Tt]*
+path-include=/usr/share/doc/*/*[Cc][Oo][Nn][Tt][Rr][Ii][Bb][Uu][Tt][Oo][Rr]*
+path-include=/usr/share/doc/*/*[Pp][Aa][Tt][Ee][Nn][Tt]*
+path-include=/usr/share/doc/*/*[Ll][Ee][Gg][Aa][Ll]*
+# colour profiles: the service behind this settings page (colord) is not part of OSINT OS
+path-exclude=/usr/share/applications/xfce4-color-settings.desktop
+C
+chmod 0644 "$CFG"
+
+# find's -path and dpkg match in the same way ("*" also covers "/")
+drop=() keep=()
+while IFS='=' read -r rule pattern; do
+	case "$rule" in
+		path-exclude) drop+=(-o -path "$pattern") ;;
+		path-include) keep+=(! -path "$pattern") ;;
+	esac
+done <"$CFG"
+[ "${#drop[@]}" -gt 0 ] && [ "${#keep[@]}" -gt 0 ] || die "no rules in $CFG"
+
+# licence texts, found in another way than by the rules above; a link counts only if its target is there
+licences() {
+	find /usr/share/doc -mindepth 2 \( -type f -o \( -type l -exec test -f {} \; \) \) -print \
+		| grep -iE '^/usr/share/doc/[^/]+/.*(copyright|licen[cs]e|copying|copyleft|notice|patent)' | sort
+}
+before="$(licences)"
+[ "$(wc -l <<<"$before")" -gt 500 ] || die "licence texts missing before the cleanup"
+find /usr/share/locale /usr/share/man /usr/share/doc /usr/share/applications \
+	\( -type f -o -type l \) \( "${drop[@]:1}" \) "${keep[@]}" -delete
+find /usr/share/locale /usr/share/man -mindepth 1 -type d -empty -delete
+find /usr/share/doc -mindepth 2 -type d -empty -delete
+gone="$(comm -23 <(printf '%s\n' "$before") <(licences))"
+[ -z "$gone" ] || die "licence texts lost: ${gone//$'\n'/ }"
+
+# index of man pages in languages that are gone
+for d in /var/cache/man/*/; do
+	d="${d%/}"
+	case "${d##*/}" in cat*|en|en[_@.]*|ko|ko[_@.]*) ;; *) rm -rf -- "$d" ;; esac
+done

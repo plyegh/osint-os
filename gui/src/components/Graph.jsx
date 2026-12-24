@@ -1,11 +1,11 @@
-import cytoscape from 'cytoscape';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '../lib/i18n.js';
 import { moduleTitle } from '../lib/modules.js';
 import { formatTs, middle, visible } from '../lib/safe.js';
 import { cssVar, ENTITY_TYPES, entityColorVar, entityIconUri, MONO_TYPES, typeLabel } from '../lib/visual.js';
 import { EmptyState, EntityIcon, TrustBadge } from './common.jsx';
 
+let cytoscape = null;       // half of the program: loaded when a graph is first shown
 const LARGE = 1500;
 const KEY_LABELS = 12;      // best-connected items whose label stays readable when zoomed out
 const PADDING = 68;
@@ -74,7 +74,13 @@ function toElements(graph, t) {
   return { nodes, edges };
 }
 
-export function GraphView({ graph, selected, onSelect, onOpenInspector, onPivot, reduceMotion, streaming, apiRef, positions }) {
+const LazyGraph = lazy(async () => {
+  cytoscape = (await import('cytoscape')).default;
+  return { default: GraphCanvas };
+});
+export const GraphView = (props) => <Suspense fallback={<div className="skeleton block" />}><LazyGraph {...props} /></Suspense>;
+
+function GraphCanvas({ graph, selected, onSelect, onOpenInspector, onPivot, reduceMotion, streaming, apiRef, positions }) {
   const { t, lang } = useT();
   const host = useRef(null);
   const cyRef = useRef(null);

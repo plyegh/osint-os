@@ -253,17 +253,19 @@ fi
 
 # ---- denials of the allow-list profiles ---------------------------------------------------------
 # These profiles list everything the helpers need, so a denial is a bug in the profile or an
-# attack; both are failures (a denied bind() kept Tor from starting in 0.2.0 and 0.3.0).
+# attack; both are failures (a denied bind() kept Tor from starting in 0.2.0 and 0.3.0). osint-watch.service
+# runs in osint-gatewayd too. 73-watch.sh starts its programs after this check: the self-test at
+# the next login or start sees what is denied there.
 klog+="
 $(journalctl -k -b --no-pager -o cat 2>/dev/null | tail -n 4000 || true)"
 den="$(printf '%s\n' "$klog" | grep 'apparmor="DENIED"' \
 	| grep -E 'profile="osint-(net|lan-prefixes|gatewayd)' || true)"
 if [ -z "$den" ]; then
-	pass apparmor.osint_denials "no AppArmor denials for osint-net/lan-prefixes/gatewayd this boot"
+	pass apparmor.osint_denials "no AppArmor denials for osint-net, lan-prefixes, the AI gateway and the check of watched entities (both osint-gatewayd) this boot"
 else
 	den="$(printf '%s\n' "$den" | sort -u)"
 	n="$(printf '%s\n' "$den" | wc -l)"
 	first="$(printf '%s\n' "$den" | head -n1 | grep -oE '(operation|profile|name|requested_mask)="[^"]*"' | tr '\n' ' ')"
-	fail apparmor.osint_denials "${n} denial(s) this boot, first: ${first}"
+	fail apparmor.osint_denials "${n} denial(s) this boot (helpers, AI gateway or check of watched entities), first: ${first}"
 fi
 exit 0

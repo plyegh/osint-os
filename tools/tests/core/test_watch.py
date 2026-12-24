@@ -146,6 +146,7 @@ def test_the_watched_entity_is_changed_never_added_or_removed(case) -> None:
     check(case, w)
     SAYS["test.src"] = [LogEvent("info", "nothing", "no_result")]
     check(case, w)
+    check(case, w)
     assert [x[2:] for x in said(case)] == [("reg.by.name", None, "R"), ("reg.status", None, "ok"),
                                            ("reg.by.name", "R", None), ("reg.status", "ok", None)]
     assert {x[:2] for x in said(case)} == {("changed", DOM)}
@@ -208,8 +209,68 @@ def test_history_modules_only_say_what_is_new(case) -> None:
     SAYS["test.hist"] = [ent("ip:1.1.1.1"), ent("ip:3.3.3.3")]      # complete; back again is not new
     assert check(case, w)["changes"] == 0
     SAYS["test.hist"] = [LogEvent("info", "nothing", "no_result")]
+    for codes in (["empty_answer"], []):
+        d = check(case, w)
+        assert d["changes"] == 0 and [x["code"] for x in d["not_checked"]] == codes
+    SAYS["test.hist"] = [ent("ip:1.1.1.1"), ent("ip:2.2.2.2"), ent("ip:3.3.3.3")]
     assert check(case, w)["changes"] == 0
     assert said(case) == [("added", "ip:3.3.3.3", "", None, None)]
+
+
+# ------------------------------------------------------------------------------ nothing at all
+FULL = [ent("ip:1.1.1.1", a=1), rel(DOM, "resolves_to", "ip:1.1.1.1")]
+NOTHING = [LogEvent("info", "nothing", "no_result")]
+GONE = [("removed", "ip:1.1.1.1", "", None, None)]          # its relation is not said twice
+
+
+def step(case, w, says) -> tuple[int, list[str]]:
+    SAYS["test.src"] = says
+    d = check(case, w)
+    assert case.watches()[0]["not_checked"] == d["not_checked"]
+    return d["changes"], [x["code"] for x in d["not_checked"]]
+
+
+@pytest.mark.parametrize("empty", [NOTHING, [], [ent(DOM, rank=3)]])       # said so, silent, volatile only
+def test_the_first_empty_answer_is_not_believed_the_second_is(case, empty) -> None:
+    w = new(case)
+    step(case, w, FULL)
+    assert step(case, w, empty) == (0, ["empty_answer"]) and said(case) == []
+    assert case.store._q("SELECT COUNT(*) FROM watch_items")[0][0] == 2     # the baseline is kept
+    assert step(case, w, empty) == (1, []) and said(case) == GONE
+    assert step(case, w, empty) == (0, [])                                  # said once
+    assert step(case, w, FULL)[0] == 1 and case.changes()[0]["kind"] == "added"
+
+
+def test_after_one_empty_answer_the_old_baseline_is_compared(case) -> None:
+    w = new(case)
+    step(case, w, FULL)
+    step(case, w, NOTHING)
+    assert step(case, w, FULL) == (0, []) and said(case) == []
+    step(case, w, NOTHING)
+    assert step(case, w, [ent("ip:1.1.1.1", a=2)])[0] == 2      # another value, no relation any more
+
+
+@pytest.mark.parametrize("between", [FULL, [ModuleError("no answer", code="offline")],
+                                     [ent("ip:1.1.1.1", a=1), LogEvent("warning", "only some", "partial")],
+                                     [LogEvent("warning", "only some", "partial")]])
+def test_something_between_two_empty_answers_starts_again(case, between) -> None:
+    w = new(case)
+    step(case, w, FULL)
+    assert step(case, w, NOTHING) == (0, ["empty_answer"])
+    assert step(case, w, between)[0] == 0
+    assert step(case, w, NOTHING) == (0, ["empty_answer"]) and said(case) == []
+    assert step(case, w, NOTHING) == (1, []) and said(case) == GONE
+
+
+def test_the_rule_is_per_module_and_not_for_a_source_that_never_gave_anything(case) -> None:
+    w = case.add_watch(DOM, modules=["test.src", "test.hist"], actor="cli")["id"]
+    SAYS["test.hist"] = []
+    assert step(case, w, [])[1] == step(case, w, [])[1] == []       # nothing before, nothing now
+    SAYS["test.hist"] = [ent("ip:5.5.5.5")]
+    assert step(case, w, FULL)[0] == 2
+    SAYS["test.hist"] = [ent("ip:5.5.5.5"), ent("ip:6.6.6.6")]
+    assert step(case, w, []) == (1, ["empty_answer"])               # the other source is compared
+    assert case.watches()[0]["not_checked"][0]["module"] == "test.src"
 
 
 def test_what_an_incomplete_first_look_lacked_is_not_new(case) -> None:
@@ -478,34 +539,61 @@ def test_notification_has_only_the_number(monkeypatch) -> None:
     assert [a[-1] for a in seen] == ["3 changes in what you watch", "지켜보는 대상에서 변경 1건"]
 
 
-@pytest.mark.parametrize("state, enabled, available", [
-    ("enabled", True, True), ("disabled", False, True), ("not-found", False, False), ("", False, False),
-    ("masked", False, False)])
-def test_auto(state, enabled, available, monkeypatch, capsys) -> None:
-    calls: list[list[str]] = []
+@pytest.fixture
+def timer(tmp_path: Path, monkeypatch):
+    """A helper script in place of the real one: says ``state``, writes down how it was called."""
+    helper = tmp_path / "watch-timer"
+    monkeypatch.setattr(watch, "TIMER", str(helper))
 
-    def fake(argv, **k):
-        calls.append(argv)
-        return subprocess.CompletedProcess(argv, 0, stdout=state + "\n", stderr="")
-    monkeypatch.setattr(watch.subprocess, "run", fake)
+    def make(state: str, code: int = 0, message: str = "") -> Path:
+        log = tmp_path / "calls"
+        log.unlink(missing_ok=True)
+        helper.write_text(f"""#!/bin/sh
+echo "$#:$1" >>'{log}'
+[ "$1" = status ] && {{ echo '{state}'; exit 0; }}
+echo '{message}' >&2; exit {code}
+""")
+        helper.chmod(0o700)
+        return log
+    return make
+
+
+@pytest.mark.parametrize("state, enabled, available", [
+    ("on", True, True), ("off", False, True), ("unavailable", False, False), ("", False, False),
+    ("enabled", False, False)])
+def test_auto(state, enabled, available, timer, capsys) -> None:
+    log = timer(state)
     assert watch.auto_status() == {"enabled": enabled, "available": available}
-    calls.clear()
-    rc, _, err = osint(capsys, "watch", "auto", "on")
-    assert rc == (0 if available else 2)
-    sets = [a for a in calls if "is-enabled" not in a]
-    want = ["/usr/bin/systemctl", "--user", "enable", "--now", "osint-watch.timer"]
-    assert sets == ([want] if available else [])
-    assert ("tell the sources what is being watched" in err) is available
+    for arg in ("on", "off"):
+        log.unlink()
+        rc, _, err = osint(capsys, "watch", "auto", arg)
+        assert rc == (0 if available else 2)
+        assert ("tell the sources what is being watched" in err) is (available and arg == "on")
+        sets = [x for x in log.read_text().split() if x != "1:status"]
+        assert sets == ([f"1:{arg}"] if available else [])
     if not available:
-        with pytest.raises(RuntimeError):
+        with pytest.raises(RuntimeError, match="not available"):
             watch.auto_set(False)
 
 
-def test_auto_without_systemd(monkeypatch) -> None:
-    def gone(*a, **k):
-        raise FileNotFoundError("systemctl")
-    monkeypatch.setattr(watch.subprocess, "run", gone)
+def test_auto_that_fails(timer, monkeypatch) -> None:
+    timer("off", 1, "no user manager")
+    with pytest.raises(RuntimeError, match="no user manager"):
+        watch.auto_set(True)
+    monkeypatch.setattr(watch, "TIMER", "/nonexistent/watch-timer")
     assert watch.auto_status() == {"enabled": False, "available": False}
+
+    def slow(*a, **k):
+        raise subprocess.TimeoutExpired("watch-timer", 30)
+    monkeypatch.setattr(watch.subprocess, "run", slow)
+    assert watch.auto_status() == {"enabled": False, "available": False}
+
+
+def test_the_helper_of_the_image_is_the_one_that_is_called() -> None:
+    image = Path(__file__).resolve().parents[3] / "os/overlay/includes.chroot"
+    text = (image / watch.TIMER.lstrip("/")).read_text()
+    assert watch.UNIT in text and all(f"\t{a})" in text for a in ("on", "off", "status"))
+    assert "systemctl" not in Path(watch.__file__).read_text()
 
 
 # ------------------------------------------------------------------------------ CLI

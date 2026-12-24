@@ -34,16 +34,17 @@ import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from xml.parsers import expat  # nosec B407
 
-import httpx
-
 from ..config import Config
-from .egress import EgressPolicy
 from .fsutil import ensure_private_dir, write_private
 from .module import EgressDenied, ModuleError
-from .net import PolicyHttpClient, SharedNet
+
+if TYPE_CHECKING:
+    import httpx
+
+    from .net import PolicyHttpClient
 
 FORMAT = 1                          # of the local files; another number means: download again
 MAX_AGE_DAYS = 30
@@ -490,6 +491,8 @@ def status() -> list[dict[str, Any]]:
 async def update_sanctions(config: Config, *, transport: httpx.AsyncBaseTransport | None = None,
                            say: Callable[[str], None] = lambda _: None) -> list[dict[str, Any]]:
     """Download every list; the rows of ``status()`` plus ``updated`` and, on failure, ``error``."""
+    from .egress import EgressPolicy  # not at the top: slows every start of the CLI
+    from .net import PolicyHttpClient, SharedNet
     ensure_private_dir(lists_dir())
     biggest = max(cap for s in SOURCES for _, cap in s.urls)
     shared = SharedNet(dataclasses.replace(config, max_body_bytes=biggest), transport=transport)

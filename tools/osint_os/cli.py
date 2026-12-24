@@ -193,8 +193,19 @@ def cmd_case(a: argparse.Namespace) -> int:
                 out(f"  bad evidence {sha}: {problem}")
             return EXIT_OK if ok and not bad else EXIT_PARTIAL
         dest = Path(a.output) if a.output else c.path / "exports"
-        out(str(c.export(dest) if a.format == "archive" else c.export_data(a.format, dest)))
-        return EXIT_OK
+        if a.format != "archive":
+            out(str(c.export_data(a.format, dest)))
+            return EXIT_OK
+        path = c.export(dest)
+        out(str(path))
+        from .core.importer import problem
+        if (bad := problem(path)) is None:
+            return EXIT_OK
+        err("WARNING: it could not be checked whether this archive can be imported again: " + bad["message"]
+            if bad["code"] == "unchecked" else
+            f"WARNING: this archive CANNOT be imported again, do not use it as a backup: {bad['message']} "
+            f"[{bad['code']}]. Look for damage with: osint case verify {c.name}")
+        return EXIT_PARTIAL
 
 
 # --------------------------------------------------------------------------- runs
@@ -384,7 +395,7 @@ def _watch_auto(a: argparse.Namespace) -> int:
     state = watch.auto_status()
     if a.arg != "status":
         if not state["available"]:
-            err(f"the automatic check is not available here ({watch.UNIT} is missing)")
+            err(f"the automatic check is not available here ({watch.UNIT} cannot be used)")
             return EXIT_NOT_FOUND
         watch.auto_set(a.arg == "on")
         state = watch.auto_status()

@@ -164,3 +164,41 @@ def test_annotate_guards_wrong_repo_rows():
     fav, mun = cat["items"]
     assert "hidden-gem" in fav["flags"] and fav["integration"]["module"] == "infra.favicon_hash"
     assert "hidden-gem" not in mun["flags"] and mun["integration"] is None
+
+
+# ---------------------------------------------------------------- what is really in the OS
+def test_same_link_is_shown_once():
+    rows = [item(i, ["domain"], stars=s, pushed="2026-12-01T00:00:00Z", desc="finder")
+            for i, s in (("a", 5), ("b", 500), ("c", 50))]
+    rows[0]["url"], rows[1]["url"] = "https://github.com/x/y/", "https://github.com/x/y"
+    cat = {"items": rows}
+    for found in (C.suggest_for_types(["domain"], catalog=cat), C.search("finder", catalog=cat)):
+        assert ids(found) == ["b", "c"]                      # the best of the two
+    assert ids(C.suggest_for_types(["domain"], limit=2, catalog=cat)) == ["b", "c"]    # the limit is filled
+
+
+def test_shipped_catalog_names_only_what_exists():
+    from osint_os.modules import REGISTRY
+    root = C.REPO_PATH.parents[2]
+    lock = json.loads((root / "installer/tools.lock.json").read_text())["tools"]
+    on_demand = {t["name"] for t in lock if t.get("version") and t.get("status") != "planned"}
+    data = C.load(C.REPO_PATH)
+    integrated = [it for it in data["items"] if it["integration"]]
+    assert {it["id"] for it in integrated} >= {"gallery-dl", "waymore", "exif-py", "opensquat"}
+    for it in integrated:
+        integ = it["integration"]
+        assert integ["planned"] in (True, False), it["id"]
+        if integ["planned"]:                                 # can be added with `osint tools install`
+            assert integ["tool"] in on_demand, it["id"]
+        else:                                                # "Built in" in Studio
+            assert integ["module"] in REGISTRY, it["id"]
+    # catalog.json is what the two source files say
+    again = json.loads(json.dumps(data))
+    for it in again["items"]:
+        it["integration"] = None
+    folder = C.REPO_PATH.parent
+    E.annotate(again, *(json.loads((folder / f).read_text()) for f in ("hidden-gems.json", "integrations.json")))
+    assert again["items"] == data["items"]
+    for t in ("username", "account", "domain", "url"):
+        urls = [r["url"] for r in C.suggest_for_types([t], limit=30, catalog=data)]
+        assert len(urls) == len(set(urls)) == 30

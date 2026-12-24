@@ -30,6 +30,7 @@ done
 [ "$(stat -c '%a %U %G' "$H" 2>/dev/null)" = "755 root root" ] || bad+=("$H missing or not 0755 root")
 [ "$(grep -c '^Exec' "$D/$S" 2>/dev/null)" = 1 ] \
 	&& grep -qx 'ExecStart=/usr/local/bin/osint watch run --due --all-cases' "$D/$S" || bad+=("$S runs something else")
+grep -qx 'SuccessExitStatus=4 SIGTERM' "$D/$S" 2>/dev/null || bad+=("$S: exit status 4 (a case could not be checked) counts as a crash")
 grep -qxE 'RandomizedDelaySec=[1-9][0-9]*h' "$D/$T" 2>/dev/null || bad+=("$T without a random delay")
 help="$(cd / && timeout 20 /usr/local/bin/osint watch --help 2>/dev/null)"
 [[ "$help" == *--due* && "$help" == *--all-cases* ]] || bad+=("the osint command does not know: watch run --due --all-cases")
@@ -49,6 +50,15 @@ else
 		off) info osint.watch_state "automatic check is off (default)" ;;
 		*) fail osint.watch_state "$H does not work in the session of $U" ;;
 	esac
+	# The unit writes nothing to the journal, so the result of the last check is told here (unset: none yet).
+	last="$(um systemctl --user show "$S" -p ExecMainExitTimestampMonotonic -p ExecMainStatus -p Result 2>/dev/null)"
+	if ! grep -qx 'ExecMainExitTimestampMonotonic=0' <<<"$last"; then
+		case "$(sed -n 's/^ExecMainStatus=//p' <<<"$last") $(sed -n 's/^Result=//p' <<<"$last")" in
+			"0 success"|"15 success") pass osint.watch_last "the last automatic check ended normally" ;;
+			"4 success") warn osint.watch_last "the last automatic check could not check every case; to see which: osint watch run --due --all-cases" ;;
+			*) warn osint.watch_last "the last automatic check failed ($(tr '\n' ' ' <<<"$last"))" ;;
+		esac
+	fi
 fi
 
 # Studio reaches the timer only through the helper (its profile closes the service manager).

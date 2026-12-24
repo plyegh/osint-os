@@ -159,8 +159,21 @@ def suggest_for_types(types: list[str], *, limit: int = 15, category: str | None
         # precision: tools specialised in the asked type rank above generic multi-type ones
         match = 3.0 * len(matched) / len(wanted) + 1.0 * len(matched) / max(len(accepts), 1)
         scored.append((match + _rank_bonus(it), it["id"], it))
-    scored.sort(key=lambda s: (-s[0], s[1]))
-    return [_public(it, sc) for sc, _, it in scored[:_clamp(limit)]]
+    return _best(scored, limit)
+
+
+def _best(scored: list[tuple[float, str, dict]], limit: int) -> list[dict]:
+    """The best rows. Upstream lists some links under several headings: each link once."""
+    out: list[dict] = []
+    seen: set[str] = set()
+    for sc, id_, it in sorted(scored, key=lambda s: (-s[0], s[1])):
+        if len(out) >= _clamp(limit):
+            break
+        link = str(it.get("url") or id_).rstrip("/")
+        if link not in seen:
+            seen.add(link)
+            out.append(_public(it, sc))
+    return out
 
 
 _TOKEN_RE = re.compile(r"[\w.+#/-]+", re.UNICODE)
@@ -198,8 +211,7 @@ def search(q: str, *, limit: int = 20, include_restricted: bool = False,
             if "dead" in (it.get("flags") or ()):
                 score -= 3
             scored.append((score + _rank_bonus(it), it["id"], it))
-    scored.sort(key=lambda s: (-s[0], s[1]))
-    return [_public(it, sc) for sc, _, it in scored[:_clamp(limit)]]
+    return _best(scored, limit)
 
 
 def stats(catalog: dict | None = None) -> dict:

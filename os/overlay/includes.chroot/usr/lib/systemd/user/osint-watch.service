@@ -16,8 +16,9 @@ StandardOutput=null
 StandardError=null
 TimeoutStartSec=2h
 TimeoutStopSec=30s
-# turned off or logged out during a check
-SuccessExitStatus=SIGTERM
+# 4: the check is over, but a case could not be checked (damaged or in use). Not a crash: the next run tries it
+# again, and the self-test osint.watch_last tells it. SIGTERM: turned off or logged out during a check.
+SuccessExitStatus=4 SIGTERM
 Nice=15
 CPUWeight=idle
 IOSchedulingClass=idle

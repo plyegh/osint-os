@@ -67,3 +67,16 @@ The runtime adds `outcome` and `notes: [{level, message, code}]` (max 5 of 300 c
 `module_finished` and `module_error`. `outcome`: `failed`; `found` (another entity or a relation, or the input with new
 attributes and no code of the first three rows); `nothing`; `not_checked`. `Case.store.runs()` keeps them in `results`.
 Modules that take an `ip` or `netblock` check it with `public_net()` and yield `not_sent()` for private or reserved ones.
+
+## Watches (0.6.0)
+Two class attributes tell a watch (`core/watch.py`) how to compare two answers of a module:
+* `volatile_attrs: tuple[str, ...] = ()`: attributes that differ at every request or say nothing about the target (time of retrieval, position in a
+  ranking), as dotted paths (`"rdap.status"`; lists are looked into). `("*",)` = every attribute, for modules that only build links.
+  `evidence` and `text_evidence` are always left out.
+* `history: bool = False`: `True` for an archive or a part of a longer list. What is missing from a later answer is not gone, so the module
+  never produces `removed`.
+
+An answer is compared only when it is complete: end with an error, or say what is missing (`warn(msg, "partial")` or any other warning),
+and the baseline is kept. A warning that does not mean a hole must be in `_COMPLETE` of `core/watch.py`.
+An answer without anything in it is believed only the second time in a row (`empty_answer`). Tell "asked, nothing known" (`no_result`)
+from "could not ask" (`ModuleError`) all the same.

@@ -1,0 +1,66 @@
+# Packages that Kali's metapackages bring and OSINT OS leaves out (role 2/3; reasons in hook 0905 and
+# HARDENING #48, #58). The only list of them, read by
+#   hook 0905                     removes them all; the build stops if apt would take anything else along
+#   hook zz-osint-final-assert    the build fails if one is in the image
+#   self-test packages.forbidden  FAILs for "forbid" lines: a dependency of a later update can bring one back
+# forbid NAME  a server, a privileged helper, or a program for a protocol without protection
+# image NAME   only unused here: anybody may install it again
+# Libraries need a line only if they depend on one of these; apt removes the others when nothing uses them.
+forbid openssh-server
+forbid openssh-sftp-server
+forbid openssh-client-ssh1
+forbid ftp
+forbid tnftp
+forbid inetutils-telnet
+forbid netcat-traditional
+forbid nfs-common
+forbid rpcbind
+forbid avahi-daemon
+forbid ipp-usb
+forbid sane-utils
+image sane-airscan
+forbid bluez
+forbid bluez-obexd
+image libspa-0.2-bluetooth
+forbid pcscd
+forbid opensc
+image opensc-pkcs11
+forbid usbmuxd
+forbid parole
+forbid haveged
+forbid lynis
+forbid openconnect
+image network-manager-openconnect
+image network-manager-openconnect-gnome
+forbid network-manager-l2tp
+image network-manager-l2tp-gnome
+forbid network-manager-pptp
+image network-manager-pptp-gnome
+image network-manager-vpnc
+image network-manager-vpnc-gnome
+forbid vpnc
+forbid pptp-linux
+forbid xl2tpd
+forbid strongswan-starter
+forbid strongswan-charon
+image strongswan-libcharon
+image libstrongswan
+image libcharon-extauth-plugins
+image libstrongswan-standard-plugins
+# mail server (set-uid root)
+forbid exim4-base
+forbid exim4-daemon-light
+# never shipped: amass opens port 4000 on all interfaces; the others embed a brotli with a known exploit
+forbid amass
+image subfinder
+image dnsx
+# 0.6.0: Perl service as root on the system bus (users, network, time), set-uid root X server starter
+forbid gnome-system-tools
+forbid system-tools-backends
+image liboobs-1-5
+forbid xserver-xorg-legacy
+# 0.6.0: colour management and scanner library, mobile broadband (its service is masked), Qt 5 settings
+image colord
+image modemmanager
+image usb-modeswitch
+image qt5ct

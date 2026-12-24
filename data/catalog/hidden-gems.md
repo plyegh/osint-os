@@ -32,7 +32,7 @@ Not counted as hidden (already wrapped/packaged or famous): Maigret, theHarveste
 | 14 | [marple](https://github.com/soxoj/marple) | **link** | username, person | MIT | 335 / 2026-11-25 | — | 10.5 |
 | 15 | [udon / gogetcrawl / xurlfind3r](https://github.com/dhn/udon) | **link** | domain, url | BSD-3-Clause / MIT / MIT | 181 / 2026-01-12 / 2026-10-22 / 2026-12-07 | — | 8.0 |
 
-### 1. overpy — `module` → `{"module": "media.overpass", "planned": true}`
+### 1. overpy — `module` → `{"module": "media.overpass", "planned": false}`
 * **Repo:** https://github.com/DinoTools/python-overpy
 * **What:** Small, dependency-free Python client for the OpenStreetMap Overpass API (query nodes/ways/relations around coordinates or inside a bbox).
 * **Why it's a gem:** Backbone for geolocation verification ("which bus stops / churches / pylons are within 300 m of this point"); the catalog files it under 'old but still working' - it is actually maintained and Kali-packaged.
@@ -41,7 +41,7 @@ Not counted as hidden (already wrapped/packaged or famous): Maigret, theHarveste
 * **OSV:** clean (0.7)
 * **Security notes:** zero runtime deps, no subprocess / Overpass QL is built from user input - module must build queries from validated floats only, never raw strings / respect overpass-api.de usage policy (rate-limit, UA)
 
-### 2. robofinder — `module` → `{"module": "infra.robots_history", "planned": true}`
+### 2. robofinder — `module` (not in OSINT OS)
 * **Repo:** https://github.com/Spix0r/robofinder
 * **What:** Pulls every archived version of a site's robots.txt from the Wayback Machine CDX API and lists all paths ever disallowed.
 * **Why it's a gem:** Historical robots.txt is a classic 'forgotten paths' pivot (old admin panels, staging dirs) that few toolkits automate; it never touches the target.
@@ -50,7 +50,7 @@ Not counted as hidden (already wrapped/packaged or famous): Maigret, theHarveste
 * **OSV:** clean (0.2.2; latest requests/validators clean)
 * **Security notes:** ~420 LOC, no subprocess/eval/pickle / robots URL is interpolated into the CDX query string without URL-encoding (low risk; native module should encode) / repo requirements.txt pins requests==2.32.3 (CVE-2024-47081); PyPI metadata is unpinned, lock with hashes
 
-### 3. favihunter — `module` → `{"module": "infra.favicon_hash", "planned": true}`
+### 3. favihunter — `module` (not in OSINT OS)
 * **Repo:** https://github.com/eremit4/favihunter
 * **What:** Fetches a site's favicon, computes the Shodan-style mmh3 hash plus MD5/SHA256 and emits ready-made pivot queries for Shodan, FOFA, ZoomEye, Censys, Criminal IP, Netlas, etc.
 * **Why it's a gem:** Favicon-hash pivoting finds origin servers behind CDNs and sibling infrastructure; one request, no API keys needed to build the queries.
@@ -59,7 +59,7 @@ Not counted as hidden (already wrapped/packaged or famous): Maigret, theHarveste
 * **OSV:** clean (self and pinned deps)
 * **Security notes:** no subprocess/eval/pickle seen / depends on 'favicon' 0.7.0 (2019-era, unmaintained but OSV-clean) / native module needs only mmh3 (C ext, wheels available) + engine httpx
 
-### 4. ExifRead — `module` → `{"module": "media.exif", "planned": true}`
+### 4. ExifRead — `module` → `{"module": "media.exif", "planned": false}`
 * **Repo:** https://github.com/ianare/exif-py
 * **What:** Pure-Python EXIF/IFD reader for JPEG, TIFF, HEIC, WebP, PNG (no native code, no deps).
 * **Why it's a gem:** Lets the media module read GPS/camera/timestamp EXIF in-process without spawning exiftool for every file - smaller attack surface (no Perl) and Kali-packaged.
@@ -68,7 +68,7 @@ Not counted as hidden (already wrapped/packaged or famous): Maigret, theHarveste
 * **OSV:** clean (3.0.0 and 3.5.1)
 * **Security notes:** parses untrusted binaries: run in the engine's sandboxed worker with file-size and time limits / Kali ships 3.0.0; PyPI 3.5.1 adds HEIC/WebP fixes - consider the pinned wheel if HEIC matters
 
-### 5. hashtray — `module` → `{"module": "person.gravatar", "planned": true}`
+### 5. hashtray — `module` → `{"module": "person.gravatar", "planned": false}`
 * **Repo:** https://github.com/balestek/hashtray
 * **What:** Gravatar OSINT: email -> public Gravatar profile (names, linked accounts, avatars); and reverse: Gravatar hash/username -> recover the email by hashing name permutations against common providers.
 * **Why it's a gem:** Gravatar is a quiet but high-yield person pivot (email <-> display name <-> linked accounts) and the reverse-hash trick is rarely implemented elsewhere.
@@ -95,7 +95,7 @@ Not counted as hidden (already wrapped/packaged or famous): Maigret, theHarveste
 * **OSV:** clean (self); lock lxml>=6.2.1
 * **Security notes:** ~200 LOC, no subprocess/eval / contacts the target and every image host: run only under the direct gate / via proxy
 
-### 8. hachoir — `tool` → `{"tool": "hachoir", "planned": true}`
+### 8. hachoir — `tool` (not in OSINT OS)
 * **Repo:** https://github.com/vstinner/hachoir
 * **What:** Pure-Python binary parser and metadata extractor (hachoir-metadata) for 100+ formats: video, audio, archives, Office, executables.
 * **Why it's a gem:** Covers containers that EXIF tools ignore (MKV/AVI/ASF/WAV/RIFF, ZIP/CAB, EXE, OLE) - useful for media provenance and document triage; maintained by a CPython core dev.
@@ -104,7 +104,7 @@ Not counted as hidden (already wrapped/packaged or famous): Maigret, theHarveste
 * **OSV:** clean (3.1.0 and 3.4.0)
 * **Security notes:** large parser surface (60k LOC) over untrusted input: sandbox + timeouts / dynamic __import__ only for its own parser registry
 
-### 9. alterx — `tool` → `{"tool": "alterx", "planned": true}`
+### 9. alterx — `tool` (not in OSINT OS)
 * **Repo:** https://github.com/projectdiscovery/alterx
 * **What:** Pattern-based subdomain permutation generator (DSL like {{word}}-{{sub}}.{{suffix}}) that turns known subdomains into high-probability candidates.
 * **Why it's a gem:** Pairs with dnsx (already wrapped) to find subdomains no passive source has indexed; generation itself is offline.

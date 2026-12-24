@@ -1,0 +1,77 @@
+#!/bin/bash
+# OSINT OS (role 2): what does not need to be on the ISO twice. Runs in the finished ISO tree, before the
+# checksum lists (md5sum.txt, sha256sum.txt) and the ISO are made. amd64 and arm64.
+#
+# 1. The kernel packages in /pool (118 MB). The installer copies the live system, kernel included, from
+#    /live/filesystem.squashfs: in Kali's live-installer the steps pick_kernel and install_linux are commented
+#    out, and its other steps install by name from /pool only what the copied system lacks (boot loader,
+#    cryptsetup, lvm2). The boot loader packages stay. Fails if the live system has other kernel packages.
+# 2. The installer's kernel is the same file as the live kernel: hard links, which xorriso stores once.
+set -euo pipefail
+export LC_ALL=C
+die() { echo "E: [osint-iso] $*" >&2; exit 1; }
+[ -d pool/main ] && [ -s live/filesystem.packages ] || die "not in the ISO tree"
+
+# ---- 1. kernel packages ------------------------------------------------------------------------
+kernel='^linux-((image|modules|binary|headers)-|base-.*(amd64|arm64)$)'
+mapfile -t indices < <(find dists -path '*/binary-*/Packages' ! -path '*/debian-installer/*' -type f)
+[ "${#indices[@]}" -gt 0 ] || die "no package index"
+gone=0
+for index in "${indices[@]}"; do
+	while read -r name version file; do
+		grep -qxF "$name"$'\t'"$version" live/filesystem.packages || die "$name $version is not in the live system"
+		case "$file" in pool/*..*) die "bad path $file" ;; pool/*.deb) rm -- "$file" ;; *) die "bad path $file" ;; esac
+		gone=$((gone + 1))
+	done < <(awk -v RS= -v k="$kernel" -F'\n' '{ p = v = f = ""
+		for (i = 1; i <= NF; i++) { split($i, a, ": ")
+			if (a[1] == "Package") p = a[2]; if (a[1] == "Version") v = a[2]; if (a[1] == "Filename") f = a[2] }
+		if (p ~ k) print p, v, f }' "$index")
+	awk -v RS= -v ORS='\n\n' -v k="$kernel" '{ p = $0; sub(/^(.*\n)?Package: /, "", p); sub(/\n.*/, "", p) } p !~ k' \
+		"$index" >"$index.new"
+	touch -r "$index" "$index.new"
+	mv "$index.new" "$index"
+	gzip -9nc "$index" >"$index.gz"
+done
+[ "$gone" -ge 3 ] || die "only $gone kernel packages found (did their names change?)"
+find pool -type d -empty -delete
+mkdir -p pool/main
+[ -z "$(find pool -name 'linux-image-*' -o -name 'linux-modules-*')" ] || die "kernel packages left in /pool"
+
+# The Release file lists size and hashes of the indices (there is no signature on the medium: the
+# installer trusts the medium itself). "Release" in the list is the file while it was being written.
+for release in dists/*/Release; do
+	[ ! -L "$(dirname "$release")" ] || continue
+	algo=""
+	while IFS= read -r line; do
+		case "$line" in
+			MD5Sum:) algo=md5sum ;; SHA1:) algo=sha1sum ;; SHA256:) algo=sha256sum ;; SHA512:) algo=sha512sum ;;
+			" "*)
+				read -r _ _ path <<<"$line"
+				if [ -n "$algo" ] && [ "$path" != Release ]; then
+					f="${release%/*}/$path"
+					[ -f "$f" ] || die "$release names $path, which does not exist"
+					line="$(printf ' %s %16d %s' "$("$algo" "$f" | cut -d' ' -f1)" "$(stat -c %s "$f")" "$path")"
+				fi ;;
+			*) algo="" ;;
+		esac
+		printf '%s\n' "$line"
+	done <"$release" >"$release.new"
+	touch -r "$release" "$release.new"
+	mv "$release.new" "$release"
+	[ ! -e "$release.gpg" ] && [ ! -e "${release%/*}/InRelease" ] || die "a signature on the index would no longer be valid"
+done
+
+# Every entry of the index has its file, every file its entry, size and hash included.
+diff <(cat "${indices[@]}" | awk '/^Filename: /{f=$2} /^Size: /{s=$2} /^SHA256: /{h=$2} /^$/{if (f) print h, s, f; f=""}' | sort) \
+	<(find pool -type f -name '*.deb' -printf '%s %p\n' | while read -r s f; do echo "$(sha256sum "$f" | cut -d' ' -f1) $s $f"; done | sort) \
+	|| die "/pool and its index differ"
+
+# ---- 2. one copy of the kernel --------------------------------------------------------------------
+live="$(find live -name 'vmlinuz*' -type f | sort | head -n 1)"      # arm64 has only the name with the version
+[ -s "$live" ] || die "no kernel in /live"
+for f in install/vmlinuz install/gtk/vmlinuz; do
+	[ -e "$f" ] || continue
+	if cmp -s "$live" "$f"; then ln -f "$live" "$f"
+	else echo "W: [osint-iso] $f is another kernel than the live one: both stay" >&2; fi
+done
+echo "I: [osint-iso] $gone kernel packages left out of /pool"

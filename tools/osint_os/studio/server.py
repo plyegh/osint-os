@@ -48,7 +48,7 @@ from ..core.entities import ENTITY_TYPES, LEVEL_ORDER, Entity, InvalidEntity
 from ..core.errors import CaseDamaged, CaseNotFound, InvalidCaseName
 from ..core.findings import findings, set_status
 from ..core.fsutil import ensure_private_dir, private_umask, write_private
-from ..core.runtime import entity_from_id
+from ..core.registry import entity_from_id
 from ..core.scope import in_scope
 from . import system
 from .security import COOKIE_NAME, CSRF_HEADER, Auth, GuardMiddleware, parse_cookie, read_token_fd
@@ -876,8 +876,14 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
             except RuntimeError as e:                     # no zstd on this computer
                 raise _err(503, str(e)[:300]) from e
             case.audit_event(ACTOR, "export.request", {"format": body.format, "file": path.name})
-            return {"name": path.name, "size": path.stat().st_size,
-                    "url": f"/api/cases/{name}/exports/{path.name}"}
+            made: dict[str, Any] = {"name": path.name, "size": path.stat().st_size,
+                                    "url": f"/api/cases/{name}/exports/{path.name}"}
+            if body.format == "archive":        # a backup that cannot be read back must not look like one
+                from ..core.importer import problem
+                made["import_problem"] = problem(path) or (
+                    {"code": "upload_too_large", "message": "too large to be imported in Studio"}
+                    if made["size"] > max_upload else None)
+            return made
 
     @app.get("/api/cases/{name}/exports/{filename}", dependencies=authed)
     def export_download(name: str, filename: str) -> FileResponse:

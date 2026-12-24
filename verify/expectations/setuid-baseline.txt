@@ -20,7 +20,6 @@
 /usr/bin/fusermount3 4755 root:root # fuse3, needed by gvfs/sshfs-style user mounts
 # --- desktop plumbing
 /usr/lib/dbus-1.0/dbus-daemon-launch-helper 4754 root:messagebus # D-Bus system service activation, only messagebus may run it
-/usr/lib/xorg/Xorg.wrap 6755 root:root # xserver-xorg-legacy wrapper (Debian default mode)
 /usr/bin/ssh-agent 2755 root:_ssh # openssh-client: setgid _ssh only to deny ptrace of the agent
 /usr/lib/openssh/ssh-keysign 4755 root:root # openssh-client; inert unless EnableSSHKeysign=yes (default no)
 /usr/bin/crontab 2755 root:crontab # cron: setgid crontab to write user spool
@@ -30,5 +29,7 @@
 # Deliberately NOT in the baseline (unexpected in a passive OSINT live image; each FAILs):
 #   /usr/sbin/exim4     — setuid-root MTA; no local mail delivery is needed (pulled by a dependency)
 #   /usr/sbin/mount.nfs — nfs-common; NFS client not needed, rpcbind is masked (HARDENING #21)
+#   /usr/lib/xorg/Xorg.wrap — xserver-xorg-legacy, removed in 0.6.0: only needed to start X without a login
+#                         screen; lightdm starts it as root (hook 0905, self-test packages.forbidden)
 #   /usr/bin/ntfs-3g    — setuid-root FUSE driver with a history of LPE CVEs (e.g. CVE-2021-33285,
 #                         CVE-2022-40284); users with sudo can still mount NTFS. Fix: dpkg-statoverride.

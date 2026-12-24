@@ -109,13 +109,13 @@ def _turn(path: Path, interval: float) -> float:
             return 0.05                     # never block the event loop: time limits must work
         now = time.time()
         try:
-            wait = float(os.read(fd, 40)) + interval - now
+            elapsed = now - float(os.read(fd, 40))
         except ValueError:
-            wait = 0.0
-        if 0 < wait <= interval:            # more than that: the clock was set back
-            return wait
-        os.ftruncate(fd, 0)
-        os.pwrite(fd, f"{now:.3f}".encode(), 0)
+            elapsed = interval
+        if 0 <= elapsed < interval:         # negative: the clock was set back
+            return interval - elapsed
+        os.ftruncate(fd, 0)         # not rounded: a time in the future looks like a clock set back
+        os.pwrite(fd, repr(now).encode(), 0)
         return 0.0
     finally:
         os.close(fd)

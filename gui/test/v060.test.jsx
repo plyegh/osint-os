@@ -97,12 +97,12 @@ describe('changes', () => {
       replies['GET /api/watch/auto'] = { enabled: false, available: true };
       const onSeen = vi.fn();
       const watches = { list: [{ id: 1, entity_id: 'domain:a.example', modules: ['infra.dns', 'infra.crtsh'], every: 'daily', last_run: 90, unseen: 4,
-        not_checked: [{ module: 'infra.crtsh', code: 'timeout', message: EVIL }] }], reload: () => {} };
+        not_checked: [{ module: 'infra.crtsh', code: 'timeout', message: EVIL }, { module: 'infra.dns', code: 'empty_answer', message: EVIL }] }], reload: () => {} };
       view = await mount(<ChangesView caseName="c" graph={{ nodes, edges: new Map() }} modules={[]} watches={watches} onRun={() => {}} onSelect={() => {}} onSeen={onSeen} />, lang);
       await tick();
       const s = STRINGS[lang];
       const text = view.host.textContent;
-      for (const w of [s['chg.added'], s['chg.removed'], s['chg.changed'], s['fact.registrar'], 'Old Ltd', EVIL, 'infra.crtsh', s['err.code.timeout'], s['watch.autoOff'], '1970-01-01'])
+      for (const w of [s['chg.added'], s['chg.removed'], s['chg.changed'], s['fact.registrar'], 'Old Ltd', EVIL, 'infra.crtsh', s['err.code.timeout'], s['watch.emptyAnswer'], s['watch.autoOff'], '1970-01-01'])
         expect(text).toContain(w);
       expect($('img')).toBeNull();
       expect($$('.change')).toHaveLength(4);
@@ -187,6 +187,38 @@ describe('export', () => {
     expect(calls[0]).toEqual(['POST', '/api/cases/c/exports', { format: 'csv' }]);
     expect($('a[download]').getAttribute('href')).toBe('/api/cases/c/exports/x.csv.zip');
     expect($('img')).toBeNull();
+  });
+});
+
+describe('an archive that could not be imported again', () => {
+  const CASES = { hash: ['exp.noImport', 'hash'], audit: ['exp.noImport', 'audit'], too_large: ['exp.noImport', 'large'], bad_data: ['exp.noImport', 'data'], new_code: ['exp.noImport', 'data'],
+    upload_too_large: ['exp.notHere', 'upload'], unchecked: ['exp.unsure', 'unchecked'] };
+  for (const lang of ['en', 'ko']) {
+    it(`is announced as an alert, with the reason (${lang})`, async () => {
+      view = await mount(<ExportSection caseName="acme" hasPlaces={false} />, lang);
+      const row = () => $$('.export-row')[0];
+      for (const [code, [title, word]] of Object.entries(CASES)) {
+        replies['POST /api/cases/acme/exports'] = { name: 'a.tar.zst', url: '/api/cases/acme/exports/a.tar.zst', size: 9, import_problem: { code, message: EVIL } };
+        await click(row().querySelector('button.secondary'));
+        await tick();
+        const box = row().querySelector('[role=alert]');
+        expect([code, box.textContent.includes(STRINGS[lang][title]), box.textContent.includes(STRINGS[lang][`exp.bad.${word}`])]).toEqual([code, true, true]);
+        expect(box.querySelector('details').open).toBe(false);
+        expect($('img')).toBeNull();
+        expect(row().querySelector('a[download]')).not.toBeNull();      // it can still be saved
+        if (code === 'hash') expect(box.textContent).toContain('osint case verify acme');
+        await view.done();
+        view = await mount(<ExportSection caseName="acme" hasPlaces={false} />, lang);
+      }
+    });
+  }
+  it('says nothing when it can be', async () => {
+    replies['POST /api/cases/c/exports'] = { name: 'a.tar.zst', url: '/x', size: 9, import_problem: null };
+    view = await mount(<ExportSection caseName="c" hasPlaces={false} />);
+    await click($$('.export-row')[0].querySelector('button'));
+    await tick();
+    expect($('a[download]')).not.toBeNull();
+    expect($('[role=alert]')).toBeNull();
   });
 });
 

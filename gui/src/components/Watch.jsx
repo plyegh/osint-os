@@ -70,6 +70,7 @@ export function WatchDialog({ caseName, entityId, onClose, onAdded, onSettings }
 /** Why a source could not be compared, in our words; '' when there are none. */
 function reason(code, t) {
   if (code === 'overtaken') return t('watch.overtaken');
+  if (code === 'empty_answer') return t('watch.emptyAnswer');
   if (knownNote(code)) return t(`note.${code}`);
   return code === 'not_checked' || !code ? '' : t(`err.code.${errorCode(code)}`);
 }

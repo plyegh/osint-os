@@ -90,6 +90,17 @@ TOOLS: dict[str, dict[str, Any]] = {
             "limit": {"type": "integer", "minimum": 1, "maximum": 500},
         }, ["case"]),
     },
+    "changes": {
+        "description": ("List what repeated checks (watches) of a case found to be new, gone or different, "
+                        "newest first, and what the last check could not look at: nothing is known there. "
+                        "Read-only: only the investigator adds, runs or removes watches."),
+        "input_schema": _obj({
+            "case": _case,
+            "since": {"type": "integer", "minimum": 0, "maximum": 2**53,
+                      "description": "Only changes noticed after this time (Unix seconds)."},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 500},
+        }, ["case"]),
+    },
     "report": {
         "description": "Generate a case report file (md, html or json) for the investigator.",
         "input_schema": _obj({"case": _case, "format": {"type": "string", "enum": ["md", "html", "json"]}},

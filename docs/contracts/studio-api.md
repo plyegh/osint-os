@@ -46,6 +46,21 @@ GET  /api/cases/{name}/graph | /entities?type=&q= | /entities/{id} | /evidence |
 GET  /api/cases/{name}/evidence/{sha256}                    -> download
 GET  /api/cases/{name}/thumbnails/{entity_id}               -> small picture re-encoded in the no-network sandbox
 POST /api/cases/{name}/report?lang=en|ko {format}           -> {path, url}
+GET    /api/cases/{name}/watches            -> [{id, entity_id, modules, every, created, last_run, last_run_id, unseen, not_checked}]
+POST   /api/cases/{name}/watches {entity_id, modules?, every?: manual|daily|weekly} -> 201, the watch; the same entity and modules: sets `every`
+DELETE /api/cases/{name}/watches/{id}       -> 204 (its changes stay)
+POST   /api/cases/{name}/watches/{id}/run   -> 202 {run_id}; `finished` on the run stream also has changes, baseline, not_checked
+     not_checked: [{module, code, message}]; code of the module error or note, `overtaken`, or `empty_answer` (nothing at all for the first time)
+GET    /api/cases/{name}/changes?since=&limit= -> [{id, watch_id, entity_id, run_id, ts, module, kind, subject, attr, old, new}], newest first
+POST   /api/cases/{name}/changes/seen {up_to}  -> 204; `up_to` = id of the newest change that was shown. Reading alone marks nothing
+GET  /api/watch/auto | PUT /api/watch/auto {enabled} -> {enabled, available}; 503 {code: "unavailable"} when it cannot be set
+POST /api/cases/{name}/exports {format: archive|csv|graphml|stix|geojson} -> 201 {name, url, size}
+     archive also: import_problem: null | {code, message}: it could not be imported again (codes as for the import, `upload_too_large` = only with
+     `osint case import`, `unchecked` = not known). Studio must show it
+GET  /api/cases/{name}/exports/{file}       -> download
+POST /api/cases/import (raw archive, <= 512 MiB) -> 201 {name}; a taken name gives a generated one
+     422 {detail, code}: not_an_archive damaged too_large bad_name bad_member manifest hash schema newer bad_data audit; 409 busy; 507 no_space; 413 too large
+GET  /api/prefs | PUT /api/prefs {lang: en|ko, theme: dark|light, reduceMotion, utc, ceilings}   (theme: default dark)
 GET  /api/approvals?case= | POST /api/approvals/{id}/approve | /deny
      `level` is the level that will run; a stored request whose `level` and `level_max` differ is refused (409)
 GET  /api/ai/providers | PUT /api/ai/providers/{p} {model, enabled} (keys via POST /api/ai/keys/{p} -> libsecret)

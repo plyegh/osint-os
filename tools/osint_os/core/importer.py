@@ -239,8 +239,10 @@ def _read_manifest(s: _Stream) -> tuple[str, dict[str, str]]:
     return top, files
 
 
-def _unpack(s: _Stream, top: str, files: dict[str, str], db: Path, case_dir: Path) -> dict[str, int]:
-    """Write the listed files; returns their sizes. Reports are checked, but not kept."""
+def _unpack(s: _Stream, top: str, files: dict[str, str], db: Path, case_dir: Path,
+            keep: bool) -> dict[str, int]:
+    """Write the listed files; returns their sizes. Reports are checked, but not kept; without ``keep`` only
+    the database is."""
     sizes: dict[str, int] = {}
     while (m := _next_member(s)) is not None:
         name, size = m
@@ -252,9 +254,10 @@ def _unpack(s: _Stream, top: str, files: dict[str, str], db: Path, case_dir: Pat
                 "in the archive twice" if rel in sizes else "not listed in the manifest"))
         if rel == "case.db" and size > MAX_DB:
             raise ImportRefused("too_large", f"the database is larger than {MAX_DB >> 20} MB")
-        if shutil.disk_usage(case_dir).free < size + DISK_RESERVE:
+        path = (db if rel == "case.db" else case_dir / rel if keep and not rel.startswith("reports/")
+                else Path(os.devnull))
+        if path != Path(os.devnull) and shutil.disk_usage(case_dir).free < size + DISK_RESERVE:
             raise ImportRefused("no_space", "there is not enough free disk space for this case")
-        path = db if rel == "case.db" else Path(os.devnull) if rel.startswith("reports/") else case_dir / rel
         if path.is_relative_to(case_dir):
             ensure_private_dir(path.parent)
         digest, left = hashlib.sha256(), size
@@ -583,16 +586,66 @@ def _sweep(root: Path) -> None:
                 os.close(fd)
 
 
-def import_case(root: Path, archive: Path, *, name: str | None = None, actor: str) -> str:
-    """Take over ``archive`` as a new case below ``root``; returns its name."""
-    if name is not None:
-        validate_name(name)
+@contextlib.contextmanager
+def _opened(archive: Path) -> Iterator[tuple[IO[bytes], int]]:
     fd = os.open(archive, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)       # a FIFO must not block us
     st = os.fstat(fd)
     if not stat.S_ISREG(st.st_mode) or os.pread(fd, 4, 0) != _MAGIC:
         os.close(fd)
         raise ImportRefused("not_an_archive", "this is not a case archive (.tar.zst)")
     with os.fdopen(fd, "rb", buffering=0) as fh:
+        yield fh, st.st_size
+
+
+def _rebuild(fh: IO[bytes], size: int, tmp: Path, name: str | None, root: Path | None,
+             actor: str) -> tuple[Path, str]:
+    """Check the archive and make the case of it inside ``tmp``: (its directory, its name). ``root`` is the
+    folder it is meant for; without one the archive is only checked."""
+    db = tmp / ".incoming.db"         # no case can have this name
+    with _decompressed(fh) as plain:
+        stream = _Stream(plain, min(MAX_TOTAL, max(RATIO_FREE, MAX_RATIO * size)))
+        top, files = _read_manifest(stream)
+        name = name or top
+        target = (root or tmp / "nowhere") / name
+        if target.exists() or target.is_symlink():
+            raise FileExistsError(f"case {name!r} already exists; choose another name (--name)")
+        case_dir = ensure_private_dir(tmp / name)
+        for sub in ("evidence", "reports", "exports"):
+            ensure_private_dir(case_dir / sub)
+        sizes = _unpack(stream, top, files, db, case_dir, root is not None)
+    store = Store(case_dir / "case.db")
+    try:
+        _copy_rows(db, store, sizes, {sha: str(target / rel) for rel, sha in files.items()
+                                      if rel.startswith("files/")})
+        store.audit_append(actor, "case.import", {
+            "name": name, "from_case": top, "files": len(files), "database_sha256": files["case.db"],
+            "not_taken_over": ["allow_external_llm", "approvals", "scope", "trust", "local paths",
+                               "reports", "watch schedule"]})
+    finally:
+        store.close()
+    _check_usable(case_dir)
+    return case_dir, name
+
+
+def problem(archive: Path) -> dict[str, str] | None:
+    """Why an archive that was just written could not be imported again, None when it can be. It goes the
+    same way as an import, up to the end, and keeps nothing. ``code``: as in ``ImportRefused``, or
+    ``unchecked`` when this computer could not find out."""
+    try:
+        with _opened(archive) as (fh, size), tempfile.TemporaryDirectory(prefix="osint-check-") as tmp:
+            _rebuild(fh, size, Path(tmp), None, None, "system")
+    except ImportRefused as e:
+        return {"code": "unchecked" if e.code == "no_space" else e.code, "message": str(e)[:300]}
+    except (OSError, RuntimeError, ValueError, sqlite3.Error, subprocess.SubprocessError) as e:
+        return {"code": "unchecked", "message": (str(e) or type(e).__name__)[:300]}
+    return None
+
+
+def import_case(root: Path, archive: Path, *, name: str | None = None, actor: str) -> str:
+    """Take over ``archive`` as a new case below ``root``; returns its name."""
+    if name is not None:
+        validate_name(name)
+    with _opened(archive) as (fh, size):
         ensure_private_dir(root)
         _sweep(root)
         with private_umask():
@@ -600,31 +653,8 @@ def import_case(root: Path, archive: Path, *, name: str | None = None, actor: st
         lock = os.open(tmp, os.O_RDONLY | os.O_DIRECTORY)
         try:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            limit = min(MAX_TOTAL, max(RATIO_FREE, MAX_RATIO * st.st_size))
-            db = tmp / "incoming.db"
-            with _decompressed(fh) as plain:
-                stream = _Stream(plain, limit)
-                top, files = _read_manifest(stream)
-                name = name or top
-                target = root / name
-                if target.exists() or target.is_symlink():
-                    raise FileExistsError(f"case {name!r} already exists; choose another name (--name)")
-                case_dir = ensure_private_dir(tmp / name)
-                for sub in ("evidence", "reports", "exports"):
-                    ensure_private_dir(case_dir / sub)
-                sizes = _unpack(stream, top, files, db, case_dir)
-            store = Store(case_dir / "case.db")
-            try:
-                _copy_rows(db, store, sizes, {sha: str(target / rel) for rel, sha in files.items()
-                                              if rel.startswith("files/")})
-                store.audit_append(actor, "case.import", {
-                    "name": name, "from_case": top, "files": len(files),
-                    "database_sha256": files["case.db"],
-                    "not_taken_over": ["allow_external_llm", "approvals", "scope", "trust", "local paths",
-                                       "reports", "watch schedule"]})
-            finally:
-                store.close()
-            _check_usable(case_dir)
+            case_dir, name = _rebuild(fh, size, tmp, name, root, actor)
+            target = root / name
             try:
                 os.rename(case_dir, target)
             except OSError as e:

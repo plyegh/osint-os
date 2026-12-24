@@ -621,3 +621,51 @@ def test_rest_of_a_killed_import_is_removed(tmp_path: Path, good: Files) -> None
     api.import_case(pack(tmp_path / "a", good), actor="cli").close()
     assert sorted(p.name for p in root.iterdir()) == [".import-link", ".import-new", "src"]
     assert (tmp_path / "keep").is_dir()
+
+
+# ------------------------------------------------------------------------------- can it come back?
+def test_an_archive_is_tried_after_it_was_written(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                  capsys: pytest.CaptureFixture[str]) -> None:
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    monkeypatch.setattr(importer.tempfile, "tempdir", str(temp))
+    with Case.create(api.cases_root(), "src") as c:
+        fill(c)
+        sha = c.evidence()[0]["sha256"]
+        path = c.evidence_path(sha)
+    before = sorted(p.name for p in api.cases_root().iterdir())
+
+    def export(n: str) -> tuple[int, str, str]:
+        rc = cli.main(["case", "export", "src", "-o", str(tmp_path / f"{n}.tar.zst")])
+        cap = capsys.readouterr()
+        assert cap.out.strip() == str(tmp_path / f"{n}.tar.zst") and (tmp_path / f"{n}.tar.zst").is_file()
+        return rc, cap.out, cap.err
+
+    rc, _, err = export("good")
+    assert rc == 0 and err == ""
+    with monkeypatch.context() as m:                # the limits of the import, not of the export
+        m.setattr(importer, "MAX_ROWS", 2)
+        rc, _, err = export("large")
+        assert rc == 4 and "CANNOT be imported again" in err and "[too_large]" in err
+    with monkeypatch.context() as m:
+        m.setattr(importer.shutil, "disk_usage", lambda p: shutil._ntuple_diskusage(1, 1, 1000))
+        rc, _, err = export("unsure")
+        assert rc == 4 and "could not be checked" in err and "CANNOT" not in err
+    path.chmod(0o600)
+    path.write_bytes(b"changed")
+    rc, _, err = export("bad")
+    assert rc == 4 and "CANNOT be imported again" in err and sha in err and "osint case verify src" in err
+    with pytest.raises(ImportRefused, match="SHA-256"):         # the warning is true
+        api.import_case(tmp_path / "bad.tar.zst", name="again", actor="cli")
+    assert cli.main(["case", "export", "src", "--format", "csv", "-o", str(tmp_path / "x.zip")]) == 0
+    assert "WARNING" not in capsys.readouterr().err
+    assert list(temp.iterdir()) == [] and sorted(p.name for p in api.cases_root().iterdir()) == before
+
+
+def test_problem_has_the_code_of_the_import(tmp_path: Path, good: Files) -> None:
+    assert importer.problem(pack(tmp_path / "a", good)) is None
+    for name, files, code in (("b", {**good, "case.db": b"x" * 5000}, "damaged"), ("c", {}, "manifest")):
+        bad = importer.problem(pack(tmp_path / name, files))
+        assert bad is not None and bad["code"] == code
+    assert importer.problem(tmp_path / "missing") == {
+        "code": "unchecked", "message": f"[Errno 2] No such file or directory: '{tmp_path / 'missing'}'"}

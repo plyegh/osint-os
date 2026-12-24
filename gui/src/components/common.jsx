@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '../lib/i18n.js';
 import { externalUrl, middle, shortHash, visible } from '../lib/safe.js';
-import { cssVar, entityColorVar, entityIconUri, levelIconUri, MONO_TYPES, typeLabel } from '../lib/visual.js';
+import { entityColorVar, entityIconUri, levelIconUri, MONO_TYPES, typeLabel } from '../lib/visual.js';
 
 /** Icon from an SVG data URI, tinted via CSS mask (style set through CSSOM — CSP-safe). */
 export function MaskIcon({ uri, size = 16, className = '' }) {
@@ -216,8 +216,4 @@ export function EmptyState({ title, hint, action, art }) {
       {action}
     </div>
   );
-}
-
-export function entityColor(type) {
-  return cssVar(entityColorVar(type));
 }

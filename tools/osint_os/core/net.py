@@ -72,17 +72,9 @@ class SharedNet:
         self.via_proxy = kind == "other"        # other proxy: keep DNS checks, peer unverifiable
         self.semaphore = asyncio.Semaphore(config.concurrency)
         self.limiter = ratelimit.HostRateLimiter(config.rate_per_host, ratelimit.PROCESS_BUCKETS)
-        limits = httpx.Limits(max_connections=config.concurrency * 2, max_keepalive_connections=8)
-        if transport is None and not use_proxy:
-            # Direct: pin every connection to addresses vetted at connect time (anti-rebinding).
-            transport = guarded_transport(GuardedBackend(check_connect_addr, resolve=resolve),
-                                          verify=_ssl_context(), limits=limits)
-        self.client = httpx.AsyncClient(
-            verify=_ssl_context(), proxy=config.proxy if use_proxy else None,
-            transport=transport, trust_env=False, follow_redirects=False, http2=False,
-            timeout=httpx.Timeout(config.timeout, connect=config.connect_timeout), limits=limits)
-        # httpx copies cookie jars passed to the constructor, so set the policy on its own jar
-        self.client.cookies.jar.set_policy(_NoCookies())
+        self._transport, self._resolve, self._use_proxy = transport, resolve, use_proxy
+        self._client: httpx.AsyncClient | None = None
+        self._closed = False
         try:
             resolver = dns.asyncresolver.Resolver()
         except dns.resolver.NoResolverConfiguration:   # no resolv.conf: every lookup fails (offline)
@@ -91,8 +83,35 @@ class SharedNet:
         self.resolver = resolver
         self.dns_semaphore = asyncio.Semaphore(config.concurrency)
 
+    @property
+    def client(self) -> httpx.AsyncClient:
+        """Made at the first request: a run of offline modules needs none."""
+        if self._client is None:
+            if self._closed:
+                raise RuntimeError("the network of this run is closed")
+            self._client = self._make_client()
+        return self._client
+
+    def _make_client(self) -> httpx.AsyncClient:
+        config, transport, use_proxy = self.config, self._transport, self._use_proxy
+        tls = _ssl_context()
+        limits = httpx.Limits(max_connections=config.concurrency * 2, max_keepalive_connections=8)
+        if transport is None and not use_proxy:
+            # Direct: pin every connection to addresses vetted at connect time (anti-rebinding).
+            transport = guarded_transport(GuardedBackend(check_connect_addr, resolve=self._resolve),
+                                          verify=tls, limits=limits)
+        client = httpx.AsyncClient(
+            verify=tls, proxy=config.proxy if use_proxy else None,
+            transport=transport, trust_env=False, follow_redirects=False, http2=False,
+            timeout=httpx.Timeout(config.timeout, connect=config.connect_timeout), limits=limits)
+        # httpx copies cookie jars passed to the constructor, so set the policy on its own jar
+        client.cookies.jar.set_policy(_NoCookies())
+        return client
+
     async def aclose(self) -> None:
-        await self.client.aclose()
+        self._closed = True
+        if self._client is not None:
+            await self._client.aclose()
 
 
 def _server_addr(resp: httpx.Response) -> object:

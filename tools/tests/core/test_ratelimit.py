@@ -72,6 +72,12 @@ async def test_turns_are_shared_between_processes(tmp_path, monkeypatch) -> None
     assert 0.38 <= time.monotonic() - t0 < 2
     f, = (tmp_path / "osint-os").iterdir()
     assert stat.S_IMODE(f.stat().st_mode) == 0o600
+    for at in (1_800_000_000.0004, 1_800_000_000.0006, 1_800_000_000.9999999):    # never rounded up
+        monkeypatch.setattr(ratelimit.time, "time", lambda at=at: at)
+        f.write_text("junk")
+        assert ratelimit._turn(f, 0.2) == 0 and 0 < ratelimit._turn(f, 0.2) <= 0.2
+    monkeypatch.undo()
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     f.write_text("99999999999")                             # the clock was set back: do not wait for years
     await asyncio.wait_for(wait_for_turn("api.gdeltproject.org", 0.2), 1)
     f.write_text("junk")

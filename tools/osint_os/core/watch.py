@@ -2,7 +2,8 @@
 
 A watch keeps, for each of its modules, what the module itself gave the last time (its baseline), not the
 merged entity of the case. A baseline is compared with, and replaced by, a complete answer only: after a
-module that failed, was skipped or saw only a part, nothing may be called gone.
+module that failed, was skipped or saw only a part, nothing may be called gone. An offline resolver or a
+blocked page also looks like an answer with nothing in it: only the second one in a row is believed.
 Everything compared here comes from outside and is untrusted: sizes are capped, nothing is interpreted.
 """
 from __future__ import annotations
@@ -36,11 +37,13 @@ MAX_ATTRS = 500             # compared one by one per entity
 LEAF, SHOWN, TEXT = 16_000, 1000, 300     # characters: compared value, value in ``changes``, reason
 LOCK = ".watch.lock"        # in the folder of the cases; no case can have this name
 UNIT = "osint-watch.timer"
+TIMER = "/usr/lib/osint-os/watch-timer"     # on|off|status; all that Studio's AppArmor profile allows
 AUTO_WARNING = ("Repeated requests tell the sources what is being watched. Only watches with "
                 "--every daily or weekly are checked, with the network settings of that moment.")
 _NEVER = frozenset({"evidence", "text_evidence"})   # name a file of this one run
 # warnings that do not mean that something is missing from the answer
 _COMPLETE = frozenset({"list_outdated", "list_unsupported"})
+EMPTY = "empty_answer"      # a source that gave something before gives nothing at all, for the first time
 _NO_ID = "\t"               # joins the parts of a relation; entity ids never hold a tab
 
 
@@ -316,6 +319,7 @@ def _keep(store: Store, registry: Mapping[str, type[Module]], watch: Mapping[str
     """Compare and store in one transaction: another check of the same watch sees all of it or nothing."""
     found: list[tuple[str, Change]] = []
     baseline: list[str] = []
+    empty_before = {x["module"] for x in watch["not_checked"] if x["code"] == EMPTY}
     answers = {m: {k: flatten(v, registry[m].volatile_attrs) for k, v in given.items.get(m, {}).items()}
                for m in done}
     with store.tx() as c:
@@ -336,6 +340,10 @@ def _keep(store: Store, registry: Mapping[str, type[Module]], watch: Mapping[str
                 missed[m] = part
                 if not registry[m].history:
                     continue
+            elif m not in empty_before and _nothing(answers[m], watch["entity_id"]) and _gave(c, watch, m):
+                missed[m] = _reason(EMPTY, "gave nothing at all this time; it counts as gone if the next "
+                                           "answer is empty too")
+                continue
             if _update(c, watch, m, answers[m], bool(part), registry[m].history, found):
                 baseline.append(m)
         kept = found[:MAX_CHANGES]
@@ -355,6 +363,16 @@ def _keep(store: Store, registry: Mapping[str, type[Module]], watch: Mapping[str
             "not_checked": [x["module"] for x in not_checked]})
     return {"changes": len(kept), "baseline": baseline, "not_checked": not_checked,
             "left_out": len(found) - len(kept)}
+
+
+def _nothing(items: Items, input_id: str) -> bool:
+    return not any(attrs or item != input_id for item, attrs in items.items())
+
+
+def _gave(c: sqlite3.Connection, watch: Mapping[str, Any], module: str) -> bool:
+    row = c.execute("SELECT 1 FROM watch_items WHERE watch_id = ? AND module = ? AND (item != ? OR"
+                    " attrs_json != '{}') LIMIT 1", (watch["id"], module, watch["entity_id"])).fetchone()
+    return row is not None
 
 
 def _update(c: sqlite3.Connection, watch: Mapping[str, Any], module: str, new: Items, part: bool,
@@ -458,28 +476,27 @@ def notify(count: int) -> None:
                        stderr=subprocess.DEVNULL)
 
 
-def _systemctl(*args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["/usr/bin/systemctl", "--user", *args],  # nosec B603 - fixed argv, no shell
-                          check=False, timeout=20, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                          errors="replace")
+def _timer(action: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([TIMER, action], check=False, timeout=30,  # nosec B603 - fixed argv, no shell
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
 
 
 def auto_status() -> dict[str, bool]:
     try:
-        state = _systemctl("is-enabled", UNIT).stdout.strip()
+        done = _timer("status")
+        state = done.stdout.strip() if done.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
         state = ""
-    return {"enabled": state in ("enabled", "enabled-runtime"),
-            "available": state in ("enabled", "enabled-runtime", "disabled")}
+    return {"enabled": state == "on", "available": state in ("on", "off")}
 
 
 def auto_set(enabled: bool) -> None:
     """RuntimeError when it cannot be done."""
     if not auto_status()["available"]:
-        raise RuntimeError(f"the automatic check is not available here ({UNIT} is missing)")
+        raise RuntimeError(f"the automatic check is not available here ({UNIT} cannot be used)")
     try:
-        done = _systemctl("enable" if enabled else "disable", "--now", UNIT)
+        done = _timer("on" if enabled else "off")
     except (OSError, subprocess.SubprocessError) as e:
-        raise RuntimeError(f"systemctl did not answer: {type(e).__name__}") from e
+        raise RuntimeError(f"the timer was not changed: {type(e).__name__}") from e
     if done.returncode:
-        raise RuntimeError(f"systemctl: {done.stderr.strip()[:300] or done.returncode}")
+        raise RuntimeError(f"the timer was not changed: {done.stderr.strip()[:300] or done.returncode}")

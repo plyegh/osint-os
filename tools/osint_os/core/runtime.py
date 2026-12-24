@@ -19,7 +19,8 @@ from .entities import LEVEL_ORDER, Entity, Evidence, InvalidEntity, Level, LogEv
 from .evidence import EvidenceFiles
 from .module import EgressDenied, Module, ModuleError, RunEvent
 from .net import PolicyDnsResolver, PolicyHttpClient, SharedNet
-from .sandbox import SandboxLimits, find_binary
+from .registry import check_level, default_registry, entity_from_id, missing_bins, unavailable_reason
+from .sandbox import SandboxLimits
 from .scope import in_scope
 from .secrets_store import lookup_secret
 from .store import Store
@@ -37,43 +38,6 @@ _CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,39}")
 NOT_CHECKED_CODES = frozenset({"list_missing", "list_damaged", "list_unsupported", "private_not_sent",
                                "text_too_long", "name_too_common"})
 NOTHING_CODES = frozenset({"no_result", "not_seen_baltic", "not_heard_adsb"})
-
-
-def default_registry() -> Mapping[str, type[Module]]:
-    from ..modules import REGISTRY
-    return REGISTRY
-
-
-def missing_bins(cls: type[Module]) -> list[str]:
-    """Binaries in ``Module.requires_bins`` that the sandbox's resolver cannot find."""
-    return [b for b in cls.requires_bins if find_binary(b) is None]
-
-
-def unavailable_reason(missing: list[str], no_keys: list[str] | None = None) -> str:
-    """User-facing reason a module cannot run ("" if it can)."""
-    parts = []
-    if missing:
-        parts.append(f"not installed: missing binary {', '.join(missing)}")
-    if no_keys:
-        parts.append(f"no API key: {', '.join(no_keys)} (set it with `osint keys set NAME`)")
-    return "; ".join(parts)
-
-
-def check_level(level_max: str) -> Level:
-    if level_max not in LEVEL_ORDER:
-        raise ValueError(f"unknown level {level_max!r} (passive|direct|active)")
-    return level_max  # type: ignore[return-value]
-
-
-def entity_from_id(entity_id: str) -> Entity | None:
-    type_, _, value = entity_id.partition(":")
-    if not value or value.startswith("sha256-"):
-        return None
-    try:
-        ent = Entity(type=type_, value=value)
-    except InvalidEntity:
-        return None
-    return ent if ent.id == entity_id else None
 
 
 def _internal_host(host: str) -> bool:

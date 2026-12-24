@@ -5,6 +5,7 @@ import contextlib
 import errno
 import os
 import re
+import shutil
 import sqlite3
 import stat
 import sys
@@ -153,6 +154,26 @@ def test_export_is_a_private_download(client, monkeypatch):  # noqa: F811
     assert client.get(f"{BASE}/exports/link", headers=AUTH).status_code == 404
     assert client.get(f"{BASE}/exports/..%2fcase.db", headers=AUTH).status_code in (400, 404)
     assert "export.request" in client.get(f"{BASE}/audit", headers=AUTH).text
+
+
+@pytest.mark.skipif(shutil.which("zstd") is None, reason="zstd binary missing")
+def test_archive_says_whether_it_can_be_imported_again(client, static_dir):  # noqa: F811
+    make_case(client)
+
+    def export(c) -> dict:
+        r = c.post(f"{BASE}/exports", headers=AUTH, json={"format": "archive"})
+        assert r.status_code == 201, r.text
+        return r.json()["import_problem"]
+    assert export(client) is None
+    app = srv.create_app(Auth(TOKEN), host=HOST, static_dir=static_dir, max_upload=100)
+    with TestClient(app, base_url=ORIGIN) as c:
+        assert export(c)["code"] == "upload_too_large"
+    with api.open_case("acme") as case:
+        sha, _ = case.files.put(b"evidence")
+        path = case.files.path_for(sha)
+    path.chmod(0o600)
+    path.write_bytes(b"changed")
+    assert export(client)["code"] == "hash"
 
 
 @pytest.mark.parametrize(("exc", "status"), [(RuntimeError("zstd is required"), 503), (CaseDamaged("x"), 409),
