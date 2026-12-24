@@ -5,7 +5,9 @@ import { useLoad } from '../lib/load.js';
 import { moduleTitle } from '../lib/modules.js';
 import { formatSize, formatTs, middle, shortHash, visible } from '../lib/safe.js';
 import { ActorBadge, EmptyState, EntityChip, EntityIcon, HashText } from './common.jsx';
+import { ExportSection } from './Export.jsx';
 import { RunHistory } from './RunLog.jsx';
+import { ChangesView } from './Watch.jsx';
 
 /** The item a piece of evidence belongs to: the file or value the analyst knows. */
 function evidenceItem(e) {
@@ -102,18 +104,22 @@ export function EvidencePage({ caseName, version, focusSha, modules, onSelectEnt
   );
 }
 
-/** What was done, one row per run and day (ux 22); the audit log has its own tab. */
-export function TimelinePage({ caseName, version, modules, utc }) {
+const TABS = ['runs', 'changes', 'audit'];
+/** What was done, one row per run and day (ux 22), what repeated checks found different, and the audit log. */
+export function TimelinePage({ caseName, version, modules, utc, tab: asked, setTab, ...changes }) {
   const { t } = useT();
-  const [tab, setTab] = useState('runs');
+  const tab = TABS.includes(asked) ? asked : 'runs';
+  const news = (changes.watches?.list || []).reduce((n, w) => n + (w.unseen || 0), 0);
   const tabBtn = (id) => (
-    <button type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>{t(`tl.${id}`)}</button>
+    <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>{t(`tl.${id}`)}
+      {id === 'changes' && news > 0 && <span className="count-badge">{news}</span>}</button>
   );
   return (
     <div className="page page-narrow">
       <h1>{t('tl.title')}</h1>
-      <div className="tabs" role="tablist" aria-label={t('tl.title')}>{tabBtn('runs')}{tabBtn('audit')}</div>
+      <div className="tabs" role="tablist" aria-label={t('tl.title')}>{TABS.map(tabBtn)}</div>
       {tab === 'runs' ? <RunHistory caseName={caseName} version={version} modules={modules} utc={utc} notes />
+        : tab === 'changes' ? <ChangesView caseName={caseName} version={version} modules={modules} utc={utc} {...changes} />
         : <AuditLog caseName={caseName} version={version} utc={utc} />}
     </div>
   );
@@ -150,7 +156,7 @@ function AuditLog({ caseName, version, utc }) {
   );
 }
 
-export function ReportsPage({ caseName, utc }) {
+export function ReportsPage({ caseName, hasPlaces, utc }) {
   const { t, lang } = useT();
   const [fmt, setFmt] = useState('html');
   const [st, setSt] = useState({ state: 'idle' });
@@ -169,6 +175,7 @@ export function ReportsPage({ caseName, utc }) {
   return (
     <div className="page page-narrow">
       <h1>{t('rep.title')}</h1>
+      <h2 className="first">{t('rep.one')}</h2>
       <p className="muted">{t('rep.hint')}</p>
       <fieldset className="radio-row">
         <legend>{t('rep.format')}</legend>
@@ -186,14 +193,14 @@ export function ReportsPage({ caseName, utc }) {
           <DownloadLink href={st.r.url}>{t('ev.save')}</DownloadLink>
         </div>
       )}
-      <h2>{t('rep.previous')}</h2>
-      <ul className="plain">
+      {prev.data?.length > 0 && <details className="previous"><summary>{t('rep.previous')} ({prev.data.length})</summary><ul className="plain">
         {(prev.data || []).slice().reverse().map((r) => (
           <li key={r.name} className="row"><span className="mono">{visible(r.name)}</span>
             <span className="muted small">{formatSize(r.size)} · {formatTs(r.mtime, utc)}</span>
             <DownloadLink href={`/api/cases/${encodeURIComponent(caseName)}/reports/${encodeURIComponent(r.name)}`}>{t('ev.save')}</DownloadLink></li>
         ))}
-      </ul>
+      </ul></details>}
+      <ExportSection caseName={caseName} hasPlaces={hasPlaces} />
     </div>
   );
 }

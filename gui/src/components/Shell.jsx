@@ -52,7 +52,8 @@ export function TopBar({ cases, caseName, onCase, onNewCase, omni, addFiles, net
   );
 }
 
-export function NavRail({ route, go, hasCase }) {
+/** `news`: changes that repeated checks found and nobody has looked at yet; they are in the history. */
+export function NavRail({ route, go, hasCase, news = 0 }) {
   const { t } = useT();
   return (
     <nav className="navrail" aria-label={t('nav.label')}>
@@ -61,11 +62,12 @@ export function NavRail({ route, go, hasCase }) {
           const needsCase = !['cases', 'investigate', 'settings'].includes(id);
           return (
             <li key={id}>
-              <button type="button" className={`nav-item ${route === id ? 'active' : ''}`} onClick={() => go(id)}
+              <button type="button" className={`nav-item ${route === id ? 'active' : ''}`} onClick={() => (id === 'timeline' && news ? go(id, 'changes') : go(id))}
                 aria-current={route === id ? 'page' : undefined} aria-keyshortcuts={keys}
                 disabled={needsCase && !hasCase} title={`${t(`nav.${id}`)} (${keys})`}>
                 <span aria-hidden="true" className="nav-glyph">{glyph}</span>
                 <span className="nav-label">{t(`nav.${id}`)}</span>
+                {id === 'timeline' && news > 0 && <span className="count-badge nav-news"><span aria-hidden="true">{news > 99 ? '99+' : news}</span><span className="sr-only">{t('nav.news', { n: news })}</span></span>}
               </button>
             </li>
           );

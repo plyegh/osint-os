@@ -87,6 +87,7 @@ class TheHarvester(Module):
     requires_bins = ("theHarvester",)
     timeout = 600.0
     catalog_refs = ()
+    history = True
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

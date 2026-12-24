@@ -84,6 +84,7 @@ class Overpass(Module):
     rate_per_host = 0.2
     timeout = 60.0
     catalog_refs = ("overpass-api",)
+    history = True
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

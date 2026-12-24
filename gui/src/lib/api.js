@@ -26,6 +26,11 @@ export const path = {
   findings: (c) => `/api/cases/${enc(c)}/findings`,
   finding: (c, id) => `/api/cases/${enc(c)}/findings/${enc(id)}`,
   runs: (c) => `/api/cases/${enc(c)}/runs`,
+  watches: (c) => `/api/cases/${enc(c)}/watches`,
+  watch: (c, id) => `/api/cases/${enc(c)}/watches/${enc(id)}`,
+  changes: (c) => `/api/cases/${enc(c)}/changes`,
+  changesSeen: (c) => `/api/cases/${enc(c)}/changes/seen`,
+  exports: (c) => `/api/cases/${enc(c)}/exports`,
   evidence: (c, sha) => `/api/cases/${enc(c)}/evidence/${enc(sha)}`,
   runEvents: (c, run) => `/api/cases/${enc(c)}/runs/${enc(run)}/events`,
 };
@@ -46,9 +51,9 @@ async function readReply(r) {
   return data;
 }
 
-/** Copy one File of the investigator into the case. The raw file is the request body. */
-export async function uploadFile(caseName, file) {
-  return readReply(await fetch(`${path.case(caseName)}/files?name=${enc(file.name)}`, {
+/** The raw file is the request body; the browser reads it from the disk piece by piece. */
+async function sendFile(url, file) {
+  return readReply(await fetch(url, {
     method: 'POST',
     headers: { Accept: 'application/json', 'X-OSINT-Studio': '1', 'Content-Type': 'application/octet-stream' },
     body: file,
@@ -56,6 +61,16 @@ export async function uploadFile(caseName, file) {
     cache: 'no-store',
     redirect: 'error',
   }));
+}
+
+/** Copy one File of the investigator into the case. */
+export const uploadFile = (caseName, file) => sendFile(`${path.case(caseName)}/files?name=${enc(file.name)}`, file);
+
+export const MAX_UPLOAD = 512 * 1024 * 1024;       // MAX_UPLOAD of studio/server.py
+/** A case archive -> {name} of the new case. The size is checked here too: a refused upload is cut off without an answer. */
+export async function importCase(file) {
+  if (file.size > MAX_UPLOAD) throw new ApiError(413, 'too large');
+  return sendFile('/api/cases/import', file);
 }
 
 export async function request(method, url, body, { signal } = {}) {

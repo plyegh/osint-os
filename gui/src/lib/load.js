@@ -7,10 +7,10 @@ export function useLoad(url, deps) {
   useEffect(() => {
     if (!url) return undefined;
     const ctl = new AbortController();
-    setSt((s) => ({ ...s, loading: true }));
+    setSt((s) => ({ ...s, data: s.url === url ? s.data : null, url, loading: true }));      // never the data of another case
     api.get(url, { signal: ctl.signal })
-      .then((data) => setSt({ data, error: null, loading: false }))
-      .catch((e) => { if (e.name !== 'AbortError') setSt({ data: null, error: e.message, loading: false }); });
+      .then((data) => setSt({ url, data, error: null, loading: false }))
+      .catch((e) => { if (e.name !== 'AbortError') setSt({ url, data: null, error: e.message, loading: false }); });
     return () => ctl.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, ...deps]);

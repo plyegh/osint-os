@@ -40,7 +40,7 @@ _ENV_KEEP = ("HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE"
              "XDG_CACHE_HOME", "DBUS_SESSION_BUS_ADDRESS", "OSINT_CASES_DIR", "TZ")
 _CTRL = re.compile(r"[\x00-\x20\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]")
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]")
-_CASE_PATH = re.compile(r"^/api/cases/([a-z0-9][a-z0-9._-]{0,63})/")
+_CASE_PATH = re.compile(r"^/api/cases/([a-z0-9][a-z0-9._-]{0,63})/(?!exports/)")
 
 
 def debug_enabled() -> bool:
@@ -203,7 +203,8 @@ def safe_filename(name: str, fallback: str = "download.bin") -> str:
 
 
 def download_dir(uri: str, home: Path | None = None) -> Path:
-    """~/cases/<case>/exports for case downloads (if it exists), else ~/Downloads, else ~."""
+    """~/cases/<case>/exports for case downloads (if it exists), else ~/Downloads, else ~.
+    A file that already is in ``exports`` goes elsewhere: there it would be its own copy."""
     home = home or Path.home()
     cases = Path(os.environ.get("OSINT_CASES_DIR") or home / "cases")
     m = _CASE_PATH.match(urllib.parse.urlsplit(uri).path)
@@ -220,6 +221,15 @@ def dialog_size(area_width: int, area_height: int) -> tuple[int, int]:
     return max(320, min(900, area_width - 80)), max(240, min(560, area_height - 120))
 
 
+def open_dialog(multiple: bool, lang: str) -> tuple[str, str, str, tuple[str, ...]]:
+    """(title, button, filter name, extensions). Studio has two pickers: "add files" takes several
+    files, "import case" one archive."""
+    text = DIALOG_TEXT[lang]
+    if multiple:
+        return text["open"], text["add"], text["known"], KNOWN_FILES
+    return text["import"], text["import_ok"], text["archive"], ("zst",)
+
+
 def open_folder(last: str | None, home: Path | None = None) -> str:
     """Folder the "add file" dialog starts in: the last one of this session, else ~/Downloads."""
     if last and os.path.isdir(last):
@@ -231,9 +241,11 @@ def open_folder(last: str | None, home: Path | None = None) -> str:
 
 DIALOG_TEXT = {
     "en": {"open": "Add files", "add": "Add", "save": "Save copy", "save_ok": "Save", "cancel": "Cancel",
-           "known": "Pictures and documents", "all": "All files"},
+           "known": "Pictures and documents", "all": "All files", "import": "Import case",
+           "import_ok": "Import", "archive": "Whole case (.tar.zst)"},
     "ko": {"open": "파일 추가", "add": "추가", "save": "사본 저장", "save_ok": "저장", "cancel": "취소",
-           "known": "사진과 문서", "all": "모든 파일"},
+           "known": "사진과 문서", "all": "모든 파일", "import": "케이스 가져오기",
+           "import_ok": "가져오기", "archive": "케이스 전체 (.tar.zst)"},
 }
 KNOWN_FILES = ("jpg", "jpeg", "png", "gif", "webp", "tif", "tiff", "bmp", "heic", "heif", "avif", "pdf",
                "txt", "csv", "tsv", "md", "json", "xml", "log", "srt", "vtt", "ics", "eml", "html", "htm",
@@ -442,12 +454,14 @@ def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + Web
 
         def choose_files(_v: WebKit2.WebView, request: WebKit2.FileChooserRequest) -> bool:
             text = DIALOG_TEXT[ui_language()]
-            dlg = file_dialog(text["open"], Gtk.FileChooserAction.OPEN, text["add"], text["cancel"])
-            dlg.set_select_multiple(request.get_select_multiple())
+            multiple = request.get_select_multiple()
+            title, ok, shown, extensions = open_dialog(multiple, ui_language())
+            dlg = file_dialog(title, Gtk.FileChooserAction.OPEN, ok, text["cancel"])
+            dlg.set_select_multiple(multiple)
             dlg.set_current_folder(open_folder(state.get("folder")))   # type: ignore[arg-type]
             known, every = Gtk.FileFilter(), Gtk.FileFilter()
-            known.set_name(text["known"])
-            for ext in KNOWN_FILES:
+            known.set_name(shown)
+            for ext in extensions:
                 known.add_pattern(f"*.{ext}")
                 known.add_pattern(f"*.{ext.upper()}")
             every.set_name(text["all"])

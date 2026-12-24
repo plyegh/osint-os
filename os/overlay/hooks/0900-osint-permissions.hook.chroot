@@ -14,7 +14,7 @@ for f in /usr/lib/osint-os/osint-net /usr/lib/osint-os/firstboot /usr/lib/osint-
 	/usr/lib/osint-os/change-password /usr/lib/osint-os/set-initial-password \
 	/usr/lib/osint-os/lan-prefixes /usr/lib/osint-os/studio-autostart /usr/lib/osint-os/postinstall \
 	/usr/lib/osint-os/menu-action /usr/lib/osint-os/keep-config /usr/lib/osint-os/secwatch-notify /usr/lib/osint-os/secwatch-apt-update \
-	/usr/lib/osint-os/autoupdate /usr/lib/osint-os/open-url \
+	/usr/lib/osint-os/autoupdate /usr/lib/osint-os/open-url /usr/lib/osint-os/watch-timer \
 	/usr/lib/osint-os/selftest/run-all /etc/NetworkManager/dispatcher.d/90-osint-lan-prefixes \
 	/usr/lib/live/config/0031-kali-user-setup /usr/lib/live/config/9990-osint-hardening; do
 	chown root:root "$f"
@@ -61,6 +61,7 @@ for f in /etc/nftables.conf /etc/sysctl.d/90-osint-hardening.conf /etc/modprobe.
 	/usr/share/desktop-directories/osint-os.directory /usr/share/desktop-directories/osint-apps.directory /usr/share/desktop-directories/osint-kali-tools.directory \
 	/usr/share/applications/osint-cases.desktop /usr/share/applications/osint-security.desktop \
 	/usr/share/applications/osint-setup.desktop /usr/share/applications/osint-update.desktop \
+	/usr/lib/systemd/user/osint-watch.service /usr/lib/systemd/user/osint-watch.timer \
 	/etc/skel/.config/osint-os/ai-README.txt; do
 	chown root:root "$f"
 	chmod 0644 "$f"

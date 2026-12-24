@@ -92,6 +92,8 @@ class Aircraft(Module):
     rate_per_host = 1.0
     timeout = 60.0
     catalog_refs = ()
+    volatile_attrs = ("adsb.altitude_ft", "adsb.speed_kn", "adsb.track_deg", "altitude_ft", "time")
+    history = True
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
@@ -183,6 +185,8 @@ class Vessel(Module):
     rate_per_host = 1.0
     timeout = 90.0
     catalog_refs = ()
+    volatile_attrs = ("ais.reported", "course_deg", "heading_deg", "speed_kn", "time")
+    history = True
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         if entity.value.startswith("imo:"):

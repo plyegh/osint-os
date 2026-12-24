@@ -78,6 +78,7 @@ class RipeStat(Module):
     rate_per_host = 1.0
     timeout = 120.0
     catalog_refs = ()
+    volatile_attrs = ("ripestat.routing_history.last_seen",)
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

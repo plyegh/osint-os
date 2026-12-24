@@ -33,6 +33,7 @@ class Wayback(Module):
     rate_per_host = 0.5
     timeout = 180.0
     catalog_refs = ()
+    history = True
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

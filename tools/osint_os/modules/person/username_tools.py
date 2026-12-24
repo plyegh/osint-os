@@ -57,6 +57,7 @@ class Maigret(Module):
     requires_bins = ("maigret",)
     timeout = 900.0
     catalog_refs = ()
+    history = True
 
     def argv(self, ctx: Context, user: str) -> list[str]:
         top = opt_int(ctx, self.name, "top_sites", 500, 10, 3000)

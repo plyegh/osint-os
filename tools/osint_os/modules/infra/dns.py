@@ -89,6 +89,7 @@ class DnsRecords(Module):
     timeout = 60.0
     resolves_target = True
     catalog_refs = ()
+    volatile_attrs = ("dns.soa.serial",)
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

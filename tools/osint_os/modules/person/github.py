@@ -35,6 +35,7 @@ class GitHubProfile(Module):
     rate_per_host = 0.5
     timeout = 30.0
     catalog_refs = ()
+    volatile_attrs = ("followers",)
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

@@ -125,6 +125,12 @@ class Module(abc.ABC):
     timeout: ClassVar[float] = 120.0
     rate_per_host: ClassVar[float] = 1.0      # max requests/second per host (default polite)
     resolves_target: ClassVar[bool] = False   # sends DNS queries for the input name
+    # For watches (core/watch.py). Attributes that differ at every request or say nothing about the
+    # target, as dotted paths ("rdap.status"; lists are looked into); "*" = every attribute.
+    volatile_attrs: ClassVar[tuple[str, ...]] = ()
+    # True: a record of what was seen in the past, or only a part of a longer list. Something that is
+    # missing from a later answer is not gone, so a watch reports what is new, never ``removed``.
+    history: ClassVar[bool] = False
     catalog_refs: ClassVar[tuple[str, ...]] = ()  # cipher387 catalog ids this module wraps
 
     @abc.abstractmethod

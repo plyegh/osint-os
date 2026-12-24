@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import errno
 import hashlib
 import hmac
 import importlib
@@ -27,12 +28,13 @@ import tempfile
 import threading
 import time
 import unicodedata
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Path as PathParam
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -40,7 +42,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validat
 
 from .. import __version__, api
 from ..config import user_config_dir
-from ..core.case import Case, clean_options, clean_title, local_file_entity
+from ..core.case import Case, clean_options, clean_title, generated_names, local_file_entity
 from ..core.detect import mask_sensitive, sensitive_kind
 from ..core.entities import ENTITY_TYPES, LEVEL_ORDER, Entity, InvalidEntity
 from ..core.errors import CaseDamaged, CaseNotFound, InvalidCaseName
@@ -66,14 +68,19 @@ FINDING_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 ARM_DELAY = 1.5            # seconds: approve refused if the confirm nonce is younger (ux.md §6.2)
 NONCE_TTL = 900.0
 MAX_BODY = 1 << 20
-MAX_UPLOAD = 512 << 20     # one added case file; streamed to disk, never held in memory
-UPLOAD_PATH = re.compile(r"/api/cases/[^/]{1,64}/files")
+MAX_UPLOAD = 512 << 20     # an added case file or a case archive; streamed to disk, never held in memory
+UPLOAD_PATH = re.compile(r"/api/cases/(?:import|[^/]{1,64}/files)")
+IMPORT_PREFIX = ".tmp-import-"
+IMPORT_STALE = 6 * 3600.0  # seconds; an archive this old was left by a Studio that was killed
 UPLOAD_RESERVE = 256 << 20  # free space that must remain after an upload
 MAX_CASE_FILES = 2000
 ACTOR = "gui"
+EXPORT_SUFFIX = {"archive": "tar.zst", "csv": "csv.zip", "graphml": "graphml", "stix": "stix.json",
+                 "geojson": "geojson"}
 TARGET_KEYS = ("entity_id", "entity", "target", "input", "value", "text")
 
 Level = Literal["passive", "direct", "active"]
+WatchId = Annotated[int, PathParam(ge=1, le=2**53)]
 
 
 class _Model(BaseModel):
@@ -135,6 +142,24 @@ class FindingPatch(_Model):
     status: Literal["open", "confirmed", "rejected"]
 
 
+class WatchCreate(_Model):
+    entity_id: str = Field(min_length=1, max_length=4200)
+    modules: list[Annotated[str, Field(max_length=100)]] | None = Field(default=None, max_length=200)
+    every: Literal["manual", "daily", "weekly"] = "manual"
+
+
+class WatchAuto(_Model):
+    enabled: bool
+
+
+class ChangesSeen(_Model):
+    up_to: int = Field(ge=0, le=2**53)          # id of the newest change that was shown
+
+
+class ExportRequest(_Model):
+    format: Literal["archive", "csv", "graphml", "stix", "geojson"]
+
+
 class NoteRequest(_Model):
     text: str = Field(min_length=1, max_length=20_000)
 
@@ -184,6 +209,7 @@ class NetRequest(_Model):
 
 class Prefs(_Model):
     lang: Literal["en", "ko"] = "en"
+    theme: Literal["dark", "light"] = "dark"
     reduceMotion: bool = False  # noqa: N815 - JSON field names shared with the frontend
     utc: bool = False
     ceilings: dict[Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")], Level] = Field(
@@ -221,6 +247,7 @@ class Studio:
         self.native_confirm = native_confirm
         self.host: str | None = None
         self.runs = RunManager()
+        self.importing = asyncio.Lock()
         self.system = system.SystemCache()
         self.thumbs = Thumbnails()
         self._nonces: dict[str, tuple[str, float]] = {}
@@ -276,12 +303,12 @@ def _err(status: int, detail: str) -> HTTPException:
     return HTTPException(status_code=status, detail=detail)
 
 
-class BadValue(HTTPException):
-    """422 for a value that does not fit the type the investigator chose."""
+class CodedError(HTTPException):
+    """An error with a stable ``code``, for which the frontend has words of its own."""
 
-    def __init__(self, type_: str) -> None:
-        super().__init__(status_code=422, detail="the value does not fit the chosen type")
-        self.type = type_
+    def __init__(self, status: int, detail: str, code: str, **more: str) -> None:
+        super().__init__(status_code=status, detail=detail)
+        self.more = {"code": code, **more}
 
 
 @contextlib.contextmanager
@@ -395,18 +422,18 @@ def _link_unique(tmp: str, root: Path, name: str) -> Path:
     raise _err(409, "too many files with this name")
 
 
-async def save_upload(request: Request, root: Path, name: str) -> tuple[Path, int, str]:
-    """Stream the raw request body into ``root`` (0600, no overwrite): (path, size, sha256)."""
+@asynccontextmanager
+async def received_file(request: Request, root: Path,
+                        prefix: str = ".tmp-") -> AsyncIterator[tuple[str, int, str]]:
+    """Stream the raw request body into a private file (0600) in ``root``: (path, size, sha256).
+    The file is gone afterwards, whatever happens."""
     declared = request.headers.get("content-length", "")
     if not declared.isdigit() or int(declared) == 0:
-        raise _err(400, "the file is empty")
-    ensure_private_dir(root)
-    if sum(1 for _ in root.iterdir()) >= MAX_CASE_FILES:
-        raise _err(409, f"a case can hold at most {MAX_CASE_FILES} added files")
+        raise CodedError(400, "the file is empty", "empty")
     if shutil.disk_usage(root).free < int(declared) + UPLOAD_RESERVE:
-        raise _err(507, "not enough free disk space for this file")
+        raise CodedError(507, "not enough free disk space for this file", "no_space")
     with private_umask():
-        fd, tmp = tempfile.mkstemp(dir=root, prefix=".tmp-")
+        fd, tmp = tempfile.mkstemp(dir=root, prefix=prefix)
     digest, size = hashlib.sha256(), 0
     try:
         with os.fdopen(fd, "wb") as fh:
@@ -417,11 +444,28 @@ async def save_upload(request: Request, root: Path, name: str) -> tuple[Path, in
             fh.flush()
             await asyncio.to_thread(os.fsync, fh.fileno())
         if size != int(declared):
-            raise _err(400, "the upload was cut off")
-        return _link_unique(tmp, root, name), size, digest.hexdigest()
+            raise CodedError(400, "the upload was cut off", "cut_off")
+        yield tmp, size, digest.hexdigest()
     finally:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(tmp)
+
+
+async def save_upload(request: Request, root: Path, name: str) -> tuple[Path, int, str]:
+    """Stream the raw request body into ``root`` (0600, no overwrite): (path, size, sha256)."""
+    ensure_private_dir(root)
+    if sum(1 for _ in root.iterdir()) >= MAX_CASE_FILES:
+        raise _err(409, f"a case can hold at most {MAX_CASE_FILES} added files")
+    async with received_file(request, root) as (tmp, size, sha):
+        return _link_unique(tmp, root, name), size, sha
+
+
+def drop_stale_imports(root: Path) -> None:
+    """Archives that a killed Studio could not delete. Only our own prefix, never a directory."""
+    with contextlib.suppress(OSError):
+        for p in root.glob(IMPORT_PREFIX + "*"):
+            if time.time() - p.lstat().st_mtime > IMPORT_STALE:
+                p.unlink()
 
 
 # --------------------------------------------------------------------------- app factory
@@ -433,6 +477,7 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):  # type: ignore[no-untyped-def]
+        drop_stale_imports(api.cases_root())
         yield
         await studio.runs.shutdown()
 
@@ -557,6 +602,40 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
                 return {"name": case.name, **case.settings}
             finally:
                 case.close()
+
+    def _import(archive: str) -> str:
+        # its own folder name, or a generated one when a case has that already: the title tells them apart
+        for name in (None, *generated_names()):
+            try:
+                with api.import_case(Path(archive), name=name, actor=ACTOR) as case:
+                    return case.name
+            except FileExistsError:
+                continue
+        raise FileExistsError("no free case name left for today")
+
+    @app.post("/api/cases/import", dependencies=authed, status_code=201)
+    async def import_case(request: Request) -> dict[str, Any]:
+        """A case archive of ours as the raw body. It is hostile input: core.importer checks it."""
+        from ..core.importer import ImportRefused
+
+        if studio.importing.locked():
+            raise CodedError(409, "another import is running", "busy")
+        async with studio.importing:
+            with _mapped_errors():
+                root = ensure_private_dir(api.cases_root())
+                async with received_file(request, root, IMPORT_PREFIX) as (tmp, _size, _sha):
+                    try:
+                        return {"name": await asyncio.to_thread(_import, tmp)}
+                    except ImportRefused as e:
+                        raise CodedError(422, str(e)[:300], str(e.code)[:40]) from e
+                    except CaseDamaged:
+                        raise
+                    except RuntimeError as e:                 # no zstd on this computer
+                        raise _err(503, str(e)[:300]) from e
+                    except OSError as e:
+                        if e.errno in (errno.ENOSPC, errno.EDQUOT):
+                            raise CodedError(507, "not enough free disk space", "no_space") from e
+                        raise
 
     def _case_info(case: Case) -> dict[str, Any]:
         st = case.store
@@ -684,7 +763,8 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
                 try:
                     st = await studio.runs.start(name, make_gen(case), case.close)
                 except InvalidEntity as e:
-                    raise BadValue(type_ or "") from e
+                    raise CodedError(422, "the value does not fit the chosen type", "bad_value",
+                                     type=type_ or "") from e
         except OverflowError as e:
             raise _err(429, str(e)) from e
         return {"run_id": st.run_id}
@@ -767,17 +847,93 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
                     for p in sorted(root.iterdir()) if p.is_file() and not p.is_symlink()
                     and REPORT_RE.fullmatch(p.name)] if root.is_dir() else []
 
-    @app.get("/api/cases/{name}/reports/{filename}", dependencies=authed)
-    def report_download(name: str, filename: str) -> FileResponse:
+    def _download(name: str, folder: str, filename: str) -> FileResponse:
         if not REPORT_RE.fullmatch(filename):
-            raise _err(400, "invalid report name")
+            raise _err(400, "invalid file name")
         with _mapped_errors(), studio.case(name) as case:
-            root = (case.path / "reports").resolve()
-            path = case.path / "reports" / filename
+            root = (case.path / folder).resolve()
+            path = case.path / folder / filename
             if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(root):
-                raise _err(404, "no such report")
+                raise _err(404, "no such file")
         return FileResponse(path, media_type="application/octet-stream", filename=filename,
                             content_disposition_type="attachment")
+
+    @app.get("/api/cases/{name}/reports/{filename}", dependencies=authed)
+    def report_download(name: str, filename: str) -> FileResponse:
+        return _download(name, "reports", filename)
+
+    # -------------------------------------------------------------- exports (contract E3)
+    @app.post("/api/cases/{name}/exports", dependencies=authed, status_code=201)
+    def export(name: str, body: ExportRequest) -> dict[str, Any]:
+        with _mapped_errors(), studio.case(name) as case:
+            root = ensure_private_dir(case.path / "exports")
+            stamp = f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-{secrets.token_hex(2)}"
+            out = root / f"{case.name}-{stamp}.{EXPORT_SUFFIX[body.format]}"
+            try:
+                path = case.export(out) if body.format == "archive" else case.export_data(body.format, out)
+            except CaseDamaged:
+                raise
+            except RuntimeError as e:                     # no zstd on this computer
+                raise _err(503, str(e)[:300]) from e
+            case.audit_event(ACTOR, "export.request", {"format": body.format, "file": path.name})
+            return {"name": path.name, "size": path.stat().st_size,
+                    "url": f"/api/cases/{name}/exports/{path.name}"}
+
+    @app.get("/api/cases/{name}/exports/{filename}", dependencies=authed)
+    def export_download(name: str, filename: str) -> FileResponse:
+        return _download(name, "exports", filename)
+
+    # -------------------------------------------------------------- watches (contract E1, E2)
+    @app.get("/api/cases/{name}/watches", dependencies=authed)
+    def watches(name: str) -> list[dict[str, Any]]:
+        with _mapped_errors(), studio.case(name) as case:
+            return case.watches()
+
+    @app.post("/api/cases/{name}/watches", dependencies=authed, status_code=201)
+    def add_watch(name: str, body: WatchCreate) -> dict[str, Any]:
+        with _mapped_errors(), studio.case(name) as case:
+            return case.add_watch(body.entity_id, modules=body.modules or None, every=body.every, actor=ACTOR)
+
+    @app.delete("/api/cases/{name}/watches/{watch_id}", dependencies=authed, status_code=204)
+    def remove_watch(name: str, watch_id: WatchId) -> Response:
+        with _mapped_errors(), studio.case(name) as case:
+            if not case.remove_watch(watch_id, actor=ACTOR):
+                raise _err(404, "no such watch")
+        return Response(status_code=204)
+
+    @app.post("/api/cases/{name}/watches/{watch_id}/run", dependencies=authed, status_code=202)
+    async def run_watch(name: str, watch_id: WatchId) -> dict[str, Any]:
+        return await _start(name, lambda c: c.run_watch(watch_id, actor=ACTOR), "passive", False)
+
+    @app.get("/api/cases/{name}/changes", dependencies=authed)
+    def changes(name: str, since: float = Query(0.0, ge=0, allow_inf_nan=False),
+                limit: int = Query(500, ge=1, le=5000)) -> list[dict[str, Any]]:
+        with _mapped_errors(), studio.case(name) as case:
+            return case.changes(since=since, limit=limit)
+
+    @app.post("/api/cases/{name}/changes/seen", dependencies=authed, status_code=204)
+    def changes_seen(name: str, body: ChangesSeen) -> Response:
+        with _mapped_errors(), studio.case(name) as case:
+            case.mark_changes_seen(body.up_to)
+        return Response(status_code=204)
+
+    def _auto(work: Callable[[Any], dict[str, Any]]) -> dict[str, Any]:
+        from ..core import watch
+        try:
+            return work(watch)
+        except (RuntimeError, OSError) as e:
+            raise CodedError(503, str(e)[:300] or "not available", "unavailable") from e
+
+    @app.get("/api/watch/auto", dependencies=authed)
+    def watch_auto() -> dict[str, Any]:
+        return _auto(lambda w: w.auto_status())
+
+    @app.put("/api/watch/auto", dependencies=authed)
+    def set_watch_auto(body: WatchAuto) -> dict[str, Any]:
+        def work(w: Any) -> dict[str, Any]:
+            w.auto_set(body.enabled)
+            return w.auto_status()
+        return _auto(work)
 
     # -------------------------------------------------------------- approvals (human path)
     def _find_approval(approval_id: str, case_name: str | None) -> tuple[Case, dict[str, Any]]:
@@ -968,7 +1124,7 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
 
     @app.exception_handler(HTTPException)
     async def http_error(_: Request, exc: HTTPException) -> JSONResponse:
-        more = {"code": "bad_value", "type": exc.type} if isinstance(exc, BadValue) else {}
+        more = exc.more if isinstance(exc, CodedError) else {}
         return JSONResponse({"detail": exc.detail, **more}, status_code=exc.status_code)
 
     @app.exception_handler(RequestValidationError)

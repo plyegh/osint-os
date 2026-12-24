@@ -1,0 +1,24 @@
+#!/bin/sh
+# OSINT OS: turn the daily check of watched entities on or off for the calling user, or show its state
+# (osint_os.core.watch, "osint watch auto").
+#   watch-timer on|off|status      status prints on, off or unavailable
+# Studio's AppArmor profile keeps Studio away from the user's service manager; it may exec only this
+# helper unconfined (PUx), which can do nothing but these three things.
+set -eu
+PATH=/usr/bin:/bin
+export PATH
+T=osint-watch.timer
+[ "$#" -eq 1 ] || { echo "usage: watch-timer on|off|status" >&2; exit 64; }
+user_systemctl() { env -i PATH="$PATH" XDG_RUNTIME_DIR="/run/user/$(id -u)" LC_ALL=C systemctl --user --quiet "$@"; }
+case "$1" in
+	on) user_systemctl enable --now "$T" ;;
+	off)
+		user_systemctl disable --now "$T"
+		# a check that is running now ends too
+		user_systemctl stop osint-watch.service ;;
+	status)
+		if [ "$(id -un)" != osint ] || ! user_systemctl cat "$T" >/dev/null 2>&1; then echo unavailable
+		elif user_systemctl is-enabled "$T"; then echo on
+		else echo off; fi ;;
+	*) echo "usage: watch-timer on|off|status" >&2; exit 64 ;;
+esac

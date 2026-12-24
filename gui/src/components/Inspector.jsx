@@ -9,6 +9,7 @@ import { MONO_TYPES, typeLabel } from '../lib/visual.js';
 import { CopyButton, EntityChip, EntityIcon, HashText, TrustBadge } from './common.jsx';
 import { relationLabel } from './Graph.jsx';
 import { CountrySelect } from './Omni.jsx';
+import { WatchBox } from './Watch.jsx';
 
 const isUrlish = (v) => /^https?:\/\//i.test(String(v));
 
@@ -62,7 +63,7 @@ function warnings(ent, t) {
 /** Order (ux D2): value and who added it, actions, warnings, what was found, what to try next,
  *  fingerprints, evidence, connections, notes, raw values. */
 export function Inspector({ caseName, entityId, version, modules, onSelect, onPivot, onRun, busy, onOpenExternal, onShowEvidence,
-  phoneCountry, onPhoneCountry, utc }) {
+  phoneCountry, onPhoneCountry, watches, onWatch, onWatchRun, onShowChanges, utc }) {
   const { t, lang } = useT();
   const [ent, setEnt] = useState(null);
   const [state, setState] = useState('empty');
@@ -109,6 +110,7 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
       setReload((x) => x + 1);
     } catch { setNoteErr(true); }
   };
+  const watched = (watches?.list || []).filter((w) => w.entity_id === ent.id);
   const writeNote = () => { notesRef.current.open = true; noteRef.current?.focus(); };
 
   return (
@@ -126,8 +128,11 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
       <div className="row">
         <button type="button" className="btn primary small" onClick={() => onPivot(ent.id)} aria-keyshortcuts="P">{t('insp.pivot')}</button>
         <button type="button" className="btn secondary small" onClick={writeNote}>{t('insp.note')}</button>
+        {watches && !watched.length && !['file', 'image'].includes(ent.type) && <button type="button" className="btn secondary small" disabled={busy} onClick={() => onWatch(ent.id)}>{t('watch.add')}</button>}
         {isUrlish(ent.value) && <button type="button" className="btn secondary small" onClick={() => onOpenExternal(ent.value)}>{t('common.open')}</button>}
       </div>
+      {watched.map((w) => <WatchBox key={w.id} caseName={caseName} w={w} modules={modules} busy={busy} onRun={onWatchRun} reload={watches.reload}
+        onShowChanges={onShowChanges} utc={utc} />)}
       {warn.length > 0 && <div className="warn-chips">{warn.map((w) => <span key={w} className="warn-chip">{w}</span>)}</div>}
       {noCountry && <PhoneCountry ent={ent} phoneCountry={phoneCountry} onCountry={onPhoneCountry} onRun={onRun} busy={busy} />}
       {ent.type === 'image' && attrs.path && <Thumbnail src={path.thumbnail(caseName, ent.id)} name={visible(ent.value)} />}

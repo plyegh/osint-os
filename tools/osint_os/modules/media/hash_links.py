@@ -61,6 +61,7 @@ class HashLinks(Module):
     hosts = ()
     timeout = 5.0
     catalog_refs = ()
+    volatile_attrs = ("*",)
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         h = entity.value

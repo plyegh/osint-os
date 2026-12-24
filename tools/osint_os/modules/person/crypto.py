@@ -305,6 +305,7 @@ class CryptoAddress(Module):
     hosts = ()
     timeout = 10.0
     catalog_refs = ()
+    volatile_attrs = ("*",)
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         info = classify(entity.value)
@@ -362,6 +363,7 @@ class BtcExplorer(Module):
     rate_per_host = 0.5
     timeout = 60.0
     catalog_refs = ()
+    volatile_attrs = ("btc_explorer.source",)
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         info = classify(entity.value)

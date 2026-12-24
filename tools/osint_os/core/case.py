@@ -441,6 +441,39 @@ class Case:
             async for ev in gen:
                 yield ev
 
+    # ----------------------------------------------------------------- watches (core/watch.py)
+    def watches(self) -> list[dict[str, Any]]:
+        from . import watch
+        return watch.watches(self.store)
+
+    def add_watch(self, entity_id: str, *, modules: list[str] | None = None, every: str = "manual",
+                  actor: str) -> dict[str, Any]:
+        from . import watch
+        from .runtime import default_registry
+        registry = self.registry if self.registry is not None else default_registry()
+        return watch.add(self.store, registry, entity_id, modules, every, actor)
+
+    def remove_watch(self, watch_id: int, *, actor: str) -> bool:
+        from . import watch
+        return watch.remove(self.store, watch_id, actor)
+
+    async def run_watch(self, watch_id: int, *, actor: str,
+                        run_id: str | None = None) -> AsyncIterator[RunEvent]:
+        from . import watch
+        async with contextlib.aclosing(watch.check(self, watch_id, actor=actor, run_id=run_id)) as gen:
+            async for ev in gen:
+                yield ev
+
+    def changes(self, *, since: float = 0.0, watch_id: int | None = None,
+                limit: int = 500) -> list[dict[str, Any]]:
+        from . import watch
+        return watch.changes(self.store, since, watch_id, limit)
+
+    def mark_changes_seen(self, up_to: int, *, watch_id: int | None = None) -> None:
+        """For the human front ends: ``up_to`` is the id of the newest change that was shown."""
+        from . import watch
+        watch.mark_seen(self.store, up_to, watch_id)
+
     # ----------------------------------------------------------------- outputs
     def report(self, fmt: str = "html", *, out: Path | None = None, lang: str = "en") -> Path:
         from .report import write_report
@@ -452,6 +485,13 @@ class Case:
         from .export import export_case
         path = export_case(self, out)
         self.store.audit_append("system", "case.export", {"path": str(path)})
+        return path
+
+    def export_data(self, fmt: str, out: Path) -> Path:
+        """The data in an open format: csv | graphml | stix | geojson."""
+        from .export_formats import export_data
+        path = export_data(self, fmt, out)
+        self.store.audit_append("system", "case.export", {"path": str(path), "format": fmt})
         return path
 
     # ----------------------------------------------------------------- approvals

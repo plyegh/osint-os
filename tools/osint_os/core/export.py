@@ -6,14 +6,18 @@ import contextlib
 import hashlib
 import io
 import json
+import logging
 import os
+import re
 import shutil
 import subprocess  # nosec B404 - argv list only (zstd fallback)
 import tarfile
 import tempfile
 import time
+import unicodedata
+from collections.abc import Iterator
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import IO, TYPE_CHECKING
 
 from .. import __version__
 from .fsutil import ensure_parent_dir, private_umask
@@ -21,6 +25,8 @@ from .fsutil import ensure_parent_dir, private_umask
 if TYPE_CHECKING:
     from .case import Case
 
+log = logging.getLogger(__name__)
+_EVIDENCE = re.compile(r"evidence/([0-9a-f]{2})/\1[0-9a-f]{62}")
 _SKIP = {"exports", "case.db", "case.db-wal", "case.db-shm", "case.db-journal"}
 
 
@@ -32,19 +38,35 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def allowed_name(rel: str) -> bool:
+    """True for the files a case is made of: what the archive holds and what an import accepts."""
+    top, _, name = rel.partition("/")
+    if top in ("files", "reports"):
+        return 0 < len(name.encode("utf-8", "replace")) <= 255 and name[0] != "." and not any(
+            c in "/\\" or unicodedata.category(c) in ("Cc", "Cf", "Cs", "Zl", "Zp") for c in name)
+    return rel == "case.db" or _EVIDENCE.fullmatch(rel) is not None
+
+
 def _files(case: Case, snapshot: Path) -> list[tuple[str, Path]]:
     out = [("case.db", snapshot)]
+    left_out = []
     for p in sorted(case.path.rglob("*")):
         rel = p.relative_to(case.path)
         if rel.parts[0] in _SKIP or p.is_symlink() or not p.is_file() or p.name.startswith(".tmp-"):
             continue
-        out.append((rel.as_posix(), p))
+        if allowed_name(rel.as_posix()):
+            out.append((rel.as_posix(), p))
+        else:
+            left_out.append(rel.as_posix())
+    if left_out:
+        log.warning("not in the archive, these files are no part of a case: %s", ascii(left_out[:20]))
     return out
 
 
 def _write_tar(fileobj: io.BufferedIOBase | tarfile.TarFile, case: Case, files: list[tuple[str, Path]],
                manifest: bytes) -> None:
     tar = fileobj if isinstance(fileobj, tarfile.TarFile) else tarfile.open(fileobj=fileobj, mode="w|")
+    tar.dereference = True      # a hard link is written as the file it is
     try:
         info = tarfile.TarInfo(f"{case.name}/MANIFEST.json")
         info.size, info.mtime, info.mode = len(manifest), int(time.time()), 0o600
@@ -74,13 +96,37 @@ def _publish(tmp: Path, out: Path) -> None:
         os.rename(tmp, out)
 
 
-def export_case(case: Case, out: Path) -> Path:
+@contextlib.contextmanager
+def new_file(out: Path) -> Iterator[IO[bytes]]:
+    """A file that appears at ``out`` when complete: mode 0600, never overwrites. It is written to a
+    fresh temp file next to ``out`` (mkstemp: O_CREAT|O_EXCL) and then hard-linked into place."""
+    ensure_parent_dir(out)
+    with private_umask():
+        fd, part_name = tempfile.mkstemp(dir=out.parent, prefix=".tmp-export-")
+    part = Path(part_name)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            os.fchmod(fh.fileno(), 0o600)
+            yield fh
+            fh.flush()
+            os.fsync(fh.fileno())
+        _publish(part, out)
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            part.unlink()
+
+
+def output_path(case: Case, out: Path, suffix: str) -> Path:
     out = Path(out).absolute()   # never let a path look like a zstd option
     if out.is_dir():
-        out = out / f"{case.name}-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}.tar.zst"
+        out = out / f"{case.name}-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}{suffix}"
     if out.exists() or out.is_symlink():
         raise FileExistsError(f"{out} exists")
-    ensure_parent_dir(out)
+    return out
+
+
+def export_case(case: Case, out: Path) -> Path:
+    out = output_path(case, out, ".tar.zst")
     with tempfile.TemporaryDirectory(prefix="osint-export-") as tmp:
         snapshot = Path(tmp) / "case.db"
         case.store.backup(snapshot)
@@ -96,28 +142,14 @@ def export_case(case: Case, out: Path) -> Path:
         binary = None if zstd is not None else shutil.which("zstd")
         if zstd is None and binary is None:
             raise RuntimeError("zstd is required for export (Python < 3.14 and no zstd binary)")
-        # Output goes to a fresh temp file next to ``out`` (mkstemp: O_CREAT|O_EXCL, 0600), is
-        # fchmod'ed through its fd and then hard-linked into place.
-        with private_umask():
-            fd, part_name = tempfile.mkstemp(dir=out.parent, prefix=".tmp-export-")
-        part = Path(part_name)
-        try:
-            with os.fdopen(fd, "wb") as fh:
-                os.fchmod(fh.fileno(), 0o600)
-                if zstd is not None:
-                    with tarfile.open(fileobj=fh, mode="w:zst") as tar:  # type: ignore[call-overload]
-                        _write_tar(tar, case, files, manifest)
-                else:
-                    plain = Path(tmp) / "case.tar"
-                    with private_umask(), plain.open("wb") as pfh:
-                        _write_tar(pfh, case, files, manifest)
-                    fh.flush()
-                    subprocess.run([binary, "-q", "-19", "-c", "--", str(plain)],  # nosec B603
-                                   check=True, stdin=subprocess.DEVNULL, stdout=fh, timeout=3600)
-                fh.flush()
-                os.fsync(fh.fileno())
-            _publish(part, out)
-        finally:
-            with contextlib.suppress(FileNotFoundError):
-                part.unlink()
+        with new_file(out) as fh:
+            if zstd is not None:
+                with tarfile.open(fileobj=fh, mode="w:zst") as tar:  # type: ignore[call-overload]
+                    _write_tar(tar, case, files, manifest)
+            else:
+                plain = Path(tmp) / "case.tar"
+                with private_umask(), plain.open("wb") as pfh:
+                    _write_tar(pfh, case, files, manifest)
+                subprocess.run([binary, "-q", "-19", "-c", "--", str(plain)],  # nosec B603
+                               check=True, stdin=subprocess.DEVNULL, stdout=fh, timeout=3600)
     return out

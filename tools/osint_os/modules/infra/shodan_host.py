@@ -71,6 +71,7 @@ class ShodanHost(Module):
     rate_per_host = 1.0
     timeout = 60.0
     catalog_refs = ()
+    volatile_attrs = ("shodan.last_update", "shodan.services.timestamp")
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

@@ -66,6 +66,7 @@ class ReverseImageLinks(Module):
     hosts = ()
     timeout = 5.0
     catalog_refs = ("tineye", "yandex-images", "bing-visual-image-search")
+    volatile_attrs = ("*",)
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         url = _image_url(entity)
@@ -104,6 +105,7 @@ class GeoLinks(Module):
     hosts = ()
     timeout = 5.0
     catalog_refs = ("sentinel-hub-eo-browser", "mapillary")
+    volatile_attrs = ("*",)
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         lat_s, lon_s = entity.value.split(",")

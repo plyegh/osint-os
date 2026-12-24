@@ -157,6 +157,8 @@ profile osint-gatewayd flags=(attach_disconnected) {
   # secret-tool -> Secret Service (gnome-keyring), API keys of modules
   dbus send bus=session path=/org/freedesktop/secrets{,/**},
   dbus receive bus=session,
+  # osint-watch.service runs in this profile too: "n changes" on the desktop
+  dbus send bus=session path=/org/freedesktop/Notifications,
   signal (send, receive) peer=osint-gatewayd,
   signal (receive) peer=unconfined,
   ptrace (read) peer=osint-gatewayd,

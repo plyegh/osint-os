@@ -30,6 +30,7 @@ class OtxPassiveDns(Module):
     rate_per_host = 1.0
     timeout = 90.0
     catalog_refs = ()
+    history = True
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

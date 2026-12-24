@@ -56,6 +56,7 @@ class TorRelay(Module):
     rate_per_host = 1.0
     timeout = 60.0
     catalog_refs = ()
+    volatile_attrs = ("tor.as_of", "tor.relays.last_seen")
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

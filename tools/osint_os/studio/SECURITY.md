@@ -14,7 +14,7 @@ Contract: `docs/contracts/studio-api.md`. UX rules: `docs/design/ux.md` §6.2, �
 | Prompt-injected AI asking to do risky things | the AI cannot resolve approvals (backend resolves only as actor `gui` from the human path); approval cards per ux.md §6.2: Deny is default and focused, Esc = Deny, Approve only by a *trusted* click (`event.isTrusted`, so script `click()` never approves), 1.5 s arm delay on the client **and** on the server (confirm nonce must be ≥ 1.5 s old, single use, 15 min TTL), out-of-scope targets cannot be approved, ACTIVE needs an in-scope target + the "I am authorised" tick + a native zenity confirmation (outside the web content; refuses if no dialog can be shown) |
 | A compromised web renderer | WebKit web-process sandbox (bubblewrap), ephemeral context (no disk cache/cookies/local storage), no plugins/WebGL/WebAudio/WebRTC/media/clipboard access/devtools, permission requests auto-denied, context menu disabled, navigation restricted to the backend origin, new windows never created, external URLs only after a **native** GTK confirmation → `xdg-open` |
 | Secrets leaking | API keys are write-only (`POST /api/ai/keys/{p}` → libsecret via ⑪; collection-source keys `PUT`/`DELETE /api/sources/keys/{name}` → libsecret via `core.secrets_store`, names limited to `SOURCE_KEYS`, `GET /api/sources/keys` returns name/description/set only; never returned, provider listings are field-whitelisted, store exception texts are not forwarded, 422 bodies never echo the rejected input), token never in argv/env/URL/disk, uvicorn access log disabled (no query strings such as `?q=<target>` in logs), `Cache-Control: no-store`, `Referrer-Policy: no-referrer` |
-| Resource exhaustion | 1 MiB request body limit (Content-Length and streamed; only `POST /api/cases/{name}/files` allows 512 MiB, streamed to disk after authentication, 256 MiB must stay free, 2000 files per case), chunked bodies refused, pydantic models with length limits and `extra="forbid"`, max 4 concurrent runs, SSE per-subscriber bounded queues (slow consumers are dropped and resume via `Last-Event-ID` from a 5 000-event ring), heartbeat every 15 s, `limit_concurrency=64` |
+| Resource exhaustion | 1 MiB request body limit (Content-Length and streamed; only `POST /api/cases/{name}/files` and `POST /api/cases/import` allow 512 MiB, streamed to disk after authentication, 256 MiB must stay free, 2000 files per case), chunked bodies refused, pydantic models with length limits and `extra="forbid"`, max 4 concurrent runs, SSE per-subscriber bounded queues (slow consumers are dropped and resume via `Last-Event-ID` from a 5 000-event ring), heartbeat every 15 s, `limit_concurrency=64` |
 | Path traversal | evidence: `^[0-9a-f]{64}$` before touching the disk, resolved path must stay inside `<case>/evidence`, symlinks refused; reports: name regex + resolved-path check; case names validated by the engine |
 
 ## Token / session design
@@ -56,6 +56,20 @@ page:   /auth (static, own JS file): read fragment, history.replaceState('/auth'
 * The GTK file dialog hands over only the files the user picked; the page never sees their paths.
 * Input that looks like an identity or payment number (`sensitive` from `/api/detect`) is never
   started or typed automatically: the page sends a type only after the user chose one.
+
+## Watches, exports, import, map (0.6.0)
+
+* `POST /api/cases/import` streams the archive to a private file (0600, `.tmp-import-*`) in the cases folder (a disk;
+  `/tmp` may be memory), one import at a time. The file is deleted when the request ends, also when the browser goes away
+  or the archive is refused; what a killed Studio left is removed at the next start after 6 hours. All checks of the hostile
+  content are in `core/importer.py`; Studio forwards its `code`. An existing case is never touched: when the folder name
+  is taken the new case gets a generated one.
+* Exports are written to `<case>/exports` (0700/0600) and served like evidence: name regex, no symlinks, path stays inside,
+  `application/octet-stream`, `attachment`.
+* A watch is always passive (refused by the engine, 403). The automatic check is changed only by `PUT /api/watch/auto`
+  from the settings page, beside the sentence about what repeated requests give away.
+* The map is SVG path data inside the bundle (`gui/src/map/world.json`, made by `gui/scripts/make_world.py` from pinned,
+  hashed files). There are no tiles; opening it sends no request besides loading its own script from 127.0.0.1.
 
 ## Things that are deliberately *not* possible
 

@@ -8,7 +8,7 @@ import re
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable, Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 
@@ -23,6 +23,9 @@ from .sandbox import SandboxLimits, find_binary
 from .scope import in_scope
 from .secrets_store import lookup_secret
 from .store import Store
+
+if TYPE_CHECKING:
+    from .watch import Given
 
 log = logging.getLogger(__name__)
 _DONE = "_done"
@@ -129,6 +132,7 @@ class Runtime:
         self._notes: dict[str, list[dict[str, str]]] = {}       # module -> what it said
         self._gave: dict[str, set[str]] = {}                    # module -> "input" and/or "more"
         self._results: list[dict[str, Any]] = []
+        self._given: Given | None = None
 
     # ----------------------------------------------------------------- selection
     def select(self, entity: Entity, modules: list[str] | None) -> list[type[Module]]:
@@ -153,7 +157,8 @@ class Runtime:
     # ----------------------------------------------------------------- run
     async def run(self, entity: Entity, *, input_text: str, modules: list[str] | None = None,
                   level_max: str = "passive", actor: str = "cli", run_id: str | None = None,
-                  seed: bool = True) -> AsyncIterator[RunEvent]:
+                  seed: bool = True, given: Given | None = None) -> AsyncIterator[RunEvent]:
+        """``given`` (watches only) is filled with what each module itself gave."""
         lvl = check_level(level_max)
         self._gate_active(entity, lvl)
         selected = self.select(entity, modules)
@@ -175,6 +180,7 @@ class Runtime:
         self._found = {entity.id}
         self._input = entity.id
         self._notes, self._gave, self._results = {}, {}, []
+        self._given = given
         status = "cancelled"
         queue: asyncio.Queue[tuple[str, str, Any]] = asyncio.Queue()
         shared = SharedNet(self.config, transport=self.transport)
@@ -346,6 +352,8 @@ class Runtime:
             try:
                 return self._merge(run_id, module, data, stats)
             except (InvalidEntity, ValueError, TypeError) as e:
+                if self._given is not None:
+                    self._given.rejected.add(module)
                 return self._ev("log", run_id, module, {"level": "warning",
                                                         "message": f"rejected finding: {e}"[:1000]})
         return None
@@ -386,6 +394,8 @@ class Runtime:
             if module not in f.sources:
                 f.sources.append(module)
             row = self.store.upsert_entity(f)
+            if self._given is not None:
+                self._given.entity(module, row["id"], f.attrs)
             self._gave.setdefault(module, set()).add("input" if row["id"] == self._input else "more")
             self._found.add(row["id"])
             stats["entities"] = len(self._found) - 1    # without the input, each once
@@ -401,6 +411,8 @@ class Runtime:
             f.source = f.source or module
             stats["relations"] += 1
             self._gave.setdefault(module, set()).add("more")
+            if self._given is not None:
+                self._given.relation(module, f)
             return self._ev("relation", run_id, module, self.store.upsert_relation(f))
         if isinstance(f, Evidence):
             if not self.files.path_for(f.sha256).is_file():

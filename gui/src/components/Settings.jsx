@@ -5,9 +5,10 @@ import { LANGS, useT } from '../lib/i18n.js';
 import { formatTs, MAX_TITLE, visible } from '../lib/safe.js';
 import { LEVELS } from '../lib/visual.js';
 import { ScopeEditor } from './Cases.jsx';
+import { AutoCheck } from './Watch.jsx';
 import { ConfirmDialog, CommandLine, LevelBadge, StateIcon, Switch } from './common.jsx';
 
-const SECTIONS = ['security', 'network', 'ai', 'sources', 'case', 'appearance', 'about'];
+const SECTIONS = ['security', 'network', 'ai', 'sources', 'watch', 'case', 'appearance', 'about'];
 
 export function SettingsPage({ section, setSection, system, systemError, refreshSystem, caseInfo, onCaseSaved, prefs,
   setPrefs, ceiling, setCeiling, running, version, utc }) {
@@ -30,12 +31,17 @@ export function SettingsPage({ section, setSection, system, systemError, refresh
         {cur === 'network' && <NetworkSection net={system?.net} refresh={refreshSystem} running={running} />}
         {cur === 'ai' && <ProvidersSection />}
         {cur === 'sources' && <><SanctionsLists /><h3>{t('src.keys')}</h3><SourcesSection /></>}
+        {cur === 'watch' && <AutoCheck />}
         {cur === 'case' && <CaseSection info={caseInfo} onSaved={onCaseSaved} ceiling={ceiling} setCeiling={setCeiling} />}
         {cur === 'appearance' && (
           <div className="form">
             <label htmlFor="lang">{t('set.language')}</label>
             <select id="lang" className="input" value={prefs.lang} onChange={(e) => setPrefs({ lang: e.target.value })}>
               {LANGS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+            </select>
+            <label htmlFor="theme">{t('set.theme')}</label>
+            <select id="theme" className="input" value={prefs.theme} onChange={(e) => setPrefs({ theme: e.target.value })}>
+              {['dark', 'light'].map((v) => <option key={v} value={v}>{t(`set.theme.${v}`)}</option>)}
             </select>
             <Switch checked={prefs.reduceMotion} onChange={(v) => setPrefs({ reduceMotion: v })} label={t('set.reduceMotion')} />
           </div>

@@ -1,0 +1,16 @@
+[Unit]
+Description=OSINT OS daily check of watched entities (off until the investigator turns it on)
+Documentation=man:systemd.timer(5)
+# Not enabled by any hook. "osint watch auto on" (or Studio) enables it for the investigator only.
+ConditionUser=osint
+
+[Timer]
+OnCalendar=daily
+# Catches up after the computer was off. The delay is drawn anew each time, so the sources do not see
+# requests at a fixed hour or right after the start of the computer.
+Persistent=true
+RandomizedDelaySec=3h
+AccuracySec=5min
+
+[Install]
+WantedBy=timers.target

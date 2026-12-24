@@ -215,7 +215,8 @@ class Store:
         return [_entity_row(r) for r in self._q(sql, tuple(args))]
 
     def count(self, table: str) -> int:
-        if table not in {"entities", "relations", "evidence", "runs", "notes", "approvals", "audit"}:
+        if table not in {"entities", "relations", "evidence", "runs", "notes", "approvals", "audit",
+                         "watches", "changes"}:
             raise ValueError(table)
         return int(self._q(f"SELECT COUNT(*) FROM {table}")[0][0])  # nosec B608 - allowlisted name
 

@@ -65,6 +65,15 @@ def test_download_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert shell.download_dir(f"{ORIGIN}/api/cases/acme/evidence/{'a' * 64}", home) == exports
     assert shell.download_dir(f"{ORIGIN}/api/cases/../evil/x", home) == home / "Downloads"
     assert shell.download_dir(f"{ORIGIN}/other", home) == home / "Downloads"
+    # an export already lies in that folder: saving it there again would hit the file itself
+    assert shell.download_dir(f"{ORIGIN}/api/cases/acme/exports/a.csv.zip", home) == home / "Downloads"
+
+
+@pytest.mark.parametrize("lang", ["en", "ko"])
+def test_open_dialog_shows_archives_for_the_import(lang: str) -> None:
+    many, one = shell.open_dialog(True, lang), shell.open_dialog(False, lang)
+    assert "zst" not in many[3] and one[3] == ("zst",)
+    assert all(a != b for a, b in zip(many, one, strict=True))
 
 
 def test_backend_env_is_scrubbed(monkeypatch: pytest.MonkeyPatch) -> None:

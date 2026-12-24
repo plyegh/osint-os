@@ -48,6 +48,7 @@ class KeywordLinks(Module):
     hosts = ()
     timeout = 10.0
     catalog_refs = ()
+    volatile_attrs = ("*",)
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         q = keyword_query(entity.value)

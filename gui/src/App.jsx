@@ -5,6 +5,7 @@ import { CasesPage, caseTitle, NewCaseDialog } from './components/Cases.jsx';
 import { Dialog, ExternalLinkDialog, Toasts } from './components/common.jsx';
 import { FindingsView, useFindings } from './components/Findings.jsx';
 import { GraphView, TableView } from './components/Graph.jsx';
+import { MapView } from './components/Map.jsx';
 import { Inspector } from './components/Inspector.jsx';
 import { ActiveAuthorisation, defaultChecked, ModuleList, modulesForType, RunButton, runPlan } from './components/Modules.jsx';
 import { OmniInput } from './components/Omni.jsx';
@@ -14,6 +15,7 @@ import { RunResults } from './components/RunResults.jsx';
 import { SettingsPage } from './components/Settings.jsx';
 import { NavRail, PAGES, RunStrip, StatusBar, TopBar } from './components/Shell.jsx';
 import { StartScreen } from './components/Start.jsx';
+import { useWatches, WatchDialog } from './components/Watch.jsx';
 import { api, onAuthLost, path, uploadFile } from './lib/api.js';
 import { isOpenCheck } from './lib/findings.js';
 import { I18nContext, translate, useT } from './lib/i18n.js';
@@ -23,7 +25,7 @@ import { middle, suggestTitle, visible } from './lib/safe.js';
 import { LEVEL_ORDER } from './lib/visual.js';
 
 const emptyGraph = () => ({ nodes: new Map(), edges: new Map(), reset: true });
-const VIEWS = [['findings', 'find.view'], ['graph', 'graph.view'], ['table', 'table.view'], ['log', 'log.view']];
+const VIEWS = [['findings', 'find.view'], ['graph', 'graph.view'], ['map', 'map.view'], ['table', 'table.view'], ['log', 'log.view']];
 // narrower than this, Details lies over the page instead of beside it (styles.css)
 const roomForDetails = () => window.innerWidth >= 1280;
 const isTyping = (el) => el && (['input', 'textarea', 'select'].includes(el.tagName.toLowerCase()) || el.isContentEditable);
@@ -36,7 +38,7 @@ function parseHash() {
 }
 
 export default function App() {
-  const [prefs, setPrefsState] = useState({ lang: 'en', reduceMotion: false, utc: false, ceilings: {}, lastCase: null, phoneCountry: null });
+  const [prefs, setPrefsState] = useState({ lang: 'en', theme: 'dark', reduceMotion: false, utc: false, ceilings: {}, lastCase: null, phoneCountry: null });
   const [loc, setLoc] = useState(parseHash);
   const [sessionLost, setSessionLost] = useState(false);
   const [version, setVersion] = useState('');
@@ -68,6 +70,7 @@ export default function App() {
   const [newCase, setNewCase] = useState(null);      // {title, pendingRun, pendingFiles}
   const [adding, setAdding] = useState(false);
   const [pivotFor, setPivotFor] = useState(null);
+  const [watchFor, setWatchFor] = useState(null);
   const [showKeys, setShowKeys] = useState(false);
   const [announce, setAnnounce] = useState('');
   const [evidenceFocus, setEvidenceFocus] = useState(null);
@@ -99,6 +102,7 @@ export default function App() {
   const inspecting = loc.route === 'investigate' && !!caseName && !!selected;
   const dockOpen = dock.open && (dock.tab === 'ai' || inspecting);
   const findings = useFindings(caseName, dataVersion);
+  const watches = useWatches(caseName, dataVersion);
   const pendingCount = approvals.filter((a) => a.status === 'pending').length;
 
   const toast = useCallback((text, kind = 'info') => {
@@ -125,7 +129,8 @@ export default function App() {
   useEffect(() => {
     document.documentElement.lang = prefs.lang;
     document.documentElement.classList.toggle('reduce-motion', !!prefs.reduceMotion);
-  }, [prefs.lang, prefs.reduceMotion]);
+    document.documentElement.classList.toggle('light', prefs.theme === 'light');
+  }, [prefs.lang, prefs.reduceMotion, prefs.theme]);
 
   const loadCases = useCallback(async () => {
     try {
@@ -307,6 +312,16 @@ export default function App() {
     const all = mergeRuns(done.map((x) => x.run));
     const kind = runNotice(all);
     const n = totals(done.map((x) => x.run));
+    const checked = (!kind || kind === 'offline_partly') && all.status !== 'cancelled' && done[0].run.watch;
+    if (checked) {                      // a repeated check: what counts is what is different
+      const { changes: c, first, missed } = checked;
+      const key = c ? 'watch.done' : missed >= all.modules_total ? '' : first ? 'watch.doneFirst' : 'watch.doneNone';
+      const say = [key && translate(prefs.lang, key, { n: c }), missed && translate(prefs.lang, 'watch.doneMissed', { n: missed })].filter(Boolean);
+      setAnnounce(say.join(' '));
+      if (key) toast(say[0], c ? 'ok' : 'info');
+      if (missed) toast(say.at(-1), 'warn');
+      return;
+    }
     setEnded({ case: name, runs: done.map((x) => x.run) });
     setAnnounce(translate(prefs.lang, 'run.announceEnd', n));       // the last word: live counts lag behind
     if (kind) {
@@ -325,14 +340,13 @@ export default function App() {
   }, [toast, prefs.lang]);
 
   /** Runs `work(one)`; `one(job, i, n)` starts a job of this series. One message at the end. */
-  const runSeries = useCallback(async (name, work) => {
+  const runSeries = useCallback(async (name, work, stay = false) => {
     const id = ++series.current;
     const done = [];
     stopAll.current = false;
     setNotice(null);
     setEnded(null);
-    setTiles(false);
-    go('investigate');
+    if (!stay) { setTiles(false); go('investigate'); }
     const one = async (job, i, n) => {
       if (id !== series.current) return null;
       setQueue({ i, n });
@@ -352,6 +366,7 @@ export default function App() {
       if (!(await one(jobs[i], i + 1, jobs.length)) || stopAll.current) return;
     }
   }), [runSeries]);
+  const runWatch = useCallback((name, w) => runSeries(name, (one) => one({ kind: `watches/${encodeURIComponent(w.id)}/run`, body: {} }, 1, 1), true), [runSeries]);
   const startRun = useCallback((name, body, kind = 'runs') => startRuns(name, [{ body, kind }]), [startRuns]);
 
   // a run that was started before this window was opened (or in the CLI of this server) is shown again
@@ -428,7 +443,7 @@ export default function App() {
       if (e.ctrlKey && (e.key === 'j' || e.key === 'J')) { e.preventDefault(); setDock((d) => ({ open: !(d.open && d.tab === 'ai'), tab: 'ai' })); return; }
       if (e.ctrlKey && (e.key === 'i' || e.key === 'I')) { e.preventDefault(); setDock((d) => ({ open: !(d.open && d.tab === 'inspector'), tab: 'inspector' })); return; }
       if (e.ctrlKey && e.key === 'f' && loc.route === 'investigate') {
-        const find = document.getElementById(view === 'table' ? 'table-find' : 'graph-find');
+        const find = document.getElementById(`${view}-find`);
         if (find) { e.preventDefault(); find.focus(); }
         return;
       }
@@ -467,6 +482,8 @@ export default function App() {
       </I18nContext.Provider>
     );
   }
+  const news = watches.list.reduce((n, w) => n + (w.unseen || 0), 0);
+  const hasPlaces = [...graph.nodes.values()].some((n) => n.type === 'geo');
   const openChecks = (findings.list || []).filter(isOpenCheck).length;
   const asked = loc.route || (casesState.loading || casesState.error || cases.length ? 'cases' : 'investigate');
   const route = ['evidence', 'timeline', 'reports'].includes(asked) && !caseName ? 'cases' : asked;
@@ -485,14 +502,14 @@ export default function App() {
           netMode={netMode} status={status} pending={pendingCount} onApprovals={focusQueue}
           aiOpen={dockOpen && dock.tab === 'ai'} onToggleAI={() => setDock((d) => ({ open: !(d.open && d.tab === 'ai'), tab: 'ai' }))}
           onSettings={(s) => go('settings', s)} />
-        <NavRail route={route} go={go} hasCase={!!caseName} />
+        <NavRail route={route} go={go} hasCase={!!caseName} news={news} />
         <main id="main" tabIndex={-1} className="main">
           <RunStrip run={run} queue={queue} modules={modules} onSkip={cancelRun} onStop={stopRun} />
           {notice && notice.case === caseName && <RunNotice notice={notice} busy={live} onClose={closeNotice} onChooseType={chooseType}
             onRetry={() => startRuns(notice.case, notice.jobs)} onNetwork={() => go('settings', 'network')} />}
           <div className="main-scroll">
           {route === 'cases' && <CasesPage cases={cases} {...casesState} onOpen={openCase} onNew={() => setNewCase({ title: '' })}
-            onRetry={loadCases} utc={prefs.utc} />}
+            onImported={async (name) => { await loadCases(); openCase(name); toast(t('imp.done'), 'ok'); }} onRetry={loadCases} utc={prefs.utc} />}
           {route === 'investigate' && !caseName && prefsRead && start}
           {route === 'investigate' && caseName && (
             <div className="investigate">
@@ -513,6 +530,7 @@ export default function App() {
               {!tiles && view === 'graph' && <GraphView graph={graph} selected={selected} onSelect={selectEntity}
                 onOpenInspector={(id) => { setSelected(id); setDock({ open: true, tab: 'inspector' }); }}
                 onPivot={(id) => setPivotFor(id)} reduceMotion={prefs.reduceMotion} streaming={live} apiRef={graphApi} positions={positions.current} />}
+              {!tiles && view === 'map' && <MapView graph={graph} selected={selected} onSelect={selectEntity} />}
               {!tiles && view === 'table' && <TableView graph={graph} selected={selected} onSelect={selectEntity} modules={modules} utc={prefs.utc} />}
               {!tiles && view === 'log' && <RunLogView results={run?.case === caseName ? results : []} onSelect={selectEntity} caseName={caseName}
                 version={dataVersion} modules={modules} utc={prefs.utc} />}
@@ -520,8 +538,10 @@ export default function App() {
           )}
           {route === 'evidence' && <EvidencePage caseName={caseName} version={dataVersion} modules={modules} focusSha={evidenceFocus}
             onSelectEntity={(id) => { selectEntity(id); go('investigate'); }} onOpenExternal={setExtUrl} utc={prefs.utc} />}
-          {route === 'timeline' && <TimelinePage caseName={caseName} version={dataVersion} modules={modules} utc={prefs.utc} />}
-          {route === 'reports' && <ReportsPage caseName={caseName} utc={prefs.utc} />}
+          {route === 'timeline' && <TimelinePage caseName={caseName} version={dataVersion} modules={modules} utc={prefs.utc}
+            tab={loc.sub} setTab={(tab) => go('timeline', tab)} graph={graph} watches={watches} busy={live} onRun={(w) => runWatch(caseName, w)} onSeen={watches.reload}
+            onSelect={(id) => { selectEntity(id); go('investigate'); }} onSettings={() => go('settings', 'watch')} />}
+          {route === 'reports' && <ReportsPage caseName={caseName} hasPlaces={hasPlaces} utc={prefs.utc} />}
           {route === 'settings' && <SettingsPage section={loc.sub} setSection={(s) => go('settings', s)} system={system}
             systemError={systemError} refreshSystem={loadSystem} caseInfo={caseInfo}
             onCaseSaved={(info) => { setCaseInfo(info); loadCases(); }} prefs={prefs} setPrefs={setPrefs} ceiling={ceiling}
@@ -544,6 +564,7 @@ export default function App() {
               <Inspector caseName={caseName} entityId={selected} version={dataVersion} modules={modules} onSelect={selectEntity}
                 onRun={(body) => startRun(caseName, body)} busy={live} phoneCountry={prefs.phoneCountry}
                 onPhoneCountry={(c) => setPrefs({ phoneCountry: c })} onPivot={(id) => setPivotFor(id)} onOpenExternal={setExtUrl}
+                watches={watches} onWatch={setWatchFor} onWatchRun={(w) => runWatch(caseName, w)} onShowChanges={() => go('timeline', 'changes')}
                 onShowEvidence={(sha) => { setEvidenceFocus(sha); go('evidence'); }} utc={prefs.utc} />
             </div>
             <div className="dock-body" hidden={dock.tab !== 'ai'}>
@@ -572,6 +593,9 @@ export default function App() {
         }} />}
       {pivotFor && caseName && <PivotDialog entityId={pivotFor} node={graph.nodes.get(pivotFor)} modules={modules} ceiling={ceiling}
         onClose={() => setPivotFor(null)} onRun={(body) => { setPivotFor(null); startRun(caseName, body, 'pivot'); }} />}
+      {watchFor && caseName && <WatchDialog caseName={caseName} entityId={watchFor} onClose={() => setWatchFor(null)}
+        onSettings={() => { setWatchFor(null); go('settings', 'watch'); }}
+        onAdded={(w) => { setWatchFor(null); watches.reload(); if (!live) runWatch(caseName, w); }} />}
       {showKeys && <ShortcutSheet onClose={() => setShowKeys(false)} />}
     </I18nContext.Provider>
   );

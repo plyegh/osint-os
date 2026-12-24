@@ -108,6 +108,12 @@ for u in apt-daily.timer apt-daily-upgrade.timer pcscd.socket pcscd.service nfs-
 	[ "$(readlink "/etc/systemd/system/$u")" = /dev/null ] || fail "$u not masked"
 done
 
+# The daily check of watched entities is the investigator's own choice (HARDENING #57).
+case "$(systemctl --global is-enabled osint-watch.timer 2>/dev/null || true)" in
+	disabled) ;;
+	*) fail "osint-watch.timer missing or enabled for every user" ;;
+esac
+
 # A reload of nftables.conf must re-apply tor-strict / the on-link sets (osint-net reapply).
 grep -qx 'ExecStartPost=/usr/lib/osint-os/osint-net reapply' /etc/systemd/system/nftables.service.d/osint-reapply.conf 2>/dev/null \
 	|| fail "nftables.service reapply drop-in missing"

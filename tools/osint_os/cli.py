@@ -169,6 +169,15 @@ def cmd_case(a: argparse.Namespace) -> int:
         write_private(_current_file(), (a.name + "\n").encode())
         out(f"current case: {a.name}")
         return EXIT_OK
+    if a.action == "import":
+        with _api().import_case(Path(a.name), name=a.as_name, actor="cli") as c:
+            if a.json:
+                out_json({"name": c.name, "path": str(c.path)})
+                return EXIT_OK
+            out(f"imported as case {c.name} ({c.path}); select it with: osint case use {c.name}")
+            out("not taken over: permission for outside AI services, approvals, scope, reports, schedule of "
+                "watches; local paths")
+        return EXIT_OK
     with _open(a.name) as c:
         if a.action == "show":
             info = {"name": c.name, "path": str(c.path), **c.settings,
@@ -184,7 +193,7 @@ def cmd_case(a: argparse.Namespace) -> int:
                 out(f"  bad evidence {sha}: {problem}")
             return EXIT_OK if ok and not bad else EXIT_PARTIAL
         dest = Path(a.output) if a.output else c.path / "exports"
-        out(str(c.export(dest)))
+        out(str(c.export(dest) if a.format == "archive" else c.export_data(a.format, dest)))
         return EXIT_OK
 
 
@@ -258,6 +267,8 @@ def _print_event(ev: RunEvent) -> None:
         case "finished":
             out(f"done: {d['status']} — {d['entities']} entities, {d['relations']} relations, "
                 f"{d['evidence']} evidence, {d['errors']} error(s)")
+    if ev.kind == "finished" and "changes" in d:
+        _print_check(d)
 
 
 async def _consume(gen: AsyncGenerator[RunEvent, None], as_json: bool, asked: bool = False) -> int:
@@ -325,6 +336,154 @@ def cmd_pivot(a: argparse.Namespace) -> int:
         return _run_async(_consume(c.pivot(a.entity_id, modules=_modules(a), level_max=_level(a),
                                            actor="cli", allow_local_files=True, options=_options(a)),
                                    a.json, bool(a.modules)))
+
+
+# --------------------------------------------------------------------------- watches
+def _print_check(d: dict[str, Any]) -> None:
+    for x in d["not_checked"]:
+        out(f"NOT CHECKED: {x['module']}: {x['message'] or x['code']}")
+    if d["baseline"]:
+        out(f"first look, compared from the next check on: {', '.join(d['baseline'])}")
+    compared = d["modules"] > len({x["module"] for x in d["not_checked"]} | set(d["baseline"]))
+    if d["changes"] or compared:
+        out(f"changes: {d['changes'] or 'none'}" + (" (see `osint watch changes`)" if d["changes"] else ""))
+
+
+def _print_change(c: dict[str, Any]) -> None:
+    import time
+
+    def text(v: Any) -> str:
+        s = "nothing" if v is None else v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
+        s = " ".join(s.split())             # one line, whatever the source sent
+        return s if len(s) <= 200 else s[:200] + "…"
+    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(c["ts"]))
+    what = f"  {c['attr']}: {text(c['old'])} => {text(c['new'])}" if c["kind"] == "changed" else ""
+    out(f"{when}  {c['kind']:7}  {' '.join(c['subject'].split())}{what}"
+        f"  [{c['module']}, watch {c['watch_id']}]")
+
+
+def _since(text: str | None) -> float:
+    """``7d``, ``12h`` or ``2026-12-24`` (local time)."""
+    import re
+    import time
+    if not text:
+        return 0.0
+    if m := re.fullmatch(r"([0-9]{1,5})([dh])", text):
+        return time.time() - int(m[1]) * (86400 if m[2] == "d" else 3600)
+    try:
+        return time.mktime(time.strptime(text, "%Y-%m-%d"))
+    except (ValueError, OverflowError):
+        raise ValueError(f"--since {text[:40]!r}: use 7d, 12h or a date like 2026-12-24") from None
+
+
+def _watch_auto(a: argparse.Namespace) -> int:
+    from .core import watch
+    if a.arg not in ("on", "off", "status"):
+        err("usage: osint watch auto on|off|status")
+        return EXIT_USAGE
+    state = watch.auto_status()
+    if a.arg != "status":
+        if not state["available"]:
+            err(f"the automatic check is not available here ({watch.UNIT} is missing)")
+            return EXIT_NOT_FOUND
+        watch.auto_set(a.arg == "on")
+        state = watch.auto_status()
+    if a.json:
+        out_json(state)
+    else:
+        out("automatic check: " + ("on, once a day" if state["enabled"] else "off" if state["available"]
+                                   else "not available here"))
+    if a.arg == "on":
+        err(watch.AUTO_WARNING)
+    return EXIT_OK
+
+
+def _watch_due(a: argparse.Namespace) -> int:
+    """What the timer runs."""
+    from .core import watch
+    root = _api().cases_root()
+    if a.all_cases and not root.is_dir():
+        return EXIT_OK
+    names = watch.case_names(root) if a.all_cases else [current_case_name(a.case)]
+    total: dict[str, int] = {}
+
+    def show(case: str, ev: RunEvent) -> None:
+        if a.json:
+            out_json({"case": case, **ev.to_dict()})
+        elif ev.kind == "finished":         # into the journal: how many, never what or whom
+            out(f"checked: {ev.data['changes']} change(s), "
+                f"{len(ev.data['not_checked'])} source(s) not checked")
+
+    async def work() -> int:
+        total.update(await watch.run_due(root, names, on_event=show, on_problem=err))
+        return EXIT_OK
+
+    with watch.only_one(root) as free:
+        if not free:
+            err("another automatic check is going on; nothing done")
+            return EXIT_OK
+        code = _run_async(work())
+    if code:
+        return code
+    watch.notify(total["changes"])
+    return EXIT_PARTIAL if total["failed"] else EXIT_OK
+
+
+def _watch_id(a: argparse.Namespace) -> int:
+    if not (a.arg or "").isdecimal() or len(a.arg) > 15:
+        raise ValueError(f"osint watch {a.action}: the number of a watch is needed (see `osint watch list`)")
+    return int(a.arg)
+
+
+def cmd_watch(a: argparse.Namespace) -> int:
+    if a.action == "auto":
+        return _watch_auto(a)
+    if a.due or a.all_cases:
+        if a.action != "run" or a.arg or not a.due or (a.all_cases and a.case):
+            err("usage: osint watch run --due [--all-cases | --case NAME]")
+            return EXIT_USAGE
+        return _watch_due(a)
+    with _open(a.case) as c:
+        if a.action == "add":
+            if not a.arg:
+                raise ValueError("osint watch add: an entity id is needed (see `osint entities`)")
+            w = c.add_watch(a.arg, modules=_modules(a), every=a.every, actor="cli")
+            out_json(w) if a.json else out(
+                f"watch {w['id']}: {w['entity_id']} ({w['every']}) with {', '.join(w['modules'])}\n"
+                f"take the first look now: osint watch run {w['id']}")
+            return EXIT_OK
+        if a.action == "list":
+            for w in c.watches():
+                last = "never checked" if w["last_run"] is None else f"{w['unseen']} new change(s)"
+                missed = f", {len(w['not_checked'])} source(s) not checked" if w["not_checked"] else ""
+                out_json(w) if a.json else out(f"{w['id']:4}  {w['every']:7} {w['entity_id']}  {last}{missed}"
+                                               f"\n      {', '.join(w['modules'])}")
+            return EXIT_OK
+        if a.action == "rm":
+            watch_id = _watch_id(a)
+            if not c.remove_watch(watch_id, actor="cli"):
+                raise LookupError(f"no watch {watch_id} (see `osint watch list`)")
+            out(f"watch {watch_id} removed; the changes it found stay in the case")
+            return EXIT_OK
+        if a.action == "changes":
+            only = _watch_id(a) if a.arg else None
+            rows = c.changes(since=_since(a.since), watch_id=only, limit=a.limit)
+            for row in rows:
+                out_json(row) if a.json else _print_change(row)
+            if rows and not a.json:
+                c.mark_changes_seen(rows[0]["id"], watch_id=only)
+            elif not rows:
+                err("no changes")
+            return EXIT_OK
+        ids = [_watch_id(a)] if a.arg else [w["id"] for w in c.watches()]
+        if not ids:
+            raise LookupError("this case has no watch (see `osint watch add`)")
+        codes = []
+        for watch_id in ids:
+            codes.append(_run_async(_consume(c.run_watch(watch_id, actor="cli"), a.json)))
+            if codes[-1] > 128:
+                break                       # stopped by the user
+        return max(codes)
 
 
 # --------------------------------------------------------------------------- looking at a case
@@ -660,8 +819,11 @@ def build_parser() -> argparse.ArgumentParser:
     cmd("modules", cmd_modules, "list engine modules", js=True)
 
     sp = cmd("case", cmd_case, "manage cases", js=True)
-    sp.add_argument("action", choices=["new", "list", "use", "show", "verify", "export"])
-    sp.add_argument("name", nargs="?")
+    sp.add_argument("action", choices=["new", "list", "use", "show", "verify", "export", "import"])
+    sp.add_argument("name", nargs="?", help="case name; for import the archive file")
+    sp.add_argument("--name", dest="as_name", metavar="N", help="import: name of the new case")
+    sp.add_argument("--format", choices=["archive", "csv", "graphml", "stix", "geojson"], default="archive",
+                    help="export: archive (the whole case, for import) or its data in an open format")
     sp.add_argument("--title", help="free text, any script (new: the name may then be left out)")
     sp.add_argument("--desc")
     sp.add_argument("--scope", help="comma separated domains / IPs / CIDRs")
@@ -677,6 +839,17 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--direct", action="store_true", help="allow direct requests to the target")
         sp.add_argument("--active", action="store_true", help="allow active collection (scope + TTY)")
 
+    sp = cmd("watch", cmd_watch, "check an entity again and see what changed", js=True, case=True)
+    sp.add_argument("action", choices=["add", "list", "rm", "run", "changes", "auto"])
+    sp.add_argument("arg", nargs="?", help="add: entity id; rm, run, changes: number; auto: on|off|status")
+    sp.add_argument("-m", "--modules", help="add: comma separated passive modules (default: those that gave "
+                    "something in the last run)")
+    sp.add_argument("--every", choices=["manual", "daily", "weekly"], default="manual",
+                    help="add: how often the automatic check looks (see `osint watch auto`)")
+    sp.add_argument("--since", metavar="WHEN", help="changes: 7d, 12h or a date")
+    sp.add_argument("--limit", type=int, default=500)
+    sp.add_argument("--due", action="store_true", help="run: every daily or weekly watch whose time has come")
+    sp.add_argument("--all-cases", action="store_true", help="run --due: in all cases")
     sp = cmd("findings", cmd_findings, "key findings of the case (list / confirm / reject / reopen)", js=True,
              case=True)
     sp.add_argument("action", nargs="?", choices=["list", "confirm", "reject", "reopen"], default="list")
@@ -730,7 +903,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _needs_name(a: argparse.Namespace) -> bool:
-    return a.command == "case" and not a.name and (a.action == "use" or a.action == "new" and not a.title)
+    return a.command == "case" and not a.name and (a.action in ("use", "import")
+                                                   or a.action == "new" and not a.title)
 
 
 def main(argv: list[str] | None = None) -> int:

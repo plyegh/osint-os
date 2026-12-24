@@ -31,6 +31,8 @@ class Urlscan(Module):
     rate_per_host = 0.5
     timeout = 60.0
     catalog_refs = ()
+    volatile_attrs = ("scanned_at", "urlscan_report")
+    history = True
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

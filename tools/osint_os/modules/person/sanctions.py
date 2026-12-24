@@ -48,6 +48,8 @@ class Sanctions(Module):
     hosts = ()
     timeout = 60.0
     catalog_refs = ()
+    volatile_attrs = ("sanctions_check.lists", "sanctions_check.not_checked", "match.list_date",
+                      "match.published")
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

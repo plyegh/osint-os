@@ -56,7 +56,7 @@ function reduceTotals(run, ev) {
     case 'entity':      // what a run found: distinct items other than its own input
       return !d.id || d.id === run.entity?.id || run.found.includes(d.id) ? run : { ...run, found: [...run.found, d.id] };
     case 'finished':
-      return { ...run, status: d.status || run.status };
+      return { ...run, status: d.status || run.status, ...(Number.isInteger(d.changes) ? { watch: { changes: d.changes, first: rows(d.baseline).length, missed: rows(d.not_checked).length } } : {}) };
     case 'run_error':
       return { ...run, status: 'error', message: String(d.message || '') };
     default:
