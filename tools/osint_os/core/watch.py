@@ -673,6 +673,7 @@ def auto_set(enabled: bool) -> None:
 def checks(store: Store) -> dict[str, dict[str, int]]:
     """Which runs were checks of a watch, and what they came to (from the audit log)."""
     rows = store._q("SELECT params_json FROM audit WHERE action = 'watch.check' ORDER BY seq DESC LIMIT 1000")
-    return {str(p.get("run_id")): {"changes": int(p.get("changes") or 0), "first": len(p.get("baseline") or []),
+    return {str(p.get("run_id")): {"changes": int(p.get("changes") or 0),
+                                   "first": len(p.get("baseline") or []),
                                    "missed": len(p.get("not_checked") or [])}
             for p in (json.loads(r["params_json"]) for r in rows)}
