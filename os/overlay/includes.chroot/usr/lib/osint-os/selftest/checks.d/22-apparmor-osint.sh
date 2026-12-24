@@ -86,7 +86,7 @@ label_of() { # <pid> -> AppArmor label ("unconfined", "osint-studio (enforce)", 
 }
 # check_running <id> <expected profile> <description> <pid>... ; no pids -> SKIP (nothing was checked)
 check_running() {
-	local id="$1" want="$2" what="$3" pid l bad=""
+	local id="$1" want="$2" what="$3" pid l bad="" n=0
 	shift 3
 	if [ "$#" -eq 0 ]; then
 		skip "$id" "$what not running: attachment not checked"
@@ -94,13 +94,17 @@ check_running() {
 	fi
 	for pid in "$@"; do
 		l="$(label_of "$pid")"
+		[ -d "/proc/$pid" ] || continue   # ended while we looked (the wizard restarts fcitx5)
+		n=$((n + 1))
 		case "$l" in
 			"$want (enforce)" | "$want//"*" (enforce)") ;;
 			*) bad+=" $pid=$l" ;;
 		esac
 	done
-	if [ -z "$bad" ]; then
-		pass "$id" "$what: $# process(es) confined by $want"
+	if [ "$n" -eq 0 ]; then
+		skip "$id" "$what ended during the check"
+	elif [ -z "$bad" ]; then
+		pass "$id" "$what: $n process(es) confined by $want"
 	else
 		fail "$id" "$what not confined by $want:$bad"
 	fi

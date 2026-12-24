@@ -1,7 +1,6 @@
 """A case: directory + SQLite store + evidence files + runtime (backs osint_os.api.Case)."""
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import hashlib
 import os
@@ -211,6 +210,11 @@ def resolve_input(text: str, *, allow_local_files: bool = False, type: str | Non
     return Entity(type=cands[0]["type"], value=cands[0]["value"])
 
 
+async def _sha256_of(path: str) -> str:
+    import asyncio  # not at the top: slows every start of the CLI
+    return await asyncio.to_thread(file_sha256, path)
+
+
 class Case:
     def __init__(self, path: Path, *, config: Config | None = None,
                  registry: Mapping[str, type[Module]] | None = None,
@@ -405,7 +409,7 @@ class Case:
         ent = resolve_input(str(text), allow_local_files=allow_local_files, type=type)
         shown = str(text)
         if "path" in ent.attrs:
-            ent.attrs["sha256"] = await asyncio.to_thread(file_sha256, ent.attrs["path"])
+            ent.attrs["sha256"] = await _sha256_of(ent.attrs["path"])
             shown = mask_sensitive(shown)
         gen = runtime.run(ent, input_text=shown, modules=modules, level_max=level_max,
                                   actor=actor, run_id=run_id)
@@ -427,7 +431,7 @@ class Case:
         if not allow_local_files:
             attrs.pop("path", None)     # AI callers never make modules read local files
         elif attrs.get("sha256") and os.path.isfile(attrs.get("path") or ""):
-            if await asyncio.to_thread(file_sha256, attrs["path"]) != attrs["sha256"]:
+            if await _sha256_of(attrs["path"]) != attrs["sha256"]:
                 raise ValueError(f"{attrs['path']} has changed since it was added; add it again")
         ent = Entity(type=d["type"], value=d["value"], attrs=attrs, sources=d["sources"],
                      tags=d["tags"], first_seen=d["first_seen"], last_seen=d["last_seen"], trust=d["trust"])

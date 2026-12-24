@@ -57,6 +57,18 @@ def test_unreadable_output_is_unknown(selftest, tmp_path, doc) -> None:
     assert system.doctor()["overall"] == "unknown"
 
 
+def test_slow_selftest_falls_back_to_the_root_results(selftest, monkeypatch) -> None:
+    selftest([])
+    monkeypatch.setattr(system, "_run", lambda argv, timeout, **env: (-1, b"TimeoutExpired"))
+    monkeypatch.setattr(system, "root_results", lambda path=None: None)
+    d = system.doctor()
+    assert d["overall"] == "unknown" and d["checks"][0]["detail"] == "not finished in time"
+    monkeypatch.setattr(system, "root_results",
+                        lambda path=None: (1.0, [{"id": "a", "state": "ok", "detail": ""}]))
+    d = system.doctor()
+    assert d["overall"] == "ok" and [c["id"] for c in d["checks"]] == ["a"]
+
+
 def test_merge_root_results() -> None:
     own = [{"id": "a", "state": "skip", "detail": ""}, {"id": "b", "state": "ok", "detail": "now"},
            {"id": "z", "state": "skip", "detail": ""}]

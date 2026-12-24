@@ -26,9 +26,10 @@ function Thumbnail({ src, name }) {
 }
 
 function LinkButtons({ links, onOpen }) {
+  const { t } = useT();
   return (
     <div className="link-buttons">
-      {links.map((l) => <button key={l.url} type="button" className="btn secondary small" onClick={() => onOpen(l.url)}>{visible(l.label)}…</button>)}
+      {links.map((l) => <button key={l.url} type="button" className="btn secondary small" onClick={() => onOpen(l.url)}>{visible(l.label)}{l.manual ? ` (${t('insp.typeIt')})` : ''}…</button>)}
     </div>
   );
 }

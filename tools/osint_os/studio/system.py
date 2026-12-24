@@ -116,9 +116,12 @@ def doctor() -> dict[str, Any]:
         try:
             checks = _checks(json.loads(out.decode("utf-8", errors="replace") or "{}"))
         except ValueError:
-            checks = [{"id": "selftest", "state": "unknown", "detail": f"unreadable output (rc {rc})"}]
+            why = "not finished in time" if out == b"TimeoutExpired" else f"unreadable output (rc {rc})"
+            checks = [{"id": "selftest", "state": "unknown", "detail": why}]
         root = root_results()
         if root is not None:
+            if rc == -1:                 # slow computer: root's results after the start are complete
+                checks = []
             checks = merge_checks(checks, root[1])
     else:
         try:

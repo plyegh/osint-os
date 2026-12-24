@@ -136,12 +136,20 @@ export function GraphView({ graph, selected, onSelect, onOpenInspector, onPivot,
     if (cy.zoom() > 1.2) { cy.zoom(1.2); cy.center(cy.elements(':visible')); }
   }
 
+  // new items may land outside the picture
+  function outOfView() {
+    const cy = cyRef.current;
+    if (!cy) return false;
+    const b = cy.elements(':visible').renderedBoundingBox({ includeLabels: false });
+    return b.x1 < 0 || b.y1 < 0 || b.x2 > cy.width() || b.y2 > cy.height();
+  }
+
   const layout = (fit = false, randomize = false) => {
     const cy = cyRef.current;
     if (!cy || cy.nodes(':visible').empty()) return;
     const animate = !reduceMotion && cy.nodes().length <= 500;
     cy.elements(':visible').layout({ name: 'cose', animate, animationDuration: 400, randomize, fit: false, nodeDimensionsIncludeLabels: true,
-      nodeRepulsion: () => 8000, idealEdgeLength: () => 80, numIter: 800, stop: () => { if (fit) fitView(); } }).run();
+      nodeRepulsion: () => 8000, idealEdgeLength: () => 80, numIter: 800, stop: () => { if (fit || outOfView()) fitView(); } }).run();
     lastLayout.current = Date.now();
   };
 

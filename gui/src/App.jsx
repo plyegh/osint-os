@@ -297,6 +297,11 @@ export default function App() {
       return;
     }
     const n = { f: all.found.length, e: all.errors };
+    // nothing new, for example only ready-made search links: show the item itself, they are there
+    if (!n.f && !n.e && all.status !== 'cancelled' && caseRef.current === name && done[0].run.entity?.id) {
+      setSelected(done[0].run.entity.id);
+      setDock((d) => (d.open && d.tab === 'ai' ? d : { open: true, tab: 'inspector' }));
+    }
     if (all.status === 'cancelled') toast(translate(prefs.lang, 'run.cancelled', n));
     else toast(translate(prefs.lang, n.e ? 'run.finished' : 'run.finishedOk', n), n.e ? 'warn' : 'ok');
   }, [toast, prefs.lang]);
@@ -504,7 +509,7 @@ export default function App() {
                 onClick={() => setDock({ open: true, tab: 'ai' })} aria-keyshortcuts="Control+J">
                 {t('ai.title')}{pendingCount > 0 && <span className="count-badge">⚑ {pendingCount}</span>}</button>
               <span className="spacer" />
-              <button type="button" className="btn ghost icon-btn" aria-label={t('common.close')} onClick={() => setDock((d) => ({ ...d, open: false }))}>×</button>
+              <button type="button" className="btn ghost icon-btn" aria-label={t('common.close')} onClick={() => { if (dock.tab === 'inspector') setSelected(null); setDock((d) => ({ ...d, open: false })); }}>×</button>
             </div>
             <div className="dock-body" ref={dockBody} hidden={dock.tab !== 'inspector'}>
               <Inspector caseName={caseName} entityId={selected} version={dataVersion} modules={modules} onSelect={selectEntity}

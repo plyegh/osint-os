@@ -45,11 +45,11 @@ class _Parser(argparse.ArgumentParser):
 
 
 def out(text: str) -> None:
-    print(sanitize(text, limit=100_000))
+    print(sanitize(text, limit=100_000), flush=True)      # progress must show in a pipe too
 
 
 def out_json(obj: Any) -> None:
-    print(json.dumps(obj, ensure_ascii=True, sort_keys=True, default=str))
+    print(json.dumps(obj, ensure_ascii=True, sort_keys=True, default=str), flush=True)
 
 
 def err(text: str) -> None:

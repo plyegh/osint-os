@@ -1,5 +1,6 @@
 // Run state, notices, history and finding sentences: pure functions.
 import { describe, expect, it } from 'vitest';
+import { nextLinks } from '../src/lib/attrs.js';
 import { describeFinding, findingGroup } from '../src/lib/findings.js';
 import { duration, groupByDay, historyItems } from '../src/lib/history.js';
 import { translate } from '../src/lib/i18n.js';
@@ -103,5 +104,17 @@ describe('describeFinding', () => {
     expect(describeFinding(f('ocr_text', { text: { a: 1 } }), ctx('en')).title).not.toContain('object');
     expect(findingGroup(f('document_field', { group: 'place' }))).toBe('place');
     expect(findingGroup(f('document_field', { group: 'person' }))).toBe('text');
+  });
+});
+
+describe('nextLinks', () => {
+  it('finds the links of the nested link packs and skips anything that is no web address', () => {
+    const { links } = nextLinks({
+      search_links: { google: 'https://g.example/?q=a' },
+      korea_links: { links: { naver: 'https://n.example/?q=a' }, open_and_search: { dart: 'https://d.example/' } },
+      field_links: { aircraft: { links: { adsb: 'https://a.example/' } }, bad: { links: { x: 'javascript:alert(1)' } } },
+    });
+    expect(links.map((l) => l.label)).toEqual(['Google', 'Naver', 'Dart', 'Adsb']);
+    expect(links.filter((l) => l.manual).map((l) => l.label)).toEqual(['Dart']);
   });
 });

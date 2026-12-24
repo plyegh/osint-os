@@ -99,13 +99,19 @@ const pretty = (k) => String(k).replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpp
 /** Links the investigator may open by hand: every `*_links` attribute, then catalog tools. */
 export function nextLinks(attrs) {
   const out = [];
-  const add = (label, url) => {
-    if (typeof url === 'string' && /^https?:\/\//i.test(url) && !out.some((x) => x.url === url)) out.push({ label: String(label), url });
+  const add = (label, url, manual = false) => {
+    if (typeof url === 'string' && /^https?:\/\//i.test(url) && !out.some((x) => x.url === url)) out.push({ label: String(label), url, manual });
   };
+  // {name: url | {url} | {pack or group: ...}}: link packs nest up to two levels (link_packs.build).
+  // "open_and_search" holds sites that take no search word in the address
+  const walk = (v, depth, manual = false) => Object.entries(v).forEach(([name, x]) => {
+    if (isObj(x) && !x.url) { if (depth < 2) walk(x, depth + 1, name === 'open_and_search'); }
+    else add(pretty(name), isObj(x) ? x.url : x, manual);
+  });
   for (const [k, v] of Object.entries(attrs || {})) {
     if (!k.endsWith('_links') || typeof v !== 'object' || v === null) continue;
     if (Array.isArray(v)) v.forEach((x) => x && add(x.name || x.title || x.label || x.url, x.url));
-    else Object.entries(v).forEach(([name, x]) => add(pretty(name), isObj(x) ? x.url : x));
+    else walk(v, 0);
   }
   const links = out.length;
   if (Array.isArray(attrs?.catalog_tools)) attrs.catalog_tools.forEach((x) => isObj(x) && add(x.name || x.url, x.url));
