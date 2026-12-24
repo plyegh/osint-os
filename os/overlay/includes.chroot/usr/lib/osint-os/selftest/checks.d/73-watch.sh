@@ -153,17 +153,17 @@ while IFS= read -r l; do
 	l="${l//%h/$home}"
 	l="${l//%t//run/user/$uid}"
 	case "$l" in
-		AppArmorProfile=*) l="AppArmorProfile=${l#AppArmorProfile=-}" ;;   # never unconfined without notice
+		AppArmorProfile=-*) l="AppArmorProfile=${l#AppArmorProfile=-}" ;;   # never unconfined without notice
 		BindPaths=*) [ -d "${l#BindPaths=}" ] || continue ;;                # no case yet
 	esac
 	props+=(-p "$l")
 done < <(grep -E '^(AppArmorProfile|NoNewPrivileges|LockPersonality|MemoryDeny[A-Za-z]*|Restrict[A-Za-z]*|Protect[A-Za-z]*|Private[A-Za-z]*|SystemCall[A-Za-z]*|TemporaryFileSystem|BindPaths|BindReadOnlyPaths|InaccessiblePaths|UMask|Limit[A-Z]*)=' "$D/$S")
 if [ "${#props[@]}" -lt 20 ]; then
 	fail tools.watch "no settings found in $D/$S"
-elif ! um systemd-run --user --quiet --wait --pipe --collect -p RuntimeMaxSec=1150 "${props[@]}" \
+elif ! { err="$( { um systemd-run --user --quiet --wait --pipe --collect -p RuntimeMaxSec=1150 "${props[@]}" \
 	/usr/bin/env -i HOME="$home" PATH=/usr/bin:/bin LANG=C.UTF-8 \
-	/opt/osint-os/venv/bin/python -I - watch "${only[@]}" <"$SCRIPT"; then
-	fail tools.watch "the check itself failed"
+	/opt/osint-os/venv/bin/python -I - watch "${only[@]}" <"$SCRIPT" >&3; } 2>&1)"; } 3>&1; then
+	fail tools.watch "the check itself failed: $(tail -c 300 <<<"$err" | tr '\n' ' ')"
 fi
 
 # osint-watch is an allow-list: a denial is a gap in it or an attack (see apparmor.osint_denials).
