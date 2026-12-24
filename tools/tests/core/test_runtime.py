@@ -7,6 +7,8 @@ import pytest
 from osint_os.core.case import Case
 from osint_os.core.entities import Entity, LogEvent
 from osint_os.core.module import Module
+from osint_os.core.runtime import internal_name
+from osint_os.modules import REGISTRY
 
 from . import dummies
 
@@ -273,3 +275,24 @@ async def test_notes_are_bounded_and_failures_are_kept(case: Case) -> None:
     rows = {r["module"]: r for r in case.store.runs()[-1]["results"]}
     assert rows["test.expected"]["outcome"] == "failed" and rows["test.expected"]["code"] == "error"
     assert all(e.data.get("code", "") == "" for e in by_kind(events, "log"))
+
+
+@pytest.mark.parametrize("type_,value,inside", [
+    ("domain", "db01.corp.internal", True), ("domain", "printer.local", True),
+    ("domain", "example.com", False),
+    ("domain", "internal.example.com", False), ("email", "kim@mail.corp", True),
+    ("email", "kim@example.com", False),
+    ("url", "http://192.168.0.1/login", True), ("url", "http://nas.lan/", True),
+    ("url", "https://1.1.1.1/", False),
+])
+def test_internal_names(type_, value, inside) -> None:
+    assert internal_name(Entity(type_, value)) is inside
+
+
+async def test_internal_name_is_not_sent_to_outside_services(case: Case) -> None:
+    case.registry = REGISTRY
+    names = ["infra.crtsh", "infra.rdap", "infra.wayback", "infra.waymore"]
+    evs = await collect(case.run("db01.corp.internal", type="domain", modules=names))
+    skipped = {e.module for e in evs if e.data.get("code") == "private_not_sent"}
+    assert skipped == set(names)
+    assert not {e.module for e in by_kind(evs, "module_started")} & skipped

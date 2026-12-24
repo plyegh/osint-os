@@ -9,12 +9,13 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Callable, Mapping
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
 from ..config import Config
 from .context import RunContext
-from .egress import EgressPolicy
+from .egress import EgressPolicy, is_public_ip, parse_ip_literal
 from .entities import LEVEL_ORDER, Entity, Evidence, InvalidEntity, Level, LogEvent, Relation
 from .evidence import EvidenceFiles
 from .module import EgressDenied, Module, ModuleError, RunEvent
@@ -29,6 +30,9 @@ _DONE = "_done"
 MAX_NOTES, NOTE_TEXT = 5, 300       # per module, kept with the run
 _LEVELS = ("error", "warning", "info")
 _CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,39}")
+# Names that only exist inside a private network (RFC 6762, RFC 8375, ICANN "internal", common habits).
+_INTERNAL = (".local", ".internal", ".localhost", ".home.arpa", ".lan", ".home",
+             ".corp", ".intranet", ".private")
 # Notes that say why nothing was looked up, or that the source was asked and knows nothing.
 NOT_CHECKED_CODES = frozenset({"list_missing", "list_damaged", "list_unsupported", "private_not_sent",
                                "text_too_long"})
@@ -70,6 +74,18 @@ def entity_from_id(entity_id: str) -> Entity | None:
     except InvalidEntity:
         return None
     return ent if ent.id == entity_id else None
+
+
+def internal_name(entity: Entity) -> bool:
+    """Does the domain, e-mail address or URL belong to a private network?"""
+    v = entity.value
+    host = {"domain": v, "email": v.rpartition("@")[2]}.get(entity.type, "")
+    if entity.type == "url":
+        host = urlsplit(v).hostname or ""
+        ip = parse_ip_literal(host)
+        if ip is not None:
+            return not is_public_ip(ip)
+    return host.rstrip(".") == "localhost" or host.rstrip(".").endswith(_INTERNAL)
 
 
 class Runtime:
@@ -160,7 +176,21 @@ class Runtime:
                     "level": "warning", "message": f"{name} does not accept input of type {entity.type}",
                     "skipped": True, "reason": f"does not accept type {entity.type}", "code": "bad_input"})
             runnable = []
+            inside = internal_name(entity)
             for cls in selected:
+                if inside and (cls.hosts or (cls.requires_bins and cls.level == "passive")):
+                    note = "a name or address of a private network is not sent to outside services"
+                    self._results.append({
+                        "module": cls.name, "code": "private_not_sent", "outcome": "not_checked",
+                        "notes": [{"level": "info", "message": note, "code": "private_not_sent"}]})
+                    stats["skipped"] += 1
+                    self.store.audit_append(actor, "module.skip", {
+                        "run_id": run_id, "module": cls.name, "reason": note,
+                        "code": "private_not_sent"}, "skipped")
+                    yield self._ev("log", run_id, cls.name, {
+                        "level": "info", "message": f"skipped {cls.name}: {note}", "skipped": True,
+                        "reason": note, "code": "private_not_sent"})
+                    continue
                 reason = self._unrunnable(cls, lvl)
                 if reason and reason[0] == "module_skipped":
                     stats["skipped"] += 1

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "osint-os"
-version = "0.4.0"
+version = "0.5.0"
 description = "OSINT OS engine, CLI, Studio GUI backend and AI gateway"
 license = "GPL-3.0-or-later"
 requires-python = ">=3.12"
