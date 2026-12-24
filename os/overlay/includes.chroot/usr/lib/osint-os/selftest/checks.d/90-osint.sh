@@ -59,7 +59,7 @@ U=/etc/systemd/system/osint-secwatch.service
 if [ "$(stat -c '%a %U %G' "$A" 2>/dev/null)" = "755 root root" ] \
 	&& [ "$(grep -c '^ExecStartPre=' "$U" 2>/dev/null)" = 1 ] \
 	&& grep -qx "ExecStartPre=-+${A}" "$U"; then
-	pass osint.secwatch_apt "root step is ${A} (skips apt-get update in Tor modes)"
+	pass osint.secwatch_apt "root step is ${A} (Tor modes: through Tor only)"
 else
 	fail osint.secwatch_apt "osint-secwatch.service does not use ${A} (0755 root) for apt-get update"
 fi

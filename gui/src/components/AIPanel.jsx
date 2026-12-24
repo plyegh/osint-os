@@ -8,7 +8,7 @@ import { LevelBadge } from './common.jsx';
 const PROVIDER_NAMES = { anthropic: 'Anthropic (Claude)', openai: 'OpenAI', xai: 'xAI (Grok)', ollama: 'Ollama' };
 
 /** Inline markdown subset → React nodes: `code`, **bold**, *italic*; URLs become plain text + "Open…". */
-function inline(text, onOpen, keyBase) {
+function inline(text, onOpen, keyBase, t) {
   const out = [];
   const re = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|https?:\/\/[^\s<>"'`)]+)/g;
   let last = 0;
@@ -23,7 +23,7 @@ function inline(text, onOpen, keyBase) {
     else if (tok.startsWith('*')) out.push(<em key={k}>{visible(tok.slice(1, -1))}</em>);
     else {
       out.push(<span key={k} className="mono">{visible(tok)}</span>);
-      out.push(<button key={`${k}-o`} type="button" className="btn ghost small" onClick={() => onOpen(tok)}>Open…</button>);
+      out.push(<button key={`${k}-o`} type="button" className="btn ghost small" onClick={() => onOpen(tok)}>{t('common.open')}</button>);
     }
     last = m.index + tok.length;
   }
@@ -33,6 +33,7 @@ function inline(text, onOpen, keyBase) {
 
 /** Assistant text: paragraphs, lists, fenced code. Never HTML, never live links or images. */
 export function MarkdownLite({ text, onOpen }) {
+  const { t } = useT();
   const blocks = [];
   const parts = String(text || '').split(/```/);
   parts.forEach((part, pi) => {
@@ -46,10 +47,10 @@ export function MarkdownLite({ text, onOpen }) {
       const k = `p${pi}-${j}`;
       if (lines.every((l) => /^\s*([-*]|\d+\.)\s+/.test(l))) {
         const ordered = /^\s*\d+\./.test(lines[0]);
-        const items = lines.map((l, n) => <li key={n}>{inline(l.replace(/^\s*([-*]|\d+\.)\s+/, ''), onOpen, `${k}-${n}`)}</li>);
+        const items = lines.map((l, n) => <li key={n}>{inline(l.replace(/^\s*([-*]|\d+\.)\s+/, ''), onOpen, `${k}-${n}`, t)}</li>);
         blocks.push(ordered ? <ol key={k}>{items}</ol> : <ul key={k}>{items}</ul>);
       } else {
-        blocks.push(<p key={k}>{inline(lines.join(' '), onOpen, k)}</p>);
+        blocks.push(<p key={k}>{inline(lines.join(' '), onOpen, k, t)}</p>);
       }
     });
   });
@@ -82,7 +83,7 @@ function ToolCallCard({ c }) {
 }
 
 export function AIPanel({ caseInfo, onOpenExternal, onOpenSettings, approvals, approvalsError, receipts, netMode,
-  onResolve, reduceMotion, utc, queueRef, onApprovalHint, composerRef }) {
+  onResolve, reduceMotion, utc, queueRef, onApprovalHint, composerRef, active }) {
   const { t } = useT();
   const [providers, setProviders] = useState(null);
   const [perr, setPerr] = useState(null);
@@ -93,16 +94,19 @@ export function AIPanel({ caseInfo, onOpenExternal, onOpenSettings, approvals, a
   const abort = useRef(null);
   const listRef = useRef(null);
 
-  useEffect(() => {
+  useEffect(() => {          // again whenever the panel is shown: the settings may have changed
+    if (!active) return;
     api.get('/api/ai/providers').then((l) => {
       setProviders(l);
+      setPerr(null);
       const usable = l.filter((p) => p.enabled && (p.configured || p.local));
       setProvider((cur) => cur || (usable.find((p) => p.local) || usable[0] || {}).id || '');
     }).catch((e) => setPerr(e.status === 503 ? t('set.aiUnavailable') : e.message));
-  }, [t]);
+  }, [t, active]);
   useEffect(() => { listRef.current?.scrollTo?.(0, listRef.current.scrollHeight); }, [items]);
   useEffect(() => () => abort.current?.abort(), []);
 
+  const usableProviders = (providers || []).filter((p) => p.enabled && (p.configured || p.local));
   const prov = (providers || []).find((p) => p.id === provider);
   const external = prov && !prov.local;
   const blocked = !caseInfo || !prov || (external && !caseInfo.allow_external_llm);
@@ -144,23 +148,41 @@ export function AIPanel({ caseInfo, onOpenExternal, onOpenSettings, approvals, a
     }
   };
 
+  const queue = (
+    <ApprovalQueue approvals={caseApprovals} error={approvalsError} receipts={receipts} netMode={netMode}
+      onResolve={onResolve} reduceMotion={reduceMotion} utc={utc} queueRef={queueRef} />
+  );
+  if (perr || (providers && !usableProviders.length)) {
+    return (
+      <div className="ai-panel">
+        {queue}
+        <div className="card ai-none">
+          <strong>{t('ai.none')}</strong>
+          <p className="muted small">{t('ai.noneHint')}</p>
+          {perr ? <p className="inline-error small">{visible(perr)}</p> : (
+            <div className="row">
+              <button type="button" className="btn primary small" onClick={onOpenSettings}>{t('ai.setupLocal')}</button>
+              <button type="button" className="btn secondary small" onClick={onOpenSettings}>{t('ai.setupExternal')}</button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="ai-panel">
       <div className="ai-head">
         <label className="sr-only" htmlFor="ai-provider">{t('ai.provider')}</label>
-        <select id="ai-provider" className="input small" value={provider} onChange={(e) => setProvider(e.target.value)} disabled={!providers} hidden={!!perr}>
-          {(providers || []).filter((p) => p.enabled).map((p) => <option key={p.id} value={p.id}>{visible(p.name)}</option>)}
+        <select id="ai-provider" className="input small" value={provider} onChange={(e) => setProvider(e.target.value)} disabled={!providers}>
+          {usableProviders.map((p) => <option key={p.id} value={p.id}>{visible(p.name)}</option>)}
         </select>
         {prov && <span className="muted small mono">{visible(prov.model)}</span>}
       </div>
-      {perr && <p className="inline-error small">{visible(perr)}</p>}
-      {providers && !prov && <p className="muted">{t('ai.notConfigured')} <button type="button" className="btn ghost small" onClick={onOpenSettings}>{t('set.ai')}</button></p>}
       {external && caseInfo?.allow_external_llm && (
         <p className="banner info small">{t('ai.extNotice', { provider: PROVIDER_NAMES[prov.id] || visible(prov.name) })}</p>
       )}
       {external && caseInfo && !caseInfo.allow_external_llm && <p className="banner warn small">{t('ai.extOff')}</p>}
-      <ApprovalQueue approvals={caseApprovals} error={approvalsError} receipts={receipts} netMode={netMode}
-        onResolve={onResolve} reduceMotion={reduceMotion} utc={utc} queueRef={queueRef} />
+      {queue}
       <div className="messages" ref={listRef} aria-live="off">
         {!caseInfo && <p className="muted">{t('ai.noCase')}</p>}
         {items.map((it, i) => {
@@ -176,7 +198,7 @@ export function AIPanel({ caseInfo, onOpenExternal, onOpenSettings, approvals, a
         <textarea id="ai-composer" ref={composerRef} className="input" rows={2} value={draft} maxLength={32000}
           placeholder={blocked && caseInfo && external ? t('ai.extOff') : t('ai.placeholder')} disabled={blocked}
           onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(e); } }} />
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); send(e); } }} />
         {busy
           ? <button type="button" className="btn secondary" onClick={() => abort.current?.abort()}>{t('ai.stop')}</button>
           : <button type="submit" className="btn primary" disabled={blocked || !draft.trim()}>{t('ai.send')}</button>}

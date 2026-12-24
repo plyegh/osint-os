@@ -4,17 +4,26 @@
 #   osint-net status [--json]
 #   osint-net tor on|off|strict
 #   osint-net lan allow|deny
-#   osint-net reapply          (root only, NOT in sudoers: nftables.service ExecStartPost/ExecReload)
+#   osint-net reapply | boot | resume   (root only, NOT in sudoers: called by systemd units)
+#       reapply  nftables.service ExecStartPost/ExecReload
+#       boot     osint-net-boot.service, BEFORE nftables and the network: restores the saved mode
+#       resume   osint-net-resume.service: starts Tor when the restored mode needs it
 #
 # Modes:
 #   direct      Tor stopped; normal egress (LAN egress per `lan` toggle).
 #   tor         Tor running; the engine uses SOCKS 127.0.0.1:9050 (other apps unchanged).
 #   tor-strict  Tor running; firewall rejects ALL egress except from the debian-tor user
 #               (leak protection: DNS, WebRTC, direct tools are blocked).
-# Writes /run/osint-os/net-mode ("direct" | "tor" | "tor-strict") for the engine. It is also
-# the record of the requested posture: reloading /etc/nftables.conf empties mode_policy and the
-# on-link sets, so `reapply` (run by the nftables.service drop-in osint-reapply.conf after every
-# start/reload) restores the strict filter and the on-link prefix sets.
+# Fail closed: "tor on" opens the firewall only once Tor runs; "tor strict" filters first and keeps
+# the filter (and the recorded mode) when Tor cannot start.
+# A failed boot step or ruleset leaves the system without a network, never open: nftables.service needs
+# osint-net-boot.service, and NetworkManager starts only with a loaded firewall (its drop-in
+# osint-firewall.conf).
+# Clock: NTP is not sent through Tor, so systemd-timesyncd is stopped in both Tor modes.
+# Writes /run/osint-os/net-mode ("direct" | "tor" | "tor-strict") for the engine and the same value
+# to /var/lib/osint-os/net-mode, which `boot` reads. While strict is requested the filter is also in
+# /run/osint-os/nft.d/mode.nft, included by /etc/nftables.conf: a boot or ruleset reload installs
+# it in the same transaction, without an open moment. `reapply` refills the on-link prefix sets.
 #
 # Only the exact argv forms above are accepted (this script is reachable via sudoers).
 # No eval; nft input is fixed text, never derived from arguments.
@@ -22,11 +31,22 @@ set -euo pipefail
 umask 022
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH LC_ALL=C
+# not in the caller's directory: the AppArmor profile gives this script and its children no home
+cd /
 
 readonly STATE_DIR=/run/osint-os
 readonly MODE_FILE="${STATE_DIR}/net-mode"
+readonly SAVED_DIR=/var/lib/osint-os
+readonly SAVED_MODE="${SAVED_DIR}/net-mode"
+readonly NFT_DIR="${STATE_DIR}/nft.d"
+readonly NFT_MODE="${NFT_DIR}/mode.nft"
 readonly NFT_CONF=/etc/nftables.conf
+# tor.service only groups the instances (it is "active" even when Tor died): the daemon is
+# tor@default.service, so that one is checked.
 readonly TOR_UNIT=tor.service
+readonly TOR_DAEMON=tor@default.service
+readonly CLOCK_UNIT=systemd-timesyncd.service
+readonly TOR_WAIT=90
 readonly SOCKS="127.0.0.1:9050"
 readonly LAN_PREFIXES=/usr/lib/osint-os/lan-prefixes
 
@@ -42,7 +62,7 @@ ACTION=""
 case "$#" in
 	1) case "$1" in
 		status)  ACTION="status" ;;
-		reapply) ACTION="reapply" ;;
+		reapply|boot|resume) ACTION="$1" ;;
 	   esac ;;
 	2) case "$1 $2" in
 		"status --json") ACTION="status-json" ;;
@@ -57,11 +77,13 @@ esac
 [ "$(id -u)" -eq 0 ] || die "must run as root (sudo /usr/lib/osint-os/osint-net ...)"
 
 install -d -m 0755 -o root -g root "$STATE_DIR"
-exec 9>"${STATE_DIR}/.osint-net.lock"
-# reapply may wait for a running "tor strict" (Tor start up to ~30 s) and then reads its result.
-lock_wait=30
-[ "$ACTION" != reapply ] || lock_wait=60
-flock -w "$lock_wait" 9 || die "another osint-net is running"
+case "$ACTION" in
+	status*) ;;   # read-only: must answer while another call waits for Tor
+	*)
+		exec 9>"${STATE_DIR}/.osint-net.lock"
+		# longer than TOR_WAIT: a call that waits for Tor holds the lock
+		flock -w 120 9 || die "another osint-net is running" ;;
+esac
 
 # ---- helpers -----------------------------------------------------------------------------
 table_loaded() { nft list table inet osint >/dev/null 2>&1; }
@@ -104,16 +126,9 @@ flush chain inet osint lan_policy
 EOF
 }
 
-set_mode_open() {
-	nft_apply <<'EOF'
-flush chain inet osint mode_policy
-EOF
-}
-
-set_mode_strict() {
-	getent passwd debian-tor >/dev/null || die "user debian-tor missing (is tor installed?)"
-	nft_apply <<'EOF'
-flush chain inet osint mode_policy
+# The strict filter, used live and as the include file of /etc/nftables.conf.
+strict_rules() {
+	cat <<'EOF'
 table inet osint {
 	chain mode_policy {
 		meta skuid "debian-tor" accept comment "tor-strict"
@@ -126,29 +141,72 @@ table inet osint {
 }
 EOF
 }
+FLUSH_MODE='flush chain inet osint mode_policy'
+readonly FLUSH_MODE
 
-write_mode() {
-	local tmp
-	tmp="$(mktemp "${STATE_DIR}/.net-mode.XXXXXX")"
-	printf '%s\n' "$1" >"$tmp"
-	chmod 0644 "$tmp"
-	mv -f "$tmp" "$MODE_FILE"
+need_tor_user() { getent passwd debian-tor >/dev/null || die "user debian-tor missing (is tor installed?)"; }
+
+set_mode_open() {
+	rm -f "$NFT_MODE"
+	nft_apply <<<"$FLUSH_MODE"
 }
 
-tor_active() { systemctl is-active --quiet "$TOR_UNIT" 2>/dev/null; }
+set_mode_strict() {
+	need_tor_user
+	save_strict_fragment
+	{ printf '%s\n' "$FLUSH_MODE"; strict_rules; } | nft_apply
+}
 
+# write_file <path>: stdin -> path, atomic, 0644.
+write_file() {
+	local tmp
+	tmp="$(mktemp "${1%/*}/.${1##*/}.XXXXXX")"
+	cat >"$tmp"
+	chmod 0644 "$tmp"
+	mv -f "$tmp" "$1"
+}
+save_strict_fragment() {
+	install -d -m 0755 -o root -g root "$NFT_DIR"
+	strict_rules | write_file "$NFT_MODE"
+}
+
+# write_mode <mode> [volatile]: "volatile" does not change the mode kept for the next boot.
+write_mode() {
+	printf '%s\n' "$1" | write_file "$MODE_FILE"
+	[ "${2:-}" != volatile ] || return 0
+	install -d -m 0755 -o root -g root "$SAVED_DIR"
+	printf '%s\n' "$1" | write_file "$SAVED_MODE"
+	sync "$SAVED_MODE" || info "warning: could not flush ${SAVED_MODE} to disk"
+}
+
+socks_listening() {
+	ss -H -ltn 2>/dev/null | awk -v s="$SOCKS" '$4 == s { f = 1 } END { exit !f }'
+}
+tor_active() { systemctl is-active --quiet "$TOR_DAEMON" 2>/dev/null && socks_listening; }
+
+# 0 once the Tor daemon runs and its SOCKS port listens (it may still be bootstrapping).
 start_tor() {
-	systemctl start "$TOR_UNIT" || die "failed to start Tor"
-	for _ in $(seq 1 30); do
-		if ss -H -ltn 2>/dev/null | awk -v s="$SOCKS" '$4 == s { f = 1 } END { exit !f }'; then
-			return 0
-		fi
+	local i
+	# an earlier failure must neither end the wait below at once nor use up the start limit
+	systemctl reset-failed "$TOR_DAEMON" 2>/dev/null || true
+	systemctl start --no-block "$TOR_UNIT" "$TOR_DAEMON" || return 1
+	for ((i = 0; i < TOR_WAIT; i++)); do
+		tor_active && return 0
+		! systemctl is-failed --quiet "$TOR_DAEMON" 2>/dev/null || return 1
 		sleep 1
 	done
-	info "warning: Tor SOCKS port ${SOCKS} not listening yet (still bootstrapping?)"
+	return 1
 }
 
-stop_tor() { systemctl stop "$TOR_UNIT" tor@default.service 2>/dev/null || true; }
+clock_off() { systemctl stop "$CLOCK_UNIT" 2>/dev/null || info "warning: could not stop ${CLOCK_UNIT}"; }
+clock_on() {
+	# --no-block: never wait for the network; the unit's own condition re-checks the mode.
+	if systemctl is-enabled --quiet "$CLOCK_UNIT" 2>/dev/null; then
+		systemctl start --no-block "$CLOCK_UNIT" 2>/dev/null || true
+	fi
+}
+
+stop_tor() { systemctl stop "$TOR_UNIT" "$TOR_DAEMON" 2>/dev/null || true; }
 
 # No "nft ... | grep -q" here: with pipefail an early grep exit can SIGPIPE nft and turn a match
 # into "not found".
@@ -164,42 +222,62 @@ strict_state() {
 		*) echo false ;;
 	esac
 }
-# Requested mode from the state file: direct | tor | tor-strict (anything else: direct).
+# Requested mode from the state file: direct | tor | tor-strict. Missing or damaged (the boot step did
+# not run): the mode that was asked for at boot.
 current_mode() {
 	local m
 	m="$(head -c 16 "$MODE_FILE" 2>/dev/null | tr -cd 'a-z-')" || true
-	case "$m" in tor|tor-strict) echo "$m" ;; *) echo direct ;; esac
+	case "$m" in direct|tor|tor-strict) echo "$m" ;; *) boot_mode ;; esac
+}
+# Mode kept for the next boot. No file = direct (default); anything unreadable = tor-strict.
+saved_mode() {
+	local m
+	[ -e "$SAVED_MODE" ] || { echo direct; return; }
+	m="$(head -c 16 "$SAVED_MODE" 2>/dev/null)" || m=""
+	case "$m" in direct|tor) echo "$m" ;; *) echo tor-strict ;; esac
+}
+# Saved mode; the kernel command line "osint.net=tor-strict" (live boot menu entry) raises it.
+boot_mode() {
+	local args
+	read -r args </proc/cmdline || true
+	case " $args " in *" osint.net=tor-strict "*) echo tor-strict ;; *) saved_mode ;; esac
 }
 strict_requested() { [ "$(current_mode)" = tor-strict ]; }
 
 do_status() {
-	local fw=missing lan=unknown strict=false tor=inactive mode consistent=true
+	local fw=missing lan=unknown strict=false tor=inactive mode consistent=true saved ntp=off
 	if table_loaded; then fw=loaded; lan="$(lan_state)"; strict="$(strict_state)"; fi
 	if tor_active; then tor=active; fi
+	if systemctl is-active --quiet "$CLOCK_UNIT" 2>/dev/null; then ntp=on; fi
 	mode="$(current_mode)"
-	# Requested strict but the filter is not loaded (e.g. nft -f run by hand), or the reverse.
-	if [ "$fw" = loaded ]; then
-		if [ "$mode" = tor-strict ]; then
-			[ "$strict" = true ] || consistent=false
-		else
-			[ "$strict" = false ] || consistent=false
-		fi
+	saved="$(saved_mode)"
+	# No firewall at all, or requested strict without the filter (e.g. nft -f run by hand), or the reverse.
+	if [ "$fw" != loaded ]; then
+		consistent=false
+	elif [ "$mode" = tor-strict ]; then
+		[ "$strict" = true ] || consistent=false
+	else
+		[ "$strict" = false ] || consistent=false
 	fi
 	# JSON/text keep "tor" + tor_strict (Studio contract); the state file says tor-strict.
 	[ "$mode" != tor-strict ] || mode=tor
 	if [ "$1" = json ]; then
-		printf '{"mode":"%s","tor_strict":%s,"tor":"%s","lan":"%s","firewall":"%s","socks":"%s","consistent":%s}\n' \
-			"$mode" "$strict" "$tor" "$lan" "$fw" "$SOCKS" "$consistent"
+		printf '{"mode":"%s","tor_strict":%s,"tor":"%s","lan":"%s","firewall":"%s","socks":"%s","consistent":%s,"next_boot":"%s","clock_sync":"%s"}\n' \
+			"$mode" "$strict" "$tor" "$lan" "$fw" "$SOCKS" "$consistent" "$saved" "$ntp"
 	else
 		printf 'mode:       %s%s\n' "$mode" "$([ "$strict" = true ] && echo ' (strict: only Tor may egress)')"
 		printf 'tor:        %s (SOCKS %s)\n' "$tor" "$SOCKS"
 		printf 'lan egress: %s\n' "$lan"
 		printf 'firewall:   %s\n' "$fw"
+		printf 'next boot:  %s\n' "$saved"
+		printf 'clock sync: %s%s\n' "$ntp" "$([ "$mode" = direct ] || echo ' (NTP is off in Tor modes; a wrong clock can stop Tor)')"
 		if [ "$consistent" = false ]; then
-			if [ "$strict" = true ]; then
+			if [ "$fw" != loaded ]; then
+				printf 'WARNING:    the firewall is NOT loaded; without it the network stays off after a restart (check: systemctl status nftables osint-net-boot)\n'
+			elif [ "$strict" = true ]; then
 				printf 'WARNING:    firewall is in tor-strict but net-mode says %s\n' "$mode"
 			else
-				printf 'WARNING:    tor-strict requested but NOT enforced by the firewall (run: sudo osint-net tor strict)\n'
+				printf 'WARNING:    tor-strict requested but NOT enforced by the firewall (run: sudo /usr/lib/osint-os/osint-net tor strict)\n'
 			fi
 		fi
 	fi
@@ -209,7 +287,7 @@ do_status() {
 # Takes no input besides the root-owned net-mode file; never weakens anything (LAN stays at the
 # file's default "deny"; mode_policy is only ever set to strict here).
 do_reapply() {
-	table_loaded || exit 0
+	table_loaded || die "firewall table missing"
 	if strict_requested; then
 		set_mode_strict
 		info "reapplied tor-strict after a ruleset reload"
@@ -217,29 +295,58 @@ do_reapply() {
 	sync_onlink
 }
 
+# Before nftables.service: only files are written, the ruleset is loaded afterwards. At boot there is
+# no state file yet; when this runs later (nftables restarted after an update) the current mode stays.
+do_boot() {
+	local mode
+	mode="$(current_mode)"
+	if [ "$mode" = tor-strict ]; then save_strict_fragment; else rm -f "$NFT_MODE"; fi
+	write_mode "$mode" volatile
+	info "network mode at boot: ${mode}"
+}
+
+# After the network units: Tor for the restored mode. The filter is already loaded; a failure
+# leaves it in place.
+do_resume() {
+	[ "$(current_mode)" != direct ] || exit 0
+	start_tor || die "Tor did not start; network mode stays '$(current_mode)'"
+}
+
 # ---- actions -----------------------------------------------------------------------------
 case "$ACTION" in
 	status)      do_status text ;;
 	status-json) do_status json ;;
 	reapply)     do_reapply ;;
+	boot)        do_boot ;;
+	resume)      do_resume ;;
 	tor-on)
 		ensure_table
-		set_mode_open
-		start_tor
+		# Tor first: if it fails, a strict filter that is loaded stays loaded.
+		if ! start_tor; then
+			[ "$(current_mode)" != direct ] || stop_tor
+			die "Tor did not start; network mode unchanged ($(current_mode))"
+		fi
+		clock_off
 		write_mode tor
-		info "mode: tor (engine via SOCKS ${SOCKS})" ;;
+		set_mode_open
+		info "mode: tor (OSINT engine only via SOCKS ${SOCKS}; Firefox and other programs are NOT protected)" ;;
 	tor-strict)
 		ensure_table
-		# Firewall first: no window in which non-Tor traffic is allowed after the request.
+		# Firewall and record first: no window in which non-Tor traffic is allowed after the
+		# request, and a ruleset reload keeps the filter when Tor fails below.
 		set_mode_strict
-		start_tor
 		write_mode tor-strict
+		clock_off
+		start_tor || die "Tor did not start; everything except Tor stays blocked (tor-strict)"
 		info "mode: tor-strict (only Tor may egress)" ;;
 	tor-off)
+		# first, so that a strict filter that cannot be loaded does not block the way back
+		table_loaded || rm -f "$NFT_MODE"
 		ensure_table
+		write_mode direct
 		set_mode_open
 		stop_tor
-		write_mode direct
+		clock_on
 		info "mode: direct" ;;
 	lan-allow)
 		ensure_table

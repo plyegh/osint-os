@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import sys
 
-from .client import GatewayUnavailable, check_socket
+from .client import gateway_problem
 from .gatewayd import default_socket_path
 
 SUDO = "/usr/bin/sudo"   # absolute: never resolve sudo through $PATH
@@ -32,10 +32,9 @@ def main(argv: list[str] | None = None) -> int:
     if len(args) != 1 or args[0] not in NAMES:
         print("usage: osint ai claude|codex", file=sys.stderr)
         return 2
-    try:
-        check_socket(default_socket_path())
-    except GatewayUnavailable as e:
-        print(f"osint: {e}", file=sys.stderr)
+    problem = gateway_problem(default_socket_path())
+    if problem:
+        print(f"osint: {problem}", file=sys.stderr)
         return 1
     argv_ = argv_for(args[0])
     os.execv(argv_[0], argv_)  # nosec B606 - fixed argv, validated name, no shell

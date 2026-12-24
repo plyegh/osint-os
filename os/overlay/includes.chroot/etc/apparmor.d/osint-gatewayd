@@ -51,12 +51,14 @@ profile osint-gatewayd flags=(attach_disconnected) {
   /var/lib/osint-os/{,**} r,
   /etc/osint-os/{,**} r,
   /etc/maigret/{,**} r,
+  /etc/theHarvester/proxies.yaml r,
   /run/osint-os/net-mode r,
   deny /opt/osint-os/** wl,
   deny /usr/lib/python3*/** wl,
 
   # ---- system files the engine, python and the tools read ------------------------------------
   /usr/share/{,**} r,
+  /usr/share/dnsrecon/dnsrecon.py ixr,   # /usr/bin/dnsrecon is a link to it
   /usr/lib/{,**} r,
   /usr/lib/**.so* mr,
   /usr/libexec/{,**} r,
@@ -68,7 +70,8 @@ profile osint-gatewayd flags=(attach_disconnected) {
   @{PROC}/@{pid}/{,**} r,
   @{PROC}/@{pid}/{uid_map,gid_map,setgroups,oom_score_adj} rw,
   @{PROC}/sys/kernel/{cap_last_cap,osrelease,ngroups_max,random/**} r,
-  @{PROC}/sys/user/max_user_namespaces r,
+  # bwrap --disable-userns writes the limit of its own user namespace; the one of the host is root's
+  @{PROC}/sys/user/max_user_namespaces rw,
   @{PROC}/sys/kernel/overflow{u,g}id r,
   @{PROC}/{cpuinfo,meminfo,stat,filesystems,loadavg,uptime,version} r,
   @{sys}/devices/system/cpu/{,**} r,
@@ -109,6 +112,8 @@ profile osint-gatewayd flags=(attach_disconnected) {
   /work/{,**} rwkl,
   /home/sandbox/{,**} rwkl,
   /newroot/{,**} rwkl,
+  # its mount point for --proc, seen without the /newroot prefix; the /proc of the host cannot be changed
+  /proc/ w,
   /oldroot/{,**} rwkl,
   # directory listings needed by python / shutil.which / bwrap (not the home directories)
   / r,
@@ -133,6 +138,8 @@ profile osint-gatewayd flags=(attach_disconnected) {
   capability dac_read_search,
   capability fowner,
   capability chown,
+  # --disable-userns: the namespace's own limit in /proc/sys/user can only be written with this one
+  capability sys_resource,
   capability sys_ptrace,
   capability kill,
 

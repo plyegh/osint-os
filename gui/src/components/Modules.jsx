@@ -1,4 +1,5 @@
 import { useT } from '../lib/i18n.js';
+import { moduleDescription, moduleTitle } from '../lib/modules.js';
 import { visible } from '../lib/safe.js';
 import { LEVEL_ORDER, maxLevel, typeLabel } from '../lib/visual.js';
 import { LevelBadge } from './common.jsx';
@@ -18,7 +19,25 @@ export function runPlan(list, checked) {
   return { names: chosen.map((m) => m.name), level: maxLevel(chosen.map((m) => m.level)), n: chosen.length };
 }
 
-export function ModuleList({ type, list, ceiling, checked, setChecked, error, onRetry }) {
+function ModuleRow({ m, type, ceiling, checked, toggle }) {
+  const { t, lang } = useT();
+  const above = LEVEL_ORDER[m.level] > LEVEL_ORDER[ceiling];
+  const id = `mod-${type}-${m.name}`;
+  return (
+    <li className={`module-row ${above || !m.available ? 'disabled' : ''}`}>
+      <input id={id} type="checkbox" checked={checked.has(m.name)} disabled={above || !m.available}
+        onChange={() => toggle(m.name)} aria-describedby={`${id}-d`} />
+      <label htmlFor={id} className="module-name">{visible(moduleTitle(m.name, lang, [m]))}</label>
+      <span id={`${id}-d`} className="module-desc muted">
+        {visible(moduleDescription(m, lang))}
+        {above && <span className="block warn-text">{t('sugg.above')}</span>}
+      </span>
+      <LevelBadge level={m.level} />
+    </li>
+  );
+}
+
+export function ModuleList({ type, list, ceiling, checked, setChecked, error, onRetry, onChooseType }) {
   const { t, lang } = useT();
   if (error) {
     return <p className="inline-error">{t('sugg.modulesError')} <button type="button" className="btn ghost" onClick={onRetry}>{t('common.retry')}</button></p>;
@@ -28,45 +47,33 @@ export function ModuleList({ type, list, ceiling, checked, setChecked, error, on
     if (next.has(name)) next.delete(name); else next.add(name);
     setChecked(next);
   };
+  const usable = list.filter((m) => m.available);
+  const missing = list.filter((m) => !m.available);
+  const row = (m) => <ModuleRow key={m.name} m={m} type={type} ceiling={ceiling} checked={checked} toggle={toggle} />;
   return (
     <section aria-label={t('sugg.modulesFor', { type: typeLabel(type, lang) })}>
       <div className="section-head">
         <h3>{t('sugg.modulesFor', { type: typeLabel(type, lang) })}</h3>
-        <span className="muted">{t('sugg.selected', { n: checked.size, total: list.length })}</span>
+        {usable.length > 0 && <span className="muted">{t('sugg.selected', { n: checked.size, total: usable.length })}</span>}
       </div>
-      {list.length === 0 && <p className="muted">{t('sugg.noModules')}</p>}
-      <ul className="module-list">
-        {list.map((m) => {
-          const above = LEVEL_ORDER[m.level] > LEVEL_ORDER[ceiling];
-          const disabled = above || !m.available;
-          const id = `mod-${type}-${m.name}`;
-          return (
-            <li key={m.name} className={`module-row ${disabled ? 'disabled' : ''}`}>
-              <input id={id} type="checkbox" checked={checked.has(m.name)} disabled={disabled}
-                onChange={() => toggle(m.name)} aria-describedby={`${id}-d`} />
-              <label htmlFor={id} className="module-name">{visible(m.title || m.name)}</label>
-              <span id={`${id}-d`} className="module-desc muted">
-                {visible(m.description)}
-                {!m.available && <> · {t('sugg.needs', { bins: (m.missing || []).join(', ') })}</>}
-                {above && <span className="block warn-text">{t('sugg.above')}</span>}
-              </span>
-              <LevelBadge level={m.level} />
-            </li>
-          );
-        })}
-      </ul>
+      {usable.length === 0 && (
+        <p className="banner warn">{t('sugg.noModules')}
+          {onChooseType && <button type="button" className="btn secondary small" onClick={onChooseType}>{t('run.chooseType')}</button>}</p>
+      )}
+      <ul className="module-list">{usable.map(row)}</ul>
+      {missing.length > 0 && <details className="missing"><summary>{t('sugg.missing', { n: missing.length })}</summary><ul className="module-list">{missing.map(row)}</ul></details>}
     </section>
   );
 }
 
-export function RunButton({ plan, onRun, busy, label }) {
+export function RunButton({ plan, onRun, busy, buttonRef }) {
   const { t } = useT();
   const key = plan.n === 0 ? 'run.none' : `run.${plan.level}`;
   const style = plan.level === 'active' ? 'danger' : plan.level === 'direct' ? 'warning' : 'primary';
   return (
-    <button type="button" className={`btn ${plan.n ? style : 'primary'}`} disabled={!plan.n || busy}
+    <button type="button" ref={buttonRef} className={`btn ${plan.n ? style : 'primary'}`} disabled={!plan.n || busy}
       onClick={onRun} aria-keyshortcuts="Control+Enter">
-      {label ? `${label} · ` : ''}{t(key, { n: plan.n })} <kbd>Ctrl ⏎</kbd>
+      {t(key, { n: plan.n })} <kbd>Ctrl ⏎</kbd>
     </button>
   );
 }

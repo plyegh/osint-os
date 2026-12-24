@@ -34,7 +34,7 @@ from urllib.parse import urlsplit
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
 from ._accounts import account
-from ._common import as_dict, as_list, clip, info, mk, opt, opt_int, rel, warn
+from ._common import as_dict, as_list, clip, info, mk, opt, opt_int, rel, tool_failed, warn
 
 _LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 _REPO_RE = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
@@ -113,10 +113,15 @@ def _emails(results: dict[str, list[str]]) -> list[tuple[str, str]]:
 class GitXray(Module):
     name = "person.gitxray"
     title = "gitxray repository contributors"
+    title_ko = "gitxray 저장소 기여자"
     description = (
         "Contributors of a public GitHub repository and gitxray's findings about them "
         "(profile data, key/signature anomalies, commit timing). Unauthenticated GitHub API; "
         "commit-derived e-mail addresses redacted unless enabled."
+    )
+    description_ko = (
+        "공개 GitHub 저장소의 기여자와 특이점(프로필, 키와 서명, 커밋 시각)을 gitxray로 조사합니다. "
+        "커밋에서 나온 이메일은 설정하지 않으면 가립니다."
     )
     category = "person"
     input_types = frozenset({"url"})
@@ -145,12 +150,10 @@ class GitXray(Module):
             if res.timed_out:
                 raise ModuleError(
                     "gitxray timed out before writing its report (GitHub's unauthenticated rate "
-                    "limit is 60 requests/hour; try a smaller repository later)"
+                    "limit is 60 requests/hour; try a smaller repository later)",
+                    code="rate_limited" if "rate limit reached" in out.lower() else "timeout",
                 )
-            raise ModuleError(
-                f"gitxray produced no report (exit {res.returncode}): "
-                f"{clip(res.stderr[-300:].decode('utf-8', 'replace') or out[-300:], 300)}"
-            )
+            raise tool_failed("gitxray", res)
         if res.timed_out:
             yield warn("gitxray timed out; partial results")
 

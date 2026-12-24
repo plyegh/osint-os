@@ -8,9 +8,10 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from .entities import Entity, Evidence, Level
+from .errors import SandboxUnavailable
 from .evidence import EvidenceFiles
-from .module import BinResult, DnsResolver, EgressDenied, HttpClient, Module
-from .sandbox import SandboxLimits, run_sandboxed, tor_argv
+from .module import BinResult, DnsResolver, EgressDenied, HttpClient, Module, ModuleError
+from .sandbox import SandboxLimits, find_binary, run_sandboxed, tor_argv
 from .scope import in_scope
 from .secrets_store import lookup_secret, secret_allowed
 from .store import Store
@@ -40,6 +41,7 @@ class RunContext:
         self._sink = sink
         self._limits = sandbox_limits
         self._secret_lookup = secret_lookup
+        self._ran_bin = False
 
     def secret(self, name: str) -> str | None:
         if not secret_allowed(self._cls, name):
@@ -73,9 +75,24 @@ class RunContext:
                 argv = tor_argv(list(argv), limits)
             except PermissionError as e:
                 raise EgressDenied(f"{self.module}: {e}") from e
-        return await run_sandboxed(argv, allowed_bins=tuple(self._cls.requires_bins),
-                                   timeout=min(timeout, self._cls.timeout), stdin=stdin,
-                                   network=network, workdir_files=workdir_files, limits=limits)
+        try:
+            res = await run_sandboxed(argv, allowed_bins=tuple(self._cls.requires_bins),
+                                      timeout=min(timeout, self._cls.timeout), stdin=stdin,
+                                      network=network, workdir_files=workdir_files, limits=limits)
+        except SandboxUnavailable as e:
+            raise ModuleError(str(e), code="not_installed") from e
+        except FileNotFoundError as e:
+            if find_binary(argv[0]) is not None:
+                raise
+            raise ModuleError(f"{argv[0]} is not installed", code="not_installed") from e
+        self._ran_bin = self._ran_bin or network
+        return res
+
+    def lookup_failure(self) -> ModuleError | None:
+        """The last connection error if this module asked something and nothing at all answered."""
+        failures = [getattr(c, "failure", None) for c in (self.dns, self.http)]
+        answered = self._ran_bin or any(getattr(c, "answered", 0) for c in (self.dns, self.http))
+        return None if answered else next((f for f in failures if f is not None), None)
 
     def in_scope(self, entity: Entity) -> bool:
         return in_scope(entity, self._scope)

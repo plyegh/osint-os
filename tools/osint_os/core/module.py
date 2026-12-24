@@ -12,9 +12,18 @@ from typing import Any, AsyncIterator, ClassVar, Mapping, Protocol, runtime_chec
 
 from .entities import Entity, Evidence, Finding, Level
 
+ERROR_CODES = frozenset({"error", "offline", "blocked", "rate_limited", "timeout", "needs_key",
+                         "not_installed", "bad_input"})
+
 
 class ModuleError(RuntimeError):
     """Expected, user-facing failure of a module (bad response, missing key, ...)."""
+
+    def __init__(self, message: object = "", *, code: str = "error") -> None:
+        super().__init__(message)
+        if code not in ERROR_CODES:
+            raise ValueError(f"unknown error code {code!r}")
+        self.code = code
 
 
 class EgressDenied(PermissionError):
@@ -60,7 +69,8 @@ class HttpClient(Protocol):
 @runtime_checkable
 class DnsResolver(Protocol):
     async def resolve(self, name: str, rdtype: str) -> list[str]:
-        """Return textual RDATA. Empty list for NXDOMAIN/NoAnswer. Never raises for those."""
+        """Return textual RDATA. Empty list for NXDOMAIN/NoAnswer only; raises
+        ``ModuleError(code="offline")`` when no answer could be had."""
         ...
 
 
@@ -103,6 +113,8 @@ class Module(abc.ABC):
     name: ClassVar[str]                       # "infra.dns" — <category>.<short>
     title: ClassVar[str]
     description: ClassVar[str]
+    title_ko: ClassVar[str] = ""              # optional Korean texts for the GUI
+    description_ko: ClassVar[str] = ""
     category: ClassVar[str]                   # "infra" | "person" | "media"
     input_types: ClassVar[frozenset[str]]
     output_types: ClassVar[frozenset[str]] = frozenset()
@@ -112,6 +124,7 @@ class Module(abc.ABC):
     requires_secrets: ClassVar[tuple[str, ...]] = ()  # keyring names, e.g. "shodan_api_key"
     timeout: ClassVar[float] = 120.0
     rate_per_host: ClassVar[float] = 1.0      # max requests/second per host (default polite)
+    resolves_target: ClassVar[bool] = False   # sends DNS queries for the input name
     catalog_refs: ClassVar[tuple[str, ...]] = ()  # cipher387 catalog ids this module wraps
 
     @abc.abstractmethod
@@ -123,6 +136,7 @@ class Module(abc.ABC):
     def info(cls) -> dict[str, Any]:
         return {
             "name": cls.name, "title": cls.title, "description": cls.description,
+            "title_ko": cls.title_ko, "description_ko": cls.description_ko,
             "category": cls.category, "input_types": sorted(cls.input_types),
             "output_types": sorted(cls.output_types), "level": cls.level,
             "hosts": list(cls.hosts), "requires_bins": list(cls.requires_bins),

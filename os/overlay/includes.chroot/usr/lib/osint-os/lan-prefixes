@@ -15,6 +15,7 @@ set -euo pipefail
 umask 022
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH LC_ALL=C
+cd /   # not in the caller's directory: the AppArmor profile allows no home
 
 readonly STATE_DIR=/run/osint-os
 readonly MAX=64

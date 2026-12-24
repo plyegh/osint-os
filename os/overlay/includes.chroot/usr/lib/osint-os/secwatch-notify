@@ -3,7 +3,8 @@
 #   - when the weekly security watch found something that needs attention (P1 known exploited
 #     / P2 likely exploited), and
 #   - about the daily automatic security update (osint-autoupdate.service, HARDENING #44):
-#     restart needed, update failed / refused, other upgrades waiting for `osint update`.
+#     restart needed, update failed / refused, other upgrades waiting for `osint update`, and
+#   - when the firewall did not load: the network then stays off on purpose.
 # Read-only; prints nothing else. The status file is root-written key=value text; only
 # whitelisted values are used.
 set -u
@@ -14,6 +15,11 @@ $1"; else msgs="$1"; fi; }
 
 sec="$(/usr/local/bin/osint security --brief 2>/dev/null)" || sec=""
 if [ -n "$sec" ]; then add "$sec"; urgency=critical; fi
+
+if ! systemctl is-active --quiet nftables.service; then
+	add "The firewall did not start, so the network stays off. Restart the computer; if this message comes back, see: systemctl status nftables osint-net-boot"
+	urgency=critical
+fi
 
 S=/var/lib/osint-autoupdate/status
 val() { sed -n "s/^$1=//p" "$S" 2>/dev/null | head -n 1; }

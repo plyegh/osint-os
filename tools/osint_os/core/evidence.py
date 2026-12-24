@@ -35,6 +35,10 @@ class EvidenceFiles:
             write_private(path, data, overwrite=False)
         return sha, len(data)
 
+    def stored(self) -> list[str]:
+        """The names of all files in the store."""
+        return sorted(p.name for p in self.root.glob("??/*") if _SHA_RE.fullmatch(p.name))
+
     def verify(self, sha256: str) -> bool:
         path = self.path_for(sha256)
         if not path.is_file():

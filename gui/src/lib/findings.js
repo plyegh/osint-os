@@ -1,0 +1,82 @@
+// Sentences for key findings (contract C5): the engine sends `kind` + `params`, the words live in
+// i18n. `params` are UNTRUSTED text: only ever put into plain strings here.
+import { fileDate } from './attrs.js';
+import { moduleTitle } from './modules.js';
+import { errorCode } from './run.js';
+import { middle, visible } from './safe.js';
+import { typeLabel } from './visual.js';
+
+const GROUP = { location: 'place', date: 'date', document_field: 'text', ocr_text: 'text', contacts: 'contact',
+  disposable_email: 'contact', email_suspicious: 'file', dangerous_attachment: 'file', ai_generated: 'file', type_mismatch: 'file', edited_with: 'file', hidden_text: 'text', module_failed: '' };
+const ICON = { location: 'geo', date: 'keyword', document_field: 'file', ocr_text: 'image', contacts: 'email', edited_with: 'file' };
+const FIELD = { place: 'place', date: 'date', contact: 'contact' };
+export const findingGroup = (f) => (f.kind === 'document_field' && FIELD[f.params?.group]) || (GROUP[f.kind] ?? 'text');
+export const isOpenCheck = (f) => f.severity === 'check' && f.status === 'open';
+
+// codes of core/findings.py; anything else is left out
+const SIGNS = ['from_missing', 'from_many', 'from_malformed', 'from_decoy', 'reply_to', 'return_path', 'auth_failed',
+  'repeated_header', 'long_header', 'link_text'];
+const FLAGS = ['hidden_name', 'double_extension', 'program'];
+const rows = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : []);
+
+const str = (v, max = 300) => {
+  if (v === null || v === undefined) return '';
+  const s = visible(Array.isArray(v) ? v.filter((x) => typeof x !== 'object').join(', ') : typeof v === 'object' ? '' : v);
+  return s.length > max ? `${s.slice(0, max)}…` : s;
+};
+
+export function entityName(id, nodes) {
+  const node = nodes?.get?.(id);
+  return node ? String(node.value) : String(id || '').split(':').slice(1).join(':');
+}
+
+/** {title, sub[], value, icon}: `value` is what "Look further" starts from ('' = nothing). */
+export function describeFinding(f, { t, lang, nodes, modules }) {
+  const p = f.params && typeof f.params === 'object' ? f.params : {};
+  const item = middle(entityName(f.entity_id, nodes), 60);
+  const sub = item ? [item] : [];
+  const out = (title, extra = [], value = '') => ({ title, sub: [...sub, ...extra.filter(Boolean)], value, icon: ICON[f.kind] || 'keyword' });
+  switch (f.kind) {
+    case 'email_suspicious':
+      return out(t('finding.email_suspicious'), rows(p.signs).filter((x) => SIGNS.includes(x.code))
+        .map((x) => t(`finding.sign.${x.code}`, { shown: str(x.shown, 160), real: str(x.real, 160) })));
+    case 'dangerous_attachment':
+      return out(t('finding.dangerous_attachment', { name: str(p.name, 120) || '?' }),
+        [(Array.isArray(p.flags) ? p.flags : []).filter((x) => FLAGS.includes(x)).map((x) => t(`finding.flag.${x}`)).join(', ')]);
+    case 'ai_generated':
+      return out(t('finding.ai_generated'), [t('finding.ai_generated.sub', { tool: str(p.tool) || '?', basis: str(p.basis) || '?' })]);
+    case 'type_mismatch':
+      return out(t('finding.type_mismatch'), [str(p.detail)]);
+    case 'module_failed': {
+      const code = errorCode(p.code);
+      return out(t('finding.module_failed', { check: moduleTitle(p.module || f.module, lang, modules), reason: t(`err.code.${code}`) }),
+        [code === 'error' || code === 'bad_input' ? str(p.message) : '']);
+    }
+    case 'hidden_text':
+      return out(t('finding.hidden_text'), [str(p.text, 160) || str(p.characters)]);
+    case 'disposable_email':
+      return out(t('finding.disposable_email', { value: str(p.email) || item }));
+    case 'location':
+      return { ...out(t('finding.location', { value: [str(p.lat), str(p.lon)].filter(Boolean).join(', ') })), sub: [str(p.file, 60)].filter(Boolean) };
+    case 'document_field':
+      return out(t('finding.document_field', { label: str(p.label, 80), value: str(p.value) }), [], str(p.value, 200));
+    case 'ocr_text':
+      return out(t('finding.ocr_text', { value: str(p.text, 240) }),
+        [p.confidence ? t('finding.ocr_text.sub', { n: str(p.confidence) }) : '']);
+    case 'date': {
+      const both = Array.isArray(p.readings) && p.readings.length > 1 ? p.readings : null;       // 07/12/2024
+      return out(t('finding.date', { value: str(p.date) }), [both ? t('finding.date.ambiguous', { a: str(both[0]), b: str(both[1]) }) : '']);
+    }
+    case 'contacts': {
+      const values = Array.isArray(p.values) ? p.values : [];
+      return { ...out(t('finding.contacts', { list: `${typeLabel(str(p.type), lang)} ${Number(p.count) || values.length}` })),
+        sub: [str(values.map((v) => middle(String(v), 60))) + (p.count > values.length ? ', …' : '')], icon: str(p.type) };
+    }
+    case 'edited_with': {
+      const date = fileDate(p.date) || str(p.date);
+      return out(t(date ? 'finding.edited_with.date' : 'finding.edited_with', { tool: str(p.tool), date }));
+    }
+    default:
+      return out(t('finding.other', { kind: str(f.kind).replace(/_/g, ' '), value: str(p.value) || str(p.text) }));
+  }
+}

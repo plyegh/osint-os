@@ -32,7 +32,9 @@ def file_hashes(path: Path, max_bytes: int) -> tuple[dict[str, str], int]:
 class FileHashes(Module):
     name = "media.hashes"
     title = "File hashes"
+    title_ko = "파일 해시"
     description = "MD5, SHA-1 and SHA-256 of a local file or image (computed locally) for pivoting."
+    description_ko = "파일이나 이미지의 MD5, SHA-1, SHA-256을 이 컴퓨터에서 계산합니다."
     category = "media"
     input_types = frozenset({"file", "image"})
     output_types = frozenset({"hash"})

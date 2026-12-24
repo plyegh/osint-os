@@ -19,3 +19,9 @@ if [ "$(readlink -f "$D" 2>/dev/null)" = "$P" ]; then
 else
 	warn firefox.policy_distribution "$D is not our policy (the /etc one still takes precedence)"
 fi
+B=/usr/share/firefox-esr/distribution/distribution.ini
+if [ ! -e "$B" ]; then
+	pass firefox.bookmarks "no web links added by a package"
+else
+	warn firefox.bookmarks "$B is back: new profiles get the links of its package"
+fi

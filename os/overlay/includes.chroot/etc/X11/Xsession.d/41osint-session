@@ -1,0 +1,21 @@
+# OSINT OS (role 3): session language and Hangul input. Sourced by Xsession(5), POSIX sh.
+# The first-boot wizard writes ~/.config/osint-os/locale; only the two shipped locales count.
+if [ -r "$HOME/.config/osint-os/locale" ]; then
+	read -r _osint_lang <"$HOME/.config/osint-os/locale" || :
+	case "$_osint_lang" in
+		ko_KR.UTF-8 | en_US.UTF-8)
+			LANG="$_osint_lang"
+			export LANG
+			unset LANGUAGE LC_ALL ;;
+	esac
+	unset _osint_lang
+fi
+# Input method: fcitx5 with its Hangul engine (started by /etc/xdg/autostart/osint-hangul.desktop).
+if [ -x /usr/bin/fcitx5 ]; then
+	GTK_IM_MODULE=fcitx
+	QT_IM_MODULE=fcitx
+	XMODIFIERS=@im=fcitx
+	export GTK_IM_MODULE QT_IM_MODULE XMODIFIERS
+	# Korean session: the right Alt key is the Hangul key.
+	if [ "${LANG:-}" = ko_KR.UTF-8 ]; then setxkbmap -option korean:ralt_hangul 2>/dev/null || :; fi
+fi

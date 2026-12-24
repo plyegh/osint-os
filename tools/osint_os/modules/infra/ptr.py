@@ -7,37 +7,41 @@ from collections.abc import AsyncIterator
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module
-from ._common import mk, rel
+from ._common import Lookups, mk, rel, warn
 
 
 class ReverseDns(Module):
     name = "infra.ptr"
     title = "Reverse DNS (PTR)"
+    title_ko = "역방향 DNS (PTR)"
     description = "PTR names for an IP; each name is forward-resolved to flag forward-confirmed rDNS."
+    description_ko = "IP의 PTR 이름을 조회하고, 그 이름이 같은 IP로 다시 연결되는지 확인합니다."
     category = "infra"
     input_types = frozenset({"ip"})
     output_types = frozenset({"domain"})
     level = "passive"
     hosts = ()
     timeout = 30.0
+    resolves_target = True  # reverse zones are often served by the address owner
     catalog_refs = ()
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
         addr = ipaddress.ip_address(entity.value)
+        look = Lookups(ctx)
         rdtype = "A" if addr.version == 4 else "AAAA"
         for rd in (await ctx.dns.resolve(addr.reverse_pointer, "PTR"))[:20]:
             d = mk("domain", rd, n)
             if d is None:
                 continue
-            fwd = {
-                str(ipaddress.ip_address(x))
-                for x in (await ctx.dns.resolve(d.value, rdtype))[:50]
-                if _is_ip(x)
-            }
-            confirmed = entity.value in fwd
+            answers = await look(d.value, rdtype)
             d.attrs["ptr_for"] = entity.value
-            d.attrs["fcrdns"] = confirmed
+            confirmed: bool | None = None  # unknown: the forward lookup got no answer
+            if answers is None:
+                yield warn(f"{d.value}: forward lookup failed, so the PTR name is not confirmed or refuted")
+            else:
+                confirmed = entity.value in {str(ipaddress.ip_address(x)) for x in answers if _is_ip(x)}
+                d.attrs["fcrdns"] = confirmed
             yield d
             yield rel(d, entity, "resolves_to", n, via="ptr", forward_confirmed=confirmed)
 

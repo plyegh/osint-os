@@ -484,6 +484,12 @@ do_install() { # <name> [offline-dir]
 	status="$(lock_field "$name" status)"
 	case "$kind" in python|binary) ;; *) die "$name: kind '$kind' is not installable by this helper" ;; esac
 	[ "$status" = available ] || die "$name: status '$status' (not installable in this release)"
+	if [ -z "$offdir" ] && [ "$TEST" -eq 0 ]; then
+		# pip cannot use Tor's SOCKS port: never download directly behind the user's back
+		# shellcheck source=SCRIPTDIR/net-lib.sh
+		. /usr/lib/osint-os/net-lib.sh
+		[ "$(osint_net_mode)" = direct ] || die "$name: downloads are off in Tor modes (switch with: osint net tor off)"
+	fi
 
 	dest="$TOOLS_DIR/$name"
 	mkdir -p "$TOOLS_DIR"; chmod 0755 "$TOOLS_DIR"

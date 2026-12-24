@@ -9,7 +9,17 @@ We parse the summary that theHarvester prints on stdout (``[*] IPs found``, ``[*
 used because ``Context.run_bin`` does not return files written in the sandbox workdir.
 Sources are an allowlist: breach/leak sources theHarvester also offers (haveibeenpwned,
 dehashed, leaklookup, hudsonrock, intelx, ...) are excluded by policy §6 and cannot be enabled;
-active options (``-c`` DNS brute force, ``-n``, ``-r``, ``-t``, ``--screenshot``, ``-a``) are never used.
+``hackertarget`` is left out too: it reads theHarvester's ``api-keys.yaml``, which stays outside the
+sandbox. Active options (``-c`` DNS brute force, ``-n``, ``-r``, ``-t``, ``--screenshot``, ``-a``) are
+never used.
+
+theHarvester needs ``proxies.yaml`` to start (read at import time, ``lib/core.py Core.proxy_list``; the
+file is not used without ``-p``). Kali ships it as ``/etc/theHarvester/proxies.yaml``: the engine must bind
+that one file read-only at the same path. Nothing else from ``/etc/theHarvester`` is needed.
+
+Its HTTP layer swallows every network error and rate limit (``AsyncFetcher.fetch`` returns "") and the
+exit status is 0, so "nothing found" says nothing by itself. When it finds nothing we check that the
+sources' names resolve: if not, the run ends in an ``offline`` error, otherwise in a warning.
 """
 
 from __future__ import annotations
@@ -17,25 +27,24 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 
 from ...core.entities import Entity, Finding
-from ...core.module import Context, Module, ModuleError
-from ._common import is_subdomain, mk, opt, opt_int, rel, safe_arg, strip_ansi, warn
+from ...core.module import Context, EgressDenied, Module, ModuleError
+from ._common import Lookups, is_subdomain, mk, opt, opt_int, rel, safe_arg, strip_ansi, tool_failed, warn
 
 # passive, key-less sources of theHarvester 4.11.1 that are not leak/breach databases
-SAFE_SOURCES = (
-    "certspotter",
-    "crtsh",
-    "duckduckgo",
-    "hackertarget",
-    "otx",
-    "rapiddns",
-    "robtex",
-    "subdomaincenter",
-    "thc",
-    "urlscan",
-    "waybackarchive",
-    "commoncrawl",
-)
-DEFAULT_SOURCES = ("crtsh", "certspotter", "hackertarget", "otx", "rapiddns", "urlscan", "waybackarchive")
+SAFE_SOURCES: dict[str, str] = {  # source -> host it asks
+    "certspotter": "api.certspotter.com",
+    "crtsh": "crt.sh",
+    "duckduckgo": "api.duckduckgo.com",
+    "otx": "otx.alienvault.com",
+    "rapiddns": "rapiddns.io",
+    "robtex": "freeapi.robtex.com",
+    "subdomaincenter": "api.subdomain.center",
+    "thc": "ip.thc.org",
+    "urlscan": "urlscan.io",
+    "waybackarchive": "web.archive.org",
+    "commoncrawl": "index.commoncrawl.org",
+}
+DEFAULT_SOURCES = ("crtsh", "certspotter", "otx", "rapiddns", "urlscan", "waybackarchive")
 MAX_LINES = 50_000
 
 
@@ -65,7 +74,11 @@ def parse_output(text: str) -> dict[str, list[str]]:
 class TheHarvester(Module):
     name = "infra.theharvester"
     title = "theHarvester (passive sources)"
+    title_ko = "theHarvester (키 없는 공개 출처)"
     description = "Hosts, IPs and e-mail addresses for a domain from theHarvester's passive key-less sources."
+    description_ko = (
+        "theHarvester의 키가 필요 없는 공개 출처에서 도메인의 호스트, IP, 이메일 주소를 찾습니다."
+    )
     category = "infra"
     input_types = frozenset({"domain"})
     output_types = frozenset({"domain", "ip", "email"})
@@ -91,20 +104,33 @@ class TheHarvester(Module):
         if rejected:
             yield warn(f"theHarvester: ignoring non-allowlisted sources: {', '.join(rejected)[:200]}")
         if not srcs:
-            raise ModuleError("theHarvester: no allowed sources selected")
+            raise ModuleError("theHarvester: no allowed sources selected", code="bad_input")
         limit = opt_int(ctx, n, "limit", 500, 10, 5000)
         argv = ["theHarvester", "-d", dom, "-b", ",".join(srcs), "-l", str(limit), "-q"]
         res = await ctx.run_bin(argv, timeout=self.timeout - 30, network=True)
+        sec = parse_output(res.stdout.decode("utf-8", errors="replace"))
+        if not any(sec.values()):
+            if res.timed_out or res.returncode != 0:
+                raise tool_failed("theHarvester", res)
+            look = Lookups(ctx)
+            try:
+                for src in srcs[:3]:
+                    if await look(SAFE_SOURCES[src], "A") is not None:
+                        break
+                look.check()
+            except EgressDenied:  # Tor mode: names are resolved by Tor, nothing to check here
+                pass
+            except ModuleError as e:    # about the data sources; the engine's text would blame the target
+                raise ModuleError(f"theHarvester found nothing and its data sources ({', '.join(srcs[:3])}) "
+                                  "cannot be reached: no internet connection", code=e.code) from e
+            yield warn("theHarvester found nothing; it does not report sources that failed or refused, "
+                       "so this is not proof that nothing exists")
+            return
         if res.timed_out:
             yield warn("theHarvester timed out; partial results")
-        if res.returncode != 0 and not res.stdout:
-            raise ModuleError(
-                f"theHarvester failed (exit {res.returncode}): {res.stderr[-300:].decode('utf-8', 'replace')}"
-            )
         ev = await ctx.save_evidence(res.stdout, content_type="text/plain", note=f"{n}: stdout")
         yield ev
         e = ev.sha256
-        sec = parse_output(res.stdout.decode("utf-8", errors="replace"))
         seen: set[str] = set()
 
         def once(x: Entity | None) -> Entity | None:

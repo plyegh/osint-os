@@ -30,6 +30,8 @@ profile osint-firefox /{usr/lib/firefox{,-esr,-beta,-devedition,-nightly},opt/fi
   # the AI agent's home and the OSINT OS state directories (DAC already blocks most of it)
   deny /var/lib/osint-ai/{,**} mrwlkx,
   deny /run/osint-gw/{,**} mrwlkx,
+  # the input method sees every key: no settings or add-ons for it from here
+  deny @{HOME}/{.config,.local/share}/fcitx5/{,**} wl,
 
   # Site-specific additions and overrides.
   include if exists <local/osint-firefox>

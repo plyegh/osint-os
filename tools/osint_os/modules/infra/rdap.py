@@ -100,9 +100,14 @@ def _events(obj: dict[str, Any]) -> dict[str, str]:
 class Rdap(Module):
     name = "infra.rdap"
     title = "RDAP registration data"
+    title_ko = "RDAP 등록 정보"
     description = (
         "Registrar, registrant organisation, abuse contacts, dates and status for a domain, "
         "IP, netblock or ASN via RDAP (rdap.org bootstrap redirector)."
+    )
+    description_ko = (
+        "도메인, IP, IP 대역, ASN의 등록기관, 등록자, 신고 연락처, 날짜, 상태를 RDAP(rdap.org)로 "
+        "조회합니다."
     )
     category = "infra"
     input_types = frozenset({"domain", "ip", "netblock", "asn"})
@@ -132,7 +137,7 @@ class Rdap(Module):
         except EgressDenied as e:
             raise ModuleError(
                 "rdap: the authoritative RDAP server for this object is not in the "
-                f"module's host allowlist ({e})"
+                f"module's host allowlist ({e})", code="blocked"
             ) from e
         if f is None:
             return

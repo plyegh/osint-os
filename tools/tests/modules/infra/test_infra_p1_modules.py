@@ -557,8 +557,8 @@ async def test_dnsrecon_failure_and_garbage_output():
         await run_module(DnsRecon, ctx, DOM)
     ctx = FakeContext(DnsRecon)
     ctx.bins["dnsrecon"] = BinResult(returncode=0, stdout=b"\x00\xff garbage", stderr=b"")
-    r = await run_module(DnsRecon, ctx, DOM)
-    assert not r.entities and any("no records" in log.message for log in r.logs)
+    with pytest.raises(ModuleError, match="no records could be parsed"):
+        await run_module(DnsRecon, ctx, DOM)
 
 
 async def test_dnsrecon_refuses_option_like_value():

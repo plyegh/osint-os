@@ -6,6 +6,9 @@ import contextlib
 import json
 import os
 import shutil
+import socket
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -267,4 +270,90 @@ async def test_ai_uid_connection_cap(make_gw, sockdir: Path) -> None:
     finally:
         for w in held:
             w.close()
+        await srv.close()
+
+
+_SECCOMP = r'''
+"""Emulates systemd's RestrictSUIDSGID=yes: chmod/mkdir/open with a set-uid/set-gid mode -> EPERM,
+openat2 -> ENOSYS. argv: <gateway base dir>"""
+import asyncio, ctypes, os, platform, struct, sys
+NR = {"x86_64": {90: 1, 91: 1, 268: 2, 452: 2, 83: 1, 258: 2, 2: 2, 257: 3, 437: None},
+      "aarch64": {52: 1, 53: 2, 452: 2, 34: 2, 56: 3, 437: None}}[platform.machine()]
+LD, JEQ, JSET, RET = 0x20, 0x15, 0x45, 0x06
+prog = []
+for nr, arg in NR.items():
+    prog += [(LD, 0, 0, 0)]                                     # syscall number
+    if arg is None:
+        prog += [(JEQ, 0, 1, nr), (RET, 0, 0, 0x50000 | 38)]
+    else:                                                       # low word of the mode argument
+        prog += [(JEQ, 0, 3, nr), (LD, 0, 0, 16 + 8 * arg), (JSET, 0, 1, 0o6000), (RET, 0, 0, 0x50000 | 1)]
+prog.append((RET, 0, 0, 0x7FFF0000))
+raw = ctypes.create_string_buffer(b"".join(struct.pack("<HBBI", *p) for p in prog))
+class Fprog(ctypes.Structure):
+    _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.c_void_p)]
+libc = ctypes.CDLL(None, use_errno=True)
+fp = Fprog(len(prog), ctypes.addressof(raw))
+if libc.prctl(38, 1, 0, 0, 0) or libc.prctl(22, 2, ctypes.byref(fp), 0, 0):
+    print("no seccomp"); sys.exit(77)
+
+from pathlib import Path
+from osint_os.ai import gatewayd as gd
+from osint_os.ai.client import GatewayClient
+gd.GW_BASE, gd._RDV_PARENT_UID, gd._gw_gid = Path(sys.argv[1]), os.getuid(), os.getgid
+d = gd.rendezvous_dir()
+try:
+    os.chmod(d, 0o2710)
+    sys.exit("filter does not work")
+except PermissionError:
+    pass
+async def main():
+    srv = gd.GatewayServer(gd.PolicyGateway(), gd.default_socket_path(), uids={os.getuid()})
+    await srv.start()
+    print(oct(os.stat(srv.path).st_mode & 0o7777), (await GatewayClient(srv.path).request("ping")))
+    c = GatewayClient(srv.path)
+    print((await c.call_tool("case_create", {"name": "c1"}))["ok"],
+          (await c.call_tool("graph_query", {"case": "c1"}))["ok"])
+    await srv.close()
+asyncio.run(main())
+'''
+
+
+@pytest.mark.parametrize("mode", [0o2710, 0o755])
+def test_starts_under_restrict_suid_sgid(sockdir: Path, tmp_path: Path, mode: int) -> None:
+    """H-2: the shipped unit's RestrictSUIDSGID=yes is a seccomp filter; the daemon must start."""
+    base = sockdir / "gw"
+    base.mkdir()
+    os.chmod(base, 0o755)
+    d = base / str(os.getuid())
+    d.mkdir()
+    os.chmod(d, mode)
+    script = tmp_path / "seccomp_gw.py"
+    script.write_text(_SECCOMP)
+    env = {k: v for k, v in os.environ.items() if k != "OSINT_GATEWAY_SOCK"}
+    env |= {"XDG_RUNTIME_DIR": str(sockdir), "HOME": str(tmp_path), "OSINT_CASES_DIR": str(tmp_path / "cases"),
+            "PYTHONPATH": str(Path(gd.__file__).parents[2])}
+    r = subprocess.run([sys.executable, str(script), str(base)], capture_output=True, text=True, env=env,
+                       timeout=60, check=False)
+    if r.returncode == 77:
+        pytest.skip("seccomp not available")
+    if mode == 0o2710:
+        assert r.returncode == 0, r.stderr
+        assert r.stdout.splitlines() == ["0o660 {'pong': True}", "True True"]
+    else:                                     # wrong layout: refuse, and say what repairs it
+        assert r.returncode != 0 and "systemd-tmpfiles --create osint-gw.conf" in r.stderr
+
+
+async def test_dead_gateway_is_reported_with_one_next_step(make_gw, sockdir: Path, tmp_path: Path) -> None:
+    from osint_os.ai.client import START_CMD, gateway_problem
+    stale = sockdir / "stale.sock"
+    s = socket.socket(socket.AF_UNIX)
+    s.bind(str(stale))
+    s.close()                                  # the file stays, nobody listens
+    for path in (tmp_path / "missing.sock", stale):
+        msg = await asyncio.to_thread(gateway_problem, path)
+        assert "not running" in msg and msg.count("systemctl") == 1 and msg.endswith(START_CMD)
+    srv = await _server(make_gw(), sockdir, uids={os.getuid()})
+    try:
+        assert await asyncio.to_thread(gateway_problem, srv.path) is None
+    finally:
         await srv.close()

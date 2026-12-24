@@ -32,7 +32,8 @@ exploitable way.
 OSINT OS is a rolling, live-boot distribution. Inside a running system `osint update`
 (`/usr/lib/osint-os/osint-update`) applies signed Kali package updates and prints a
 vulnerability summary (debsecan + OSV for the pinned Python environments). Pinned Python tools
-and the catalog change only with a new release.
+and the catalog change only with a new release. An installed system reaches a new release with its
+update bundle ([docs/INSTALL.md section 5](docs/INSTALL.md)) or the new ISO.
 
 ## Verifying a release
 
@@ -54,6 +55,11 @@ Both commands must succeed. `gh attestation verify` checks the Sigstore signatur
 signing workflow belongs to `plyegh/osint-os`; add `--signer-workflow
 plyegh/osint-os/.github/workflows/build-iso.yml` to pin the workflow as well. Do not boot an ISO
 that fails either check.
+
+Update bundles (`osint-os-update-*.tar.gz`) are **not signed yet**. Compare the SHA-256 with the one on
+the release page, and only through the command in [docs/INSTALL.md section 5](docs/INSTALL.md): it checks and
+runs a copy that other programs cannot change. The bundle is reproducible: anybody can rebuild it with
+`installer/build-update.sh <commit of the previous release> out/` from the release commit and compare.
 
 ## Supply chain
 

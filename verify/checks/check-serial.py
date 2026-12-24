@@ -19,7 +19,7 @@ import sys
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b[()][A-Z0-9]|\r")
 # A serial getty may print "<host> login: " on the same line just before the first result.
-RESULT = re.compile(r"^(?:\S+ login: )?(PASS|FAIL|WARN) (\S+)(?: (.*))?$")
+RESULT = re.compile(r"^(?:\S+ login: )?(PASS|FAIL|WARN|SKIP|INFO) (\S+)(?: (.*))?$")
 SUMMARY = re.compile(r"^OSINT-SELFTEST: (PASS|FAIL) (\d+)/(\d+)$")
 # App-related self-test ids that are expected to fail on ISOs built without the app payload.
 APP_IDS = re.compile(r"^(osint\.cli|osint\.ai.*|app\..*)$")
@@ -30,7 +30,9 @@ KERNEL_BAD = [
     ("kernel.call_trace", re.compile(r"Call Trace:")),
     ("user.segfault", re.compile(r"segfault at|traps: .* general protection")),
 ]
-CRITICAL_UNITS = ("nftables", "apparmor", "osint-selftest", "systemd-sysctl", "live-config")
+# Checks that cannot run in the live verification boot (no saved disk state, program not started there).
+ALLOWED_SKIPS = {"osint.autoupdate_status", "apparmor.firefox", "apparmor.studio", "apparmor.ai_agent"}
+CRITICAL_UNITS = ("nftables", "apparmor", "osint-selftest", "osint-net-boot", "osint-net-resume", "systemd-sysctl", "live-config")
 
 out_lines = []
 nfail = 0
@@ -116,11 +118,12 @@ def main():
     npass = sum(1 for s, _, _ in results if s == "PASS")
     nf = sum(1 for s, _, _ in results if s == "FAIL")
     nw = sum(1 for s, _, _ in results if s == "WARN")
+    nskip = sum(1 for s, _, _ in results if s == "SKIP")
     evidence = [f"  | {ln}" for ln in lines[start:end + 1]]
 
     consistent = int(sm.group(2)) == npass and int(sm.group(3)) == npass + nf
     r("PASS" if consistent else "FAIL", "selftest.consistent",
-      f"summary {sm.group(2)}/{sm.group(3)} vs {npass} PASS + {nf} FAIL lines ({nw} WARN)")
+      f"summary {sm.group(2)}/{sm.group(3)} vs {npass} PASS + {nf} FAIL lines ({nw} WARN, {nskip} SKIP)")
     app_only_fails = [(s, i, d) for s, i, d in results if s == "FAIL" and APP_IDS.match(i)]
     other_fails = [(s, i, d) for s, i, d in results if s == "FAIL" and not APP_IDS.match(i)]
     if sm.group(1) == "PASS":
@@ -138,6 +141,9 @@ def main():
                 r("FAIL", f"selftest.{i}", f"serial: 'FAIL {i} {d}'")
         elif s == "WARN":
             r("WARN", f"selftest.{i}", f"serial: 'WARN {i} {d}'")
+        elif s == "SKIP" and i not in ALLOWED_SKIPS:
+            # In a verification boot the self-test runs as root: a check that did not run is a gap.
+            r("WARN", f"selftest.{i}", f"not checked, serial: 'SKIP {i} {d}'")
 
     got = {i: (s, d) for s, i, d in results}
     try:
@@ -149,8 +155,8 @@ def main():
     for i in req:
         if i not in got:
             r("FAIL", f"required.{i}", "id not reported by the self-test")
-        elif got[i][0] == "WARN":  # a FAIL was already reported above; a WARN on a required id fails too
-            r("FAIL", f"required.{i}", f"required PASS, got 'WARN {i} {got[i][1]}'")
+        elif got[i][0] in ("WARN", "SKIP", "INFO"):  # a FAIL was already reported above
+            r("FAIL", f"required.{i}", f"required PASS, got '{got[i][0]} {i} {got[i][1]}'")
         elif got[i][0] == "FAIL":
             r("FAIL", f"required.{i}", "required PASS, got FAIL (see above)")
         else:

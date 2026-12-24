@@ -32,9 +32,14 @@ def keyword_query(value: str) -> str:
 class KeywordLinks(Module):
     name = "person.keyword_links"
     title = "Keyword search links"
+    title_ko = "키워드 검색 링크"
     description = (
         "Exact-phrase links for Google, Bing, DuckDuckGo, Yandex, Brave, Startpage, Mojeek and "
         "public site searches, plus matching catalog tools. No network."
+    )
+    description_ko = (
+        "Google, Bing, DuckDuckGo, Yandex 등에서 정확한 문구를 찾는 링크와 관련 도구를 보여 "
+        "줍니다(네트워크 사용 안 함)."
     )
     category = "person"
     input_types = frozenset({"keyword"})

@@ -2,12 +2,12 @@ import { useRef } from 'react';
 import { useT } from '../lib/i18n.js';
 
 /** "Add file" button: hands the chosen files to onFiles. Nothing leaves this computer. */
-export function AddFilesButton({ onFiles, busy }) {
+export function AddFilesButton({ onFiles, busy, disabled }) {
   const { t } = useT();
   const input = useRef(null);
   return (
     <>
-      <button type="button" className="btn secondary add-files" disabled={busy} title={t('files.hint')}
+      <button type="button" className="btn secondary add-files" disabled={busy || disabled} title={t('files.hint')}
         onClick={() => input.current?.click()}>
         {busy ? <span className="spinner" aria-hidden="true" /> : <span aria-hidden="true">＋</span>} {busy ? t('files.adding') : t('files.add')}
       </button>
@@ -23,10 +23,11 @@ export function AddFilesButton({ onFiles, busy }) {
 
 /**
  * Copy files into the case and analyse them one after another.
- * upload(file) -> {input}; run(input) -> true when that run ended, false when it could not be
- * followed to its end. Returns the files that were not analysed, with the reason if known.
+ * upload(file) -> {input}; run(input, i, n) -> true when that run ended, false when it could not
+ * be followed to its end; stopped() -> true when the investigator stopped the whole queue.
+ * Returns the files that were not analysed, with the reason if known.
  */
-export async function addAndRun(files, { upload, run }) {
+export async function addAndRun(files, { upload, run, stopped = () => false }) {
   const added = [];
   const failed = [];
   for (const file of files) {
@@ -36,10 +37,12 @@ export async function addAndRun(files, { upload, run }) {
       failed.push({ name: file.name, reason: e.message });
     }
   }
+  const n = added.length;
   while (added.length) {
     const next = added.shift();
-    if (!(await run(next.input))) {
-      failed.push(...[next, ...added].map(({ file }) => ({ name: file.name, reason: '' })));
+    const ended = await run(next.input, n - added.length, n);
+    if (!ended || (added.length && stopped())) {
+      failed.push(...(ended ? added : [next, ...added]).map(({ file }) => ({ name: file.name, reason: '' })));
       break;
     }
   }

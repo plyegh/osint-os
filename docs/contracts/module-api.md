@@ -21,7 +21,8 @@ importing each category package's `MODULES` list).
 3. **Subprocesses only through `ctx.run_bin`** (no shell, bubblewrap sandbox). Binaries must be
    listed in `requires_bins`. Never let an untrusted value become an option (`--` separator, or
    reject values starting with `-`).
-4. **No secrets in findings, logs or evidence.** Keys come from `ctx.secret(name)`. A module may read names in its
+4. **Identity and card numbers** are masked (`core.detect.mask_sensitive`) in everything a module emits; only the raw evidence
+   file keeps them. **No secrets in findings, logs or evidence.** Keys come from `ctx.secret(name)`. A module may read names in its
    `requires_secrets` (required: the module is skipped without them) or any shared data-source key in
    `osint_os.core.secrets_store.SOURCE_KEYS` (optional). AI provider keys (`llm.*`) are never readable by modules.
    New source keys must be added to `SOURCE_KEYS`. (Residual: modules can read every SOURCE_KEYS key, though they
@@ -43,3 +44,10 @@ importing each category package's `MODULES` list).
 * Concurrency: global semaphore (default 8) + per-host token bucket.
 * Results are merged into the case store as they stream.
 * Pivot = run modules whose `input_types` include the selected entity's type.
+
+## Errors (0.4.0)
+`ModuleError(message, code=...)` with code `error offline blocked rate_limited timeout needs_key not_installed bad_input`.
+`ctx.dns.resolve` returns `[]` only for NXDOMAIN / no such record; when no answer can be had it raises
+`ModuleError(code="offline")`. Never store "absent" for a lookup that failed, and never end `ok` when every lookup failed.
+`resolves_target = True` marks modules that send DNS queries for the input name (AI calls of these need scope, analyst input
+or an approval). `person.maigret` sets it too: a user name entered by the investigator is accepted.

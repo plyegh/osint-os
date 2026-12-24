@@ -22,7 +22,7 @@ max_string_chars = 4000
 max_items = 200
 # Tools exposed to AI clients (MCP + Studio function calling). Remove entries to disable.
 tools = ["detect", "suggest", "list_modules", "case_list", "case_create", "run_passive",
-         "pivot_passive", "graph_query", "entity_get", "report", "request_active", "run_approved"]
+         "pivot_passive", "graph_query", "entity_get", "findings", "report", "request_active", "run_approved"]
 # LLM providers Studio may use. Ollama is local; the others receive case data and are only
 # used for cases with "allow external LLM" enabled.
 providers = ["anthropic", "openai", "xai", "ollama"]

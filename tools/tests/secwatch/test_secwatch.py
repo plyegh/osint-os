@@ -189,7 +189,7 @@ def test_brief(tmp_path, monkeypatch, capsys):
 
 
 def test_failure_status(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(sw, "NET_MODE_FILE", tmp_path / "no-net-mode")
+    monkeypatch.setattr(sw, "NET_MODE_FILE", tmp_path / "not-our-os" / "net-mode")
     def boom(url, limit=0, data=None, timeout=0):
         raise OSError("certificate verify failed \x1b[31m")
     monkeypatch.setattr(sw, "fetch", boom)
@@ -219,6 +219,7 @@ def _offline(monkeypatch, tmp_path, calls):
     monkeypatch.setattr(sw, "APT_LISTS", tmp_path / "nolists")
     monkeypatch.setattr(sw, "LOCK_DIR", tmp_path / "nolocks")
     monkeypatch.setattr(sw, "NET_MODE_FILE", tmp_path / "net-mode")
+    (tmp_path / "net-mode").write_text("direct\n")
     monkeypatch.setattr(sw.time, "sleep", lambda s: None)
 
     def fake_fetch(url, limit=0, data=None, timeout=0):

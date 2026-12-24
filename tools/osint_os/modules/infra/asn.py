@@ -13,13 +13,14 @@ from collections.abc import AsyncIterator
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module
-from ._common import clip, mk, rel, txt_join
+from ._common import Lookups, clip, mk, rel, txt_join, warn
 
 
 def origin_name(ip: str) -> str:
     addr = ipaddress.ip_address(ip)
+    addr = getattr(addr, "ipv4_mapped", None) or addr       # ::ffff:8.8.8.8
     if addr.version == 4:
-        return ".".join(reversed(ip.split("."))) + ".origin.asn.cymru.com"
+        return ".".join(reversed(str(addr).split("."))) + ".origin.asn.cymru.com"
     nibbles = addr.exploded.replace(":", "")
     return ".".join(reversed(nibbles)) + ".origin6.asn.cymru.com"
 
@@ -32,7 +33,9 @@ def _fields(txt: str, n: int) -> list[str] | None:
 class CymruAsn(Module):
     name = "infra.asn"
     title = "ASN lookup (Team Cymru)"
+    title_ko = "ASN 조회 (Team Cymru)"
     description = "Origin ASN, announced prefix, country and AS name for an IP via Team Cymru DNS."
+    description_ko = "IP를 광고하는 ASN, 네트워크 대역, 국가, AS 이름을 Team Cymru DNS로 조회합니다."
     category = "infra"
     input_types = frozenset({"ip", "asn"})
     output_types = frozenset({"asn", "netblock"})
@@ -43,11 +46,12 @@ class CymruAsn(Module):
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
+        look = Lookups(ctx)
         asns: list[str] = []
         if entity.type == "ip":
             if not ipaddress.ip_address(entity.value).is_global:
                 return
-            for txt in (await ctx.dns.resolve(origin_name(entity.value), "TXT"))[:10]:
+            for txt in await look(origin_name(entity.value), "TXT", 10) or []:
                 f = _fields(txt, 5)
                 if not f:
                     continue
@@ -74,7 +78,7 @@ class CymruAsn(Module):
             asns.append(entity.value)
 
         for a in dict.fromkeys(asns):
-            for txt in (await ctx.dns.resolve(f"{a}.asn.cymru.com", "TXT"))[:1]:
+            for txt in await look(f"{a}.asn.cymru.com", "TXT", 1) or []:
                 f = _fields(txt, 5)
                 if not f:
                     continue
@@ -90,3 +94,6 @@ class CymruAsn(Module):
                 )
                 if asn:
                     yield asn
+        look.check()
+        if look.failed:
+            yield warn(f"no answer for {', '.join(look.failed)}; AS names may be missing")

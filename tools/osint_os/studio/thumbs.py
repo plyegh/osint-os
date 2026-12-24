@@ -1,0 +1,84 @@
+"""Small previews of pictures the investigator added (docs/design/ux.md §8.3).
+
+The picture is untrusted, so this process never decodes it: ``ffmpeg`` does, in the bubblewrap
+sandbox without network, with the demuxer and decoder fixed to JPEG or PNG (the same rule as
+``media.ocr``). Only its re-encoded, size-checked PNG is served. Previews live in memory only.
+"""
+from __future__ import annotations
+
+import asyncio
+import os
+import stat
+from collections import OrderedDict
+from pathlib import Path
+
+from ..core.sandbox import run_sandboxed
+from ..modules.media.ocr import image_size
+
+EDGE = 320
+MAX_INPUT = 64 << 20
+MAX_PIXELS = 60_000_000
+MAX_OUTPUT = 1 << 20
+CACHE = 64
+
+Key = tuple[str, int, int]
+
+
+class NoThumbnail(LookupError):
+    """No preview for this item (not a JPEG/PNG inside the case, too large, or not decodable)."""
+
+
+def read_picture(root: Path, raw: str) -> tuple[Key, bytes]:
+    """Read ``raw`` if it is a regular JPEG/PNG file directly inside ``root``."""
+    path = Path(raw)
+    if root.is_symlink() or path.parent != root or not path.is_absolute():
+        raise NoThumbnail("not a file of this case")
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError as e:
+        raise NoThumbnail("cannot read the file") from e
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or not 0 < st.st_size <= MAX_INPUT:
+            raise NoThumbnail("not a file that can be previewed")
+        with os.fdopen(fd, "rb", closefd=False) as fh:
+            data = fh.read(MAX_INPUT + 1)
+    finally:
+        os.close(fd)
+    size = image_size(data)
+    if size is None or len(data) > MAX_INPUT or min(size) < 1 or size[0] * size[1] > MAX_PIXELS:
+        raise NoThumbnail("not a JPEG or PNG of a usable size")
+    return (str(path), st.st_mtime_ns, st.st_size), data
+
+
+class Thumbnails:
+    def __init__(self) -> None:
+        self._cache: OrderedDict[Key, bytes] = OrderedDict()
+        self._slots = asyncio.Semaphore(2)
+
+    async def get(self, root: Path, raw: str) -> bytes:
+        async with self._slots:
+            key, data = await asyncio.to_thread(read_picture, root, raw)
+            if key not in self._cache:
+                self._cache[key] = await self._render(data)
+                while len(self._cache) > CACHE:
+                    self._cache.popitem(last=False)
+            self._cache.move_to_end(key)
+            return self._cache[key]
+
+    @staticmethod
+    async def _render(data: bytes) -> bytes:
+        png = data.startswith(b"\x89PNG")
+        demuxer, decoder = ("png_pipe", "png") if png else ("jpeg_pipe", "mjpeg")
+        res = await run_sandboxed(
+            ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1",
+             "-protocol_whitelist", "file,pipe", "-max_pixels", str(MAX_PIXELS),
+             "-f", demuxer, "-c:v", decoder, "-i", "input", "-frames:v", "1", "-map_metadata", "-1", "-vf",
+             f"scale='min({EDGE},iw)':'min({EDGE},ih)':force_original_aspect_ratio=decrease:flags=area",
+             "-pix_fmt", "rgb24", "-f", "image2pipe", "-c:v", "png", "pipe:1"],
+            allowed_bins=("ffmpeg",), timeout=20.0, network=False, workdir_files={"input": data})
+        size = image_size(res.stdout) if res.stdout.startswith(b"\x89PNG") else None
+        if res.timed_out or res.returncode != 0 or size is None or max(size) > EDGE \
+                or len(res.stdout) > MAX_OUTPUT:
+            raise NoThumbnail("the picture could not be decoded")
+        return res.stdout

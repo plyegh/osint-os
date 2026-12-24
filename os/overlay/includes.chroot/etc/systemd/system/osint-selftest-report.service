@@ -1,0 +1,19 @@
+# OSINT OS (role 3): root self-test after boot. Studio cannot check root-only settings itself; it
+# reads the result in /run/osint-os/selftest.json (0644; home paths are removed from the text).
+[Unit]
+Description=OSINT OS self-test report
+Documentation=file:///usr/lib/osint-os/selftest/run-all
+After=multi-user.target graphical.target
+# verification boots run osint-selftest.service, which writes the same report
+ConditionKernelCommandLine=!osint.selftest=1
+
+[Service]
+Type=oneshot
+# exit 1 = at least one FAIL: that is a result, not a failure of the unit
+SuccessExitStatus=1
+ExecStart=/usr/lib/osint-os/selftest/run-all --quiet --report
+Nice=19
+IOSchedulingClass=idle
+# longer than the sum of the slow checks (95-tools.sh alone may take 40 min on a slow machine)
+TimeoutStartSec=90min
+SyslogIdentifier=osint-selftest

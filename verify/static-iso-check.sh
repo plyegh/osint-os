@@ -106,6 +106,17 @@ check_entries "$ISOX/grub.cfg" grub
 if grep -qE '^\s*(append|linux) .*(username|hostname)=kali' "$ISOX/live.cfg" "$ISOX/grub.cfg" 2>/dev/null; then
 	r FAIL boot.isolinux.username "a boot menu has entries with username=kali/hostname=kali (osint expected)"
 else r PASS boot.isolinux.username "no username=kali entries"; fi
+# "Tor only" entry in every menu, and no login without a password on the text consoles (0.4.0).
+bad=""
+for f in live.cfg grub.cfg; do
+	[ "$ISO_ARCH$f" != arm64live.cfg ] || continue
+	[ "$(grep -Ec '^\s*(append|linux)\s.*boot=live.* osint\.net=tor-strict' "$ISOX/$f" 2>/dev/null)" = 1 ] || bad+=" $f"
+done
+if [ -z "$bad" ]; then r PASS boot.tor_only_entry "live entry with osint.net=tor-strict in every menu"
+else r FAIL boot.tor_only_entry "missing in:$bad"; fi
+if grep -hE '^\s*(append|linux)\s.*boot=live' "$ISOX/live.cfg" "$ISOX/grub.cfg" 2>/dev/null | grep -qv ' live-config\.nottyautologin '; then
+	r FAIL boot.tty_autologin "live entry without live-config.nottyautologin"
+else r PASS boot.tty_autologin "no automatic login on tty1-6"; fi
 # Easy installer: both menus offer it, it loads the shipped preseed, and the preseed never
 # contains the user's secrets or a pre-answered "erase the disk" confirmation.
 xorriso -osirrox on -indev "$ISO" -extract /boot/grub/install_start.cfg "$ISOX/install_start.cfg" \
@@ -115,6 +126,10 @@ if { [ "$ISO_ARCH" = arm64 ] || grep -q 'file=/cdrom/preseed/osint-easy.cfg' "$I
 	&& grep -q 'file=/cdrom/preseed/osint-easy.cfg' "$ISOX/install_start.cfg" 2>/dev/null; then
 	r PASS install.menu "every boot menu ($ISO_ARCH) has 'Install OSINT OS (easy ...)'"
 else r FAIL install.menu "easy-install entry missing from isolinux/live.cfg or boot/grub/install_start.cfg"; fi
+# The UEFI theme shows six entries without a hint at more: the easy installer must be one of them.
+above="$(awk '/^source[[:space:]]+\/boot\/grub\/install_start\.cfg/ {print n + 0; exit} /^menuentry / {n++}' "$ISOX/grub.cfg" 2>/dev/null)"
+if [ "${above:-99}" -le 5 ]; then r PASS install.menu_visible "easy installer is UEFI menu entry $((above + 1)) of 6 on the first screen"
+else r FAIL install.menu_visible "easy installer is below the first screen of the UEFI menu ($above entries above it)"; fi
 if [ -s "$ISOX/osint-easy.cfg" ] && [ -s "$ISOX/osint-pick-disk.sh" ]; then
 	leak="$(grep -E '^\s*d-i\s+(passwd/(user|root)-password|passwd/user-password-crypted|partman-crypto/passphrase|partman-lvm/confirm\s)' "$ISOX/osint-easy.cfg" || true)"
 	if [ -z "$leak" ]; then r PASS install.preseed "no password / passphrase / LVM-erase answer preseeded"

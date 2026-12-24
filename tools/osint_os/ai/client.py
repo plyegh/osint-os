@@ -11,6 +11,9 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_SOCK = "/run/osint-gw/1000/gateway.sock"   # tmpfiles.d rendezvous dir (ai-gateway.md)
+START_CMD = "systemctl --user restart osint-gatewayd"
+NOT_RUNNING = ("the AI gateway is not running, so AI agents have no tools. "
+               f"Start it as the investigator: {START_CMD}")
 MAX_RESPONSE = 4 * 1024 * 1024
 _ids = itertools.count(1)
 
@@ -31,9 +34,7 @@ def check_socket(path: Path) -> None:
     try:
         st = os.stat(path)
     except FileNotFoundError:
-        raise GatewayUnavailable(
-            f"OSINT gateway socket {path} not found: osint-gatewayd is not running "
-            "(start it as the investigator: systemctl --user start osint-gatewayd)") from None
+        raise GatewayUnavailable(NOT_RUNNING) from None
     except PermissionError:
         raise GatewayUnavailable(f"no permission to reach {path} (not in group osint-gw?)") from None
     if not stat.S_ISSOCK(st.st_mode):
@@ -53,6 +54,8 @@ class GatewayClient:
         try:
             reader, writer = await asyncio.wait_for(
                 asyncio.open_unix_connection(str(self.path), limit=MAX_RESPONSE), 10.0)
+        except ConnectionRefusedError:            # socket file left behind by a dead gateway
+            raise GatewayUnavailable(NOT_RUNNING) from None
         except (OSError, TimeoutError) as e:
             raise GatewayUnavailable(f"cannot connect to OSINT gateway at {self.path}: {e}") from None
         try:
@@ -84,3 +87,14 @@ class GatewayClient:
         if not isinstance(res, dict):
             raise GatewayError("malformed gateway response")
         return res
+
+
+def gateway_problem(path: Path | None = None) -> str | None:
+    """None if the gateway answers, else one sentence for the user (setup, launch, Studio)."""
+    try:
+        asyncio.run(GatewayClient(path, timeout=5.0).request("ping"))
+    except GatewayUnavailable as e:
+        return str(e)
+    except (GatewayError, ValueError) as e:
+        return f"the AI gateway does not answer ({e}). Restart it: {START_CMD}"
+    return None

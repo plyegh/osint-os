@@ -22,6 +22,8 @@
 # Network: the configured APT mirror; security-tracker.debian.org (debsecan data);
 # api.osv.dev (only package names + versions of the hash-locked Python environments);
 # --data: api.github.com (release list) and github.com release downloads (https only).
+# Tor modes: APT and curl go through Tor only (net-lib.sh); the Debian tracker and OSV queries are
+# skipped, because debsecan and Python's urllib cannot use a SOCKS proxy.
 #
 # Test harness (installer/ci/tests/test_datapack.py): OSINT_OS_TEST_ROOT + OSINT_OS_TEST_MODE=1
 # prefix the data-pack paths and allow OSINT_OS_TEST_DATAPACK_URL / OSINT_OS_TEST_CACERT; they
@@ -72,6 +74,14 @@ fi
 unset OSINT_OS_TEST_ROOT OSINT_OS_TEST_MODE OSINT_OS_TEST_CACERT OSINT_OS_TEST_DATAPACK_URL
 
 [ "$TEST" -eq 1 ] || [ "$(id -u)" -eq 0 ] || die "must run as root (use: osint update)"
+
+TOR=0
+if [ "$TEST" -eq 0 ]; then
+	# shellcheck source=SCRIPTDIR/net-lib.sh
+	. /usr/lib/osint-os/net-lib.sh
+	osint_net_setup || die "network mode unknown; not downloading anything (check: osint net status)"
+	[ "$(osint_net_mode)" = direct ] || TOR=1
+fi
 
 # ---- signed data packs ------------------------------------------------------------------------
 readonly DP_REPO=plyegh/osint-os
@@ -126,7 +136,7 @@ PY
 
 	say "data pack: looking up the newest signed pack (installed version: ${cur})"
 	dp_fetch "$DP_API" "$work/releases.json" 4194304 \
-		|| die "could not fetch the release list (offline? in tor-strict mode root has no egress)"
+		|| die "could not fetch the release list (offline, or Tor not running?)"
 	tag="$(python3 -I - "$work/releases.json" <<'PY'
 import json, re, sys
 with open(sys.argv[1], "rb") as f:
@@ -287,7 +297,8 @@ note() { summary+=("$*"); }
 
 # ---- 1. APT ---------------------------------------------------------------------------------
 say "APT: refreshing package indices (signatures verified by apt)"
-if apt-get update -q; then
+# Error-Mode=any: otherwise a failed download counts as success when older lists exist
+if apt-get update -q -o APT::Update::Error-Mode=any; then
 	mapfile -t pending < <(apt-get -s -q full-upgrade | awk '/^Inst /{print $2}')
 	note "APT: ${#pending[@]} package(s) can be upgraded"
 	if [ "${#pending[@]}" -gt 0 ]; then
@@ -295,7 +306,7 @@ if apt-get update -q; then
 		[ "${#pending[@]}" -le 40 ] || echo "  ... ($(( ${#pending[@]} - 40 )) more)"
 	fi
 else
-	note "APT: index refresh FAILED (network or mirror problem; in tor-strict mode root has no egress)"
+	note "APT: index refresh FAILED (network, Tor or mirror problem)"
 	pending=()
 fi
 
@@ -328,7 +339,9 @@ fi
 
 # ---- 3. Debian/Kali package vulnerabilities ----------------------------------------------------
 say "debsecan: packages with a fixed version available (Debian security tracker, suite sid)"
-if command -v debsecan >/dev/null; then
+if [ "$TOR" -eq 1 ]; then
+	note "debsecan: skipped in Tor modes (it cannot use Tor)"
+elif command -v debsecan >/dev/null; then
 	if out="$(debsecan --suite sid --only-fixed --format summary 2>/dev/null)"; then
 		total="$(printf '%s\n' "$out" | grep -c . || true)"
 		high="$(printf '%s\n' "$out" | grep -c 'high urgency' || true)"
@@ -350,7 +363,9 @@ for d in "$TOOLS_DIR"/*/; do
 	[ -f "$LOCK_DIR/$t.txt" ] && locks+=("$LOCK_DIR/$t.txt")
 done
 say "Python environments: ${#locks[@]} hash-locked environment(s)"
-if [ "${#locks[@]}" -gt 0 ]; then
+if [ "$TOR" -eq 1 ]; then
+	note "Python: vulnerability query skipped in Tor modes"
+elif [ "${#locks[@]}" -gt 0 ]; then
 	if command -v pip-audit >/dev/null; then
 		for l in "${locks[@]}"; do
 			if pip-audit -r "$l" --require-hashes --disable-pip --progress-spinner off >/dev/null 2>&1; then

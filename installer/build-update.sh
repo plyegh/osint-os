@@ -5,9 +5,16 @@
 #
 # <from-commit> is the commit of the release being updated. The bundle is only possible when the
 # hash-locked Python libraries, the external tool pins and the catalog did not change since then;
-# everything else needs a new ISO. Built from `git archive HEAD`: commit first. The result,
-# osint-os-update-<version>.tar.gz, is reproducible (same commits = same bytes) and works on
-# amd64 and arm64 (pure-Python wheel, packages come from Kali).
+# those need a new ISO. Changed build hooks, a changed kernel command line or removed packages need a
+# reviewed migration: installer/update/migrations/<version>/ (README there). A release that only
+# changes the app and overlay files (a hotfix) needs none, and no network on the installed system.
+# Built from `git archive HEAD`: commit first. The result, osint-os-update-<version>.tar.gz, is
+# reproducible (same commits = same bytes) and works on amd64 and arm64 (pure-Python wheel,
+# packages come from Kali).
+#
+# Not signed yet: the project owner has to create the release key first. The place for it is the end of
+# this script (detached signature of the archive, made offline) and the command in docs/INSTALL.md
+# (gpgv against a key in /usr/share/osint-os/keys/, before unpacking).
 set -euo pipefail
 umask 022
 export LC_ALL=C TZ=UTC PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_INPUT=1
@@ -22,19 +29,40 @@ SOURCE_DATE_EPOCH="$(git -C "$REPO" log -1 --format=%ct "$HEAD")"
 export SOURCE_DATE_EPOCH
 [ -z "$(git -C "$REPO" status --porcelain --untracked-files=no)" ] || die "commit your changes first"
 
-same=(installer/locks installer/tools.lock.json installer/shims data/catalog os/overlay/hooks)
+same=(installer/locks installer/tools.lock.json installer/shims data/catalog)
 git -C "$REPO" diff --quiet "$FROM" "$HEAD" -- "${same[@]}" \
-	|| die "libraries, tool pins, catalog or install hooks changed since $FROM: this release needs a new ISO"
+	|| die "libraries, tool pins or catalog changed since $FROM: this release needs a new ISO"
 OVERLAY=os/overlay/includes.chroot
-[ -z "$(git -C "$REPO" diff --name-only --no-renames --diff-filter=D "$FROM" "$HEAD" -- "$OVERLAY")" ] \
-	|| die "overlay files were removed since $FROM: not supported by apply.sh"
+version="$(git -C "$REPO" show "$HEAD:VERSION")" from_version="$(git -C "$REPO" show "$FROM:VERSION")"
+[ "$version" != "$from_version" ] || die "VERSION is still $version"
+[ "$(printf '%s\n' "$from_version" "$version" | sort -V | tail -n 1)" = "$version" ] || die "$version is older than $from_version"
+
+# Build inputs that change an installed system in ways a file copy does not: somebody has to have
+# read this exact state and written the migration for it.
+MIG="installer/update/migrations/$version"
+inputs=(os/overlay/hooks os/build.sh os/live-build-config.lock os/overlay/includes.installer os/kali-config)
+pkgs() { git -C "$REPO" show "$1:os/kali-config/variant-osint/package-lists/osint.list.chroot" \
+	| sed -E 's/#.*//; s/[[:space:]]+$//' | grep -E '^[a-z0-9][a-z0-9.+-]*[a-z0-9+]$' | sort -u; }   # "name-" = do not install
+only_packages_added() {
+	# no "grep -q" at the end of a pipe: with pipefail an early exit turns "found" into "not found"
+	[ -z "$(git -C "$REPO" diff --name-only "$FROM" "$HEAD" -- "${inputs[@]}" \
+		| grep -vx 'os/kali-config/variant-osint/package-lists/osint.list.chroot')" ] \
+		&& [ -z "$(comm -23 <(pkgs "$FROM") <(pkgs "$HEAD"))" ]
+}
+if git -C "$REPO" cat-file -e "$HEAD:$MIG/migrate.sh" 2>/dev/null; then
+	now="$(git -C "$REPO" ls-tree -r "$HEAD" -- "${inputs[@]}" | sha256sum | cut -d' ' -f1)"
+	[ "$(git -C "$REPO" show "$HEAD:$MIG/reviewed" 2>/dev/null)" = "$now" ] \
+		|| die "build hooks or build settings changed after $MIG was written.
+Read: git diff $FROM $HEAD -- ${inputs[*]}
+Adapt migrate.sh and remove.txt, then put this into $MIG/reviewed: $now"
+elif ! only_packages_added; then
+	die "build hooks, build settings or removed packages since $FROM need a migration: $MIG (see ../README)"
+fi
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/tree" "$OUT"
 git -C "$REPO" archive "$HEAD" | tar -x -C "$WORK/tree"
-version="$(cat "$WORK/tree/VERSION")" from_version="$(git -C "$REPO" show "$FROM:VERSION")"
-[ "$version" != "$from_version" ] || die "VERSION is still $version"
 name="osint-os-update-$version" B="$WORK/osint-os-update-$version"
 mkdir -p "$B/rootfs"
 
@@ -46,23 +74,34 @@ cp "$wheel" "$B/"
 cp "$WORK/tree/installer/update/apply.sh" "$B/"
 cp "$WORK/tree/installer/locks/osint-os.txt" "$B/osint-os.lock"
 
-# new entries of the image's package list
-pkgs() { git -C "$REPO" show "$1:os/kali-config/variant-osint/package-lists/osint.list.chroot" \
-	| sed -E 's/#.*//; s/[[:space:]]+$//' | grep -E '^[a-z0-9]' | sort -u; }
-[ -z "$(comm -23 <(pkgs "$FROM") <(pkgs "$HEAD"))" ] || die "packages were removed since $FROM: not supported"
+# packages: new entries of the image's list, and the reviewed list of removals
 comm -13 <(pkgs "$FROM") <(pkgs "$HEAD") > "$B/packages.txt"
-[ -s "$B/packages.txt" ] || die "no new packages (apply.sh expects at least one)"
+: > "$B/remove.txt"
+[ ! -f "$WORK/tree/$MIG/remove.txt" ] || cp "$WORK/tree/$MIG/remove.txt" "$B/"
+[ ! -f "$WORK/tree/$MIG/migrate.sh" ] || cp "$WORK/tree/$MIG/migrate.sh" "$B/"
+! grep -qvE '^(#|(remove|orphan) [a-z0-9][a-z0-9.+-]+$)' "$B/remove.txt" || die "bad line in remove.txt"
+gone="$(comm -23 <(comm -23 <(pkgs "$FROM") <(pkgs "$HEAD")) <(sed -n 's/^remove //p' "$B/remove.txt" | sort -u))"
+[ -z "$gone" ] || die "removed from the image but not in $MIG/remove.txt: ${gone//$'\n'/ }"
 
-# changed system files: "<mode> <sha256 of the previous version or -> <path>"
+# changed system files: "<mode, or delete> <sha256 of the previous version or -> <path>"
 : > "$B/rootfs.list"
 while IFS= read -r -d '' path; do
 	rel="${path#"$OVERLAY"/}"
 	[[ "$rel" =~ ^(etc|usr)/[A-Za-z0-9._/@+-]+$ ]] || die "unexpected overlay path: $rel"
+	if ! git -C "$REPO" cat-file -e "$HEAD:$path" 2>/dev/null; then
+		printf 'delete %s %s\n' "$(git -C "$REPO" show "$FROM:$path" | sha256sum | cut -d' ' -f1)" "$rel" >> "$B/rootfs.list"
+		continue
+	fi
 	mode=0644
+	[[ "$rel" != etc/sudoers.d/* ]] || mode=0440
 	[ "$(git -C "$REPO" ls-tree "$HEAD" -- "$path" | cut -c1-6)" != 100755 ] || mode=0755
 	old=-
 	if git -C "$REPO" cat-file -e "$FROM:$path" 2>/dev/null; then
 		old="$(git -C "$REPO" show "$FROM:$path" | sha256sum | cut -d' ' -f1)"
+	fi
+	# new scripts: live-build sets modes in hook 0900, so a missing x bit in git is easy to overlook
+	if [ "$old$mode" = -0644 ] && [[ "$rel" == usr/* && "$rel" != */checks.d/* ]] && [ "$(head -c 2 "$WORK/tree/$path" | tr -d '\0')" = '#!' ]; then
+		grep -qsF "$rel" "$B/migrate.sh" || die "$rel is a script but not executable in git"
 	fi
 	install -D -m "$mode" "$WORK/tree/$path" "$B/rootfs/$rel"
 	printf '%s %s %s\n' "$mode" "$old" "$rel" >> "$B/rootfs.list"

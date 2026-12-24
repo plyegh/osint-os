@@ -111,9 +111,21 @@ done
 # A reload of nftables.conf must re-apply tor-strict / the on-link sets (osint-net reapply).
 grep -qx 'ExecStartPost=/usr/lib/osint-os/osint-net reapply' /etc/systemd/system/nftables.service.d/osint-reapply.conf 2>/dev/null \
 	|| fail "nftables.service reapply drop-in missing"
-if grep -v '^[[:space:]]*#' /etc/sudoers.d/osint-net | grep -q 'reapply'; then
-	fail "osint-net reapply must not be reachable through sudoers"
+# H-1: no firewall or no saved mode = no network; M-1: a restart never empties the ruleset.
+D=/etc/systemd/system/nftables.service.d/osint-reapply.conf
+grep -qx 'Requires=osint-net-boot.service' "$D" && grep -qx 'ExecStop=' "$D" || fail "$D: Requires= or empty ExecStop= missing"
+D=/etc/systemd/system/NetworkManager.service.d/osint-firewall.conf
+grep -qx 'After=nftables.service' "$D" && [ "$(grep -c '^ExecStartPre=/usr/' "$D")" -eq 2 ] || fail "$D missing or changed"
+if grep -v '^[[:space:]]*#' /etc/sudoers.d/osint-net | grep -Eq 'reapply|boot|resume'; then
+	fail "osint-net reapply/boot/resume must not be reachable through sudoers"
 fi
+
+# The saved network mode must be back before the network is up, and the root self-test must run.
+for u in osint-net-boot.service osint-net-resume.service osint-selftest-report.timer osint-selftest-login.service; do
+	[ "$(systemctl is-enabled "$u" 2>/dev/null)" = enabled ] || fail "$u not enabled"
+done
+grep -qxF 'include "/run/osint-os/nft.d/*.nft"' /etc/nftables.conf || fail "nftables.conf does not load the mode fragment"
+[ ! -e /etc/cron.d/debsecan ] || fail "debsecan's clear-text cron job left in the image"
 
 # AppArmor must load on live boots too (Kali's unit skips overlayfs live systems).
 grep -qx 'ConditionPathExists=' /etc/systemd/system/apparmor.service.d/osint-live.conf 2>/dev/null \
@@ -130,11 +142,26 @@ for s in rsync saned exim4; do
 	done
 done
 
+# ---- packages (hook 0905) ----------------------------------------------------------------
+for p in openssh-server tnftp inetutils-telnet netcat-traditional nfs-common rpcbind avahi-daemon ipp-usb \
+	bluez pcscd usbmuxd parole haveged lynis exim4-base network-manager-l2tp network-manager-pptp \
+	strongswan-starter subfinder dnsx amass; do
+	if dpkg-query -W -f '${db:Status-Abbrev}' "$p" 2>/dev/null | grep -q '^ii'; then fail "package $p in the image"; fi
+done
+for p in fcitx5-hangul fcitx5-frontend-gtk3 network-manager-openvpn-gnome orca; do
+	dpkg-query -W -f '${db:Status-Abbrev}' "$p" 2>/dev/null | grep -q '^ii' || fail "package $p missing"
+done
+
 # ---- set[ug]id (verify/expectations/setuid-baseline.txt) -----------------------------------
 [ ! -e /usr/sbin/exim4 ] || fail "exim4 still installed (setuid-root MTA)"
 for f in /usr/sbin/mount.nfs /usr/bin/ntfs-3g; do
 	[ ! -u "$f" ] || fail "$f is still setuid"
 done
+
+# ---- no Kali links and pictures (hooks 0915, 0960, 0970) -------------------------------------
+if [ -e /usr/share/firefox-esr/distribution/distribution.ini ]; then fail "Kali/OffSec bookmarks in Firefox"; fi
+cmp -s /etc/skel/.face /usr/share/osint-os/branding/avatar.png || fail "/etc/skel/.face is not the OSINT OS picture"
+[ -e /usr/share/kali-menu/etc/xdg/menus/xfce-applications.menu.kali-dist ] || fail "kali-menu would overwrite the menu"
 
 # ---- config files ------------------------------------------------------------------------
 python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' /etc/firefox-esr/policies/policies.json \

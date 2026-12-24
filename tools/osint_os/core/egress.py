@@ -9,13 +9,20 @@ from dataclasses import dataclass, field
 import httpx
 
 from .entities import LEVEL_ORDER, Entity
-from .module import EgressDenied, Module
+from .module import EgressDenied, Module, ModuleError
 
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
 _LOCAL_SUFFIXES = (".localhost", ".local", ".localdomain", ".internal", ".lan", ".home.arpa",
                    ".intranet", ".private")
+
+
+def lookup_failed(host: str) -> ModuleError:
+    """The name lookup before a connection failed. Not a policy refusal: the resolver cannot be
+    reached, or (it does not say which) the name does not exist."""
+    return ModuleError(f"cannot reach {host}: its name could not be looked up (no internet connection, or "
+                       "there is no such host)", code="offline")
 
 
 def is_public_ip(ip: IPAddress) -> bool:
@@ -43,13 +50,18 @@ def parse_ip_literal(host: str) -> IPAddress | None:
         return None
 
 
+def url_host(url: httpx.URL) -> str:
+    """Host in ASCII (punycode), the form of scopes and ``domain`` entities; ``.host`` decodes it."""
+    return url.raw_host.decode("ascii")
+
+
 def target_host(entity: Entity | None) -> str | None:
     if entity is None:
         return None
     if entity.type in ("domain", "ip"):
         return entity.value
     if entity.type == "url":
-        return httpx.URL(entity.value).host or None
+        return url_host(httpx.URL(entity.value)) or None
     if entity.type == "email":
         return entity.value.rpartition("@")[2]
     return None
@@ -100,7 +112,7 @@ class EgressPolicy:
             raise EgressDenied(f"{self.module}: scheme {u.scheme!r} not allowed")
         if u.userinfo:
             raise EgressDenied(f"{self.module}: credentials in URL are not allowed")
-        host = (u.host or "").lower().rstrip(".")
+        host = url_host(u).lower().rstrip(".")
         if not host:
             raise EgressDenied(f"{self.module}: URL has no host")
         ip = parse_ip_literal(host)
@@ -129,7 +141,7 @@ class EgressPolicy:
         try:
             infos = await loop.getaddrinfo(host, port, type=socket.SOCK_STREAM)
         except OSError as e:
-            raise EgressDenied(f"{self.module}: cannot resolve {host!r}: {e}") from e
+            raise lookup_failed(host) from e
         if not infos:
             raise EgressDenied(f"{self.module}: {host!r} did not resolve")
         for info in infos:

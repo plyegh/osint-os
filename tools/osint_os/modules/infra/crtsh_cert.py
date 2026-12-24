@@ -43,9 +43,13 @@ def parse_identifier(value: str) -> tuple[str, str] | None:
 class CrtShCertificate(Module):
     name = "infra.crtsh_cert"
     title = "crt.sh certificate details"
+    title_ko = "crt.sh 인증서 상세"
     description = (
         "Issuer, subject, validity and SAN names of a certificate (SHA-256 fingerprint or crt.sh id) "
         "downloaded from crt.sh and parsed locally."
+    )
+    description_ko = (
+        "SHA-256 지문이나 crt.sh 번호로 인증서를 받아 발급자, 주체, 유효 기간, SAN 이름을 읽습니다."
     )
     category = "infra"
     input_types = frozenset({"certificate"})

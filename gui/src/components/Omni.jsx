@@ -1,125 +1,218 @@
-import { forwardRef, useEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
+import { countries, defaultCountry, needsCountry } from '../lib/countries.js';
 import { useT } from '../lib/i18n.js';
+import { localPathType } from '../lib/run.js';
 import { visible } from '../lib/safe.js';
 import { ENTITY_TYPES, LEVEL_ORDER, typeLabel } from '../lib/visual.js';
 import { EntityIcon, LevelBadge } from './common.jsx';
 import { ActiveAuthorisation, defaultChecked, ModuleList, modulesForType, RunButton, runPlan } from './Modules.jsx';
 
-/** TopBar omni input: detect → TypeChip → SuggestionPanel (modules + catalog) → run. */
+const COMMON_TYPES = ['person', 'organization', 'username', 'keyword'];
+
+/** Order of the type menu: what was recognised, the types people mean most, then the rest. */
+export function typeMenu(cands) {
+  const seen = cands.map((c) => c.type);
+  return [...new Set([...seen, ...COMMON_TYPES, ...ENTITY_TYPES.filter((x) => x !== 'file')])];
+}
+
+export function CountrySelect({ id, value, onChange }) {
+  const { t, lang } = useT();
+  const list = useMemo(() => countries(lang), [lang]);
+  return (
+    <div className="country">
+      <label htmlFor={id}>{t('phone.noCountry')}</label>
+      <select id={id} className="input small" value={value} onChange={(e) => onChange(e.target.value)}>
+        {list.map((c) => <option key={c.code} value={c.code}>{c.name} (+{c.calling})</option>)}
+      </select>
+    </div>
+  );
+}
+
+/** TopBar input: detect → type chip → suggestions → run. Enter starts indirect checks at once;
+ *  anything that touches the target needs the run button (ux 14). */
 export const OmniInput = forwardRef(function OmniInput({ modules, modulesError, reloadModules, ceiling, onRun,
-  onOpenExternal }, inputRef) {
+  onOpenExternal, phoneCountry, onPhoneCountry }, ref) {
   const { t, lang } = useT();
   const [text, setText] = useState('');
-  const [det, setDet] = useState({ state: 'idle', cands: [] });
-  const [type, setType] = useState(null);
+  const [det, setDet] = useState({ state: 'idle', cands: [], for: '' });
+  // type chosen by hand {type, for}: kept while the text is edited, but only `for` was judged by a person
+  const [picked, setPicked] = useState(null);
   const [open, setOpen] = useState(false);
   const [catalog, setCatalog] = useState([]);
-  const [checked, setChecked] = useState(new Set());
+  const [chosen, setChosen] = useState({ list: null, set: null });     // checks changed by hand, for this list only
   const [authorised, setAuthorised] = useState(false);
-  const [typeMenu, setTypeMenu] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [enter, setEnter] = useState(false);          // Enter was pressed before the type was known
   const wrap = useRef(null);
+  const inputRef = useRef(null);
+  const chipRef = useRef(null);
+  const menuRef = useRef(null);
+  const runRef = useRef(null);
+
+  const query = text.trim();
+  // an identity or payment number is never used unless a person chooses its type
+  const pickedHere = picked?.for === query;
+  const detected = det.for === query && det.state === 'detected';
+  const sensitive = !!query && !pickedHere && detected && det.cands.some((c) => c.sensitive);
+  const kept = pickedHere || det.state !== 'error' ? picked?.type : null;      // an unchecked text drops the choice
+  const type = !query || sensitive ? null : kept || localPathType(query) || det.cands[0]?.type || (det.state === 'idle' || det.state === 'detecting' ? null : 'keyword');
+  const country = phoneCountry || defaultCountry(lang);
 
   useEffect(() => {
-    const q = text.trim();
-    if (!q) { setDet({ state: 'idle', cands: [] }); setType(null); setCatalog([]); return undefined; }
+    if (!query) { setDet({ state: 'idle', cands: [], for: '' }); setPicked(null); setEnter(false); return undefined; }
     setDet((d) => ({ ...d, state: 'detecting' }));
     const ctl = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const cands = await api.get(`/api/detect?q=${encodeURIComponent(q)}`, { signal: ctl.signal });
-        setDet({ state: cands.length > 1 ? 'ambiguous' : 'detected', cands });
-        setType(cands.length ? cands[0].type : 'keyword');
-        const sugg = await api.get(`/api/suggest?limit=8&q=${encodeURIComponent(cands.length ? cands[0].type : q)}`,
-          { signal: ctl.signal });
-        setCatalog(Array.isArray(sugg) ? sugg : []);
+        const cands = await api.get(`/api/detect?q=${encodeURIComponent(query)}`, { signal: ctl.signal });
+        setDet({ state: 'detected', cands, for: query });
       } catch (e) {
-        if (e.name !== 'AbortError') { setDet({ state: 'error', cands: [] }); setType('keyword'); setTypeMenu(true); }
+        if (e.name !== 'AbortError') { setDet({ state: 'error', cands: [], for: query }); setEnter(false); setOpen(true); }
       }
-    }, 250);
+    }, 200);
     return () => { clearTimeout(timer); ctl.abort(); };
-  }, [text]);
+  }, [query]);
+  useEffect(() => {
+    setCatalog([]);
+    if (!type || !open) return undefined;
+    const ctl = new AbortController();
+    api.get(`/api/suggest?limit=8&q=${encodeURIComponent(type)}`, { signal: ctl.signal })
+      .then((l) => setCatalog(Array.isArray(l) ? l : [])).catch(() => {});
+    return () => ctl.abort();
+  }, [type, open]);
 
   const list = useMemo(() => modulesForType(modules, type), [modules, type]);
-  useEffect(() => { setChecked(defaultChecked(list.filter((m) => LEVEL_ORDER[m.level] <= LEVEL_ORDER[ceiling]))); setAuthorised(false); }, [list, ceiling]);
+  const usual = useMemo(() => defaultChecked(list.filter((m) => LEVEL_ORDER[m.level] <= LEVEL_ORDER[ceiling])), [list, ceiling]);
+  const checked = chosen.list === list ? chosen.set : usual;
+  const setChecked = (set) => setChosen({ list, set });
+  useEffect(() => { setAuthorised(false); setChosen({ list: null, set: null }); }, [list, ceiling]);
   const plan = runPlan(list, checked);
+  const phone = type === 'phone' && needsCountry(query);
 
   useEffect(() => {
-    const onDoc = (e) => { if (wrap.current && !wrap.current.contains(e.target)) setOpen(false); };
+    const onDoc = (e) => { if (wrap.current && !wrap.current.contains(e.target)) { setOpen(false); setMenu(false); } };
     document.addEventListener('mousedown', onDoc);
     return () => document.removeEventListener('mousedown', onDoc);
   }, []);
+  useEffect(() => { if (menu) menuRef.current?.querySelector('[aria-checked="true"], button')?.focus(); }, [menu]);
 
-  const value = (det.cands.find((c) => c.type === type) || {}).value || text.trim();
+  useImperativeHandle(ref, () => ({
+    focus: () => inputRef.current?.focus(),
+    /** Put `value` into the input; `chooseType` opens the type menu on it. */
+    fill: (value, chooseType = false) => {
+      setPicked(null);
+      setText(String(value).slice(0, 4096));
+      inputRef.current?.focus();
+      if (chooseType) setMenu(true); else setOpen(true);
+    },
+  }), []);
+
+  // the type must be known for this text: chosen for it, a file path, or looked at by the engine
+  const ready = !!type && (pickedHere || localPathType(query) !== null || (det.for === query && det.state !== 'detecting'));
   const run = () => {
-    if (!plan.n || (plan.level === 'active' && !authorised)) return;
-    onRun({ input: value, modules: plan.names, level: plan.level, authorised });
+    if (!ready || !plan.n || (plan.level === 'active' && !authorised)) return;
+    const found = det.for === query ? det.cands.find((c) => c.type === type) : null;
+    const body = { input: found?.value || query, modules: plan.names, level: plan.level, authorised };
+    // a file path is typed by the engine; so is a text that could not be checked here
+    if (pickedHere || (detected && (picked || localPathType(query) === null))) body.type = type;
+    if (phone) body.options = { phone_country: country };
+    onRun(body);
     setOpen(false);
+    setMenu(false);
   };
+  // Enter: wait for the type, then start; never start something the target can see
+  const submit = () => {
+    if (!query) return;
+    if (sensitive) { setEnter(false); setOpen(true); return; }
+    if (!ready) { setEnter(true); return; }
+    if (!plan.n || plan.level !== 'passive' || modulesError) { setOpen(true); setTimeout(() => runRef.current?.focus(), 0); return; }
+    run();
+  };
+  useEffect(() => { if (enter && (ready || sensitive)) { setEnter(false); submit(); } }); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pick = (ty) => { setPicked({ type: ty, for: query }); setMenu(false); setOpen(true); inputRef.current?.focus(); };
   const onKeyDown = (e) => {
-    if (e.key === 'Escape') { setOpen(false); setTypeMenu(false); }
-    if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); run(); }
-    if (e.key === 'ArrowDown') setOpen(true);
+    if (e.nativeEvent?.isComposing || e.keyCode === 229) return;        // Enter that ends a Hangul syllable
+    if (e.key === 'Escape') { if (menu) chipRef.current?.focus(); setOpen(false); setMenu(false); }
+    else if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); run(); }
+    else if (e.key === 'Enter' && e.target === inputRef.current) { e.preventDefault(); submit(); }
+    else if (e.key === 'ArrowDown' && e.target === inputRef.current) { e.preventDefault(); setMenu(false); setOpen(true); }
   };
-  const others = det.cands.filter((c) => c.type !== type).map((c) => typeLabel(c.type, lang));
+  const onMenuKey = (e) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault();
+    const items = [...menuRef.current.querySelectorAll('button')];
+    const i = items.indexOf(document.activeElement);
+    const next = { ArrowDown: (i + 1) % items.length, ArrowUp: (i - 1 + items.length) % items.length, Home: 0, End: items.length - 1 }[e.key];
+    items[next].focus();
+  };
+  const show = open && !menu && !!query;
 
   return (
     <div className="omni" ref={wrap} onKeyDown={onKeyDown}>
       <div className="omni-field">
-        {type && (
-          <button type="button" className="type-chip" aria-haspopup="menu" aria-expanded={typeMenu}
-            onClick={() => setTypeMenu((v) => !v)} title={others.length ? t('omni.also', { types: others.join(', ') }) : ''}>
-            {det.state === 'detecting' ? <span className="spinner" aria-hidden="true" /> : <EntityIcon type={type} size={14} />}
-            <span>{typeLabel(type, lang)}</span>{others.length > 0 && <span aria-hidden="true">▾</span>}
+        {(type || sensitive) && (
+          <button type="button" ref={chipRef} className="type-chip" aria-haspopup="menu" aria-expanded={menu}
+            aria-label={type ? t('omni.type', { type: typeLabel(type, lang) }) : t('omni.typeMenu')} onClick={() => setMenu((v) => !v)}>
+            {det.state === 'detecting' && !picked ? <span className="spinner" aria-hidden="true" /> : type ? <EntityIcon type={type} size={14} /> : <span aria-hidden="true">⚠</span>}
+            <span>{type ? typeLabel(type, lang) : t('omni.typeMenu')}</span><span aria-hidden="true">▾</span>
           </button>
         )}
         <input ref={inputRef} type="text" value={text} spellCheck={false} autoComplete="off"
           aria-label={t('omni.label')} placeholder={t('omni.placeholder')} maxLength={4096}
-          onChange={(e) => { setText(e.target.value); setOpen(true); }} onFocus={() => text && setOpen(true)} />
-        {text && <button type="button" className="btn ghost icon-btn" aria-label={t('common.close')} onClick={() => { setText(''); setOpen(false); }}>✕</button>}
+          onChange={(e) => { setText(e.target.value); setOpen(true); setMenu(false); }} onClick={() => { if (query) setOpen(true); setMenu(false); }} />
+        {text && <button type="button" className="btn ghost icon-btn" aria-label={t('common.close')} onClick={() => { setText(''); setOpen(false); setMenu(false); inputRef.current?.focus(); }}>✕</button>}
         <kbd className="omni-kbd" aria-hidden="true">/</kbd>
       </div>
-      {typeMenu && (
-        <ul className="menu type-menu" role="menu">
-          {[...det.cands.map((c) => c.type), ...ENTITY_TYPES.filter((x) => !det.cands.some((c) => c.type === x))].map((ty) => (
+      {menu && (type || sensitive) && (
+        <ul className="menu type-menu" role="menu" aria-label={t('omni.typeMenu')} ref={menuRef} onKeyDown={onMenuKey}>
+          {typeMenu(det.cands).map((ty) => (
             <li key={ty} role="none">
-              <button type="button" role="menuitemradio" aria-checked={ty === type} onClick={() => { setType(ty); setTypeMenu(false); }}>
+              <button type="button" role="menuitemradio" aria-checked={ty === type} tabIndex={-1} onClick={() => pick(ty)}>
                 <EntityIcon type={ty} size={14} /> {typeLabel(ty, lang)}
               </button>
             </li>
           ))}
         </ul>
       )}
-      {open && text.trim() && (
+      {show && (
         <div className="popover suggestion-panel" role="dialog" aria-label={t('omni.label')}>
           {det.state === 'error' && <p className="inline-error">{t('omni.detectFailed')}</p>}
-          {type === 'keyword' && det.state !== 'detecting' && <p className="muted">{t('omni.keyword')}</p>}
+          {sensitive && <p className="banner warn">{t('omni.sensitive')} <button type="button" className="btn secondary small" onClick={() => setMenu(true)}>{t('omni.typeMenu')}</button></p>}
+          {phone && <CountrySelect id="omni-country" value={country} onChange={onPhoneCountry} />}
           {type && <ModuleList type={type} list={list} ceiling={ceiling} checked={checked} setChecked={setChecked}
-            error={modulesError} onRetry={reloadModules} />}
-          {catalog.length > 0 && (
-            <section className="catalog">
-              <h3>{t('sugg.catalog')}</h3>
-              <ul>
-                {catalog.map((c) => (
-                  <li key={c.id} className="catalog-row">
-                    <span className="catalog-name">{visible(c.name)}</span>
-                    <span className="muted"> · {visible(c.kind)} · {visible(c.category)}</span>
-                    {(c.flags || []).includes('hidden-gem') && <span className="gem-badge">◆ {t('sugg.gem')}</span>}
-                    {c.integration && <span className="int-badge">{t('sugg.integrated')}</span>}
-                    <span className="catalog-desc muted">{visible(String(c.description || '').slice(0, 160))}</span>
-                    <button type="button" className="btn ghost" onClick={() => onOpenExternal(c.url)}>{t('common.open')}</button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
+            error={modulesError} onRetry={reloadModules} onChooseType={() => setMenu(true)} />}
           <ActiveAuthorisation plan={plan} authorised={authorised} setAuthorised={setAuthorised} />
+          <CatalogList items={catalog} onOpenExternal={onOpenExternal} />
           <div className="panel-footer">
-            <span className="muted">{t('sugg.ceiling', { level: t(`level.${ceiling}.word`) })} <LevelBadge level={ceiling} /></span>
-            <RunButton plan={plan} onRun={run} busy={plan.level === 'active' && !authorised} />
+            <span className="muted">{t('sugg.ceiling')} <LevelBadge level={ceiling} /></span>
+            <RunButton plan={plan} onRun={run} busy={!ready || (plan.level === 'active' && !authorised)} buttonRef={runRef} />
           </div>
         </div>
       )}
     </div>
   );
 });
+
+function CatalogList({ items, onOpenExternal }) {
+  const { t } = useT();
+  if (!items.length) return null;
+  return (
+    <section className="catalog">
+      <h3>{t('sugg.catalog')}</h3>
+      <ul>
+        {items.map((c) => (
+          <li key={c.id} className="catalog-row">
+            <span className="catalog-name">{visible(c.name)}</span>
+            <span className="muted"> · {visible(c.category)}</span>
+            {(c.flags || []).includes('hidden-gem') && <span className="gem-badge">◆ {t('sugg.gem')}</span>}
+            {c.integration && <span className="int-badge">{t('sugg.integrated')}</span>}
+            <span className="catalog-desc muted">{visible(String(c.description || '').slice(0, 160))}</span>
+            <button type="button" className="btn ghost" onClick={() => onOpenExternal(c.url)}>{t('common.open')}</button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

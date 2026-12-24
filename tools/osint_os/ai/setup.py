@@ -26,6 +26,8 @@ from pathlib import Path
 import httpx
 
 from . import providers as P
+from .client import gateway_problem
+from .gatewayd import default_socket_path
 
 SUDO = "/usr/bin/sudo"   # absolute: never resolve sudo through $PATH
 
@@ -166,6 +168,10 @@ def main(argv: list[str] | None = None) -> int:
                  "change it in Studio or ~/.config/osint-os/ai.toml).")
         elif not t["cli"]:
             ok = False
+    problem = gateway_problem(default_socket_path()) if t["cli"] and ok else None
+    if problem:
+        _say(f"\nPROBLEM: {problem}\nThen run `osint ai {target}`.")
+        return EXIT_FAIL
     if t["cli"] and ok:
         _say(f"\nStart it with `osint ai {target}` (runs as the separate user osint-ai, tools via the "
              f"policy gateway). First start: {t['login']}.\n"

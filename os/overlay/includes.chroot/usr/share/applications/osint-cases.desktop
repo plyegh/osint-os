@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Case folder
+Name[ko]=케이스 폴더
+Comment=Open the folder with your cases
+Comment[ko]=케이스가 저장된 폴더 열기
+Exec=/usr/lib/osint-os/menu-action cases
+Icon=folder
+Terminal=false
+Categories=X-OSINT-OS;
+Keywords=cases;evidence;files;
+Keywords[ko]=케이스;증거;파일;
+StartupNotify=false

@@ -267,3 +267,77 @@ async def test_same_host_307_keeps_body(cfg) -> None:
     await http.post("https://api.example.org/a", data={"q": "x"})
     assert seen[0] == seen[1] == b"q=x"
     await shared.aclose()
+
+
+# ------------------------------------------------------------------ error codes (contract C1)
+@pytest.mark.parametrize("exc,code,words", [
+    (httpx.ConnectError("All connection attempts failed"), "offline", "cannot reach"),
+    (httpx.ConnectError("[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed"), "error",
+     "certificate"),
+    (httpx.ConnectTimeout("t"), "timeout", "did not answer"),
+    (httpx.ReadTimeout("t"), "timeout", "did not answer"),
+    (httpx.ReadError("reset"), "offline", "lost"),
+    (httpx.ProxyError("refused"), "offline", "proxy"),
+    (httpx.RemoteProtocolError("junk"), "error", "RemoteProtocolError"),
+])
+async def test_connection_errors_have_a_code(cfg, exc, code, words) -> None:
+    def handler(req):
+        raise exc
+    shared, http = make_client(cfg, handler)
+    with pytest.raises(ModuleError, match=words) as e:
+        await http.get("https://api.example.org/")
+    assert e.value.code == code and "egress" not in str(e.value)
+    assert (http.failure is not None) == (code in ("offline", "timeout")) and http.answered == 0
+    await shared.aclose()
+
+
+async def test_failed_name_lookup_is_offline_not_a_refusal(cfg, monkeypatch) -> None:
+    async def gai(self, host, port, *a, **kw):
+        raise socket.gaierror(-3, "Temporary failure in name resolution")
+    monkeypatch.setattr(asyncio.BaseEventLoop, "getaddrinfo", gai)
+    shared, http = make_client(cfg, ok_response)
+    with pytest.raises(ModuleError, match="cannot reach api.example.org") as e:
+        await http.get("https://api.example.org/")
+    assert e.value.code == "offline"
+    from osint_os.core.netguard import system_resolve
+    with pytest.raises(ModuleError) as e:
+        await system_resolve("api.example.org", 443)
+    assert e.value.code == "offline"
+    await shared.aclose()
+
+
+async def test_dns_no_answer_is_an_error_no_record_is_not(cfg, monkeypatch) -> None:
+    import dns.resolver
+    shared = SharedNet(cfg, transport=httpx.MockTransport(ok_response))
+    res = PolicyDnsResolver(shared, "m")
+    for exc, failed in ((dns.resolver.NoNameservers(), True),
+                        (dns.resolver.LifetimeTimeout(timeout=1, errors=[]), True),
+                        (OSError(101, "Network is unreachable"), True), (dns.resolver.NoAnswer, False)):
+        async def boom(*a, exc=exc, **kw):
+            raise exc if not isinstance(exc, type) else dns.resolver.NXDOMAIN()
+        monkeypatch.setattr(shared.resolver, "resolve", boom)
+        if failed:
+            with pytest.raises(ModuleError, match="no name server answered") as e:
+                await res.resolve("example.com", "TXT")
+            assert e.value.code == "offline"
+        else:
+            assert await res.resolve("example.com", "TXT") == []
+    assert res.answered == 1
+    await shared.aclose()
+
+
+async def test_no_resolver_configured_is_offline(cfg, monkeypatch) -> None:
+    import dns.asyncresolver
+    import dns.resolver
+    real = dns.asyncresolver.Resolver
+
+    def make(*a, configure=True, **kw):
+        if configure:
+            raise dns.resolver.NoResolverConfiguration("cannot open /etc/resolv.conf")
+        return real(configure=False)
+    monkeypatch.setattr(dns.asyncresolver, "Resolver", make)
+    shared = SharedNet(cfg, transport=httpx.MockTransport(ok_response))
+    with pytest.raises(ModuleError) as e:
+        await PolicyDnsResolver(shared, "m").resolve("example.com", "A")
+    assert e.value.code == "offline"
+    await shared.aclose()

@@ -12,11 +12,11 @@ from .dnsrecon import DnsRecon
 from .gleif import Gleif, OrgRegistryLinks
 from .hashlookup import Hashlookup
 from .http_fingerprint import HttpFingerprint
+from .internetdb import InternetDb
 from .otx_pdns import OtxPassiveDns
 from .ptr import ReverseDns
 from .rdap import Rdap
 from .shodan_host import ShodanHost
-from .subfinder import Subfinder
 from .theharvester import TheHarvester
 from .urlscan import Urlscan
 from .wayback import Wayback
@@ -33,13 +33,13 @@ MODULES: list[type[Module]] = [
     Urlscan,
     OtxPassiveDns,
     HttpFingerprint,
-    Subfinder,
     TheHarvester,
     CrtShCertificate,
     Gleif,
     OrgRegistryLinks,
     Hashlookup,
     ShodanHost,
+    InternetDb,
     Waymore,
     DnsRecon,
 ]

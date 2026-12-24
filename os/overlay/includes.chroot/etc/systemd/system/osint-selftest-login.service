@@ -1,0 +1,17 @@
+# OSINT OS (role 3): repeat the self-test report once the investigator (uid 1000) is logged in. The one
+# after boot cannot check the AI gateway, Hangul input and the session's AppArmor labels while the
+# login screen waits. "restart": a report that is still running started without the session.
+[Unit]
+Description=OSINT OS self-test report after login
+After=user@1000.service
+PartOf=user@1000.service
+ConditionKernelCommandLine=!osint.selftest=1
+
+[Service]
+Type=oneshot
+# let the desktop and the gateway start first
+ExecStartPre=/usr/bin/sleep 45
+ExecStart=/usr/bin/systemctl --no-block restart osint-selftest-report.service
+
+[Install]
+WantedBy=user@1000.service

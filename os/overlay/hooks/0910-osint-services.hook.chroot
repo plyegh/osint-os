@@ -12,6 +12,15 @@ systemctl enable osint-lan-prefixes.timer
 systemctl enable osint-secwatch.timer
 # Daily automatic security updates, installed systems only (HARDENING #44).
 systemctl enable osint-autoupdate.timer
+# Network mode (tor-strict included) restored before the network is up, Tor started afterwards.
+systemctl enable osint-net-boot.service osint-net-resume.service
+# Root self-test after every boot: /run/osint-os/selftest.json for Studio and 'osint doctor'.
+# Repeated after the login, when the session's parts can be checked too.
+systemctl enable osint-selftest-report.timer osint-selftest-login.service
+# debsecan's own cron job fetches its database in clear text to every network, also in the Tor
+# modes. 'osint security' asks for the same data through the network mode. The maintainer script
+# only writes the file when the package is first installed.
+rm -f /etc/cron.d/debsecan
 
 # Tor: installed but not started at boot.
 systemctl disable tor.service >/dev/null 2>&1 || true
@@ -19,7 +28,8 @@ systemctl disable tor.service >/dev/null 2>&1 || true
 # apt-daily(-upgrade).timer: replaced by osint-autoupdate.timer, which respects the network
 # mode and installs only security-critical packages (HARDENING #44; APT::Periodic is off too).
 # pcscd (smart-card daemon, root, socket-activated) and nfs-client.target (NFS client
-# daemons): nothing in OSINT OS uses smart cards or NFS (HARDENING #45).
+# daemons): nothing in OSINT OS uses smart cards or NFS (HARDENING #45). Most of these packages are no longer
+# in the image (hook 0905); the masks also hold for a later install.
 # Masked with a direct /dev/null link (works for units that are not installed too, so a
 # later package install cannot start them either).
 for u in ssh.service ssh.socket sshd.service xrdp.service xrdp-sesman.service \

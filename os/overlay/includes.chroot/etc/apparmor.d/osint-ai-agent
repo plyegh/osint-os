@@ -40,6 +40,8 @@ profile osint-ai-agent /usr/lib/osint-os/ai/launch flags=(attach_disconnected) {
   deny /etc/osint-os/** wl,
   deny /etc/claude-code/** wl,
   deny /usr/lib/osint-os/** wl,
+  # world-readable in the package; a key somebody typed there is not for the agent
+  deny /etc/theHarvester/api-keys.yaml r,
 
   # Site-specific additions and overrides.
   include if exists <local/osint-ai-agent>

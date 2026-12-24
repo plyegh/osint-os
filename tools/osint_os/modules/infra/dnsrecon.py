@@ -20,7 +20,8 @@ Never used: ``-a`` (AXFR), ``-z`` / ``-t zonewalk`` (NSEC walk), ``-t brt`` / ``
 Output: dnsrecon logs to **stderr** (loguru) and writes the records with ``-j <file>`` at the
 end of the run as one JSON array (first element ``{"type": "ScanInfo", ...}``). ``run_bin``
 does not return files from the sandbox, so the file is ``/dev/stdout`` (bubblewrap's ``--dev``
-provides the ``/proc/self/fd/1`` link; stdout is otherwise unused by dnsrecon 1.6.3).
+provides the ``/proc/self/fd/1`` link; stdout is otherwise unused by dnsrecon 1.6.3). It exits 0
+when no name server answers; the ``ERROR`` lines on stderr tell that apart from an empty zone.
 """
 
 from __future__ import annotations
@@ -32,7 +33,20 @@ from typing import Any
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
-from ._common import as_dict, is_subdomain, mk, opt_int, rel, s, safe_arg, warn
+from ._common import (
+    as_dict,
+    clip,
+    info,
+    is_subdomain,
+    mk,
+    opt_int,
+    rel,
+    s,
+    safe_arg,
+    tool_error_code,
+    tool_failed,
+    warn,
+)
 
 MAX_RECORDS = 20_000
 _TYPES = {"SOA", "NS", "MX", "A", "AAAA", "CNAME", "TXT", "SPF", "SRV"}
@@ -58,6 +72,11 @@ def parse_records(stdout: bytes) -> list[dict[str, Any]]:
     return out
 
 
+def _errors(stderr: bytes) -> list[str]:
+    lines = stderr[:1_000_000].decode("utf-8", "replace").splitlines()
+    return [clip(x.split(" ERROR ", 1)[1], 300) for x in lines if " ERROR " in x][:50]
+
+
 def _ip(v: Any) -> str | None:
     x = s(v, 64)
     if not x:
@@ -71,9 +90,14 @@ def _ip(v: Any) -> str | None:
 class DnsRecon(Module):
     name = "infra.dnsrecon"
     title = "dnsrecon standard enumeration (active)"
+    title_ko = "dnsrecon 표준 조사 (능동)"
     description = (
         "SOA/NS/MX/A/AAAA/TXT and common SRV records via dnsrecon -t std, queried at the target's "
         "own name servers (SRV word list = light brute force, hence active)."
+    )
+    description_ko = (
+        "dnsrecon으로 대상의 네임서버에 SOA, NS, MX, A, AAAA, TXT와 흔한 SRV 레코드를 직접 "
+        "질의합니다. SRV 이름을 대입하므로 능동 단계입니다."
     )
     category = "infra"
     input_types = frozenset({"domain"})
@@ -82,6 +106,7 @@ class DnsRecon(Module):
     hosts = ()  # the sandboxed binary talks DNS itself; ctx.http is not used
     requires_bins = ("dnsrecon",)
     timeout = 300.0
+    resolves_target = True
     catalog_refs = ()
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
@@ -105,18 +130,25 @@ class DnsRecon(Module):
             "/dev/stdout",
         ]
         res = await ctx.run_bin(argv, timeout=self.timeout - 30, network=True)
+        records = parse_records(res.stdout)
+        if not records:
+            if res.timed_out or res.returncode != 0:
+                raise tool_failed("dnsrecon", res)
+            errors = _errors(res.stderr)
+            text = "\n".join(errors)
+            if errors and "NXDOMAIN" not in text and "does not exist" not in text:
+                code = tool_error_code(text)
+                shown = next((x for x in errors if tool_error_code(x) == code), errors[0])
+                raise ModuleError(f"dnsrecon got no records: {shown}", code=code)
+            if len(res.stdout.strip()) > 2 and b"ScanInfo" not in res.stdout:
+                raise ModuleError("dnsrecon: no records could be parsed from its output")
+            yield info("dnsrecon: no records for this name")
+            return
         if res.timed_out:
             yield warn("dnsrecon timed out; it writes its JSON only at the end, results may be missing")
-        if res.returncode != 0 and not res.stdout:
-            raise ModuleError(
-                f"dnsrecon failed (exit {res.returncode}): {res.stderr[-300:].decode('utf-8', 'replace')}"
-            )
         ev = await ctx.save_evidence(res.stdout, content_type="application/json", note=f"{n}: -j output")
         yield ev
         e = ev.sha256
-        records = parse_records(res.stdout)
-        if res.stdout.strip() and not records:
-            yield warn("dnsrecon: no records could be parsed from its output")
         seen: set[str] = set()
         txt: list[str] = []
 

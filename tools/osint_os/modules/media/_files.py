@@ -22,18 +22,18 @@ _FORBIDDEN_PREFIXES = ("/proc/", "/sys/", "/dev/", "/run/")
 def input_path(entity: Entity, max_bytes: int) -> tuple[Path, int]:
     raw = entity.attrs.get("path")
     if not isinstance(raw, str) or not raw or "\x00" in raw:
-        raise ModuleError("entity has no local file path (attrs['path'])")
+        raise ModuleError("entity has no local file path (attrs['path'])", code="bad_input")
     p = Path(os.path.realpath(os.path.expanduser(raw)))
     if not p.is_absolute() or str(p).startswith(_FORBIDDEN_PREFIXES):
-        raise ModuleError("refusing to read this path")
+        raise ModuleError("refusing to read this path", code="bad_input")
     try:
         st = p.stat()
     except OSError as e:
-        raise ModuleError(f"cannot access file: {e.strerror}") from e
+        raise ModuleError(f"cannot access file: {e.strerror}", code="bad_input") from e
     if not stat.S_ISREG(st.st_mode):
-        raise ModuleError("not a regular file")
+        raise ModuleError("not a regular file", code="bad_input")
     if st.st_size > max_bytes:
-        raise ModuleError(f"file too large ({st.st_size} bytes > {max_bytes})")
+        raise ModuleError(f"file too large ({st.st_size} bytes > {max_bytes})", code="bad_input")
     return p, st.st_size
 
 
@@ -43,7 +43,7 @@ def iter_chunks(path: Path, max_bytes: int, chunk: int = 1 << 20) -> Iterator[by
         while block := fh.read(chunk):
             total += len(block)
             if total > max_bytes:
-                raise ModuleError("file grew beyond the size limit while reading")
+                raise ModuleError("file grew beyond the size limit while reading", code="bad_input")
             yield block
 
 

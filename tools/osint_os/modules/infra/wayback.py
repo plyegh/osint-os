@@ -22,7 +22,9 @@ _TS = re.compile(r"\d{14}")
 class Wayback(Module):
     name = "infra.wayback"
     title = "Wayback Machine URLs"
+    title_ko = "Wayback Machine 보관 URL"
     description = "Historic URLs (and the sub-domains they reveal) for a domain from the Wayback CDX API."
+    description_ko = "Wayback Machine에 보관된 도메인의 과거 URL과 거기서 드러난 하위 도메인을 찾습니다."
     category = "infra"
     input_types = frozenset({"domain"})
     output_types = frozenset({"url", "domain"})

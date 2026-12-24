@@ -1,22 +1,19 @@
 import { useEffect, useState } from 'react';
 import { api, path } from '../lib/api.js';
 import { useT } from '../lib/i18n.js';
+import { useLoad } from '../lib/load.js';
+import { moduleTitle } from '../lib/modules.js';
 import { formatSize, formatTs, middle, shortHash, visible } from '../lib/safe.js';
-import { EmptyState, EntityChip, HashText, LevelBadge } from './common.jsx';
+import { ActorBadge, EmptyState, EntityChip, EntityIcon, HashText } from './common.jsx';
+import { RunHistory } from './RunLog.jsx';
 
-function useLoad(url, deps) {
-  const [st, setSt] = useState({ data: null, error: null, loading: true });
-  useEffect(() => {
-    if (!url) return undefined;
-    const ctl = new AbortController();
-    setSt((s) => ({ ...s, loading: true }));
-    api.get(url, { signal: ctl.signal })
-      .then((data) => setSt({ data, error: null, loading: false }))
-      .catch((e) => { if (e.name !== 'AbortError') setSt({ data: null, error: e.message, loading: false }); });
-    return () => ctl.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url, ...deps]);
-  return st;
+/** The item a piece of evidence belongs to: the file or value the analyst knows. */
+function evidenceItem(e) {
+  const ids = e.entity_ids || [];
+  const id = ids.find((x) => /^(file|image):/.test(x)) || ids[0];
+  if (!id) return null;
+  const [type, ...rest] = id.split(':');
+  return { type, value: rest.join(':') };
 }
 
 /** Download through a normal navigation; the shell turns it into a save dialog (attachment). */
@@ -24,14 +21,14 @@ function DownloadLink({ href, children }) {
   return <a className="btn secondary small" href={href} download rel="noopener noreferrer">{children}</a>;
 }
 
-export function EvidencePage({ caseName, version, focusSha, onSelectEntity, onOpenExternal, utc }) {
-  const { t } = useT();
+export function EvidencePage({ caseName, version, focusSha, modules, onSelectEntity, onOpenExternal, utc }) {
+  const { t, lang } = useT();
   const { data, error, loading } = useLoad(`/api/cases/${encodeURIComponent(caseName)}/evidence`, [version]);
   const [sel, setSel] = useState(focusSha || null);
   const [q, setQ] = useState('');
   const [verify, setVerify] = useState({});
   useEffect(() => { if (focusSha) setSel(focusSha); }, [focusSha]);
-  const rows = (data || []).filter((e) => !q || [e.sha256, e.module, e.url, e.content_type].join(' ').toLowerCase().includes(q.toLowerCase()))
+  const rows = (data || []).filter((e) => !q || [e.sha256, e.module, moduleTitle(e.module, lang, modules), e.url, e.content_type, ...(e.entity_ids || [])].join(' ').toLowerCase().includes(q.toLowerCase()))
     .slice().reverse();
   const cur = (data || []).find((e) => e.sha256 === sel);
   const doVerify = async (sha) => {
@@ -52,19 +49,22 @@ export function EvidencePage({ caseName, version, focusSha, onSelectEntity, onOp
         {error && <p className="inline-error">{visible(error)}</p>}
         {loading && !data ? <div className="skeleton block" /> : rows.length === 0 ? <EmptyState title={t('ev.empty')} /> : (
           <table className="data-table">
-            <thead><tr><th scope="col">{t('ev.sha')}</th><th scope="col">{t('ev.module')}</th><th scope="col">{t('ev.source')}</th>
-              <th scope="col">{t('ev.type')}</th><th scope="col">{t('ev.size')}</th><th scope="col">{t('ev.retrieved')}</th></tr></thead>
+            <thead><tr><th scope="col">{t('ev.item')}</th><th scope="col">{t('ev.module')}</th><th scope="col">{t('ev.size')}</th>
+              <th scope="col">{t('ev.retrieved')}</th><th scope="col">{t('ev.sha')}</th></tr></thead>
             <tbody>
-              {rows.map((e) => (
-                <tr key={e.sha256} className={sel === e.sha256 ? 'selected' : ''} aria-selected={sel === e.sha256}>
-                  <td><button type="button" className="link-btn mono" onClick={() => setSel(e.sha256)} title={e.sha256}>{shortHash(e.sha256)}</button></td>
-                  <td className="mono small">{visible(e.module)}</td>
-                  <td className="mono small" title={visible(e.url)}>{middle(e.url, 48)}</td>
-                  <td className="small">{visible(e.content_type)}</td>
-                  <td className="small nowrap">{formatSize(e.size)}</td>
-                  <td className="small nowrap">{formatTs(e.retrieved_at, utc)}</td>
-                </tr>
-              ))}
+              {rows.map((e) => {
+                const item = evidenceItem(e);
+                return (
+                  <tr key={e.sha256} className={sel === e.sha256 ? 'selected' : ''} aria-selected={sel === e.sha256}>
+                    <td><button type="button" className="link-btn" onClick={() => setSel(e.sha256)} title={visible(item?.value || e.url)}>
+                      {item && <EntityIcon type={item.type} size={14} />} {middle(item?.value || e.url || e.note || '—', 44)}</button></td>
+                    <td className="small">{visible(moduleTitle(e.module, lang, modules))}</td>
+                    <td className="small nowrap">{formatSize(e.size)}</td>
+                    <td className="small nowrap">{formatTs(e.retrieved_at, utc)}</td>
+                    <td className="mono small nowrap" title={e.sha256}>{shortHash(e.sha256)}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         )}
@@ -73,12 +73,11 @@ export function EvidencePage({ caseName, version, focusSha, onSelectEntity, onOp
         {!cur ? <p className="muted">{t('ev.select')}</p> : (
           <div className="ev-detail">
             <h2>{t('ev.sha')}</h2>
-            <p className="mono wrap">{cur.sha256}</p>
-            <HashText sha={cur.sha256} />
+            <p className="mono small wrap">{cur.sha256}</p>
             <dl className="kv">
-              <dt>{t('ev.module')}</dt><dd className="mono">{visible(cur.module)}</dd>
-              <dt>{t('ev.source')}</dt><dd className="mono wrap">{visible(cur.url)}
-                {cur.url && <button type="button" className="btn ghost small" onClick={() => onOpenExternal(cur.url)}>{t('common.open')}</button>}</dd>
+              <dt>{t('ev.module')}</dt><dd>{visible(moduleTitle(cur.module, lang, modules))} <span className="muted mono small">{visible(cur.module)}</span></dd>
+              <dt>{t('ev.source')}</dt><dd className="mono wrap">{visible(cur.url) || '—'}
+                {/^https?:/i.test(cur.url || '') && <button type="button" className="btn ghost small" onClick={() => onOpenExternal(cur.url)}>{t('common.open')}</button>}</dd>
               <dt>{t('ev.type')}</dt><dd>{visible(cur.content_type)}</dd>
               <dt>{t('ev.size')}</dt><dd>{formatSize(cur.size)}</dd>
               <dt>{t('ev.retrieved')}</dt><dd>{formatTs(cur.retrieved_at, utc)}</dd>
@@ -103,43 +102,36 @@ export function EvidencePage({ caseName, version, focusSha, onSelectEntity, onOp
   );
 }
 
-function actorBadge(actor) {
-  const a = String(actor || '');
-  const cls = a.startsWith('ai:') || a.startsWith('mcp:') ? 'actor-ai' : 'actor-human';
-  const label = a.startsWith('ai:') ? `AI · ${a.slice(3)}` : a.startsWith('mcp:') ? `MCP · ${a.slice(4)}` : a;
-  return <span className={`actor-badge ${cls}`}>{visible(label)}</span>;
+/** What was done, one row per run and day (ux 22); the audit log has its own tab. */
+export function TimelinePage({ caseName, version, modules, utc }) {
+  const { t } = useT();
+  const [tab, setTab] = useState('runs');
+  const tabBtn = (id) => (
+    <button type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>{t(`tl.${id}`)}</button>
+  );
+  return (
+    <div className="page page-narrow">
+      <h1>{t('tl.title')}</h1>
+      <div className="tabs" role="tablist" aria-label={t('tl.title')}>{tabBtn('runs')}{tabBtn('audit')}</div>
+      {tab === 'runs' ? <RunHistory caseName={caseName} version={version} modules={modules} utc={utc} notes />
+        : <AuditLog caseName={caseName} version={version} utc={utc} />}
+    </div>
+  );
 }
 
-export function TimelinePage({ caseName, version, utc }) {
+function AuditLog({ caseName, version, utc }) {
   const { t } = useT();
-  const tl = useLoad(`/api/cases/${encodeURIComponent(caseName)}/timeline`, [version]);
   const au = useLoad(`/api/cases/${encodeURIComponent(caseName)}/audit?limit=500`, [version]);
   const [actor, setActor] = useState('');
-  const items = (tl.data || []).slice().reverse();
   const entries = (au.data?.entries || []).slice().reverse();
   const actors = [...new Set(entries.map((e) => e.actor))].sort();
   const verify = au.data?.verify;
   return (
-    <div className="page page-narrow">
-      <h1>{t('tl.title')}</h1>
+    <>
       {verify && (verify.ok
         ? <div className="banner ok">✓ {t('tl.auditOk', { n: au.data.count })}</div>
         : <div className="banner danger" role="alert">✕ {t('tl.auditBad', { msg: visible(verify.message) })}</div>)}
-      {au.error && <div className="banner danger">{visible(au.error)}</div>}
-      {items.length === 0 && !tl.loading ? <EmptyState title={t('tl.empty')} /> : (
-        <ol className="timeline">
-          {items.map((it, i) => (
-            <li key={`${it.ts}-${i}`} className={`tl-item tl-${it.kind.replace('.', '-')}`}>
-              <span className="muted small nowrap">{formatTs(it.ts, utc)}</span>
-              {it.kind === 'run' && <span>run <span className="mono">{String(it.run_id).slice(0, 8)}</span> · {actorBadge(it.actor)} · <LevelBadge level={it.level_max} /> · <span className="mono">{middle(it.input, 48)}</span> · {visible(it.status)}</span>}
-              {it.kind.startsWith('module.') && <span className="indent"><span className="mono">{visible(it.module)}</span> · {it.kind === 'module.error' ? <span className="inline-error">✕ {visible(it.message)}</span> : it.kind.slice(7)}</span>}
-              {it.kind === 'evidence' && <span className="indent">evidence <span className="mono">{shortHash(it.sha256)}</span> · {visible(it.module)}</span>}
-              {it.kind === 'note' && <span>note · {actorBadge(it.actor)} · <span className="mono">{middle(it.entity_id, 40)}</span></span>}
-            </li>
-          ))}
-        </ol>
-      )}
-      <h2>{t('tl.audit')}</h2>
+      {au.error && <div className="banner danger" role="alert">{visible(au.error)}</div>}
       <label className="sr-only" htmlFor="actor-filter">{t('tl.actor')}</label>
       <select id="actor-filter" className="input" value={actor} onChange={(e) => setActor(e.target.value)}>
         <option value="">{t('tl.allActors')}</option>
@@ -148,13 +140,13 @@ export function TimelinePage({ caseName, version, utc }) {
       <table className="data-table">
         <thead><tr><th scope="col">#</th><th scope="col">{t('tl.time')}</th><th scope="col">{t('tl.actor')}</th><th scope="col">{t('tl.action')}</th><th scope="col">{t('tl.result')}</th></tr></thead>
         <tbody>
-          {entries.filter((e) => !actor || e.actor === actor).slice(0, 500).map((e) => (
+          {entries.filter((e) => !actor || e.actor === actor).map((e) => (
             <tr key={e.seq}><td className="mono small">{e.seq}</td><td className="small nowrap">{formatTs(e.ts, utc)}</td>
-              <td>{actorBadge(e.actor)}</td><td className="mono small">{visible(e.action)}</td><td className="small">{visible(e.result)}</td></tr>
+              <td><ActorBadge actor={e.actor} /></td><td className="mono small">{visible(e.action)}</td><td className="small">{visible(e.result)}</td></tr>
           ))}
         </tbody>
       </table>
-    </div>
+    </>
   );
 }
 

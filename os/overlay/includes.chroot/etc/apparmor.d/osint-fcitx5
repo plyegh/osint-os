@@ -1,0 +1,32 @@
+# vim:syntax=apparmor
+# OSINT OS (role 3): fcitx5, the Hangul input method. It sees every key typed in the session, so it
+# gets no network at all and no access to case files, credentials or start-up files. "allow all" +
+# deny rules, ENFORCE, like osint-studio (its X11 / D-Bus / icon access is not worth listing).
+
+abi <abi/5.0>,
+
+include <tunables/global>
+
+profile osint-fcitx5 /usr/bin/fcitx5 flags=(attach_disconnected) {
+  allow all,
+
+  deny network inet,
+  deny network inet6,
+
+  include <abstractions/osint/deny-credentials>
+  include <abstractions/osint/deny-casedata>
+  include <abstractions/osint/deny-persistence>
+  include <abstractions/osint/deny-escape>
+  deny /usr/bin/sudo x,
+  deny @{HOME}/.mozilla/{,**} mrwlkx,
+  deny /var/lib/osint-ai/{,**} mrwlkx,
+  # Add-ons are shared libraries and may be named in a file below ~/.local/share/fcitx5: no code from
+  # places a user process can write to.
+  deny @{HOME}/** m,
+  deny /{,var/}tmp/** m,
+  deny /dev/shm/** m,
+  deny @{run}/user/** m,
+
+  # Site-specific additions and overrides.
+  include if exists <local/osint-fcitx5>
+}

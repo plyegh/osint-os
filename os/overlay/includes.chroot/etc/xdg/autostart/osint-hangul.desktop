@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Hangul input
+Name[ko]=한글 입력
+Comment=Korean keyboard input (Hangul key or Shift+Space)
+Exec=/usr/bin/fcitx5 -d
+TryExec=/usr/bin/fcitx5
+Icon=fcitx
+Terminal=false
+NoDisplay=true

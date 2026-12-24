@@ -1,7 +1,8 @@
 """infra.dns — passive DNS record collection through the runtime resolver (ctx.dns).
 
 Queries A/AAAA/MX/NS/TXT/SOA/CAA plus ``_dmarc.<domain>`` TXT, parses SPF and DMARC and
-recognises a few well-known verification tokens / mail providers as technologies.
+recognises a few well-known verification tokens / mail providers as technologies. A lookup that got no
+answer is listed in ``lookups_failed`` and never stored as "absent"; if all failed, the run is an error.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from typing import Any
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module
-from ._common import clip, mailto_addrs, mk, parse_dmarc, parse_spf, rel, txt_join
+from ._common import Lookups, clip, find_dmarc, mailto_addrs, mk, parse_spf, rel, txt_join, warn
 
 MAX_PER_TYPE = 50
 
@@ -71,9 +72,14 @@ def _last_dot_split(rname: str) -> str | None:
 class DnsRecords(Module):
     name = "infra.dns"
     title = "DNS records"
+    title_ko = "DNS 레코드"
     description = (
         "A/AAAA/MX/NS/TXT/SOA/CAA records and _dmarc TXT via the system resolver; "
         "parses SPF/DMARC; flags known verification tokens and mail providers."
+    )
+    description_ko = (
+        "시스템 DNS로 A, AAAA, MX, NS, TXT, SOA, CAA, _dmarc 레코드를 조회하고 SPF와 DMARC, 서비스 "
+        "인증 토큰, 메일 서비스를 해석합니다."
     )
     category = "infra"
     input_types = frozenset({"domain"})
@@ -81,22 +87,24 @@ class DnsRecords(Module):
     level = "passive"
     hosts = ()
     timeout = 60.0
+    resolves_target = True
     catalog_refs = ()
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
         dom = entity.value
         attrs: dict[str, Any] = {}
+        look = Lookups(ctx)
 
         for rdtype in ("A", "AAAA"):
-            for rd in (await ctx.dns.resolve(dom, rdtype))[:MAX_PER_TYPE]:
+            for rd in await look(dom, rdtype, MAX_PER_TYPE) or []:
                 ip = mk("ip", rd, n, version=4 if rdtype == "A" else 6)
                 if ip:
                     yield ip
                     yield rel(entity, ip, "resolves_to", n, rdtype=rdtype)
 
         mx_hosts: list[str] = []
-        for rd in (await ctx.dns.resolve(dom, "MX"))[:MAX_PER_TYPE]:
+        for rd in await look(dom, "MX", MAX_PER_TYPE) or []:
             parts = rd.split()
             if len(parts) != 2 or not parts[0].isdigit():
                 continue
@@ -114,13 +122,13 @@ class DnsRecords(Module):
                 if h == suffix or h.endswith("." + suffix):
                     techs[prov] = f"mx:{h}"
 
-        for rd in (await ctx.dns.resolve(dom, "NS"))[:MAX_PER_TYPE]:
+        for rd in await look(dom, "NS", MAX_PER_TYPE) or []:
             ns = mk("domain", rd.split()[0] if rd.split() else "", n)
             if ns:
                 yield ns
                 yield rel(entity, ns, "name_server", n)
 
-        soa = await ctx.dns.resolve(dom, "SOA")
+        soa = await look(dom, "SOA")
         if soa:
             p = soa[0].split()
             if len(p) >= 7:
@@ -131,7 +139,7 @@ class DnsRecords(Module):
                     yield email
                     yield rel(entity, email, "has_email", n, via="soa")
 
-        txts = [txt_join(t) for t in (await ctx.dns.resolve(dom, "TXT"))[:MAX_PER_TYPE]]
+        txts = [txt_join(t) for t in await look(dom, "TXT", MAX_PER_TYPE) or []]
         if txts:
             attrs["txt"] = txts
         spf_records = [sp for sp in (parse_spf(t) for t in txts) if sp]
@@ -156,19 +164,26 @@ class DnsRecords(Module):
                 if low.startswith(prefix):
                     techs.setdefault(tech, "txt")
 
-        dmarc_txt = [txt_join(t) for t in (await ctx.dns.resolve(f"_dmarc.{dom}", "TXT"))[:5]]
-        dmarc = next((d for d in (parse_dmarc(t) for t in dmarc_txt) if d), None)
-        attrs["dmarc"] = dmarc if dmarc else {"present": False}
+        dmarc, dmarc_at = await find_dmarc(look, dom)
         if dmarc:
+            attrs["dmarc"] = dmarc if dmarc_at == dom else {**dmarc, "inherited_from": dmarc_at}
             for addr in mailto_addrs(list(dmarc.get("rua", [])) + list(dmarc.get("ruf", []))):
                 e = mk("email", addr, n, role="dmarc-report")
                 if e:
                     yield e
                     yield rel(entity, e, "has_email", n, via="dmarc")
 
-        caa = [clip(c, 300) for c in (await ctx.dns.resolve(dom, "CAA"))[:MAX_PER_TYPE]]
+        elif dmarc_at:
+            attrs["dmarc"] = {"present": False}
+
+        caa = [clip(c, 300) for c in await look(dom, "CAA", MAX_PER_TYPE) or []]
         if caa:
             attrs["caa"] = caa
+
+        look.check()
+        if look.failed:
+            attrs["lookups_failed"] = look.failed
+            yield warn(f"no answer for {', '.join(look.failed)}: the records may still exist")
 
         for tech, via in sorted(techs.items()):
             t = mk("technology", tech, n, kind="service")

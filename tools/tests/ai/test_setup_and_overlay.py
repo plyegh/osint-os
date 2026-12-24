@@ -136,3 +136,17 @@ def test_sudo_is_absolute_not_path_lookup(monkeypatch, tmp_path) -> None:
     from osint_os.core import system_cmds
     from osint_os.studio import system
     assert system_cmds.SUDO == system.SUDO == "/usr/bin/sudo"
+
+
+def test_setup_reports_a_stopped_gateway(monkeypatch, capsys, tmp_path) -> None:
+    monkeypatch.setattr(setup, "install_cli", lambda _c: True)
+    monkeypatch.setattr(P, "lookup_key", lambda _p: None)
+    monkeypatch.setattr(setup, "ask_key", lambda *_a, **_k: False)
+    monkeypatch.setenv("OSINT_GATEWAY_SOCK", str(tmp_path / "none.sock"))
+    assert setup.main(["claude"]) == 1
+    e = capsys.readouterr().err
+    assert "PROBLEM: the AI gateway is not running" in e and "systemctl --user restart osint-gatewayd" in e
+    monkeypatch.setattr(setup, "gateway_problem", lambda _p: None)
+    assert setup.main(["claude"]) == 0
+    monkeypatch.setattr("os.execv", lambda *_a: pytest.fail("must not start the CLI"))
+    assert launch.main(["claude"]) == 1

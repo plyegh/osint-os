@@ -1,18 +1,24 @@
 #!/bin/bash
 # OSINT OS (role 9): bring an INSTALLED system from one release to the next without a new ISO.
-# Built by installer/build-update.sh; run from the unpacked bundle:
+# Built by installer/build-update.sh. Run it only with the command in docs/INSTALL.md ("Update an
+# installed system"): that copies the bundle to a root-only directory, compares the published
+# SHA-256 there and starts this script from there. (--check changes nothing.)
 #
-#   sudo bash osint-os-update-<version>/apply.sh          (add --check to change nothing)
+# Changes, in this order:
+#   1. new packages (packages.txt) from the configured, signed Kali archive
+#   2. system files (rootfs.list), the osint_os wheel, and the release's own steps
+#      (migrate.sh; see installer/update/migrations/README)
+#   3. packages that the release dropped: only names in the reviewed remove.txt, simulated first
+# Never touched: ~/cases, settings, API keys, network mode, disk encryption, user accounts.
+# Files under /etc that the owner of the machine changed are kept and reported.
 #
-# Changes: the osint_os wheel in /opt/osint-os/venv, the APT packages in packages.txt (from the
-# configured, signed Kali archive) and the system files under rootfs/. Never touched: ~/cases,
-# settings, API keys, network mode, disk encryption, user accounts.
+# Fails closed: anything unexpected stops it before the first change. An error in 1 or 2, or a
+# power cut, puts the previous version back. Step 3 starts when the new version is complete and
+# verified; if it fails, running the bundle again finishes it. Libraries that apt had to upgrade
+# for a new package stay upgraded. It does not upgrade anything else (that is `osint update`).
 #
-# Fails closed: anything unexpected stops it before the first change; an error after that puts
-# the previous version back. It does not upgrade other packages (that is `osint update`).
-#
-# Trust: MANIFEST.sha256 only proves that the bundle is complete. The bundle is NOT signed: compare
-# the SHA-256 of the downloaded archive with the published one before running it as root.
+# Trust: MANIFEST.sha256 only proves that the bundle is complete. The bundle is NOT signed yet; the
+# published SHA-256 is the only check. A signature belongs in that command, before unpacking.
 set -Eeuo pipefail
 shopt -s inherit_errexit
 umask 022
@@ -24,15 +30,26 @@ unset PYTHONPATH PYTHONHOME PYTHONSTARTUP PIP_INDEX_URL PIP_EXTRA_INDEX_URL PIP_
 readonly VENV=/opt/osint-os/venv
 readonly SHARE=/usr/share/osint-os
 readonly INSTALL_TOOL=/usr/lib/osint-os/install-tool
+readonly NET_LIB=/usr/lib/osint-os/net-lib.sh
 readonly BACKUP=/var/lib/osint-os/update-backup
+readonly SUDOERS_SUMS=/usr/lib/osint-os/selftest/sudoers.sha256
 
 die() { printf 'osint-os-update: %s\n' "$*" >&2; exit 2; }
 say() { printf '\n== %s\n' "$*"; }
+list() { [ "$#" -lt 2 ] || { printf '%s\n' "$1"; shift; printf '  %s\n' "$@"; }; }
 
 CHECK=0
 case "${1:-}" in "") ;; --check) CHECK=1 ;; *) die "usage: apply.sh [--check]" ;; esac
-[ "$(id -u)" -eq 0 ] || die "run it with sudo"
+[ "$(id -u)" -eq 0 ] || die "run it with the command in docs/INSTALL.md (sudo)"
 cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+# In a directory of the user, any of the user's programs could change these files while we read them.
+d="$PWD"
+while :; do
+	[ "$(stat -c %u "$d")" = 0 ] && [ -z "$(find "$d" -maxdepth 0 -perm /022)" ] \
+		|| die "$d can be changed by other users; use the command in docs/INSTALL.md, which works in a root-only directory"
+	[ "$d" != / ] || break
+	d="$(dirname "$d")"
+done
 
 # ---- 1. checks (nothing is changed) -----------------------------------------------------------
 say "checking the bundle and this system"
@@ -42,68 +59,213 @@ unlisted="$(comm -13 <(sed -E 's/^[0-9a-f]{64}  //' MANIFEST.sha256 | sort) \
 	<(find . -type f ! -name MANIFEST.sha256 | sort))"
 [ -z "$unlisted" ] || die "files not in the manifest: $unlisted"
 [ -z "$(find . ! -type f ! -type d -print -quit)" ] || die "unexpected links or devices in the bundle"
-bi() { sed -n "s/^$1=//p" BUILDINFO | head -n 1; }      # data, never sourced
+bi() { sed -n "s/^$1=//p" "${2:-BUILDINFO}" | head -n 1; }      # data, never sourced
 new="$(bi app_version)" from="$(bi update_from)" wheel="$(bi app_wheel)"
 [[ "$new" =~ ^[0-9]+(\.[0-9]+){2}$ && "$from" =~ ^[0-9]+(\.[0-9]+){2}$ ]] || die "bad versions in BUILDINFO"
 [[ "$wheel" =~ ^osint_os-[0-9.]+-py3-none-any\.whl$ && -f "$wheel" ]] || die "bad app_wheel in BUILDINFO"
 mapfile -t packages < packages.txt
-for p in "${packages[@]}"; do [[ "$p" =~ ^[a-z0-9][a-z0-9.+-]+$ ]] || die "bad package name"; done
+mapfile -t removals < <(sed -n 's/^remove //p' remove.txt)
+mapfile -t orphans < <(sed -n 's/^orphan //p' remove.txt)
+for p in "${packages[@]}" "${removals[@]}" "${orphans[@]}"; do
+	[[ "$p" =~ ^[a-z0-9][a-z0-9.+-]+$ ]] || die "bad package name"
+done
 
-[ -x "$VENV/bin/python" ] && [ -x "$INSTALL_TOOL" ] || die "this is not an OSINT OS system"
+[ -x "$VENV/bin/python" ] && [ -x "$INSTALL_TOOL" ] || [ -e "$BACKUP/complete" ] || die "this is not an OSINT OS system"
 if [ -e /run/live/medium ] || grep -qw 'boot=live' /proc/cmdline; then
 	die "this is a live session: changes vanish at shutdown. Install OSINT OS first, or use the new ISO"
 fi
+exec 9>/run/osint-os-update.lock
+flock -n 9 || die "another update is running"
 version() { "$VENV/bin/python" -I -c 'import osint_os; print(osint_os.__version__)'; }
+migrate() { if [ -f "${2:-.}/migrate.sh" ]; then bash "${2:-.}/migrate.sh" "$1"; fi; }
+installed() { [ "$(dpkg-query -W -f '${db:Status-Abbrev}' "$1" 2>/dev/null)" = "ii " ]; }
+present() { local p; for p in "$@"; do ! installed "$p" || printf '%s\n' "$p"; done; }
+APT=(apt-get -q -o DPkg::Lock::Timeout=300)
+
+# restore: put back what $BACKUP describes. Used on errors and after a power cut.
+restore() {
+	local f old new_pkgs=() plan
+	old="$(cat "$BACKUP/version")"
+	rm -rf -- "$VENV"
+	cp -a -- "$BACKUP/venv" "$VENV"
+	while IFS= read -r f; do
+		rm -f -- "/$f"
+		if [ -e "$BACKUP/files/$f" ] || [ -L "$BACKUP/files/$f" ]; then
+			mkdir -p -- "$(dirname "/$f")"
+			cp -a -- "$BACKUP/files/$f" "/$f"
+		fi
+	done < "$BACKUP/list"
+	migrate undo "$BACKUP" || echo "osint-os-update: warning: the undo step reported an error" >&2
+	systemctl daemon-reload 2>/dev/null
+	# packages that were not there before
+	mapfile -t new_pkgs < <(comm -13 "$BACKUP/packages" <(dpkg_names))
+	if [ "${#new_pkgs[@]}" -gt 0 ]; then
+		dpkg --configure -a >/dev/null 2>&1
+		plan="$(planned "${new_pkgs[@]}")"
+		if [ -z "$(comm -13 <(printf '%s\n' "${new_pkgs[@]}" | sort) <(printf '%s\n' "$plan" | grep .))" ]; then
+			"${APT[@]}" -y purge "${new_pkgs[@]}" >/dev/null || echo "osint-os-update: these new packages stay installed: ${new_pkgs[*]}" >&2
+		fi
+	fi
+	if [ "$(version)" = "$old" ] && "$INSTALL_TOOL" --verify >/dev/null; then
+		rm -rf -- "$BACKUP"
+		echo "osint-os-update: $old is back and intact" >&2
+	else
+		echo "osint-os-update: could not restore $old completely; backup: $BACKUP" >&2
+		return 1
+	fi
+}
+dpkg_names() { dpkg-query -W -f '${db:Status-Status} ${Package}\n' | sed -n '/^not-installed /d; /^config-files /d; s/^[^ ]* //p' | sort -u; }
+# planned <names>: every package that purging <names> would remove
+planned() { "${APT[@]}" -s --allow-remove-essential purge "$@" | sed -nE 's/^(Purg|Remv) ([^ :]+).*/\2/p' | sort -u; }
+
+if [ -e "$BACKUP/complete" ]; then
+	[ "$CHECK" -eq 0 ] || die "an earlier update was interrupted; run this without --check to put the previous version back first"
+	say "an earlier update was interrupted: putting the previous version back first"
+	set +e; restore; rc=$?; set -e
+	[ "$rc" -eq 0 ] || exit 1
+fi
+rm -rf -- "$BACKUP"
+
 cur="$(version)" || die "the installed app does not start"
-[ "$cur" != "$new" ] || { echo "OSINT OS $new is already installed; nothing to do"; exit 0; }
+[ -z "$(dpkg --audit)" ] || die "a package installation was interrupted; run first: sudo dpkg --configure -a"
+
+# plan_removal: fills "going"; fails (reason in "why") if apt would remove anything that is not in the
+# reviewed list.
+plan_removal() {
+	local plan extra
+	why="apt cannot plan the removal of old packages; check: sudo apt-get check"
+	mapfile -t going < <(present "${removals[@]}")
+	[ "${#going[@]}" -gt 0 ] || return 0
+	plan="$(planned "${going[@]}")" && [ -n "$plan" ] || return 1
+	extra="$(comm -23 <(printf '%s\n' "$plan") <(printf '%s\n' "${removals[@]}" | sort -u))"
+	why="removing the packages that $new dropped would also remove: ${extra//$'\n'/ }
+You installed something that needs a dropped package. Remove it first if you can do without it."
+	[ -z "$extra" ]
+}
+
+# remove_packages: step 3, also reached when the bundle runs again on a finished system.
+remove_packages() {
+	plan_removal || { echo "osint-os-update: $why" >&2; return 1; }
+	if [ "${#going[@]}" -gt 0 ]; then
+		say "removing packages that $new no longer ships"
+		migrate before-removal || return 1
+		"${APT[@]}" -y --allow-remove-essential purge "${going[@]}" >/dev/null || return 1
+		migrate after-removal || return 1
+	fi
+	# Their libraries: only those that apt itself now calls unneeded AND the reviewed list names.
+	local unneeded
+	mapfile -t unneeded < <(comm -12 <(printf '%s\n' "${orphans[@]}" | sort -u) \
+		<("${APT[@]}" -s autoremove | sed -nE 's/^Remv ([^ :]+).*/\1/p' | sort -u))
+	if [ "${#orphans[@]}" -gt 0 ] && [ "${#unneeded[@]}" -gt 0 ]; then
+		if [ -z "$(comm -13 <(printf '%s\n' "${unneeded[@]}") <(planned "${unneeded[@]}"))" ]; then
+			"${APT[@]}" -y purge "${unneeded[@]}" >/dev/null || return 1
+		else
+			echo "note: some unneeded libraries stay installed; see: apt-get -s autoremove"
+		fi
+	fi
+}
+unfinished() { echo "osint-os-update: $new works, but old packages could not be removed. Run the same command again later." >&2; exit 1; }
+
+if [ "$cur" = "$new" ]; then
+	[ "$(bi git_commit "$SHARE/BUILDINFO")" = "$(bi git_commit)" ] || die "$new is installed, but from another build"
+	plan_removal || die "$why"
+	if [ "${#going[@]}" -eq 0 ]; then echo "OSINT OS $new is already installed; nothing to do"; exit 0; fi
+	list "still to be removed:" "${going[@]}"
+	[ "$CHECK" -eq 0 ] || exit 0
+	remove_packages || unfinished
+	exit 0
+fi
 [ "$cur" = "$from" ] || die "this bundle updates $from, but $cur is installed"
-cmp -s osint-os.lock "$SHARE/locks/osint-os.txt" \
-	|| die "the installed libraries differ from the ones $new was built for; use the new ISO"
-"$INSTALL_TOOL" --verify >/dev/null || die "the installed app was modified (see: osint tools verify); not updating"
 command -v pgrep >/dev/null || die "pgrep missing (package procps)"
 if pgrep -f 'osint_os\.(studio|cli)' >/dev/null; then
 	die "close OSINT Studio and running osint commands first, then run this again"
 fi
+cmp -s osint-os.lock "$SHARE/locks/osint-os.txt" \
+	|| die "the installed libraries differ from the ones $new was built for; use the new ISO"
+"$INSTALL_TOOL" --verify >/dev/null || die "the installed app was modified (see: osint tools verify); not updating"
 [ "$(df --output=avail -k /opt | tail -n 1)" -gt 1048576 ] || die "less than 1 GB free on the system disk"
+
+# /etc belongs to the owner of the machine: a file there is only replaced while it is still the
+# shipped one (our previous version, or the unchanged file of a Kali package).
+conffiles="$(dpkg-query -W -f '${Conffiles}\n')"
+pristine() { # <path> <sha256 of our previous version or ->
+	[[ "$1" == etc/* ]] && [ -e "/$1" ] || return 0
+	[ "$(sha256sum "/$1" | cut -d' ' -f1)" != "$2" ] || return 0
+	[ "$2" = - ] || return 1
+	! cmp -s "/usr/share/kali-menu/$1" "/$1" || return 0      # kali-menu copies its templates to /etc
+	grep -qxF " /$1 $(md5sum "/$1" | cut -d' ' -f1)" <<<"$conffiles"
+}
+kept=() kept_removed=()
+while read -r mode old path; do
+	pristine "$path" "$old" && continue
+	if [ "$mode" = delete ]; then kept_removed+=("/$path"); else cmp -s "rootfs/$path" "/$path" || kept+=("/$path"); fi
+done < rootfs.list
+mapfile -t missing < <(for p in "${packages[@]}"; do installed "$p" || echo "$p"; done)
+if [ "${#missing[@]}" -gt 0 ]; then
+	# Tor modes: through Tor or not at all (net-lib.sh exists since 0.4.0)
+	if [ -r "$NET_LIB" ]; then
+		# shellcheck source=/dev/null
+		. "$NET_LIB"
+		osint_net_setup || die "network mode unknown (check: osint net status)"
+	elif [ "$(cat /run/osint-os/net-mode 2>/dev/null)" != direct ]; then
+		die "$cur downloads packages only without Tor: switch to the direct mode first (osint net tor off)"
+	fi
+fi
+plan_removal || die "$why"
+migrate check || die "nothing was changed"
+
 echo "OSINT OS $cur can be updated to $new"
+list "packages to install from Kali:" "${missing[@]}"
+list "packages to remove (no longer part of OSINT OS):" "${going[@]}"
+list "you changed these files; they stay, the new version is put next to them as *.dpkg-dist:" "${kept[@]}"
+list "you changed these files; $new no longer has them, they stay:" "${kept_removed[@]}"
 if [ "$CHECK" -eq 1 ]; then exit 0; fi
 
-# ---- 2. packages (signed by the Kali archive key, checked by apt) ------------------------------
-say "installing packages from Kali: ${packages[*]}"
-apt-get -o APT::Update::Error-Mode=any update -q || die "the Kali package lists could not be refreshed (offline? in tor-strict mode switch to direct first)"
-apt-get install -y -q --no-install-recommends --no-remove "${packages[@]}" \
-	|| die "package installation failed; the app is unchanged"
-
-# ---- 3. app and system files, with rollback ------------------------------------------------------
-say "installing OSINT OS $new"
-rm -rf -- "$BACKUP"
+# ---- 2. backup --------------------------------------------------------------------------------
 install -d -m 0700 "$BACKUP" "$BACKUP/files"
-mapfile -t files < <(cd rootfs && find . -type f -printf '%P\n' | sort)
-files+=("${SHARE#/}/BUILDINFO" "var/lib/osint-os/manifests/osint-os-venv.sha256")
-for f in "${files[@]}"; do
-	[ ! -e "/$f" ] || (cd / && cp -a --parents -- "$f" "$BACKUP/files/")
-done
+printf '%s\n' "$cur" > "$BACKUP/version"
+dpkg_names > "$BACKUP/packages"
+[ ! -f migrate.sh ] || cp migrate.sh "$BACKUP/"
+{
+	cut -d' ' -f3- rootfs.list
+	[ "${#kept[@]}" -eq 0 ] || printf '%s.dpkg-dist\n' "${kept[@]#/}"
+	migrate files
+	printf '%s\n' "${SHARE#/}/BUILDINFO" "${SUDOERS_SUMS#/}" \
+		var/lib/osint-os/manifests/osint-os-venv.sha256 var/lib/osint-os/manifests/osint-os-venv.sha256.links
+} | sort -u > "$BACKUP/list"
+while IFS= read -r f; do
+	[[ "$f" =~ ^(etc|usr|var/lib/osint-os)/[A-Za-z0-9._/@+-]+$ && "$f" != *..* ]] || die "bad path in the bundle: $f"
+	[ ! -d "/$f" ] || [ -L "/$f" ] || die "/$f is a directory"
+	[ ! -e "/$f" ] && [ ! -L "/$f" ] || (cd / && cp -a --parents -- "$f" "$BACKUP/files/")
+done < "$BACKUP/list"
 cp -a -- "$VENV" "$BACKUP/venv"
+sync -f "$BACKUP"
+: > "$BACKUP/complete"
+sync -f "$BACKUP"
 
 rollback() {
-	local f
-	trap - ERR INT TERM HUP
+	trap - ERR
+	trap '' INT TERM HUP
 	set +e
 	echo "osint-os-update: FAILED, putting $cur back" >&2
-	rm -rf -- "$VENV"
-	mv -- "$BACKUP/venv" "$VENV"
-	for f in "${files[@]}"; do
-		if [ -e "$BACKUP/files/$f" ]; then cp -a -- "$BACKUP/files/$f" "/$f"; else rm -f -- "/$f"; fi
-	done
-	if [ "$(version)" = "$cur" ] && "$INSTALL_TOOL" --verify >/dev/null; then
-		echo "osint-os-update: $cur is back and intact" >&2
-	else
-		echo "osint-os-update: could not restore $cur completely; backup: $BACKUP" >&2
-	fi
+	restore
 	exit 1
 }
 trap rollback ERR INT TERM HUP
 
+# ---- 3. new packages (signed by the Kali archive key, checked by apt) ---------------------------
+if [ "${#missing[@]}" -gt 0 ]; then
+	say "installing packages from Kali: ${missing[*]}"
+	# without the 90 MB "Contents" index of apt-file, which nothing here needs
+	"${APT[@]}" -o APT::Update::Error-Mode=any -o APT::Get::List-Cleanup=false \
+		-o Acquire::IndexTargets::deb::Contents-deb::DefaultEnabled=false update \
+		|| { echo "osint-os-update: the Kali package lists could not be refreshed (offline?)" >&2; false; }
+	"${APT[@]}" -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
+		install -y --no-install-recommends --no-remove "${missing[@]}"
+fi
+
+# ---- 4. app and system files ------------------------------------------------------------------
+say "installing OSINT OS $new"
 printf 'osint-os==%s --hash=sha256:%s\n' "$new" "$(sha256sum "$wheel" | cut -d' ' -f1)" > "$BACKUP/app.req"
 find "$VENV"/lib/python3*/site-packages/osint_os -type d -name __pycache__ -prune -exec rm -rf {} +
 "$VENV/bin/python" -I -m pip install -q --no-index --find-links . --require-hashes --only-binary :all: \
@@ -111,30 +273,56 @@ find "$VENV"/lib/python3*/site-packages/osint_os -type d -name __pycache__ -prun
 "$VENV/bin/python" -I -m pip check >/dev/null
 "$VENV/bin/python" -I -m compileall -q -f --invalidation-mode checked-hash \
 	"$VENV"/lib/python3*/site-packages/osint_os >/dev/null
-kept=()
 while read -r mode old path; do
-	# /etc belongs to the owner of the machine: replace only a file that is still the shipped one
-	if [[ "$path" == etc/* && -e "/$path" && "$(sha256sum "/$path" | cut -d' ' -f1)" != "$old" ]]; then
-		cmp -s "rootfs/$path" "/$path" || kept+=("/$path")
-		continue
-	fi
+	case " ${kept[*]} ${kept_removed[*]} " in
+		*" /$path "*) [ "$mode" = delete ] || install -D -m "$mode" "rootfs/$path" "/$path.dpkg-dist"; continue ;;
+	esac
+	if [ "$mode" = delete ]; then rm -f -- "/$path"; continue; fi
 	[ ! -e "/$path" ] || mode="$(stat -c %a "/$path")"      # the image build may have set another mode
 	install -D -m "$mode" -o root -g root "rootfs/$path" "/$path"
+	case "$path" in
+		etc/sudoers.d/*)   # the self-test compares them with the shipped ones
+			visudo -cqf "/$path"
+			sed -i "\|  /$path\$|d" "$SUDOERS_SUMS"
+			sha256sum "/$path" >> "$SUDOERS_SUMS" ;;
+		etc/apparmor.d/abstractions/*|etc/apparmor.d/local/*|etc/apparmor.d/tunables/*) ;;
+		etc/apparmor.d/*) apparmor_parser -Q -T -K "/$path" ;;
+		etc/nftables.conf) nft -c -f /etc/nftables.conf ;;
+	esac
 done < rootfs.list
 { cat BUILDINFO; grep -E '^(python|preinstalled_tools)=' "$BACKUP/files/${SHARE#/}/BUILDINFO"; } > "$BACKUP/BUILDINFO"
 install -m 0644 -o root -g root "$BACKUP/BUILDINFO" "$SHARE/BUILDINFO"
+systemctl daemon-reload
+migrate apply
 chown -R root:root "$VENV"
 chmod -R u+rwX,go+rX,go-w "$VENV"
 env -u SUDO_UID "$INSTALL_TOOL" --seal-app
 
-# ---- 4. verify --------------------------------------------------------------------------------
+# ---- 5. verify --------------------------------------------------------------------------------
 [ "$(/usr/local/bin/osint --version)" = "osint-os $new" ]
 "$INSTALL_TOOL" --verify >/dev/null
 trap - ERR INT TERM HUP
+rm -f -- "$BACKUP/complete"
 rm -rf -- "$BACKUP"
+
+# ---- 6. what does not need a way back -------------------------------------------------------------
+removed=1
+remove_packages || removed=0
 if [ -d /sys/kernel/security/apparmor ]; then
 	systemctl reload apparmor || echo "note: AppArmor profiles are reloaded at the next start"
 fi
+# Per-user settings are changed by the user's own account, so a link placed there leads nowhere else.
+if [ -f migrate.sh ]; then
+	while IFS=: read -r name _ uid _ _ home _; do
+		[ "$uid" -ge 1000 ] && [ "$uid" -lt 60000 ] && [[ "$home" == /home/* ]] && [ -d "$home" ] || continue
+		(cd / && setsid -w runuser -u "$name" -- env -i HOME="$home" PATH=/usr/bin:/bin LC_ALL=C.UTF-8 \
+			timeout 60 /bin/bash -s user) < migrate.sh | tr -cd '[:print:]\n' | sed "s/^/$name: /" \
+			|| echo "note: the settings of user $name were not changed"
+	done < <(getent passwd)
+fi
 say "OSINT OS $new is installed"
-[ "${#kept[@]}" -eq 0 ] || printf 'kept your own version of: %s\n' "${kept[@]}"
-echo "Restart the computer once so that every part uses the new version."
+list "your own version of these files was kept; the new one is next to it (*.dpkg-dist). Merge them:
+protections that need the new version do not work before (see: osint doctor)" "${kept[@]}"
+list "$new no longer has these files; yours were kept:" "${kept_removed[@]}"
+[ "$removed" -eq 1 ] || unfinished
+echo "Restart the computer now: the firewall, services and menus of $new start with the next boot."

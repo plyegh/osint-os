@@ -1,0 +1,314 @@
+"""Key findings of a case (contract C5): what is worth looking at first, taken from the attributes the
+modules stored. One list for the CLI, Studio, the report and the AI gateway.
+
+``findings(case)`` returns ``{id, severity, kind, params, entity_id, module, evidence, status}``.
+``params`` is untrusted text. Rules: say what the material says, not what is true; absence ("no
+GPS") is never a finding. The id depends only on the kind, the entity and the key of the fact, so
+a status set by the investigator survives later runs. It covers what was seen, not what comes
+later: another error, other hidden characters or new contacts are a new, open finding.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import re
+from collections import defaultdict
+from collections.abc import Callable, Iterator
+from itertools import count
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .case import Case
+
+STATUSES = ("open", "confirmed", "rejected")
+STATUS_KEY = "finding:"             # + id: a row of the case settings table
+SEEN_KEY = "finding-seen:"          # + id: the entities a judged list of contacts was made of
+CONTACT_TYPES = ("person", "organization", "account", "username", "email", "phone")
+MAX_PER_ENTITY = 20                 # dates, labelled fields
+_TEXT = 500
+
+# The first group that matches a label decides.
+_LABELS: tuple[tuple[str, re.Pattern[str]], ...] = tuple((k, re.compile(p, re.IGNORECASE)) for k, p in (
+    ("contact", r"\b(?:tel|telephone|phone|mobile|cell|fax|e-?mail|web ?site|telegram|instagram|whatsapp)\b"
+                r"|전화|연락처|휴대폰|핸드폰|이메일|메일|팩스|카카오|텔레그램|인스타"),
+    ("date", r"\b(?:date|dob|born|birthday|time|when)\b|생년월일|날짜|일시|일자|시각|기간"),
+    ("place", r"\b(?:location|place|address|destination|city|town|village|country|region|residence|hometown"
+              r"|last seen|where)\b|장소|위치|주소|목적지|행선지|거주지|소재지|출생지|목격"),
+    ("person", r"\b(?:name|person|suspect|victim|client|owner|witness|subject|author|contact|friend|relative"
+               r"|father|mother|partner)\b|이름|성명|실종자|피해자|용의자|의뢰인|대상자|보호자|신고자|담당자|작성자"),
+))
+# Characters that show nothing: zero-width, direction overrides, "tag" copies of ASCII. The joiners
+# U+200C/D are left out, emoji and several scripts need them.
+_HIDDEN_RE = re.compile("[\u200b\u2060\ufeff\u202a-\u202e\u2066-\u2069\U000e0000-\U000e007f]")
+_ZERO_WIDTH_ONLY = re.compile("[\u200b\u2060\ufeff]*")
+_ZERO_WIDTH_CODE = re.compile("[\u200b\u200c\u200d\u2060\ufeff]{8}")     # letters written in invisible bits
+_TAG_TEXT = re.compile("[\U000e0020-\U000e007e]+")
+# The flags of England, Scotland, Wales are a black flag and "gbeng" in tag letters.
+_FLAG_RE = re.compile("\U0001f3f4[\U000e0030-\U000e0039\U000e0061-\U000e007a]{3,6}\U000e007f")
+# Values of a labelled field that say there is nothing.
+_EMPTY = frozenset("- -- . / none null nil n/a na unknown disabled enabled false true no yes off on "
+                   "없음 없다 미상 모름 불명 해당없음 해당사항없음 미기재".split())
+_LOG_FILE = re.compile(r"\.log(?: \(sha256:\w+\))?$", re.IGNORECASE)
+_ATTACHMENT_FLAGS = {"hidden characters in the name": "hidden_name", "double extension": "double_extension",
+                     "can run code when opened": "program"}     # media.email_file
+
+
+def _clip(v: Any, n: int = _TEXT) -> str:
+    s = str(v)
+    return s if len(s) <= n else s[:n] + "…"
+
+
+def _dict(v: Any) -> dict[str, Any]:
+    return v if isinstance(v, dict) else {}
+
+
+def _list(v: Any) -> list[Any]:
+    return v if isinstance(v, list) else []
+
+
+def date_readings(text: str) -> list[str]:
+    """ISO forms of a numeric date; two when day and month cannot be told apart (07/12/2024)."""
+    m = re.fullmatch(r"(\d{1,4})[-/.](\d{1,2})[-/.](\d{1,4})", text.strip())
+    if not m:
+        return []
+    a, b, c = (int(x) for x in m.groups())
+    tries = [(a, b, c)] if len(m[1]) == 4 else [(c, b, a), (c, a, b)]
+    out: list[str] = []
+    for y, mo, d in tries:
+        try:
+            iso = dt.date(y, mo, d).isoformat()
+        except ValueError:
+            continue
+        if iso not in out:
+            out.append(iso)
+    return out
+
+
+def _hidden(attrs: dict[str, Any], value: str) -> tuple[list[str], str, str] | None:
+    """(code points, what the invisible "tag" letters spell, severity) over the texts of an entity."""
+    texts = [value, attrs.get("text"), attrs.get("ocr_text"), attrs.get("hidden_text"),
+             *_dict(attrs.get("fields")).values(), *_dict(attrs.get("exif")).values()]
+    texts = [_FLAG_RE.sub("", t[:100_000]) for t in texts if isinstance(t, str)]
+    chars = [c for t in texts for c in _HIDDEN_RE.findall(t)]
+    said = attrs.get("hidden_text")
+    if not chars and not said:
+        return None
+    runs = dict.fromkeys(r for t in texts for r in _TAG_TEXT.findall(t))     # fields repeat the text
+    spelled = " ".join("".join(chr(ord(c) - 0xE0000) for c in r) for r in runs)
+    # a stray zero-width space is what web pages leave behind
+    stray = not said and _ZERO_WIDTH_ONLY.fullmatch("".join(chars)) \
+        and not any(_ZERO_WIDTH_CODE.search(t) for t in texts)
+    return (sorted({f"U+{ord(c):04X}" for c in chars}), _clip(said if isinstance(said, str) else spelled),
+            "info" if stray else "check")
+
+
+def _fid(kind: str, about: str, key: str) -> str:
+    return hashlib.sha256(f"{kind}\0{about}\0{key}".encode()).hexdigest()[:16]
+
+
+def _contact_lists(type_: str, group: list[dict[str, Any]],
+                   seen: dict[str, Any]) -> Iterator[tuple[str, list[dict[str, Any]]]]:
+    """(key, contacts) for one type: the lists the investigator has judged, then what came since."""
+    for n in count():
+        key = f"{type_}:{n}" if n else type_
+        judged = seen.get(_fid("contacts", "", key))
+        if not isinstance(judged, list):
+            yield key, group
+            return
+        yield key, [e for e in group if e["id"] in judged]
+        group = [e for e in group if e["id"] not in judged]
+
+
+def findings(case: Case) -> list[dict[str, Any]]:
+    return _collect(case)[0]
+
+
+def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
+    """(findings, entity ids behind each list of contacts)."""
+    store = case.store
+    settings = store.settings()
+    status = {k[len(STATUS_KEY):]: v for k, v in settings.items() if k.startswith(STATUS_KEY)}
+    seen = {k[len(SEEN_KEY):]: v for k, v in settings.items() if k.startswith(SEEN_KEY)}
+    members: dict[str, list[str]] = {}
+    entities = {e["id"]: e for e in store.list_entities(limit=1_000_000)}
+    saved: dict[tuple[str, str], list[str]] = defaultdict(list)     # (entity, module) -> sha256
+    for ev in store.evidence():
+        for eid in ev["entity_ids"]:
+            saved[eid, ev["module"]].append(ev["sha256"])
+    out: list[dict[str, Any]] = []
+
+    def add(kind: str, severity: str, entity_id: str, module: str, params: dict[str, Any], *, key: str = "",
+            subject: str | None = None, evidence: list[str] | None = None) -> str:
+        fid = _fid(kind, entity_id if subject is None else subject, key)
+        out.append({"id": fid, "severity": severity, "kind": kind, "params": params, "entity_id": entity_id,
+                    "module": module, "evidence": saved[entity_id, module] if evidence is None else evidence,
+                    "status": status.get(fid, "open")})
+        return fid
+
+    for (eid, module), err in store.failed_modules().items():
+        if eid in entities:
+            code, message = str(err.get("code") or "error"), _clip(err.get("message", ""))
+            add("module_failed", "check", eid, module, {
+                "module": module, "code": code, "message": message, "input": _clip(entities[eid]["value"])},
+                key=f"{module}\0{code}\0{message}")
+
+    groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for eid, e in entities.items():
+        a, name = e["attrs"], _clip(e["value"])
+        if e["trust"] != "analyst" and e["type"] in CONTACT_TYPES:
+            groups[e["type"]].append(e)
+        text_module = "media.ocr" if a.get("ocr_text") else "media.document_text"
+        text_ev = [a["text_evidence"]] if isinstance(a.get("text_evidence"), str) else None
+        if ai := _dict(a.get("ai_generated")):
+            add("ai_generated", "check", eid, "media.exif", {
+                "file": name, **{k: _clip(ai[k]) for k in ("tool", "source_type", "basis") if ai.get(k)}})
+        if a.get("type_mismatch"):
+            add("type_mismatch", "check", eid, "media.exif",
+                {"file": name, "detail": _clip(a["type_mismatch"])})
+        if hidden := _hidden(a, e["value"]):
+            add("hidden_text", hidden[2], eid, text_module if text_ev else (e["sources"] or [""])[-1], {
+                "value": name, "characters": hidden[0], "text": hidden[1]},
+                key=" ".join(hidden[0]) + "\0" + hidden[1], evidence=text_ev)
+        if mail := _dict(a.get("email")):
+            _mail(name, mail, lambda kind, params, key="", eid=eid: add(
+                kind, "check", eid, "media.email_file", params, key=key))
+        if a.get("disposable") is True:
+            add("disposable_email", "check", eid, "person.email_domain", {"email": name})
+        # a log file is full of "name: eth0"; nobody filled it in as a form
+        labelled = {} if _LOG_FILE.search(e["value"]) else _dict(a.get("fields"))
+        for label, value in list(labelled.items()):
+            group = next((k for k, rx in _LABELS if rx.search(label)), None)
+            if group and str(value).strip(" .()[]").lower() not in _EMPTY:
+                add("document_field", "info", eid, "media.document_text", {
+                    "file": name, "label": _clip(label, 80), "value": _clip(value), "group": group},
+                    key=label, evidence=text_ev)
+        if a.get("ocr_text"):
+            add("ocr_text", "info", eid, "media.ocr", {
+                "file": name, "text": _clip(a["ocr_text"], 2000), "confidence": a.get("ocr_confidence")},
+                evidence=text_ev)
+        for d in _list(a.get("dates"))[:MAX_PER_ENTITY]:
+            add("date", "info", eid, text_module, {
+                "file": name, "date": _clip(d, 80), "readings": date_readings(str(d))},
+                key=str(d), evidence=text_ev)
+        exif = _dict(a.get("exif"))
+        tool = next((str(exif[k]) for k in ("CreatorTool", "Software") if exif.get(k)
+                     and re.search(r"[^\W\d]{3}", str(exif[k]))), "")      # not a firmware version
+        if tool:
+            add("edited_with", "info", eid, "media.exif", {
+                "file": name, "tool": _clip(tool, 200),
+                **({"date": _clip(exif["ModifyDate"], 80)} if exif.get("ModifyDate") else {})})
+
+    for r in store.relations():
+        src, dst = entities.get(r["src"]), entities.get(r["dst"])
+        if not src or not dst or r["kind"] != "located_at":
+            continue
+        if src["type"] in ("file", "image") and dst["type"] == "geo":
+            lat, _, lon = dst["value"].partition(",")
+            add("location", "info", dst["id"], r["source"], {
+                "file": _clip(src["value"]), "lat": lat, "lon": lon, "source_id": src["id"]}, key=src["id"],
+                evidence=saved[src["id"], r["source"]])
+    for type_, group in groups.items():
+        for key, some in _contact_lists(type_, group, seen):
+            if some:
+                first = some[0]
+                fid = add("contacts", "info", first["id"], (first["sources"] or [""])[0], {
+                    "type": type_, "count": len(some), "values": [_clip(e["value"], 200) for e in some[:5]]},
+                    key=key, subject="")
+                members[fid] = [e["id"] for e in some]
+    order = {k: i for i, k in enumerate(KINDS)}
+    return sorted(out, key=lambda f: (f["severity"] != "check", order[f["kind"]], f["entity_id"])), members
+
+
+def _mail(name: str, mail: dict[str, Any], add: Callable[..., Any]) -> None:
+    """What ``media.email_file`` noted about one message."""
+    signs = [{k: _clip(x[k], 300) for k in ("code", "shown", "real") if x.get(k)}
+             for x in _list(mail.get("signs"))[:MAX_PER_ENTITY] if _dict(x) and str(x.get("code")) in SIGNS]
+    if any(_dict(x) and not x.get("weak") for x in _list(mail.get("signs"))) and signs:
+        add("email_suspicious", {"file": name, "signs": signs})
+    for f in _list(mail.get("attachments"))[:50]:
+        flags = [_ATTACHMENT_FLAGS[x] for x in _list(_dict(f).get("flags")) if str(x) in _ATTACHMENT_FLAGS]
+        if flags:
+            add("dangerous_attachment", {"file": name, "name": _clip(f.get("name", ""), 255), "flags": flags},
+                f"{f.get('name')}\0{f.get('sha256')}")
+
+
+def set_status(case: Case, finding_id: str, status: str, actor: str) -> dict[str, Any]:
+    """The investigator's verdict on one finding; audited."""
+    if status not in STATUSES:
+        raise ValueError(f"unknown status {status!r} ({'|'.join(STATUSES)})")
+    rows, members = _collect(case)
+    f = next((f for f in rows if f["id"] == finding_id), None)
+    if f is None:
+        raise LookupError(f"no finding {str(finding_id)[:40]!r}")
+    row: dict[str, Any] = {STATUS_KEY + f["id"]: status}
+    if f["id"] in members:
+        row[SEEN_KEY + f["id"]] = None if status == "open" else members[f["id"]]
+    case.store.set_settings(row)
+    case.audit_event(actor, "finding.status", {"id": f["id"], "kind": f["kind"], "entity_id": f["entity_id"],
+                                               "from": f["status"], "to": status})
+    return {**f, "status": status}
+
+
+# ---------------------------------------------------------------- words for the CLI and the report
+KINDS: dict[str, tuple[str, str]] = {       # in display order: kind -> (en, ko)
+    "email_suspicious": ("{file} has signs of a forged or phishing mail: {signs}",
+                         "{file}: 위조나 피싱이 의심되는 메일: {signs}"),
+    "dangerous_attachment": ("{file} carries the attachment {name} ({flags}); do not open it",
+                             "{file}: 위험할 수 있는 첨부 파일 {name} ({flags}). 열지 마세요"),
+    "ai_generated": ("{file} says it was made by AI ({tool}; signature not checked)",
+                     "{file}: AI로 만든 이미지로 표시돼 있음 ({tool}, 서명은 확인하지 않음)"),
+    "type_mismatch": ("{file}: the file type does not match its name ({detail})",
+                      "{file}: 파일 형식이 이름과 다름 ({detail})"),
+    "hidden_text": ("{value} contains invisible characters {characters} {text}",
+                    "{value}: 보이지 않는 문자가 들어 있음 {characters} {text}"),
+    "disposable_email": ("{email} is a throw-away e-mail address", "{email}: 일회용 이메일 주소"),
+    "module_failed": ("{module} did not finish on {input}: {message}",
+                      "{module}: {input} 확인을 끝내지 못함: {message}"),
+    "location": ("{file} was taken at {lat}, {lon} according to its metadata",
+                 "{file}: 메타데이터에 적힌 촬영 위치 {lat}, {lon}"),
+    "document_field": ("{label}: {value} ({file})", "{label}: {value} ({file})"),
+    "ocr_text": ("Text in the picture {file}: {text}", "사진 속 글자 ({file}): {text}"),
+    "date": ("Date {date} {readings} ({file})", "날짜 {date} {readings} ({file})"),
+    "contacts": ("Found: {count} × {type}: {values}", "찾음: {type} {count}개: {values}"),
+    "edited_with": ("{file} was saved with {tool} {date}", "{file}: {tool}로 저장됨 {date}"),
+}
+
+
+SIGNS: dict[str, tuple[str, str]] = {       # reasons of email_suspicious
+    "from_missing": ("no readable sender address", "읽을 수 있는 보낸 사람 주소가 없음"),
+    "from_many": ("more than one sender address", "보낸 사람 주소가 둘 이상"),
+    "from_malformed": ("malformed sender line", "보낸 사람 줄의 형식이 잘못됨"),
+    "from_decoy": ("the sender name shows {shown} but the address is {real}",
+                   "보낸 사람 이름에는 {shown}, 실제 주소는 {real}"),
+    "reply_to": ("replies go to {shown}, not to {real}", "답장 받는 주소는 {shown}, 보낸 주소는 {real}"),
+    "return_path": ("bounces go to {shown}, not to {real}", "반송 도메인은 {shown}, 보낸 도메인은 {real}"),
+    "auth_failed": ("sender check failed ({shown})", "발신 도메인 인증 실패 ({shown})"),
+    "repeated_header": ("repeated header lines ({shown})", "헤더가 중복됨 ({shown})"),
+    "long_header": ("oversized header lines, cut when reading ({shown})",
+                    "지나치게 긴 헤더를 잘라서 읽음 ({shown})"),
+    "link_text": ("a link shows {shown} but opens {real}",
+                  "링크에 보이는 주소는 {shown}, 실제로 여는 곳은 {real}"),
+}
+ATTACHMENT_FLAGS: dict[str, tuple[str, str]] = {
+    "hidden_name": ("hidden characters in the name", "이름에 보이지 않는 문자"),
+    "double_extension": ("double extension", "이중 확장자"),
+    "program": ("can run code when opened", "열면 프로그램이 실행될 수 있음"),
+}
+
+
+def _fill(template: str, values: dict[str, Any]) -> str:
+    """One pass over the template: values are never read as a format string."""
+    return re.sub(r"\{(\w+)\}", lambda m: str(values.get(m[1], "")), template)
+
+
+def describe(f: dict[str, Any], lang: str = "en") -> str:
+    """One plain-text line. The values are untrusted: escape or sanitise when showing it."""
+    p = dict(f["params"])
+    p["tool"] = p.get("tool") or ("unknown tool" if lang != "ko" else "도구 알 수 없음")
+    p["readings"] = "(= " + " / ".join(p["readings"]) + ")" if len(p.get("readings") or []) > 1 else ""
+    for k in ("characters", "values"):
+        p[k] = ", ".join(p.get(k) or [])
+    ko = lang == "ko"
+    p["signs"] = "; ".join(_fill(SIGNS[x["code"]][ko], x) for x in p.get("signs") or [])
+    p["flags"] = ", ".join(ATTACHMENT_FLAGS[x][ko] for x in p.get("flags") or [])
+    return " ".join(_fill(KINDS[f["kind"]][ko], p).split())

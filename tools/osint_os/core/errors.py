@@ -6,6 +6,14 @@ class CaseNotFound(LookupError):
     """No case with that name under the cases root."""
 
 
+class CaseDamaged(RuntimeError):
+    """The case database cannot be read (not a database, emptied, or broken pages)."""
+
+
+class SensitiveInput(ValueError):
+    """The input holds an identity or payment number: it runs only with a type chosen by a human."""
+
+
 class InvalidCaseName(ValueError):
     """Case names must match ^[a-z0-9][a-z0-9._-]{0,63}$."""
 

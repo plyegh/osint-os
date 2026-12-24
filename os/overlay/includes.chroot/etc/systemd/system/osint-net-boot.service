@@ -1,0 +1,18 @@
+# OSINT OS (role 3): restore the saved network mode (or osint.net=tor-strict from the boot menu)
+# before the firewall is loaded and before any network traffic. Only writes files in /run.
+[Unit]
+Description=OSINT OS: restore the network mode
+DefaultDependencies=no
+RequiresMountsFor=/var/lib/osint-os
+After=local-fs.target systemd-tmpfiles-setup.service
+Before=nftables.service systemd-timesyncd.service network-pre.target sysinit.target shutdown.target
+Conflicts=shutdown.target
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/osint-os/osint-net boot
+
+[Install]
+WantedBy=sysinit.target

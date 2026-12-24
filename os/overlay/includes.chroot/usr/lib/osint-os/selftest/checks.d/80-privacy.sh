@@ -5,9 +5,38 @@
 
 NM=/etc/NetworkManager/conf.d/90-osint-privacy.conf
 for kv in wifi.scan-rand-mac-address=yes wifi.cloned-mac-address=random ethernet.cloned-mac-address=stable \
-	ipv6.ip6-privacy=2 ipv4.dhcp-send-hostname=false; do
+	ipv6.ip6-privacy=2 ipv4.dhcp-send-hostname=0 ipv6.dhcp-send-hostname=0; do
 	if grep -qx "$kv" "$NM" 2>/dev/null; then pass "privacy.nm.${kv%%=*}" "${kv#*=}"; else fail "privacy.nm.${kv%%=*}" "missing in $NM"; fi
 done
+
+# debsecan's own daily job contacts the Debian tracker whatever the network mode is.
+if [ -e /etc/cron.d/debsecan ]; then
+	fail privacy.no_debsecan_cron "/etc/cron.d/debsecan present (downloads outside the network mode)"
+else
+	pass privacy.no_debsecan_cron "no debsecan cron job (replaced by osint-secwatch)"
+fi
+# NTP is direct UDP: only in direct mode.
+mode="$(head -c 16 /run/osint-os/net-mode 2>/dev/null | tr -cd 'a-z-')"
+clock="$(systemctl is-active systemd-timesyncd.service 2>/dev/null)" || true
+if ! grep -qx 'ExecCondition=/usr/bin/grep -qx direct /run/osint-os/net-mode' \
+	/etc/systemd/system/systemd-timesyncd.service.d/osint-net-mode.conf 2>/dev/null; then
+	fail privacy.timesync_mode "systemd-timesyncd is not limited to direct mode"
+elif [ "$mode" != direct ] && [ "$clock" = active ]; then
+	fail privacy.timesync_mode "NTP runs in mode '${mode:-unknown}'"
+else
+	pass privacy.timesync_mode "mode ${mode:-unknown}, clock sync ${clock:-unknown}"
+fi
+
+# Traces of target names on disk: shell history, file-name database, recent files.
+miss=()
+grep -qs "HISTORY_IGNORE='(osint|osint \*)'" /etc/zsh/zshrc || miss+=("zsh history")
+grep -qs "^PRUNEPATHS=.*[\" ]/home[\" ]" /etc/updatedb.conf || [ ! -e /etc/updatedb.conf ] || miss+=("locate database of /home")
+grep -qsx 'gtk-recent-files-enabled=0' /etc/gtk-3.0/settings.ini || miss+=("recent files")
+if [ "${#miss[@]}" -eq 0 ]; then
+	pass privacy.traces "osint commands, /home file names and recent files are not recorded"
+else
+	warn privacy.traces "still recorded: ${miss[*]}"
+fi
 
 J=/etc/systemd/journald.conf.d/90-osint.conf
 if grep -qx 'Storage=volatile' "$J" 2>/dev/null && grep -qx 'ForwardToSyslog=no' "$J"; then

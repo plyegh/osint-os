@@ -1,0 +1,18 @@
+One directory per release that changed more than overlay files and the app:
+
+  <version>/migrate.sh   effects of changed build hooks on an installed system. bash, called by apply.sh:
+                           check            before anything changes; exit != 0 stops the update
+                           files            print every path (no leading /) that "apply" changes; apply.sh
+                                            saves them and puts them back if the update fails
+                           apply            make the changes (as root). Must be idempotent
+                           undo             after the saved files are back: repeat generated output
+                           before-removal   before the packages in remove.txt go
+                           after-removal    after they went
+                           user             as each user, on stdin: per-user settings. Never overwrite a choice
+                         No live-only parts (boot menu, live-config). A changed kernel command line (HARDEN in
+                         os/build.sh) goes here too: write /etc/default/grub.d/90-osint-hardening.cfg for
+                         the running architecture, list it under "files", run update-grub in apply and undo.
+  <version>/remove.txt   "remove NAME": package that leaves. The update stops if apt would remove anything else.
+                         "orphan NAME": library that goes only if apt itself calls it unneeded afterwards.
+  <version>/reviewed     fingerprint of the build inputs that migrate.sh was written for. build-update.sh stops
+                         when they changed again, and prints the new value. Update it only after reading the diff.

@@ -190,7 +190,16 @@ def _check_rendezvous(d: Path, gid: int | None) -> bool:
         raise PermissionError(f"{d} is not a directory owned by us")
     shared = gid is not None and st.st_gid == gid
     # group: traverse only (no listing); others: nothing; setgid so the socket gets the group
-    os.chmod(d, 0o2710 if shared else 0o700)
+    # Only when it differs: the unit's RestrictSUIDSGID=yes refuses every chmod to a setgid mode,
+    # also a no-op one, and tmpfiles.d has already set 2710 (H-2).
+    want = 0o2710 if shared else 0o700
+    have = stat.S_IMODE(st.st_mode)
+    if have != want:
+        try:
+            os.chmod(d, want)
+        except PermissionError as e:
+            raise PermissionError(f"{d} has mode {have:04o}, need {want:04o}; as root run: "
+                                  "systemd-tmpfiles --create osint-gw.conf") from e
     if not shared:
         log.warning("%s is not group %s: only uid %d can connect", d, GW_GROUP, os.getuid())
     return shared

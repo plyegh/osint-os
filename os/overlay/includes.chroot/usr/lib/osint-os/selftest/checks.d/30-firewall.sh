@@ -91,27 +91,81 @@ else
 	fail firewall.ai_loopback "osint-ai loopback rule missing or after 'oif lo accept'"
 fi
 
-if chain_has mode_policy 'tor-strict'; then
-	pass firewall.mode "tor-strict"
+# The AI rules must apply to osint-ai's own sockets only: a negated owner match inside ai_policy
+# also rejected kernel packets (IPv6 neighbour discovery), i.e. broke IPv6.
+if grep -Eq 'meta skuid ("osint-ai"|[0-9]+) jump ai_policy' <<<"$out_rules" \
+	&& ! nft list chain inet osint ai_policy 2>/dev/null | grep -q 'skuid !='; then
+	pass firewall.ai_policy_scope "egress limit applies to osint-ai only"
 else
+	fail firewall.ai_policy_scope "ai_policy is entered by packets of other owners"
+fi
+
+# Not only the comment of a rule: the chain must be entered, and in tor-strict it must end in a reject
+# for everything and refuse real packets.
+last_rule="$(nft list chain inet osint mode_policy 2>/dev/null | sed 's/^[[:space:]]*//' | grep -vE '^(table|chain|\}|$)' | tail -n1)"
+if ! grep -qE '^[[:space:]]*jump mode_policy$' <<<"$out_rules"; then
+	fail firewall.mode "the output chain does not use mode_policy: tor-strict could not block anything"
+elif ! chain_has mode_policy 'tor-strict'; then
 	pass firewall.mode "direct/tor (no strict egress filter)"
+elif ! [[ "$last_rule" =~ ^counter\ packets\ [0-9]+\ bytes\ [0-9]+\ reject ]]; then
+	fail firewall.mode "tor-strict does not end in a reject rule"
+else
+	rc=0
+	strict_probe || rc=$?
+	case "$rc" in
+		0) pass firewall.mode "tor-strict: ${STRICT_DETAIL}" ;;
+		2) pass firewall.mode "tor-strict: all but Tor rejected (rules read; not probed: ${STRICT_DETAIL})" ;;
+		*) fail firewall.mode "tor-strict: ${STRICT_DETAIL}" ;;
+	esac
 fi
 # The requested mode (net-mode, written by osint-net) must match the loaded filter: a reload of
 # nftables.conf drops tor-strict; the nftables.service drop-in osint-reapply.conf restores it.
 want="$(head -c 16 /run/osint-os/net-mode 2>/dev/null | tr -cd 'a-z-')"
 if [ "$want" = tor-strict ] && ! chain_has mode_policy 'tor-strict'; then
-	fail firewall.mode_consistent "net-mode is tor-strict but the firewall does not enforce it (run: sudo osint-net tor strict)"
+	fail firewall.mode_consistent "net-mode is tor-strict but the firewall does not enforce it (run: sudo /usr/lib/osint-os/osint-net tor strict)"
 elif [ "$want" != tor-strict ] && chain_has mode_policy 'tor-strict'; then
 	warn firewall.mode_consistent "firewall is tor-strict but net-mode says '${want:-missing}'"
 else
 	pass firewall.mode_consistent "net-mode '${want:-missing}' matches the loaded filter"
 fi
+if nft list chain inet osint rpf 2>/dev/null | grep -Eq 'fib saddr \. mark \. iif (oif|check) (missing|0|eq 0).* drop'; then
+	pass firewall.rpf "strict reverse-path filter (IPv4 and IPv6)"
+else
+	fail firewall.rpf "chain rpf missing or changed"
+fi
+
+# The mode saved for the next boot, and tor-strict as part of the ruleset itself (no open moment
+# at boot or reload).
+saved=direct
+if [ -e /var/lib/osint-os/net-mode ]; then saved="$(head -c 16 /var/lib/osint-os/net-mode | tr -cd 'a-z-')"; fi
+grep -qw 'osint\.net=tor-strict' /proc/cmdline && [ "$want" = tor-strict ] && saved=tor-strict
+frag=no; [ ! -e /run/osint-os/nft.d/mode.nft ] || frag=yes
+needfrag=no; [ "$want" != tor-strict ] || needfrag=yes
+if [ "$saved" != "$want" ]; then
+	fail firewall.mode_persist "mode is '${want:-missing}' but '${saved:-empty}' would be used after a restart"
+elif [ "$frag" != "$needfrag" ] || ! grep -qxF 'include "/run/osint-os/nft.d/*.nft"' /etc/nftables.conf \
+	|| ! systemctl is-active --quiet osint-net-boot.service 2>/dev/null; then
+	fail firewall.mode_persist "the boot-time filter does not follow the mode (osint-net-boot.service / mode.nft)"
+else
+	pass firewall.mode_persist "'${want}' is kept over a restart and loaded before the network"
+fi
 D=/etc/systemd/system/nftables.service.d/osint-reapply.conf
 if grep -qx 'ExecStartPost=/usr/lib/osint-os/osint-net reapply' "$D" 2>/dev/null \
-	&& grep -qx 'ExecReload=/usr/lib/osint-os/osint-net reapply' "$D"; then
-	pass firewall.reapply_dropin "nftables start/reload re-applies the network mode"
+	&& grep -qx 'ExecReload=/usr/lib/osint-os/osint-net reapply' "$D" \
+	&& [ -z "$(systemctl show -p ExecStop --value nftables.service 2>/dev/null)" ]; then
+	pass firewall.reapply_dropin "nftables start/reload re-applies the network mode, a restart never empties the ruleset"
 else
-	fail firewall.reapply_dropin "$D missing or changed: a ruleset reload silently drops tor-strict"
+	fail firewall.reapply_dropin "$D missing or changed: a reload drops tor-strict or a restart opens the network"
+fi
+# No firewall, no network: systemd's view of both units (drop-ins included).
+req=" $(systemctl show -p Requires --value nftables.service 2>/dev/null) "
+aft=" $(systemctl show -p After --value NetworkManager.service 2>/dev/null) "
+pre="$(systemctl show -p ExecStartPre --value NetworkManager.service 2>/dev/null)"
+if [[ "$req" == *" osint-net-boot.service "* && "$aft" == *" nftables.service "* \
+	&& "$pre" == *"is-active --quiet nftables.service"* && "$pre" == *"nft list chain inet osint mode_policy"* ]]; then
+	pass firewall.nm_guard "the network starts only with the firewall and the saved mode loaded"
+else
+	fail firewall.nm_guard "NetworkManager would start without a loaded firewall (drop-ins changed?)"
 fi
 
 # Nothing else may hook in with an accept-all policy (e.g. leftover iptables-nft tables).

@@ -1,11 +1,14 @@
 import cytoscape from 'cytoscape';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '../lib/i18n.js';
+import { moduleTitle } from '../lib/modules.js';
 import { formatTs, middle, visible } from '../lib/safe.js';
 import { cssVar, ENTITY_TYPES, entityColorVar, entityIconUri, MONO_TYPES, typeLabel } from '../lib/visual.js';
-import { EmptyState, EntityIcon, LevelBadge, TrustBadge } from './common.jsx';
+import { EmptyState, EntityIcon, TrustBadge } from './common.jsx';
 
 const LARGE = 1500;
+const KEY_LABELS = 12;      // best-connected items whose label stays readable when zoomed out
+const PADDING = 68;
 
 function graphStyle() {
   const inverse = cssVar('--color-text-inverse', '#0b0f14');
@@ -24,6 +27,7 @@ function graphStyle() {
     } },
     ...typeRules,
     { selector: 'node[trust = "analyst"]', style: { 'border-width': 2, 'border-color': cssVar('--color-trust-analyst') } },
+    { selector: 'node.key', style: { 'min-zoomed-font-size': 0, 'z-index': 10 } },
     { selector: 'edge', style: {
       width: 1.5, 'line-color': cssVar('--color-graph-edge'), 'curve-style': 'bezier', 'target-arrow-shape': 'triangle',
       'target-arrow-color': cssVar('--color-graph-edge'), 'arrow-scale': 0.7, label: '',
@@ -39,24 +43,44 @@ function graphStyle() {
   ];
 }
 
-const human = (kind) => String(kind || '').replace(/_/g, ' ');
+/** Relation kind in words; unknown kinds stay readable. */
+export function relationLabel(kind, t) {
+  const key = `rel.${kind}`;
+  return t(key) === key ? visible(String(kind || '').replace(/_/g, ' ')) : t(key);
+}
 
-function toElements(graph) {
+/** Hash items that only repeat the fingerprint of a file of the case (ux 15). */
+export function fileHashes(graph) {
+  const out = new Set();
+  const other = new Set();
+  for (const e of graph.edges.values()) {
+    for (const [id, end] of [[e.src, e.dst], [e.dst, e.src]]) {
+      if (graph.nodes.get(id)?.type !== 'hash') continue;
+      const ofFile = e.kind === 'derived_from' && ['file', 'image'].includes(graph.nodes.get(end)?.type);
+      (ofFile ? out : other).add(id);
+    }
+  }
+  other.forEach((id) => out.delete(id));
+  return out;
+}
+
+function toElements(graph, t) {
   const nodes = [...graph.nodes.values()].map((d) => ({
     group: 'nodes', data: { id: d.id, type: d.type, trust: d.trust, value: d.value, short: middle(d.value, 28) },
   }));
   const edges = [...graph.edges.values()].filter((e) => graph.nodes.has(e.src) && graph.nodes.has(e.dst)).map((e) => ({
-    group: 'edges', data: { id: e.id, source: e.src, target: e.dst, kind: e.kind, human: human(e.kind) },
+    group: 'edges', data: { id: e.id, source: e.src, target: e.dst, kind: e.kind, human: relationLabel(e.kind, t) },
   }));
   return { nodes, edges };
 }
 
-export function GraphView({ graph, selected, onSelect, onOpenInspector, onPivot, reduceMotion, streaming, apiRef }) {
+export function GraphView({ graph, selected, onSelect, onOpenInspector, onPivot, reduceMotion, streaming, apiRef, positions }) {
   const { t, lang } = useT();
   const host = useRef(null);
   const cyRef = useRef(null);
   const lastLayout = useRef(0);
   const [hiddenTypes, setHiddenTypes] = useState(new Set());
+  const [showHashes, setShowHashes] = useState(false);
   const [hiddenCount, setHiddenCount] = useState(0);
   const [find, setFind] = useState('');
   const counts = useMemo(() => {
@@ -64,6 +88,7 @@ export function GraphView({ graph, selected, onSelect, onOpenInspector, onPivot,
     for (const n of graph.nodes.values()) c[n.type] = (c[n.type] || 0) + 1;
     return c;
   }, [graph]);
+  const hashes = useMemo(() => fileHashes(graph), [graph]);
 
   useEffect(() => {
     const cy = cytoscape({
@@ -77,16 +102,54 @@ export function GraphView({ graph, selected, onSelect, onOpenInspector, onPivot,
     cy.on('tap', (e) => { if (e.target === cy) onSelect(null); });
     cy.on('mouseover', 'edge', (e) => e.target.addClass('hover'));
     cy.on('mouseout', 'edge', (e) => e.target.removeClass('hover'));
-    return () => cy.destroy();
+    cy.on('zoom', scaleKeys);
+    return () => {
+      cy.nodes().forEach((n) => { positions?.set(n.id(), { ...n.position() }); });      // back to the same picture after a tab change
+      cy.destroy();
+      cyRef.current = null;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // labels of the most useful nodes keep a readable size however far the graph is zoomed out
+  function scaleKeys() {
+    const cy = cyRef.current;
+    if (!cy) return;
+    const size = Math.min(48, Math.max(12, 11 / cy.zoom()));
+    cy.batch(() => {
+      cy.nodes('.key').style('font-size', size);
+      cy.nodes('[id]').not('.key').removeStyle('font-size');
+    });
+  }
+  function markKeys(sel) {
+    const cy = cyRef.current;
+    if (!cy) return;
+    const n = sel ? cy.getElementById(sel) : cy.collection();
+    const top = cy.nodes(':visible').sort((a, b) => b.degree() - a.degree()).slice(0, KEY_LABELS);
+    cy.batch(() => { cy.nodes().removeClass('key'); (n.nonempty() ? n.closedNeighborhood().nodes() : top).addClass('key'); });
+    scaleKeys();
+  }
+  function fitView() {
+    const cy = cyRef.current;
+    if (!cy || cy.nodes(':visible').empty()) return;
+    cy.fit(cy.elements(':visible'), PADDING);
+    if (cy.zoom() > 1.2) { cy.zoom(1.2); cy.center(cy.elements(':visible')); }
+  }
+
+  // new items may land outside the picture
+  function outOfView() {
+    const cy = cyRef.current;
+    if (!cy) return false;
+    const b = cy.elements(':visible').renderedBoundingBox({ includeLabels: false });
+    return b.x1 < 0 || b.y1 < 0 || b.x2 > cy.width() || b.y2 > cy.height();
+  }
+
   const layout = (fit = false, randomize = false) => {
     const cy = cyRef.current;
-    if (!cy || cy.nodes().length === 0) return;
+    if (!cy || cy.nodes(':visible').empty()) return;
     const animate = !reduceMotion && cy.nodes().length <= 500;
-    cy.layout({ name: 'cose', animate, animationDuration: 400, randomize, fit, padding: 40, nodeDimensionsIncludeLabels: true,
-      nodeRepulsion: () => 8000, idealEdgeLength: () => 80, numIter: 800 }).run();
+    cy.elements(':visible').layout({ name: 'cose', animate, animationDuration: 400, randomize, fit: false, nodeDimensionsIncludeLabels: true,
+      nodeRepulsion: () => 8000, idealEdgeLength: () => 80, numIter: 800, stop: () => { if (fit || outOfView()) fitView(); } }).run();
     lastLayout.current = Date.now();
   };
 
@@ -94,12 +157,16 @@ export function GraphView({ graph, selected, onSelect, onOpenInspector, onPivot,
   useEffect(() => {
     const cy = cyRef.current;
     if (!cy) return;
-    const { nodes, edges } = toElements(graph);
+    const { nodes, edges } = toElements(graph, t);
+    const first = cy.nodes().empty();
+    let restored = 0;
     const fresh = [];
     cy.batch(() => {
       if (graph.reset) cy.elements().remove();
       for (const n of nodes) {
         if (cy.getElementById(n.data.id).nonempty()) continue;
+        const was = first && positions?.get(n.data.id);
+        if (was) { cy.add({ ...n, position: { ...was } }); restored += 1; continue; }
         const nb = edges.find((e) => e.data.target === n.data.id || e.data.source === n.data.id);
         const other = nb && cy.getElementById(nb.data.source === n.data.id ? nb.data.target : nb.data.source);
         const base = other && other.nonempty() ? other.position() : { x: 0, y: 0 };
@@ -108,14 +175,16 @@ export function GraphView({ graph, selected, onSelect, onOpenInspector, onPivot,
       }
       for (const e of edges) if (cy.getElementById(e.data.id).empty()) cy.add(e);
     });
-    applyHidden(cy, hiddenTypes);
+    applyHidden(cy);
+    markKeys(selected);
+    if (restored) fitView();
     if (fresh.length) {
       if (!reduceMotion) {
         fresh.forEach((n) => n.addClass('new'));
         setTimeout(() => fresh.forEach((n) => n.removeClass('new')), 2000);
       }
       const wait = streaming ? Math.max(0, 1000 - (Date.now() - lastLayout.current)) : 0;
-      setTimeout(() => layout(graph.reset || cy.nodes().length === fresh.length, graph.reset), wait);
+      setTimeout(() => layout(graph.reset || cy.nodes().length === fresh.length, graph.reset && !restored), wait);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [graph]);
@@ -129,7 +198,7 @@ export function GraphView({ graph, selected, onSelect, onOpenInspector, onPivot,
       cy.elements().unselect();
       if (selected) {
         const n = cy.getElementById(selected);
-        if (n.nonempty()) {
+        if (n.nonempty() && n.visible()) {
           n.select();
           const hood = n.closedNeighborhood();
           cy.elements().not(hood).addClass('faded');
@@ -137,18 +206,35 @@ export function GraphView({ graph, selected, onSelect, onOpenInspector, onPivot,
         }
       }
     });
+    markKeys(selected);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected, graph]);
+  useEffect(() => {
+    cyRef.current?.edges().forEach((e) => { e.data('human', relationLabel(e.data('kind'), t)); });
+  }, [t]);
 
-  function applyHidden(cy, types) {
+  function applyHidden(cy) {
     cy.nodes().forEach((n) => {
-      const hide = types.has(n.data('type')) || n.data('userHidden');
+      const hide = hiddenTypes.has(n.data('type')) || n.data('userHidden') || (!showHashes && hashes.has(n.id()));
       n.style('display', hide ? 'none' : 'element');
     });
   }
-  useEffect(() => { if (cyRef.current) applyHidden(cyRef.current, hiddenTypes); }, [hiddenTypes]);
+  const seen = useRef(false);
+  useEffect(() => {
+    if (cyRef.current) { applyHidden(cyRef.current); markKeys(selected); }
+    if (seen.current && showHashes) layout(true);
+    seen.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hiddenTypes, showHashes]);
+  const toggleType = (ty) => {
+    const next = new Set(hiddenTypes);
+    if (ty === 'hash' && hashes.size && !showHashes) { next.delete(ty); setShowHashes(true); }
+    else if (next.has(ty)) next.delete(ty); else next.add(ty);
+    setHiddenTypes(next);
+  };
 
   const api = {
-    fit: () => cyRef.current?.fit(undefined, 40),
+    fit: fitView,
     zoom: (f) => { const cy = cyRef.current; if (cy) cy.zoom({ level: cy.zoom() * f, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } }); },
     relayout: () => layout(true, false),
     hideSelected: () => {
@@ -162,7 +248,7 @@ export function GraphView({ graph, selected, onSelect, onOpenInspector, onPivot,
       const cy = cyRef.current;
       cy?.nodes().forEach((n) => n.data('userHidden', false));
       setHiddenCount(0);
-      applyHidden(cy, hiddenTypes);
+      applyHidden(cy);
     },
     focusNode: (id) => { const n = cyRef.current?.getElementById(id); if (n && n.nonempty()) cyRef.current.animate({ center: { eles: n } }, { duration: reduceMotion ? 0 : 180 }); },
     neighbour: (dir) => {
@@ -227,18 +313,18 @@ export function GraphView({ graph, selected, onSelect, onOpenInspector, onPivot,
         <details className="legend" open>
           <summary>{t('graph.legend')}</summary>
           <ul>
-            {Object.entries(counts).sort().map(([ty, n]) => (
-              <li key={ty}>
-                <label className="legend-row">
-                  <input type="checkbox" checked={!hiddenTypes.has(ty)} onChange={() => {
-                    const next = new Set(hiddenTypes);
-                    if (next.has(ty)) next.delete(ty); else next.add(ty);
-                    setHiddenTypes(next);
-                  }} />
-                  <EntityIcon type={ty} size={14} /> <span>{typeLabel(ty, lang)}</span> <span className="muted">{n}</span>
-                </label>
-              </li>
-            ))}
+            {Object.entries(counts).sort().map(([ty, n]) => {
+              const hiddenHere = ty === 'hash' && !showHashes ? hashes.size : 0;
+              return (
+                <li key={ty}>
+                  <label className="legend-row">
+                    <input type="checkbox" checked={!hiddenTypes.has(ty) && !hiddenHere} onChange={() => toggleType(ty)} />
+                    <EntityIcon type={ty} size={14} /> <span>{typeLabel(ty, lang)}</span>
+                    <span className="muted">{hiddenHere ? `${n} · ${t('graph.hiddenHashes')}` : n}</span>
+                  </label>
+                </li>
+              );
+            })}
           </ul>
         </details>
       )}
@@ -246,7 +332,7 @@ export function GraphView({ graph, selected, onSelect, onOpenInspector, onPivot,
   );
 }
 
-export function TableView({ graph, selected, onSelect, utc }) {
+export function TableView({ graph, selected, onSelect, modules, utc }) {
   const { t, lang } = useT();
   const [q, setQ] = useState('');
   const [sort, setSort] = useState(['type', 1]);
@@ -258,67 +344,33 @@ export function TableView({ graph, selected, onSelect, utc }) {
       const bv = b[k] ?? '';
       return (av > bv ? 1 : av < bv ? -1 : 0) * dir;
     }).slice(0, 2000);
-  const th = (k, label) => (
-    <th scope="col" aria-sort={sort[0] === k ? (sort[1] > 0 ? 'ascending' : 'descending') : 'none'}>
+  const th = (k, label, cls) => (
+    <th scope="col" className={cls} aria-sort={sort[0] === k ? (sort[1] > 0 ? 'ascending' : 'descending') : 'none'}>
       <button type="button" className="th-btn" onClick={() => setSort([k, sort[0] === k ? -sort[1] : 1])}>{label}</button>
     </th>
   );
   return (
     <div className="table-wrap">
-      <input type="search" className="input search" placeholder={t('table.filter')} aria-label={t('table.filter')}
+      <input id="table-find" type="search" className="input search" placeholder={t('table.filter')} aria-label={t('table.filter')}
         value={q} onChange={(e) => setQ(e.target.value)} />
       {rows.length === 0 ? <p className="muted">{t('table.empty')}</p> : (
         <table className="data-table">
-          <thead><tr>{th('type', t('table.type'))}{th('value', t('table.value'))}<th scope="col">{t('table.sources')}</th>
-            {th('trust', t('table.trust'))}{th('last_seen', t('table.lastSeen'))}</tr></thead>
+          <thead><tr>{th('type', t('table.type'))}{th('value', t('table.value'))}<th scope="col" className="opt">{t('table.sources')}</th>
+            {th('trust', t('table.trust'))}{th('last_seen', t('table.lastSeen'), 'opt')}</tr></thead>
           <tbody>
             {rows.map((n) => (
               <tr key={n.id} className={selected === n.id ? 'selected' : ''} aria-selected={selected === n.id}>
                 <td><EntityIcon type={n.type} size={14} /> {typeLabel(n.type, lang)}</td>
                 <td><button type="button" className={`link-btn ${MONO_TYPES.has(n.type) ? 'mono' : ''}`}
                   onClick={() => onSelect(n.id)}>{middle(n.value, 64)}</button></td>
-                <td className="muted">{(n.sources || []).map(visible).join(', ')}</td>
+                <td className="muted opt">{(n.sources || []).filter((m) => m !== 'input').map((m) => moduleTitle(m, lang, modules)).join(', ')}</td>
                 <td><TrustBadge trust={n.trust} /></td>
-                <td className="muted nowrap">{formatTs(n.last_seen, utc)}</td>
+                <td className="muted nowrap opt">{formatTs(n.last_seen, utc)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
     </div>
-  );
-}
-
-/** Bottom sheet listing streamed findings, newest first (ux.md §3.3). */
-export function ResultsSheet({ results, onSelect }) {
-  const { t, lang } = useT();
-  const [open, setOpen] = useState(true);
-  if (!results.length) return null;
-  return (
-    <section className={`results-sheet ${open ? 'open' : ''}`} aria-label={t('graph.results')}>
-      <button type="button" className="sheet-handle" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {t('graph.results')} ({results.length}) {open ? '▾' : '▴'}
-      </button>
-      {open && (
-        <ul className="results">
-          {results.map((r) => (
-            <li key={r.key} className={`result-row ${r.fresh ? 'fresh' : ''} ${r.kind === 'module_error' ? 'err' : ''}`}>
-              <span className="muted mono small">{visible(r.module)}</span>
-              {r.kind === 'entity' && (
-                <button type="button" className="link-btn" onClick={() => onSelect(r.data.id)}>
-                  <EntityIcon type={r.data.type} size={14} /> <span className="sr-only">{typeLabel(r.data.type, lang)}</span>
-                  <span className="mono">{middle(r.data.value, 60)}</span></button>
-              )}
-              {r.kind === 'relation' && <span className="mono small">{middle(r.data.src, 30)} → {human(r.data.kind)} → {middle(r.data.dst, 30)}</span>}
-              {r.kind === 'module_error' && <span>⚠ {visible(r.data.message)}</span>}
-              {r.kind === 'module_finished' && <span className="muted">✓ {r.data.findings}</span>}
-              {r.kind === 'module_started' && <span className="muted"><LevelBadge level={r.data.level} /></span>}
-              {r.kind === 'log' && <span className="muted">{visible(r.data.message)}</span>}
-              {r.fresh && <span className="new-badge">new</span>}
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
   );
 }

@@ -33,6 +33,7 @@ expected=(
 	'net.ipv6.conf.all.forwarding=0'
 	'net.ipv4.conf.all.rp_filter=1'
 	'net.ipv4.conf.default.rp_filter=1'
+	'net.ipv4.conf.all.src_valid_mark=1'
 	'net.ipv4.conf.all.accept_redirects=0'
 	'net.ipv4.conf.default.accept_redirects=0'
 	'net.ipv4.conf.all.secure_redirects=0'
@@ -65,7 +66,7 @@ for item in "${expected[@]}"; do
 		# Some keys (net.core.bpf_jit_harden, vm.mmap_rnd_bits) are root-only (0600): a key that
 		# exists but cannot be read is "needs root", not "missing" (`osint doctor` as the user).
 		if [ -e "/proc/sys/${key//.//}" ] && ! is_root; then
-			warn "$id" "skipped: needs root (run: sudo osint doctor)"
+			skip "$id" "needs root (checked after every boot; now: sudo /usr/local/bin/osint doctor)"
 			continue
 		fi
 		if [ "$optional" -eq 1 ]; then warn "$id" "not supported by this kernel"; else fail "$id" "key missing"; fi
@@ -73,6 +74,19 @@ for item in "${expected[@]}"; do
 	fi
 	if [ "$got" = "$want" ]; then pass "$id" "$got"; else fail "$id" "is '${got}', want '${want}'"; fi
 done
+
+# rp_filter: the kernel applies the higher of "all" and the interface value. NetworkManager sets 2
+# (loose) where a default route is; the strict check is the nftables chain rpf (30-firewall.sh).
+loose=()
+for f in /proc/sys/net/ipv4/conf/*/rp_filter; do
+	i="${f%/rp_filter}"; i="${i##*/}"
+	[ "$(cat "$f" 2>/dev/null)" != 0 ] || loose+=("$i=$(cat "$f" 2>/dev/null)")
+done
+if [ "${#loose[@]}" -eq 0 ]; then
+	pass sysctl.rp_filter_interfaces "on for every interface (strict check: firewall.rpf)"
+else
+	fail sysctl.rp_filter_interfaces "off: ${loose[*]}"
+fi
 
 # user namespaces must stay usable for bubblewrap (documented trade-off)
 if n="$(sysctl_value user.max_user_namespaces)" && [ "$n" -gt 0 ]; then

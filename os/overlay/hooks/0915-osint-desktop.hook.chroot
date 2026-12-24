@@ -1,0 +1,88 @@
+#!/bin/sh
+# OSINT OS (role 3): desktop defaults in files owned by Kali/Debian packages - menu favourites,
+# menu entries without use here, thumbnailers, window placement, automount, local traces.
+# Our own files (menu, Hangul input, wizard) are in the overlay. Idempotent.
+# Checked at boot by selftest 85-desktop.sh and 80-privacy.sh.
+set -e
+
+die() { echo "E: [osint-desktop] $*" >&2; exit 1; }
+X=/etc/xdg/xfce4/xfconf/xfce-perchannel-xml
+
+# ---- menu favourites (instead of Kali/OffSec web links and a root terminal) -----------------
+W=/etc/xdg/xfce4/whiskermenu/defaults.rc
+FAV="osint-studio firefox-esr thunar qterminal org.keepassxc.KeePassXC io.gitlab.metadatacleaner.metadatacleaner osint-set-password"
+fav=""
+for f in $FAV; do
+	[ -f "/usr/share/applications/$f.desktop" ] || die "favourite $f.desktop missing"
+	fav="$fav,$f.desktop"
+done
+[ -f "$W" ] || die "$W missing"
+sed -i "s/^favorites=.*/favorites=${fav#,}/" "$W"
+grep -q '^favorites=osint-studio.desktop,' "$W" || die "favourites not set"
+
+# ---- Firefox: no OffSec / Kali web links in the bookmarks bar --------------------------------
+# /etc/dpkg/dpkg.cfg.d/osint-os keeps it away. No diversion: kali-defaults-desktop already has one.
+rm -f /usr/share/firefox-esr/distribution/distribution.ini
+
+# ---- entries hidden for good (kali-menu's documented override: a link to /dev/null) ---------
+install -d -m 0755 /etc/kali-menu/applications
+for f in kali-www kali-tools kali-docs kali-bugs kali-forums kali-nethunter offsec-training \
+	exploit-database vulnhub kali-maltego-installer; do
+	ln -sfn /dev/null "/etc/kali-menu/applications/$f.desktop"
+done
+/usr/share/kali-menu/update-kali-menu
+[ ! -e /usr/share/applications/offsec-training.desktop ] || die "kali-menu override does not work"
+
+# ---- thumbnails (HARDENING, audit M-8) ------------------------------------------------------
+# Opening a folder with collected files must not start GStreamer, Poppler or FreeType on them.
+# tumbler keeps only the GdkPixbuf plugin (glycin: decoders in their own sandbox), and the file
+# manager asks for no thumbnails at all unless the user turns them on.
+T=/etc/xdg/tumbler/tumbler.rc
+if [ -f "$T" ]; then
+	awk '/^\[/ { keep = ($0 == "[PixbufThumbnailer]") }
+		/^Disabled=/ { print "Disabled=" (keep ? "false" : "true"); next } { print }' "$T" >"$T.osint"
+	cat "$T.osint" >"$T"
+	rm -f "$T.osint"
+	[ "$(grep -c '^Disabled=false' "$T")" -eq 1 ] || die "thumbnailers not disabled"
+fi
+grep -q 'misc-thumbnail-mode' "$X/thunar.xml" || sed -i \
+	's#^</channel>#  <property name="misc-thumbnail-mode" type="string" value="THUNAR_THUMBNAIL_MODE_NEVER"/>\n</channel>#' "$X/thunar.xml"
+grep -q 'THUNAR_THUMBNAIL_MODE_NEVER' "$X/thunar.xml" || die "file manager thumbnails not disabled"
+
+# ---- new windows in the middle of the screen (wizard, dialogs) ------------------------------
+grep -q 'placement_ratio' "$X/xfwm4.xml" || sed -i \
+	's#^\(    \)\(<property name="workspace_count".*\)$#\1<property name="placement_mode" type="string" value="center"/>\n\1<property name="placement_ratio" type="int" value="100"/>\n\1\2#' "$X/xfwm4.xml"
+grep -q 'name="placement_ratio" type="int" value="100"' "$X/xfwm4.xml" || die "window placement not set"
+
+# ---- no automatic mounts or autorun ---------------------------------------------------------
+# Kali's login script turns GNOME's automount on at every login: hide it, set the default off.
+N=/etc/xdg/autostart/kali-noautomount.desktop
+if [ -f "$N" ]; then grep -qx 'Hidden=true' "$N" || printf 'Hidden=true\n' >>"$N"; fi
+cat >/usr/share/glib-2.0/schemas/90_osint-os.gschema.override <<'S'
+[org.gnome.desktop.media-handling]
+automount=false
+automount-open=false
+autorun-never=true
+S
+glib-compile-schemas /usr/share/glib-2.0/schemas
+
+# ---- local traces of an investigation -------------------------------------------------------
+# osint commands carry the names being looked up: not in the shell history file.
+if [ -f /etc/zsh/zshrc ] && ! grep -q '^HISTORY_IGNORE=' /etc/zsh/zshrc; then
+	printf "\\n# OSINT OS: commands with the subject of an investigation stay out of ~/.zsh_history\\nHISTORY_IGNORE='(osint|osint *)'\\n" >>/etc/zsh/zshrc
+fi
+if [ -f /etc/bash.bashrc ] && ! grep -q '^HISTIGNORE=' /etc/bash.bashrc; then
+	printf "\\n# OSINT OS: commands with the subject of an investigation stay out of ~/.bash_history\\nHISTIGNORE='osint:osint *'\\n" >>/etc/bash.bashrc
+fi
+# file names of cases: not in the locate database
+if [ -f /etc/updatedb.conf ] && ! grep -Eq '^PRUNEPATHS="([^"]* )?/home[ "]' /etc/updatedb.conf; then
+	sed -i 's#^PRUNEPATHS="#PRUNEPATHS="/home /root #' /etc/updatedb.conf
+fi
+# opened files: not in recently-used.xbel
+for v in 3.0 4.0; do
+	install -d -m 0755 "/etc/gtk-$v"
+	S="/etc/gtk-$v/settings.ini"
+	if [ ! -f "$S" ]; then printf '[Settings]\n' >"$S"; fi
+	grep -qx 'gtk-recent-files-enabled=0' "$S" || sed -i '/^\[Settings\]/a gtk-recent-files-enabled=0' "$S"
+	chmod 0644 "$S"
+done

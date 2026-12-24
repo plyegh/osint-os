@@ -5,7 +5,7 @@ set -e
 C=/etc/lightdm/lightdm-gtk-greeter.conf
 B=/usr/share/osint-os/branding
 [ -f "$C" ] || exit 0
-[ -f "$B/wallpaper.png" ] || { echo "0960: $B/wallpaper.png missing" >&2; exit 1; }
+for f in wallpaper.png avatar.png; do [ -f "$B/$f" ] || { echo "0960: $B/$f missing" >&2; exit 1; }; done
 set_key() { # set_key key value
 	if grep -Eq "^[[:space:]]*#?[[:space:]]*$1[[:space:]]*=" "$C"; then
 		sed -i -E "s|^[[:space:]]*#?[[:space:]]*$1[[:space:]]*=.*|$1 = $2|" "$C"
@@ -14,5 +14,5 @@ set_key() { # set_key key value
 	fi
 }
 set_key background "$B/wallpaper.png"
-set_key default-user-image "$B/logo-256.png"
+set_key default-user-image "$B/avatar.png"   # with its own background: readable on light and dark login boxes
 grep -q "^background = $B/wallpaper.png" "$C"

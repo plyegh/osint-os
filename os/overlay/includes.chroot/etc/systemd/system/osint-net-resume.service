@@ -1,0 +1,15 @@
+# OSINT OS (role 3): start Tor when the restored network mode needs it. The tor-strict filter is
+# already active; if Tor fails, this unit fails visibly and the filter stays.
+[Unit]
+Description=OSINT OS: start Tor for the saved network mode
+After=osint-net-boot.service nftables.service apparmor.service NetworkManager.service live-config.service
+Requires=osint-net-boot.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/osint-os/osint-net resume
+TimeoutStartSec=4min
+
+[Install]
+WantedBy=multi-user.target

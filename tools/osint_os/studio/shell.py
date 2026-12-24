@@ -215,6 +215,42 @@ def download_dir(uri: str, home: Path | None = None) -> Path:
     return d if d.is_dir() else home
 
 
+def dialog_size(area_width: int, area_height: int) -> tuple[int, int]:
+    """File dialog size that always fits the work area of the monitor (panel excluded)."""
+    return max(320, min(900, area_width - 80)), max(240, min(560, area_height - 120))
+
+
+def open_folder(last: str | None, home: Path | None = None) -> str:
+    """Folder the "add file" dialog starts in: the last one of this session, else ~/Downloads."""
+    if last and os.path.isdir(last):
+        return last
+    home = home or Path.home()
+    d = home / "Downloads"
+    return str(d if d.is_dir() else home)
+
+
+DIALOG_TEXT = {
+    "en": {"open": "Add files", "add": "Add", "save": "Save copy", "save_ok": "Save", "cancel": "Cancel",
+           "known": "Pictures and documents", "all": "All files"},
+    "ko": {"open": "파일 추가", "add": "추가", "save": "사본 저장", "save_ok": "저장", "cancel": "취소",
+           "known": "사진과 문서", "all": "모든 파일"},
+}
+KNOWN_FILES = ("jpg", "jpeg", "png", "gif", "webp", "tif", "tiff", "bmp", "heic", "heif", "avif", "pdf",
+               "txt", "csv", "tsv", "md", "json", "xml", "log", "srt", "vtt", "ics", "eml", "html", "htm",
+               "doc", "docx", "odt", "hwp", "hwpx", "xls", "xlsx")
+
+
+def ui_language() -> str:
+    """Language chosen in Studio (its own settings file), else the desktop locale."""
+    root = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    try:
+        with open(root / "osint-os" / "studio.json", "rb") as fh:
+            lang = json.loads(fh.read(256_000)).get("lang")
+    except (OSError, ValueError, AttributeError):
+        lang = (os.environ.get("LC_ALL") or os.environ.get("LANG") or "")[:2]
+    return lang if lang in DIALOG_TEXT else "en"
+
+
 # --------------------------------------------------------------------------- GTK / WebKit
 def software_rendering_env(environ: dict[str, str]) -> dict[str, str]:
     """WebKit settings for VMs without a usable GPU (the normal case for OSINT OS).
@@ -235,9 +271,10 @@ def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + Web
     os.environ.update(software_rendering_env(dict(os.environ)))
     import gi
 
+    gi.require_version("Gdk", "3.0")
     gi.require_version("Gtk", "3.0")
     gi.require_version("WebKit2", "4.1")
-    from gi.repository import Gio, GLib, Gtk, WebKit2
+    from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2
 
     debug = debug_enabled()
     state: dict[str, object] = {}
@@ -321,8 +358,11 @@ def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + Web
                   user_agent=f"OSINT-Studio/1 (WebKitGTK) {view.get_settings().get_user_agent()}")
 
         win = Gtk.ApplicationWindow(application=app, title=TITLE)
-        win.set_default_size(1280, 800)
-        win.set_size_request(1024, 640)
+        display = Gdk.Display.get_default()
+        area = (display.get_primary_monitor() or display.get_monitor(0)).get_workarea()
+        width, height = min(1280, area.width), min(800, area.height - 32)      # 32: title bar
+        win.set_default_size(width, height)
+        win.set_size_request(min(1024, width), min(640, height))
         with contextlib.suppress(GLib.Error):
             win.set_icon_from_file(ICON)
         win.add(view)
@@ -364,8 +404,9 @@ def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + Web
             download.set_allow_overwrite(False)
 
             def decide_destination(dl: WebKit2.Download, suggested: str) -> bool:
-                chooser = Gtk.FileChooserNative.new("Save copy", win, Gtk.FileChooserAction.SAVE,
-                                                    "Save", "Cancel")
+                text = DIALOG_TEXT[ui_language()]
+                chooser = file_dialog(text["save"], Gtk.FileChooserAction.SAVE, text["save_ok"],
+                                      text["cancel"])
                 chooser.set_do_overwrite_confirmation(True)
                 chooser.set_current_folder(str(download_dir(uri)))
                 chooser.set_current_name(safe_filename(suggested))
@@ -382,11 +423,52 @@ def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + Web
             request.deny()
             return True
 
+        def file_dialog(title: str, action: Gtk.FileChooserAction, ok: str,
+                        cancel: str) -> Gtk.FileChooserDialog:
+            """WebKit's and GTK's own default is taller than a 1280x800 screen (ux.md B4)."""
+            dlg = Gtk.FileChooserDialog(title=title, transient_for=win, modal=True, action=action)
+            dlg.add_button(cancel, Gtk.ResponseType.CANCEL)
+            dlg.add_button(ok, Gtk.ResponseType.ACCEPT)
+            dlg.set_default_response(Gtk.ResponseType.ACCEPT)
+            dlg.set_position(Gtk.WindowPosition.CENTER_ON_PARENT)
+            display = Gdk.Display.get_default()
+            monitor = display.get_monitor_at_window(win.get_window())
+            area = monitor.get_workarea()
+            width, height = dialog_size(area.width, area.height)
+            dlg.set_default_size(width, height)
+            # GTK restores the size of an earlier, larger dialog when it is shown: insist
+            dlg.connect("map", lambda d: d.resize(width, height))
+            return dlg
+
+        def choose_files(_v: WebKit2.WebView, request: WebKit2.FileChooserRequest) -> bool:
+            text = DIALOG_TEXT[ui_language()]
+            dlg = file_dialog(text["open"], Gtk.FileChooserAction.OPEN, text["add"], text["cancel"])
+            dlg.set_select_multiple(request.get_select_multiple())
+            dlg.set_current_folder(open_folder(state.get("folder")))   # type: ignore[arg-type]
+            known, every = Gtk.FileFilter(), Gtk.FileFilter()
+            known.set_name(text["known"])
+            for ext in KNOWN_FILES:
+                known.add_pattern(f"*.{ext}")
+                known.add_pattern(f"*.{ext.upper()}")
+            every.set_name(text["all"])
+            every.add_pattern("*")
+            dlg.add_filter(known)
+            dlg.add_filter(every)
+            files = dlg.get_filenames() if dlg.run() == Gtk.ResponseType.ACCEPT else []
+            state["folder"] = dlg.get_current_folder() or state.get("folder")
+            dlg.destroy()
+            if files:
+                request.select_files(files)
+            else:
+                request.cancel()
+            return True
+
         def on_crash(_v: WebKit2.WebView, _reason: object) -> None:
             view.load_uri(f"{origin}/")                # cookie survives in the ephemeral session
 
         view.connect("decide-policy", decide)
         view.connect("permission-request", deny_permission)
+        view.connect("run-file-chooser", choose_files)
         view.connect("create", lambda *_: None)        # never open extra web views
         view.connect("authenticate", lambda _v, req: (req.cancel(), True)[1])
         view.connect("web-process-terminated", on_crash)

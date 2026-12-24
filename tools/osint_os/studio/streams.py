@@ -40,6 +40,9 @@ class RunState:
         self.finished_at = 0.0
         self.task: asyncio.Task[None] | None = None
         self.status = "running"
+        self.started = time.time()
+        self.input = ""
+        self._found: set[str] = set()       # ids seen in this run, its input included
         self.counts = {"modules_total": 0, "modules_done": 0, "entities": 0, "errors": 0}
 
     def publish(self, ev: dict[str, Any]) -> None:
@@ -61,12 +64,15 @@ class RunState:
         k = ev.get("kind")
         if k == "started":
             self.counts["modules_total"] = len(ev.get("data", {}).get("modules", []))
+            self.input = str(ev.get("data", {}).get("input", ""))[:4096]
+            self._found.add(str((ev.get("data", {}).get("entity") or {}).get("id")))
         elif k in ("module_finished", "module_error"):
             self.counts["modules_done"] += 1
             if k == "module_error":
                 self.counts["errors"] += 1
         elif k == "entity":
-            self.counts["entities"] += 1
+            self._found.add(str(ev.get("data", {}).get("id")))
+            self.counts["entities"] = len(self._found) - 1
         elif k == "finished":
             self.status = str(ev.get("data", {}).get("status", "ok"))
 
@@ -81,7 +87,7 @@ class RunState:
 
     def summary(self) -> dict[str, Any]:
         return {"run_id": self.run_id, "case": self.case_name, "status": self.status,
-                "done": self.done, **self.counts}
+                "done": self.done, "started": self.started, "input": self.input, **self.counts}
 
     async def stream(self, last_id: int = 0) -> AsyncIterator[bytes]:
         q: asyncio.Queue[tuple[int, dict[str, Any]] | None] = asyncio.Queue(maxsize=SUB_QUEUE)

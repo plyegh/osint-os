@@ -18,6 +18,7 @@ import math
 from collections.abc import AsyncIterator
 from typing import Any
 
+from ...core.detect import mask_all
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
 from ._common import clip, mk, opt_int, rel, warn
@@ -153,10 +154,18 @@ def summarize(tags: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _taken(meta: dict[str, Any]) -> str | None:
+    """Capture time with its zone (for media.sun), or None: a camera time without a zone is ambiguous."""
+    when, zone = meta.get("DateTimeOriginal"), meta.get("OffsetTimeOriginal")
+    return f"{when}{zone}" if isinstance(when, str) and isinstance(zone, str) else None
+
+
 class Exif(Module):
     name = "media.exif"
     title = "EXIF / file metadata (exiftool)"
+    title_ko = "EXIF / 파일 메타데이터 (exiftool)"
     description = "Camera, software, author, dates and GPS position from a local file's metadata (exiftool)."
+    description_ko = "파일의 메타데이터에서 카메라, 소프트웨어, 작성자, 날짜, GPS 위치를 읽습니다(exiftool)."
     category = "media"
     input_types = frozenset({"file", "image"})
     output_types = frozenset({"geo"})
@@ -179,7 +188,7 @@ class Exif(Module):
             workdir_files={fname: data},
         )
         if res.timed_out:
-            raise ModuleError("exiftool timed out")
+            raise ModuleError("exiftool timed out", code="timeout")
         if not res.stdout.strip():
             raise ModuleError(f"exiftool produced no output (exit {res.returncode})")
         if len(res.stdout) > 20_000_000:
@@ -197,7 +206,7 @@ class Exif(Module):
         yield ev
         if tags.get("ExifTool:Error"):
             yield warn(f"exiftool: {clip(tags['ExifTool:Error'], 200)}")
-        meta = summarize(tags)
+        meta = mask_all(summarize(tags))
         gps = extract_gps(tags)
         ai = ai_declaration(tags)
         mismatch = type_mismatch(tags, safe_suffix(path))
@@ -220,6 +229,7 @@ class Exif(Module):
                 source="exif",
                 altitude=meta.get("GPSAltitude"),
                 gps_time=meta.get("GPSDateTime"),
+                time=_taken(meta),
                 suspect=True if (abs(lat) < 1e-6 and abs(lon) < 1e-6) else None,
             )
             if g:

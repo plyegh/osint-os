@@ -5,6 +5,9 @@
 Description=OSINT OS AI policy gateway (MCP / Studio tool calls)
 ConditionUser=osint
 ConditionPathExists=/opt/osint-os/venv/bin/python3
+# A gateway that cannot start must end as "failed" (selftest apparmor.gatewayd), not loop for ever.
+StartLimitIntervalSec=60
+StartLimitBurst=5
 
 [Service]
 Type=exec
@@ -19,7 +22,8 @@ UMask=0077
 NoNewPrivileges=yes
 LockPersonality=yes
 RestrictRealtime=yes
-RestrictSUIDSGID=yes
+# RestrictSUIDSGID is NOT set on purpose: systemd implements it by answering openat2() with ENOSYS and
+# bubblewrap then cannot build the tool sandbox. NoNewPrivileges already makes set-id bits useless here.
 SystemCallArchitectures=native
 LimitCORE=0
 

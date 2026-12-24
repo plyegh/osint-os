@@ -1,4 +1,5 @@
 # ---- OSINT OS base (VM-first, minimal Kali; see docs/guidelines.md §10) ----
+# Unneeded parts of these metapackages are removed by os/overlay/hooks/0905-osint-packages.
 kali-linux-core
 kali-desktop-live
 kali-desktop-xfce
@@ -10,7 +11,6 @@ apparmor-utils
 apparmor-profiles
 bubblewrap
 libpam-pwquality
-lynis
 debsecan
 libsecret-tools
 gnome-keyring
@@ -36,12 +36,18 @@ sqlite3
 jq
 firefox-esr
 
+# ---- Hangul input (toggle: Hangul key, Shift+Space). No network add-ons; the Qt settings program,
+# the "all toolkits" metapackage and im-config are not needed (a trailing "-" means: do not install).
+fcitx5
+fcitx5-hangul
+fcitx5-frontend-gtk3
+fcitx5-frontend-gtk4
+fcitx5-config-qt-
+fcitx5-frontend-all-
+im-config-
+
 # ---- Wrapped, Kali-signed OSINT tools (pinned by Kali archive signature) ----
 theharvester
-# subfinder, dnsx: NOT shipped (2026-12-20). Kali's 2.17.0-0kali1 / 1.3.1-0kali1 builds embed
-# github.com/andybalholm/brotli v1.2.0 (GO-2026-6888, Critical, CISA KEV, fixed in 1.2.7) and both
-# decompress untrusted HTTP responses. Re-add when Kali rebuilds them (osint module infra.subfinder
-# reports "missing subfinder" meanwhile). docs/security/exceptions.md.
 dnsrecon
 # amass: NOT shipped (2026-12-22). amass v5 `enum` auto-starts `amass engine`, an unauthenticated
 # listener on :4000 (all interfaces) - against CLAUDE.md rule 5. The engine has no amass wrapper.

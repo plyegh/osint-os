@@ -176,9 +176,14 @@ def _data_uri(uri: str) -> bytes | None:
 class HttpFingerprint(Module):
     name = "infra.http_fingerprint"
     title = "HTTP fingerprint (direct)"
+    title_ko = "웹사이트 직접 확인 (HTTP)"
     description = (
         "Visits the target web site like a browser (/, robots.txt, security.txt, favicon): "
         "status, title, banners, security headers, technologies, favicon hash."
+    )
+    description_ko = (
+        "대상 웹사이트를 브라우저처럼 직접 방문해 상태, 제목, 배너, 보안 헤더, 사용 기술, 파비콘 "
+        "해시를 확인합니다."
     )
     category = "infra"
     input_types = frozenset({"domain", "url"})
@@ -205,17 +210,19 @@ class HttpFingerprint(Module):
             candidates = [f"https://{entity.value}/", f"http://{entity.value}/"]
         page: HttpResponse | None = None
         last_err = ""
+        code = "offline"
         for url in candidates:
             try:
                 page = await self._get(ctx, url, MAX_PAGE)
                 break
             except EgressDenied as e:
-                raise ModuleError(f"http_fingerprint: egress denied: {e}") from e
+                raise ModuleError(f"http_fingerprint: egress denied: {e}", code="blocked") from e
             except Exception as e:  # noqa: BLE001 - transport errors differ per runtime; try http next
                 last_err = f"{type(e).__name__}: {clip(e, 200)}"
+                code = getattr(e, "code", "timeout" if isinstance(e, TimeoutError) else "offline")
                 yield warn(f"http_fingerprint: {url} failed ({last_err})")
         if page is None:
-            raise ModuleError(f"http_fingerprint: target not reachable ({last_err})")
+            raise ModuleError(f"http_fingerprint: target not reachable ({last_err})", code=code)
 
         ev = await ctx.save_evidence(
             page.content,

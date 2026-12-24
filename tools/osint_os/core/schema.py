@@ -62,25 +62,36 @@ MIGRATIONS: list[str] = [
 
 
 def migrate(conn: sqlite3.Connection) -> int:
-    """Apply pending migrations; returns the schema version. Connection must be autocommit."""
-    conn.execute("CREATE TABLE IF NOT EXISTS schema_migrations "
-                 "(version INTEGER PRIMARY KEY, applied_at REAL NOT NULL)")
-    row = conn.execute("SELECT COALESCE(MAX(version), 0) FROM schema_migrations").fetchone()
-    current = int(row[0])
-    if current > len(MIGRATIONS):
-        raise RuntimeError(f"case database schema v{current} is newer than this engine")
-    for version in range(current + 1, len(MIGRATIONS) + 1):
+    """Apply pending migrations; returns the schema version. Connection must be autocommit.
+
+    The version is read again under the write lock: another connection may have migrated the same
+    new database in the meantime."""
+    if schema_version(conn) < len(MIGRATIONS):
         conn.execute("BEGIN IMMEDIATE")
         try:
-            for stmt in _split(MIGRATIONS[version - 1]):
-                conn.execute(stmt)
-            conn.execute("INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
-                         (version, time.time()))
+            conn.execute("CREATE TABLE IF NOT EXISTS schema_migrations "
+                         "(version INTEGER PRIMARY KEY, applied_at REAL NOT NULL)")
+            for version in range(schema_version(conn) + 1, len(MIGRATIONS) + 1):
+                for stmt in _split(MIGRATIONS[version - 1]):
+                    conn.execute(stmt)
+                conn.execute("INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+                             (version, time.time()))
             conn.execute("COMMIT")
         except BaseException:
             conn.execute("ROLLBACK")
             raise
-    return len(MIGRATIONS)
+    current = schema_version(conn)
+    if current > len(MIGRATIONS):
+        raise RuntimeError(f"case database schema v{current} is newer than this engine")
+    return current
+
+
+def schema_version(conn: sqlite3.Connection) -> int:
+    """0 for a database without our schema."""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table'"
+                        " AND name = 'schema_migrations'").fetchone():
+        return 0
+    return int(conn.execute("SELECT COALESCE(MAX(version), 0) FROM schema_migrations").fetchone()[0])
 
 
 def _split(script: str) -> list[str]:

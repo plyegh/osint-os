@@ -1,0 +1,9 @@
+# vim:syntax=apparmor
+# OSINT OS (role 3): addition to the package's profile system_tor, included from
+# /etc/apparmor.d/local/system_tor (hook 0920).
+
+  abi <abi/5.0>,
+
+  # Kali's openssl.cnf includes this file, which allows SSLv3, security level 0 and legacy ciphers. Tor could
+  # never read it and must not: it keeps OpenSSL's own defaults. The explicit rule only stops the log lines.
+  deny /etc/ssl/kali.cnf r,

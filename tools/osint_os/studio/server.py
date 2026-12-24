@@ -21,6 +21,7 @@ import re
 import secrets
 import shutil
 import socket
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -35,19 +36,22 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 from .. import __version__, api
 from ..config import user_config_dir
-from ..core.case import Case, local_file_entity
-from ..core.entities import LEVEL_ORDER, Entity, InvalidEntity
-from ..core.errors import CaseNotFound, InvalidCaseName
+from ..core.case import Case, clean_options, clean_title, local_file_entity
+from ..core.detect import mask_sensitive, sensitive_kind
+from ..core.entities import ENTITY_TYPES, LEVEL_ORDER, Entity, InvalidEntity
+from ..core.errors import CaseDamaged, CaseNotFound, InvalidCaseName
+from ..core.findings import findings, set_status
 from ..core.fsutil import ensure_private_dir, private_umask, write_private
 from ..core.runtime import entity_from_id
 from ..core.scope import in_scope
 from . import system
 from .security import COOKIE_NAME, CSRF_HEADER, Auth, GuardMiddleware, parse_cookie, read_token_fd
 from .streams import RunManager, sse_relay
+from .thumbs import NoThumbnail, Thumbnails
 
 log = logging.getLogger("osint_os.studio")
 
@@ -58,6 +62,7 @@ APPROVAL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$")
 PROVIDER_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 SOURCE_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}$")   # same shape as core.secrets_store names
 RUN_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+FINDING_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 ARM_DELAY = 1.5            # seconds: approve refused if the confirm nonce is younger (ux.md §6.2)
 NONCE_TTL = 900.0
 MAX_BODY = 1 << 20
@@ -75,21 +80,45 @@ class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid", str_max_length=20_000)
 
 
+def _title(v: str) -> str:
+    v = clean_title(v)
+    if not v:
+        raise ValueError("the title is empty")
+    return v
+
+
+Title = Annotated[str, Field(min_length=1, max_length=120), AfterValidator(_title)]
+
+
 class CaseCreate(_Model):
-    name: str = Field(max_length=64)
+    title: Title | None = None                          # free text; the folder name is generated
+    name: str | None = Field(default=None, max_length=64)
     description: str = Field(default="", max_length=10_000)
     scope: list[Annotated[str, Field(max_length=300)]] = Field(default_factory=list, max_length=500)
     allow_external_llm: bool = False
 
 
 class CasePatch(_Model):
+    title: Title | None = None
     description: str | None = Field(default=None, max_length=10_000)
     scope: list[Annotated[str, Field(max_length=300)]] | None = Field(default=None, max_length=500)
     allow_external_llm: bool | None = None
 
 
+class RunOptions(_Model):
+    phone_country: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
+
+    @field_validator("phone_country")
+    @classmethod
+    def _known_country(cls, v: str | None) -> str | None:
+        clean_options({"phone_country": v})
+        return v
+
+
 class RunRequest(_Model):
     input: str = Field(min_length=1, max_length=4096)
+    type: str | None = Field(default=None, max_length=40)       # replaces detection
+    options: RunOptions | None = None
     modules: list[Annotated[str, Field(max_length=100)]] | None = Field(default=None, max_length=200)
     level_max: Level = "passive"
     authorised: bool = False      # required for level_max=active (UI checkbox)
@@ -100,6 +129,10 @@ class PivotRequest(_Model):
     modules: list[Annotated[str, Field(max_length=100)]] | None = Field(default=None, max_length=200)
     level_max: Level = "passive"
     authorised: bool = False
+
+
+class FindingPatch(_Model):
+    status: Literal["open", "confirmed", "rejected"]
 
 
 class NoteRequest(_Model):
@@ -156,6 +189,7 @@ class Prefs(_Model):
     ceilings: dict[Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")], Level] = Field(
         default_factory=dict, max_length=1000)
     lastCase: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")  # noqa: N815
+    phoneCountry: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")  # noqa: N815
 
 
 def prefs_path() -> Path:
@@ -188,6 +222,7 @@ class Studio:
         self.host: str | None = None
         self.runs = RunManager()
         self.system = system.SystemCache()
+        self.thumbs = Thumbnails()
         self._nonces: dict[str, tuple[str, float]] = {}
         self._nonce_lock = threading.Lock()
 
@@ -255,6 +290,12 @@ def _mapped_errors() -> Iterator[None]:
         raise _err(403, str(e)[:300]) from e
     except FileExistsError as e:
         raise _err(409, str(e)[:300]) from e
+    except CaseDamaged as e:
+        raise _err(409, "the database of this case is damaged") from e
+    except sqlite3.DatabaseError as e:
+        if isinstance(e, sqlite3.OperationalError) and "locked" in str(e):
+            raise _err(503, "the case is busy; try again") from e
+        raise _err(409, "the database of this case is damaged") from e
     except LookupError as e:
         raise _err(404, str(e)[:300]) from e
     except (ValueError, TypeError, InvalidEntity) as e:
@@ -279,9 +320,11 @@ def _entity_for_target(raw: Any) -> Entity | None:
 def approval_view(studio: Studio, case: Case, ap: dict[str, Any]) -> dict[str, Any]:
     """Approval record + what the card needs: level, target, backend scope check, nonce."""
     args = ap.get("args") if isinstance(ap.get("args"), dict) else {}
-    level = str(args.get("level_max") or args.get("level") or "active")
-    if level not in LEVEL_ORDER or level == "passive" and ap.get("tool") == "request_active":
-        level = "active"
+    level = str(args.get("level") or args.get("level_max") or "active")
+    two_levels = "level" in args and args.get("level_max", args["level"]) != args["level"]
+    if two_levels or level not in LEVEL_ORDER \
+            or level == "passive" and not isinstance(args.get("dns_name"), str):
+        level = "active"        # the gateway asks for "passive" only to send one name to DNS (C7)
     target_raw = next((args[k] for k in TARGET_KEYS if isinstance(args.get(k), str)), None)
     ent = _entity_for_target(target_raw)
     scope = case.settings.get("scope") or []
@@ -291,7 +334,7 @@ def approval_view(studio: Studio, case: Case, ap: dict[str, Any]) -> dict[str, A
             scope_ok = bool(scope) and in_scope(ent, scope)
         except ValueError:
             scope_ok = False
-    view = {**ap, "case": case.name, "level": level,
+    view = {**ap, "case": case.name, "level": level, "malformed": two_levels,
             "target": {"raw": target_raw, "type": ent.type if ent else None,
                        "value": ent.value if ent else None, "in_scope": scope_ok},
             "scope": list(scope)}
@@ -317,7 +360,7 @@ def _ai(module: str) -> Any:
 def upload_name(raw: str) -> str:
     """Safe file name for an added file. Letters of any script stay (the investigator must
     recognise it); separators, control/format characters and leading dots or dashes do not."""
-    base = unicodedata.normalize("NFC", raw).replace("\\", "/").rsplit("/", 1)[-1]
+    base = unicodedata.normalize("NFC", mask_sensitive(raw)).replace("\\", "/").rsplit("/", 1)[-1]
     base = "".join(c if c.isalnum() or c in " ._-()+,=@#" or unicodedata.category(c).startswith("M")
                    else "_" for c in base)
     base = " ".join(base.split()).lstrip(".-_ ").rstrip(". ")
@@ -470,25 +513,37 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
         return api.list_modules()
 
     # -------------------------------------------------------------- cases
+    def _case_row(c: dict[str, Any]) -> dict[str, Any]:
+        with studio.case(c["name"]) as case:
+            s = case.settings
+            runs = case.store.runs()
+            return {**c, "title": s.get("title") or c["name"], "scope": s["scope"],
+                    "allow_external_llm": s["allow_external_llm"], "runs": len(runs),
+                    "updated": max([c["created"]] + [r["started"] for r in runs]),
+                    "pending_approvals": len(case.approvals("pending"))}
+
+    def _usable_cases() -> list[str]:
+        return [c["name"] for c in api.list_cases()]
+
     @app.get("/api/cases", dependencies=authed)
     def list_cases() -> list[dict[str, Any]]:
         with _mapped_errors():
             out = []
-            for c in api.list_cases():
-                with studio.case(c["name"]) as case:
-                    s = case.settings
-                    runs = case.store.runs()
-                    out.append({**c, "scope": s["scope"], "allow_external_llm": s["allow_external_llm"],
-                                "runs": len(runs),
-                                "updated": max([c["created"]] + [r["started"] for r in runs]),
-                                "pending_approvals": len(case.approvals("pending"))})
+            for c in api.list_cases(include_damaged=True):
+                if not c.get("damaged"):
+                    try:
+                        out.append(_case_row(c))
+                        continue
+                    except (CaseDamaged, sqlite3.DatabaseError):  # one damaged case never hides the others
+                        log.warning("damaged case: %s", c["name"])
+                out.append({"name": c["name"], "title": c.get("title") or c["name"], "damaged": True})
             return out
 
     @app.post("/api/cases", dependencies=authed, status_code=201)
     def create_case(body: CaseCreate) -> dict[str, Any]:
         with _mapped_errors():
-            case = api.create_case(body.name, description=body.description, scope=body.scope,
-                                   allow_external_llm=body.allow_external_llm)
+            case = api.create_case(body.name, title=body.title or "", description=body.description,
+                                   scope=body.scope, allow_external_llm=body.allow_external_llm)
             try:
                 case.audit_event(ACTOR, "case.create.gui", {"name": case.name})
                 return {"name": case.name, **case.settings}
@@ -540,6 +595,35 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
             case.add_note(entity_id[:4200], body.text, ACTOR)
             return {"ok": True}
 
+    @app.get("/api/cases/{name}/findings", dependencies=authed)
+    def get_findings(name: str) -> list[dict[str, Any]]:
+        with _mapped_errors(), studio.case(name) as case:
+            return findings(case)
+
+    @app.put("/api/cases/{name}/findings/{finding_id}", dependencies=authed)
+    def put_finding(name: str, finding_id: str, body: FindingPatch) -> dict[str, Any]:
+        if not FINDING_RE.fullmatch(finding_id):
+            raise _err(400, "invalid finding id")
+        with _mapped_errors(), studio.case(name) as case:
+            set_status(case, finding_id, body.status, ACTOR)
+            return {"id": finding_id, "status": body.status}
+
+    @app.get("/api/cases/{name}/thumbnails/{entity_id:path}", dependencies=authed)
+    async def thumbnail(name: str, entity_id: str) -> Response:
+        """Preview of a picture in <case>/files, decoded and re-encoded in the sandbox."""
+        with _mapped_errors():
+            with studio.case(name) as case:
+                ent = case.entity(entity_id[:4200])
+                root = case.path / "files"
+            raw = ent["attrs"].get("path") if ent and ent["type"] in ("image", "file") else None
+            if not isinstance(raw, str):
+                raise NoThumbnail("no preview")
+            try:
+                png = await studio.thumbs.get(root, raw)
+            except (OSError, RuntimeError) as e:        # no ffmpeg, no bubblewrap, disk full
+                raise _err(404, "no preview") from e
+        return Response(png, media_type="image/png")
+
     @app.get("/api/cases/{name}/evidence", dependencies=authed)
     def evidence(name: str) -> list[dict[str, Any]]:
         with _mapped_errors(), studio.case(name) as case:
@@ -589,7 +673,10 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
             case = studio.open_case(name)
         try:
             with _mapped_errors():
-                st = await studio.runs.start(name, make_gen(case), case.close)
+                try:
+                    st = await studio.runs.start(name, make_gen(case), case.close)
+                except InvalidEntity as e:
+                    raise _err(422, "the value does not fit the chosen type") from e
         except OverflowError as e:
             raise _err(429, str(e)) from e
         return {"run_id": st.run_id}
@@ -601,15 +688,20 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
     ) -> dict[str, Any]:
         """Copy a file of the investigator into the case (raw body). Returns the run input."""
         with _mapped_errors(), studio.case(name) as case:
+            renamed = sensitive_kind(filename) != ""        # upload_name stars such a number out
             path, size, sha = await save_upload(request, case.path / "files", upload_name(filename))
             case.audit_event(ACTOR, "file.add", {"file": path.name, "size": size, "sha256": sha})
             ent = local_file_entity(str(path))
             return {"input": str(path), "name": path.name, "size": size, "sha256": sha,
-                    "type": ent.type if ent else "file"}
+                    "type": ent.type if ent else "file", "renamed": renamed}
 
     @app.post("/api/cases/{name}/runs", dependencies=authed, status_code=202)
     async def start_run(name: str, body: RunRequest) -> dict[str, Any]:
-        return await _start(name, lambda c: c.run(body.input, modules=body.modules or None,
+        if body.type is not None and body.type not in ENTITY_TYPES:
+            raise _err(422, "unknown input type")
+        options = body.options.model_dump(exclude_none=True) if body.options else None
+        return await _start(name, lambda c: c.run(body.input, type=body.type, options=options,
+                                                  modules=body.modules or None,
                                                   level_max=body.level_max, actor=ACTOR,
                                                   allow_local_files=True),
                             body.level_max, body.authorised)
@@ -683,7 +775,7 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
     def _find_approval(approval_id: str, case_name: str | None) -> tuple[Case, dict[str, Any]]:
         if not APPROVAL_RE.fullmatch(approval_id):
             raise _err(400, "invalid approval id")
-        names = [case_name] if case_name else [c["name"] for c in api.list_cases()]
+        names = [case_name] if case_name else _usable_cases()
         for n in names:
             with _mapped_errors():
                 c = studio.open_case(n)
@@ -697,7 +789,7 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
     def approvals(case: str | None = Query(None, max_length=64),
                   status: Literal["pending", "approved", "denied"] | None = "pending",
                   ) -> list[dict[str, Any]]:
-        names = [case] if case else [c["name"] for c in api.list_cases()]
+        names = [case] if case else _usable_cases()
         out: list[dict[str, Any]] = []
         for n in names:
             with _mapped_errors(), studio.case(n) as c:
@@ -719,8 +811,10 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
 
             if reason:
                 raise refuse(reason)
+            if view["malformed"]:
+                raise refuse("the request names two different levels; deny it")
             level, target = view["level"], view["target"]
-            if target["in_scope"] is False:
+            if target["in_scope"] is False and level != "passive":
                 raise refuse("target is not in the case scope; add it to the scope first")
             if level == "active":
                 if target["in_scope"] is not True:
@@ -728,9 +822,11 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
                 if not body.authorised:
                     raise refuse("ACTIVE needs the 'I am authorised to test this target' confirmation", 400)
             if studio.native_confirm == "always" or (studio.native_confirm == "active" and level == "active"):
+                name = f"DNS name sent out: {ap['args'].get('dns_name')}\n" if level == "passive" else ""
                 text = (f"Approve {level.upper()} request {approval_id} in case {case.name}?\n"
                         f"Requested by: {ap['actor']}\nTool: {ap['tool']}\n"
-                        f"Target: {target['raw']}\nReason (from the AI, unverified): {ap['reason'][:300]}")
+                        f"Target: {target['raw']}\n{name}"
+                        f"Reason (from the AI, unverified): {ap['reason'][:300]}")
                 answer = _native_confirm(text)
                 if answer is None:
                     raise refuse("this approval needs the desktop confirmation dialog (zenity), "

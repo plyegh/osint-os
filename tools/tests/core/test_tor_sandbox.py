@@ -70,8 +70,7 @@ async def test_tor_mode_from_settings_also_gates(calls) -> None:
         await ctx.run_bin(["theHarvester", "-d", "example.com"])
 
 
-@pytest.mark.parametrize(("binary", "url"), [("maigret", "socks5://127.0.0.1:9050"),
-                                             ("sherlock", "socks5h://127.0.0.1:9050")])
+@pytest.mark.parametrize(("binary", "url"), [("maigret", "socks5://127.0.0.1:9050")])
 async def test_tor_injects_native_proxy_flag(calls, binary: str, url: str) -> None:
     ctx = _ctx(binary, SandboxLimits(proxy=TOR, tor=True))
     await ctx.run_bin([binary, "--timeout", "5", "--", "alice"])

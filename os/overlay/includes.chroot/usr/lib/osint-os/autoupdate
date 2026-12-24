@@ -4,14 +4,13 @@
 #
 # Kali rolling has no separate security suite, so a blind daily full-upgrade would pull in
 # every rolling transition unattended. Instead:
-#   1. skip on live systems (/run/live/medium) and unless /run/osint-os/net-mode is "direct"
-#      (same rule as secwatch-apt-update: no clear-net APT traffic in Tor / Tor-strict mode;
-#      unknown or missing mode = skip, fail closed)
+#   1. skip on live systems (/run/live/medium) and when the network mode is unknown. In the Tor
+#      modes APT goes through Tor (net-lib.sh) and never falls back to a direct connection
 #   2. apt-get update (signed indices), then DOWNLOAD every pending upgrade (apt-get -d), so a
 #      later `osint update` is fast and works offline
 #   3. INSTALL only already-installed packages that have an upgrade AND are on the
 #      security-critical allowlist below (browser engines, TLS, SSH, sudo/polkit, systemd,
-#      libc, kernel meta) or are listed as P1 (CISA KEV) "update now" in the last
+#      libc, kernel meta, Tor, sandbox and firewall, parsers of hostile files) or are listed as P1 (CISA KEV) "update now" in the last
 #      osint-secwatch report: apt-get install --only-upgrade with an argv list of
 #      regex-checked package names (no shell evaluation of any package data)
 #   4. refuse the install if apt's plan would REMOVE any package or is unusually large
@@ -28,7 +27,6 @@ export PATH LC_ALL=C DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=non
 
 readonly STATE_DIR=/var/lib/osint-autoupdate
 readonly STATUS="$STATE_DIR/status"
-readonly NET_MODE=/run/osint-os/net-mode
 readonly SECWATCH_REPORT=/var/lib/osint-secwatch/report.json
 readonly NAME_RE='^[a-z0-9][a-z0-9+.-]{0,99}$'
 # More planned package operations than this = probably a library transition: leave it to the
@@ -50,12 +48,17 @@ fi
 
 install -d -m 0755 "$STATE_DIR"
 
+# "last_success" is the last time the signed indices were refreshed and handled; it survives
+# failed runs (selftest osint.autoupdate_age).
+last_success="$(sed -n 's/^last_success=//p' "$STATUS" 2>/dev/null | head -n1 | tr -cd '0-9TZ:-' | cut -c1-20)" || last_success=""
 # write_status <result> <installed-count> <pending-count> <reboot yes|no>
 write_status() {
-	local tmp
+	local tmp now
+	now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+	case "$1" in installed|up-to-date|downloaded) last_success="$now" ;; esac
 	tmp="$(mktemp "$STATE_DIR/.status.XXXXXX")"
-	printf 'time=%s\nresult=%s\ninstalled=%s\npending=%s\nreboot=%s\n' \
-		"$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$2" "$3" "$4" >"$tmp"
+	printf 'time=%s\nresult=%s\ninstalled=%s\npending=%s\nreboot=%s\nlast_success=%s\n' \
+		"$now" "$1" "$2" "$3" "$4" "$last_success" >"$tmp"
 	chmod 0644 "$tmp"
 	mv -f "$tmp" "$STATUS"
 }
@@ -64,9 +67,11 @@ if [ -e /run/live/medium ]; then
 	log "live system: nothing to do (updates are not kept across reboots)"
 	exit 0
 fi
-mode="$(head -c 16 "$NET_MODE" 2>/dev/null | tr -cd 'a-z-')" || mode=""
-if [ "$mode" != direct ]; then
-	log "network mode '${mode:-unknown}': skipping (no clear-net APT traffic outside direct mode)"
+# shellcheck source=SCRIPTDIR/net-lib.sh
+. /usr/lib/osint-os/net-lib.sh
+log "network mode: $(osint_net_mode)"
+if ! osint_net_setup; then
+	log "network mode unknown: skipping"
 	write_status skipped-netmode 0 0 no
 	exit 0
 fi
@@ -83,6 +88,16 @@ is_security_pkg() {
 		polkitd|pkexec|policykit-1|libpolkit-*|gir1.2-polkit-*) return 0 ;;
 		systemd|systemd-*|libsystemd[0-9]*|libsystemd-shared|libudev1|udev|libnss-systemd|libpam-systemd|libnss-myhostname|libnss-resolve) return 0 ;;
 		libc6|libc6-dev|libc-bin|libc-l10n|libc-dev-bin|locales|locales-all) return 0 ;;
+		tor|tor-geoipdb|torsocks) return 0 ;;
+		bubblewrap|apparmor|libapparmor1|nftables|libnftables1|iptables) return 0 ;;
+		apt|apt-utils|libapt-pkg*|dpkg|gpgv|gpg|gnupg*|sqv|debian-archive-keyring|kali-archive-keyring) return 0 ;;
+		libnss3|libgnutls30*|ca-certificates|curl|libcurl4*|libcurl3t64-gnutls|wget) return 0 ;;
+		network-manager|network-manager-*|libnm0|openvpn|wpasupplicant|ppp) return 0 ;;
+		# programs and libraries that parse collected files
+		libimage-exiftool-perl|yt-dlp|gallery-dl|mat2|ghostscript|libgs10*|poppler-utils|libpoppler*) return 0 ;;
+		ffmpeg|libav[cdfu]*[0-9]*|libsw[rs]*[0-9]*|libpostproc*|tesseract-ocr|libtesseract*|libleptonica*) return 0 ;;
+		libexpat1|libxml2*|libsqlite3-0|sqlite3|libwebp*|libjpeg*|libpng16*|libtiff*|libheif*|libde265*|libopenjp2*|libvpx*|libdav1d*|glycin-loaders|libgdk-pixbuf*) return 0 ;;
+		python3.[0-9]*|libpython3.[0-9]*|gnome-keyring|keepassxc|libsecret*) return 0 ;;
 	esac
 	return 1
 }
@@ -129,7 +144,8 @@ PY
 }
 
 # ---- 1. indices + download ----------------------------------------------------------------
-if ! apt-get -q -o Acquire::Retries=2 update; then
+# Error-Mode=any: otherwise apt-get exits 0 when a download failed but older lists exist
+if ! apt-get -q -o Acquire::Retries=2 -o APT::Update::Error-Mode=any update; then
 	log "apt-get update failed (offline or mirror problem)"
 	write_status apt-update-failed 0 0 no
 	exit 1
@@ -141,7 +157,8 @@ if [ "${#pending[@]}" -eq 0 ]; then
 	exit 0
 fi
 log "${#pending[@]} package(s) have upgrades; downloading them"
-apt-get "${APT_OPTS[@]}" -d -y dist-upgrade >/dev/null || log "WARNING: download of some upgrades failed"
+dl=ok
+apt-get "${APT_OPTS[@]}" -d -y dist-upgrade >/dev/null || { dl=failed; log "WARNING: download of some upgrades failed"; }
 
 # ---- 2. select the security-critical subset ---------------------------------------------
 declare -A want=()
@@ -162,6 +179,10 @@ sel=()
 for p in "${!want[@]}"; do
 	is_installed "$p" && sel+=("$p")
 done
+if [ "${#sel[@]}" -eq 0 ] && [ "$dl" = failed ]; then
+	write_status download-failed 0 "${#pending[@]}" no
+	exit 1
+fi
 if [ "${#sel[@]}" -eq 0 ]; then
 	log "no security-critical upgrade pending; ${#pending[@]} other upgrade(s) downloaded for 'osint update'"
 	write_status downloaded 0 "${#pending[@]}" "$([ -e /run/reboot-required ] && echo yes || echo no)"

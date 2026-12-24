@@ -7,7 +7,7 @@ Implemented by ⑤ in `tools/osint_os/api.py` on top of `osint_os.core`. Nothing
 from osint_os import api
 
 api.detect(text: str) -> list[dict]            # [{"type": "domain", "value": "example.com"}], best first
-api.list_modules() -> list[dict]               # Module.info() + {"available": bool, "missing": [...], "reason": str}  # reason "" or e.g. "not installed: missing binary sherlock"
+api.list_modules() -> list[dict]               # Module.info() + {"available": bool, "missing": [...], "reason": str}  # reason "" or e.g. "not installed: missing binary maigret"
 api.suggest(text_or_type: str, *, limit: int = 15, category: str | None = None) -> list[dict]
         # catalog items (catalog.md) ranked for the detected input type; includes alive/flags
 api.list_cases() -> list[dict]                 # [{"name","path","created","entities","description"}]
@@ -59,3 +59,7 @@ class Case:
   `reports/`, `exports/`, `files/` (added through Studio). Dirs 0700, files 0600. Names match `^[a-z0-9][a-z0-9._-]{0,63}$`.
 * Audit log: table `audit(seq, ts, actor, action, params_json, result, prev_hash, hash)` with
   `hash = sha256(prev_hash || canonical_json(row_without_hash))` — tamper-evident.
+
+## 0.4.0
+`create_case(name=None, title=...)`, `list_cases(include_damaged=True)`, `Case.run/pivot(type=, options=)`, `Case.report(lang=)`,
+`Case.findings()`, `Case.set_finding_status(id, status, actor)`. New errors: `CaseDamaged`, `SensitiveInput`.

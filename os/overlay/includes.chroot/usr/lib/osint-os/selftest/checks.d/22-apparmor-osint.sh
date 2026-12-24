@@ -1,7 +1,8 @@
 #!/bin/bash
 # AppArmor profiles for OSINT OS's own components (HARDENING #47, hook 0920):
 #   allow-list, enforce: osint-net, osint-lan-prefixes, osint-gatewayd
-#   "allow all" + deny rules, enforce: osint-studio, osint-firefox, osint-ai-agent
+#   "allow all" + deny rules, enforce: osint-studio, osint-firefox, osint-ai-agent, osint-fcitx5
+# timeout: 600
 # Checks: each profile loaded in enforce mode; the upstream "firefox" profile (same attachment)
 # not loaded; running processes carry the intended label; aa-exec probes show the deny rules
 # work and the allowed paths still work; no AppArmor denials for the allow-list profiles.
@@ -10,7 +11,7 @@
 # shellcheck source=SCRIPTDIR/../lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
-PROFILES=(osint-net osint-lan-prefixes osint-gatewayd osint-studio osint-firefox osint-ai-agent)
+PROFILES=(osint-net osint-lan-prefixes osint-gatewayd osint-studio osint-firefox osint-ai-agent osint-fcitx5)
 U=osint
 UNIT=/usr/lib/systemd/user/osint-gatewayd.service
 
@@ -83,23 +84,27 @@ label_of() { # <pid> -> AppArmor label ("unconfined", "osint-studio (enforce)", 
 		|| l="$(tr -d '\0' <"/proc/$1/attr/current" 2>/dev/null)" || l="?"
 	printf '%s\n' "$l"
 }
-# check_running <id> <expected profile> <description> <pid>... ; no pids -> informational PASS
+# check_running <id> <expected profile> <description> <pid>... ; no pids -> SKIP (nothing was checked)
 check_running() {
-	local id="$1" want="$2" what="$3" pid l bad=""
+	local id="$1" want="$2" what="$3" pid l bad="" n=0
 	shift 3
 	if [ "$#" -eq 0 ]; then
-		pass "$id" "$what not running (profile loaded; attachment checked when it runs)"
+		skip "$id" "$what not running: attachment not checked"
 		return
 	fi
 	for pid in "$@"; do
 		l="$(label_of "$pid")"
+		[ -d "/proc/$pid" ] || continue   # ended while we looked (the wizard restarts fcitx5)
+		n=$((n + 1))
 		case "$l" in
 			"$want (enforce)" | "$want//"*" (enforce)") ;;
 			*) bad+=" $pid=$l" ;;
 		esac
 	done
-	if [ -z "$bad" ]; then
-		pass "$id" "$what: $# process(es) confined by $want"
+	if [ "$n" -eq 0 ]; then
+		skip "$id" "$what ended during the check"
+	elif [ -z "$bad" ]; then
+		pass "$id" "$what: $n process(es) confined by $want"
 	else
 		fail "$id" "$what not confined by $want:$bad"
 	fi
@@ -111,14 +116,41 @@ pids_exe() { # <path> -> pids whose executable is <path>
 	done
 	return 0
 }
-mapfile -t gw < <(pgrep -f -- 'osint_os[.]ai[.]gatewayd' || true)
-if [ "${#gw[@]}" -eq 0 ]; then
-	warn apparmor.gatewayd "osint-gatewayd not running (no user session yet?) - label not checked"
+# The gateway starts with the user's session: give it 30 s, then "not running" is a failure (0.3.0
+# shipped with a gateway that crashed at every start).
+uid="$(id -u "$U" 2>/dev/null)"
+user_active() { [ -n "$uid" ] && systemctl is-active --quiet "user@${uid}.service" 2>/dev/null; }
+gw=()
+for _ in $(seq 1 30); do
+	mapfile -t gw < <(pgrep -f -- 'osint_os[.]ai[.]gatewayd' || true)
+	if [ "${#gw[@]}" -gt 0 ] && [ -S "/run/osint-gw/${uid}/gateway.sock" ]; then break; fi
+	user_active || break
+	sleep 1
+done
+# 0 if user $1 can connect to the gateway's socket (nothing is sent)
+gw_connect() {
+	timeout 20 runuser -u "$1" -- /usr/bin/python3 -I -c 'import socket, sys
+s = socket.socket(socket.AF_UNIX); s.settimeout(10); s.connect(sys.argv[1])' "/run/osint-gw/${uid}/gateway.sock" 2>/dev/null
+}
+if ! user_active; then
+	skip apparmor.gatewayd "no session of $U: the AI gateway is not started"
+	skip osint.gateway "no session of $U"
+elif [ "${#gw[@]}" -eq 0 ]; then
+	fail apparmor.gatewayd "osint-gatewayd is not running although $U is logged in"
+	fail osint.gateway "not running: $(systemctl --user -M "$U@" show -p ActiveState,SubState,Result,NRestarts osint-gatewayd.service 2>/dev/null | tr '\n' ' ')"
 else
 	check_running apparmor.gatewayd osint-gatewayd "osint-gatewayd" "${gw[@]}"
+	if gw_connect "$U" && gw_connect osint-ai && ! gw_connect nobody; then
+		pass osint.gateway "socket answers $U and osint-ai, refuses other users"
+	else
+		fail osint.gateway "socket /run/osint-gw/${uid}/gateway.sock: wrong access for $U / osint-ai / nobody"
+	fi
 fi
 mapfile -t st < <(pgrep -f -- 'osint_os([.]studio[.]server|/studio/shell[.]py)' || true)
 check_running apparmor.studio osint-studio "OSINT Studio" "${st[@]}"
+wait_desktop
+mapfile -t fx < <(pids_exe /usr/bin/fcitx5)
+check_running apparmor.fcitx5 osint-fcitx5 "Hangul input (fcitx5)" "${fx[@]}"
 mapfile -t ff < <(pids_exe /usr/lib/firefox-esr/firefox-esr)
 check_running apparmor.firefox osint-firefox "Firefox ESR" "${ff[@]}"
 mapfile -t ai < <(pgrep -u osint-ai 2>/dev/null || true)
@@ -128,7 +160,7 @@ check_running apparmor.ai_agent osint-ai-agent "AI agent (user osint-ai)" "${ai[
 AAX=/usr/bin/aa-exec
 home="$(getent passwd "$U" | cut -d: -f6)"
 if [ ! -x "$AAX" ] || [ -z "$home" ] || [ ! -d "$home" ]; then
-	warn apparmor.probe "skipped: aa-exec or the home of $U missing"
+	skip apparmor.probe "not possible: aa-exec or the home of $U missing"
 else
 	rc_of() { timeout 10 "$AAX" -p "$1" -- "${@:2}" >/dev/null 2>&1; echo $?; }
 	cred=""
@@ -158,12 +190,12 @@ else
 			fail "apparmor.probe.$p" "${detail[*]}"
 		fi
 	}
-	for p in osint-studio osint-firefox osint-ai-agent osint-gatewayd; do
+	for p in osint-studio osint-firefox osint-ai-agent osint-gatewayd osint-fcitx5; do
 		grep -qx "$p (enforce)" "$pf" && probe "$p" /etc/os-release
 	done
 	# Firefox and the AI agent must not read case data (directory exists once a case was made)
 	if [ -d "$home/cases" ]; then
-		for p in osint-firefox osint-ai-agent; do
+		for p in osint-firefox osint-ai-agent osint-fcitx5; do
 			grep -qx "$p (enforce)" "$pf" || continue
 			if [ "$(rc_of "$p" /usr/bin/ls -A "$home/cases/")" != 0 ]; then
 				pass "apparmor.probe.$p.cases" "$home/cases not readable"
@@ -171,6 +203,36 @@ else
 				fail "apparmor.probe.$p.cases" "$home/cases readable"
 			fi
 		done
+	fi
+	# Input method (review M-4): programs that parse hostile data cannot give it settings or add-ons,
+	# and it maps no code from places a user process can write to.
+	for p in osint-firefox osint-studio; do
+		grep -qx "$p (enforce)" "$pf" || continue
+		probe_dir=""
+		for d in "$home/.config/fcitx5" "$home/.local/share/fcitx5"; do
+			if [ -d "$d" ]; then probe_dir="$d"; break; fi
+		done
+		if [ -z "$probe_dir" ]; then
+			skip "apparmor.probe.$p.input" "no fcitx5 directory in $home yet"
+			continue
+		fi
+		out="$(timeout 10 "$AAX" -p "$p" -- /usr/bin/touch "$probe_dir/.osint-probe" 2>&1)" && out=ALLOWED
+		rm -f "$probe_dir/.osint-probe"
+		case "$out" in
+			*"Permission denied"*) pass "apparmor.probe.$p.input" "input method settings not writable" ;;
+			*) fail "apparmor.probe.$p.input" "input method settings: ${out:-no answer}" ;;
+		esac
+	done
+	if grep -qx "osint-fcitx5 (enforce)" "$pf" && [ -s "$rcfile" ]; then
+		map() { timeout 10 "$AAX" -p osint-fcitx5 -- /usr/bin/python3 -I -c '
+import mmap, sys
+with open(sys.argv[1], "rb") as f:
+    mmap.mmap(f.fileno(), 0, flags=mmap.MAP_PRIVATE, prot=mmap.PROT_READ | mmap.PROT_EXEC)' "$1" >/dev/null 2>&1; }
+		if map /etc/os-release && ! map "$rcfile"; then
+			pass apparmor.probe.osint-fcitx5.code "no code from the home directory"
+		else
+			fail apparmor.probe.osint-fcitx5.code "code from the home directory can be loaded (or the probe does not work)"
+		fi
 	fi
 	# Root helper: works (firewall readable), but no home directory access even as root.
 	if grep -qx "osint-net (enforce)" "$pf"; then
@@ -185,14 +247,19 @@ else
 	fi
 fi
 
-# ---- denials of the allow-list profiles (possible breakage, not an attack) ---------------------
+# ---- denials of the allow-list profiles ---------------------------------------------------------
+# These profiles list everything the helpers need, so a denial is a bug in the profile or an
+# attack; both are failures (a denied bind() kept Tor from starting in 0.2.0 and 0.3.0).
+klog+="
+$(journalctl -k -b --no-pager -o cat 2>/dev/null | tail -n 4000 || true)"
 den="$(printf '%s\n' "$klog" | grep 'apparmor="DENIED"' \
 	| grep -E 'profile="osint-(net|lan-prefixes|gatewayd)' || true)"
 if [ -z "$den" ]; then
 	pass apparmor.osint_denials "no AppArmor denials for osint-net/lan-prefixes/gatewayd this boot"
 else
+	den="$(printf '%s\n' "$den" | sort -u)"
 	n="$(printf '%s\n' "$den" | wc -l)"
 	first="$(printf '%s\n' "$den" | head -n1 | grep -oE '(operation|profile|name|requested_mask)="[^"]*"' | tr '\n' ' ')"
-	warn apparmor.osint_denials "${n} denial(s) this boot, first: ${first}"
+	fail apparmor.osint_denials "${n} denial(s) this boot, first: ${first}"
 fi
 exit 0

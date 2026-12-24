@@ -15,6 +15,7 @@ export function contentKey(a) {
 
 export function level(a) {
   const l = a && a.level;
+  if (l === 'passive' && a.args && typeof a.args.dns_name === 'string') return l;   // one name sent to DNS
   return l === 'direct' || l === 'active' ? l : 'active';   // unknown => strictest
 }
 
@@ -29,7 +30,7 @@ export function approveState(a, { armedAt, now, authorised, busy }) {
   if (busy) return no('busy');
   if (!a.confirm) return no('no_confirm');
   const t = a.target || {};
-  if (t.in_scope === false) return no('out_of_scope');
+  if (t.in_scope === false && level(a) !== 'passive') return no('out_of_scope');
   if (level(a) === 'active') {
     if (t.in_scope !== true) return no('scope_unknown');
     if (!authorised) return no('need_authorised');

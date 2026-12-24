@@ -17,6 +17,7 @@
 #   then screenshots the graphical login screen.
 # --keep-disk keeps the installed disk as DIR/disk.qcow2 and its test secrets in
 #   /tmp/verify/.install-secrets (0600, outside DIR); --boot-only DISK re-runs phase 2 on it.
+#   Two runs at once (VERIFY_PARALLEL=1): give each its own INSTALL_SECRETS_FILE.
 # Outputs in --out: install-*.png, serial-boot.log, demo transcript, result.env.
 # The test passwords are random per run and never written to the outputs.
 # No KVM here: TCG. Networking: user-mode NAT, nothing inbound. At most 2 vCPU / 4096 MB.
@@ -38,7 +39,7 @@ while [ "$#" -gt 0 ]; do
 		--keep-disk) KEEP=1; shift ;;
 		--uefi) UEFI=1; shift ;;
 		--boot-only) BOOT_ONLY="$(readlink -f "$2")"; shift 2 ;;
-		-h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+		-h|--help) sed -n '2,23p' "$0"; exit 0 ;;
 		-*) die "unknown option $1" ;;
 		*) [ -z "$ISO" ] || die "only one ISO"; ISO="$1"; shift ;;
 	esac
@@ -71,7 +72,7 @@ shot() { python3 "$HERE/lib/hmp.py" --png "$MON" "$OUTDIR/$1.png" >/dev/null 2>&
 R() { echo "$1" >>"$OUTDIR/result.env"; }
 
 # Random per-run secrets (exported for serial_drive.py; never written to OUTDIR).
-SECRETS_FILE=/tmp/verify/.install-secrets
+SECRETS_FILE="${INSTALL_SECRETS_FILE:-/tmp/verify/.install-secrets}"   # own file per run when runs overlap
 if [ -n "$BOOT_ONLY" ]; then
 	[ -f "$BOOT_ONLY" ] && [ -f "$SECRETS_FILE" ] || die "--boot-only needs the disk and $SECRETS_FILE from a --keep-disk run"
 	# shellcheck disable=SC1090

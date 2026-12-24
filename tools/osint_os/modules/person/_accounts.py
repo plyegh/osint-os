@@ -1,7 +1,7 @@
 """Account helpers shared by person modules.
 
 Convention: an ``account`` entity's value is the canonical profile URL (``normalize("url", …)``),
-so the same profile found by different modules (github, maigret, sherlock, gravatar) merges
+so the same profile found by different modules (github, maigret, gravatar) merges
 into one entity. ``attrs``: ``site``, ``username``, ``url``.
 """
 
@@ -13,7 +13,7 @@ from typing import Any
 from ...core.entities import Entity, InvalidEntity, normalize
 from ._common import clip, mk, strip_ansi
 
-# "[+] GitHub: https://github.com/user" (maigret and sherlock console format, no colour).
+# "[+] GitHub: https://github.com/user" (maigret console format, no colour).
 # maigret 0.6.x prints "[++] Site: URL" for a claimed profile that also matched --keywords
 # (notify.py QueryNotifyPrint.update); "[?]" (similar-name search hits) stays excluded.
 _FOUND_RE = re.compile(
@@ -30,7 +30,7 @@ def account(module: str, url: str, site: str, username: str | None = None, **att
 
 
 def parse_found_lines(text: str, max_items: int = 3000) -> list[tuple[str, str]]:
-    """Extract (site, url) pairs from maigret/sherlock console output."""
+    """Extract (site, url) pairs from maigret console output."""
     out: list[tuple[str, str]] = []
     seen: set[str] = set()
     for raw in text.splitlines()[:200_000]:
