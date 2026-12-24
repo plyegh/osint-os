@@ -430,8 +430,8 @@ class PolicyGateway:
                         summary["relations"] += 1
                     elif kind == "module_error" and len(summary["errors"]) < 50:
                         summary["errors"].append({"module": d.get("module"), "message": data.get("message")})
-                    elif kind == "log" and not data.get("skipped") and (
-                            data.get("code") or data.get("level") in ("warning", "error")):
+                    elif kind == "log" and (data.get("code") == "private_not_sent" if data.get("skipped") else
+                                              data.get("code") or data.get("level") in ("warning", "error")):
                         if len(summary["notes"]) < MAX_NOTES:   # what was not checked or is incomplete
                             summary["notes"].append({
                                 "module": d.get("module"), "level": data.get("level"),

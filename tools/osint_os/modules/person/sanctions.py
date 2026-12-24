@@ -78,7 +78,7 @@ class Sanctions(Module):
         if left_out:
             yield warn(f"sanctions: a common name; {left_out} more entries hold it and are left out"
                        + ("" if hits else ", so this is no all-clear") + "; add another name to narrow it",
-                       "partial")
+                       "partial" if hits else "name_too_common")
         if not lists:
             return
         if not hits:

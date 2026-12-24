@@ -21,6 +21,7 @@ function reduceCheck(run, ev) {
     case 'module_finished': return put({ state: 'done', outcome: String(d.outcome || ''), notes: d.notes?.length ? notesOf(d.notes) : c.notes });
     case 'module_error': return put({ state: 'failed', code: errorCode(d.code), message: String(d.message || '') });
     case 'log':
+      if (d.skipped && NOT_ASKED.includes(d.code)) return put({ state: 'done', outcome: 'not_checked', notes: notesOf([d]) });
       if (d.skipped) return put({ state: 'skipped', code: errorCode(d.code) });
       return d.level === 'debug' || c.notes.length >= MAX_NOTES ? run : put({ notes: [...c.notes, ...notesOf([d])] });
     case 'entity': {
@@ -68,10 +69,10 @@ export const errorCode = (code) => (CODES.includes(code) ? code : 'error');
 
 // stable codes of module messages (X4), with words in `note.<code>`
 const NOTES = ['list_missing', 'list_damaged', 'list_unsupported', 'list_outdated', 'not_seen_baltic', 'not_heard_adsb', 'no_result', 'name_only', 'private_not_sent',
-  'text_too_long', 'partial'];
+  'text_too_long', 'name_too_common', 'partial'];
 export const knownNote = (code) => NOTES.includes(code);
 const LISTS_CHECK = 'person.sanctions';
-const NOT_ASKED = ['private_not_sent', 'text_too_long'];
+const NOT_ASKED = ['private_not_sent', 'text_too_long', 'name_too_common'];
 const ORDER = ['failed', 'not_checked', 'found', 'nothing', 'facts'];
 const rows = (v) => (Array.isArray(v) ? v : []);
 

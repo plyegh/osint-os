@@ -7,13 +7,13 @@ import { middle, visible } from './safe.js';
 import { typeLabel } from './visual.js';
 
 const GROUP = { location: 'place', date: 'date', document_field: 'text', ocr_text: 'text', contacts: 'contact',
-  sanctions_candidate: 'match', list_outdated: 'match', list_missing: 'match', disposable_email: 'contact', email_suspicious: 'file', dangerous_attachment: 'file', ai_generated: 'file', type_mismatch: 'file', edited_with: 'file', hidden_text: 'text', module_failed: '' };
+  sanctions_candidate: 'match', list_outdated: 'match', list_missing: 'match', list_left_out: 'match', disposable_email: 'contact', email_suspicious: 'file', dangerous_attachment: 'file', ai_generated: 'file', type_mismatch: 'file', edited_with: 'file', hidden_text: 'text', module_failed: '' };
 const ICON = { location: 'geo', date: 'keyword', document_field: 'file', ocr_text: 'image', contacts: 'email', edited_with: 'file' };
 export const LISTS_COMMAND = 'osint data update sanctions';
 const FIELD = { place: 'place', date: 'date', contact: 'contact' };
 export const findingGroup = (f) => (f.kind === 'document_field' && FIELD[f.params?.group]) || (GROUP[f.kind] ?? 'text');
 // about the lists, not about the subject: there is nothing to confirm
-export const noVerdict = (f) => ['module_failed', 'list_missing', 'list_outdated'].includes(f.kind);
+export const noVerdict = (f) => ['module_failed', 'list_missing', 'list_left_out', 'list_outdated'].includes(f.kind);
 export const isOpenCheck = (f) => f.severity === 'check' && f.status === 'open';
 
 // codes of core/findings.py; anything else is left out
@@ -52,6 +52,8 @@ export function describeFinding(f, { t, lang, nodes, modules }) {
       return { ...out(t('finding.list_missing', { lists: str(p.lists) || '?' }), [t(`finding.list_missing.${why}`)]),
         command: why === 'unsupported' ? '' : LISTS_COMMAND };
     }
+    case 'list_left_out':
+      return out(t('finding.list_left_out', { n: str(p.count, 10) || '?' }), [t('finding.list_left_out.sub')]);
     case 'email_suspicious':
       return out(t('finding.email_suspicious'), rows(p.signs).filter((x) => SIGNS.includes(x.code))
         .map((x) => t(`finding.sign.${x.code}`, { shown: str(x.shown, 160), real: str(x.real, 160) })));

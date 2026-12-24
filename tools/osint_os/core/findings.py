@@ -180,6 +180,9 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
         for reason, labels in reasons.items():
             add("list_missing", "check", eid, "person.sanctions", {
                 "input": name, "lists": labels, "reason": reason}, key="\0".join([reason, *labels]))
+        if isinstance(n := check.get("left_out"), int) and n > 0:
+            add("list_left_out", "check", eid, "person.sanctions", {
+                "input": name, "count": n, "candidates": check.get("candidates")}, key="left_out")
         for old in _list(check.get("lists")):
             if _dict(old).get("outdated") is True:
                 p = {k: _clip(old.get(k, ""), 40) for k in ("list", "list_date")}
@@ -219,7 +222,7 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
                 m := _dict(r["attrs"].get("match"))):
             p = {k: _clip(m.get(k, "")) for k in ("matched_name", "list", "list_date", "published", "ref",
                                                   "by")}
-            key = f"{p['list']}\0{p['ref']}\0{p['matched_name']}"
+            key = f"{p['list']}\0{p['ref']}"       # not the name: a verdict outlives a new alias
             if status.get(_fid("sanctions_candidate", src["id"], key), "open") == "open" and _delisted(
                     _dict(src["attrs"].get("sanctions_check")), p["list"], p["ref"]):
                 continue
@@ -249,7 +252,9 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
 
 def _delisted(check: dict[str, Any], label: str, ref: str) -> bool:
     """True when the last look into this list no longer gave the candidate (contract X2). A list that
-    could not be read then says nothing about it."""
+    could not be read then says nothing about it, nor does a look that left entries out."""
+    if check.get("left_out"):
+        return False
     looked = any(_dict(x).get("list") == label for x in _list(check.get("lists")))
     return looked and isinstance(check.get("refs"), list) and f"{label} {ref}" not in check["refs"]
 
@@ -293,6 +298,10 @@ KINDS: dict[str, tuple[str, str]] = {       # in display order: kind -> (en, ko)
         "(번호 {ref}, 유사도 {score}/100)"),
     "list_missing": ("{input} was not checked against: {lists} ({reason_words}). This is no all-clear",
                      "{input}: 다음 명단은 확인하지 못함: {lists} ({reason_words}). 명단에 없다는 뜻이 아님"),
+    "list_left_out": ("{input} is a common name: {count} more entries of the sanctions lists hold it "
+                      "and are not shown. This is no all-clear; try the full name",
+                      "{input}: 흔한 이름이라 제재 명단의 {count}개 항목을 더 보여 주지 않음. "
+                      "명단에 없다는 뜻이 아님, 전체 이름으로 다시 확인"),
     "email_suspicious": ("{file} has signs of a forged or phishing mail: {signs}",
                          "{file}: 위조나 피싱이 의심되는 메일: {signs}"),
     "dangerous_attachment": ("{file} carries the attachment {name} ({flags}); do not open it",

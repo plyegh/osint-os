@@ -4,7 +4,7 @@ import { facts, nextLinks } from '../src/lib/attrs.js';
 import { describeFinding, findingGroup } from '../src/lib/findings.js';
 import { duration, groupByDay, historyItems } from '../src/lib/history.js';
 import { translate } from '../src/lib/i18n.js';
-import { elapsed, inputName, mergeRuns, newRun, reduceRun, runNotice } from '../src/lib/run.js';
+import { checkResults, elapsed, inputName, mergeRuns, newRun, reduceRun, runNotice } from '../src/lib/run.js';
 
 const ev = (kind, module, data = {}) => ({ kind, module, data, ts: 100 });
 const play = (events) => events.reduce(reduceRun, newRun('c', 'r1', 1));
@@ -124,5 +124,14 @@ describe('facts of the sanctions check', () => {
   it('never reads as an all-clear when no list was checked', () => {
     const f = facts({ type: 'person', attrs: { sanctions_check: { candidates: 0, lists: [], not_checked: ['OFAC', 'UN'] } } }, t, 'en');
     expect(f).toEqual([{ key: 'sanctionsNot', value: 'OFAC, UN' }]);
+  });
+});
+
+describe('checks that were not asked', () => {
+  it('a private name counts as not checked, not as an error', () => {
+    let r = reduceRun(newRun('c', 'r'), { kind: 'started', data: { modules: ['infra.crtsh'] } });
+    r = reduceRun(r, { kind: 'log', module: 'infra.crtsh', data: { skipped: true, code: 'private_not_sent', level: 'info', message: 'x' } });
+    const [c] = checkResults(r);
+    expect([c.state, c.incomplete, c.notes[0].code]).toEqual(['not_checked', true, 'private_not_sent']);
   });
 });

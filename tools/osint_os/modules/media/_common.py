@@ -85,9 +85,9 @@ def not_sent(what: str) -> LogEvent:
 def long_text(entity: Entity, what: str) -> LogEvent | None:
     """A note when a free text is too long for a search term: it is rather a private note than a name,
     and is not sent."""
-    if entity.type != "keyword" or (len(entity.value) <= 80 and len(entity.value.split()) <= 8):
+    if entity.type != "keyword" or (len(entity.value) <= 60 and len(entity.value.split()) <= 6):
         return None
-    return info(f"{what}: only names and short terms are looked up (up to 80 characters and 8 words); "
+    return info(f"{what}: only names and short terms are looked up (up to 60 characters and 6 words); "
                 "nothing was sent", "text_too_long")
 
 

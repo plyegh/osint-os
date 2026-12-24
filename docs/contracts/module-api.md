@@ -59,6 +59,7 @@ or an approval). `person.maigret` sets it too: a user name entered by the invest
 |---|---|
 | `no_result`, `not_seen_baltic`, `not_heard_adsb` | asked, and the source knows nothing |
 | `private_not_sent`, `text_too_long` | nothing was sent |
+| `name_too_common` | too many entries match, none is shown |
 | `list_missing`, `list_damaged`, `list_unsupported` | a local list was not checked: no copy, unusable copy, or it never carries such values |
 | `list_outdated`, `partial`, `name_only` | checked with an old list; not everything is here; matched by the name only |
 

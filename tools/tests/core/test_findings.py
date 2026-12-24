@@ -44,7 +44,8 @@ def case(tmp_path, cfg):
               Entity("domain", "plain.example"),
               Entity("person", "Zdenko Quarlov", trust="analyst", attrs={"sanctions_check": {"lists": [
                   {"list": "UN", "list_date": "2026-11-01", "age_days": 53, "outdated": True}],
-                  "not_checked": [{"list": "UK", "reason": "missing"}, "UN", {"list": "x", "reason": "?"}]}}),
+                  "left_out": 3, "candidates": 0, "not_checked": [
+                      {"list": "UK", "reason": "missing"}, "UN", {"list": "x", "reason": "?"}]}}),
               Entity("person", "QUARLOV, Z [UN 1]", attrs={"match": {"list": "UN"}})):
         s.upsert_entity(e)
     s.upsert_relation(Relation(img.id, geo.id, "located_at", source="media.exif"))

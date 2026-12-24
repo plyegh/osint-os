@@ -187,3 +187,21 @@ async def test_large_list_stays_fast() -> None:
     start = time.monotonic()
     _, out = await go("person", "Zdenko Quarlov")
     assert time.monotonic() - start < 2 and any(isinstance(f, Relation) for f in out)
+
+
+async def test_verdict_and_candidates_survive_a_changed_list(tmp_path, cfg) -> None:
+    from osint_os.core.case import Case
+    from osint_os.core.findings import findings
+    case = Case.create(tmp_path / "cases", "s", config=cfg)
+
+    async def ask(*names: str) -> list[dict]:
+        put(0, *[Entry(str(i), "person", [(x, False)]) for i, x in enumerate(names)])
+        async for _ in case.run("Ahmed Hassan", type="person", modules=["person.sanctions"]):
+            pass
+        return [f for f in findings(case) if f["kind"] in ("sanctions_candidate", "list_left_out")]
+    first = await ask("HASSAN, Ahmed Zubair")
+    case.set_finding_status(first[0]["id"], "confirmed", "gui")
+    many = await ask("HASSAN, Ahmed", *[f"HASSAN, Ahmed {w}" for w in ("Aa", "Bb", "Cc", "Dd", "Ee", "Ff")])
+    assert first[0]["id"] in {f["id"] for f in many if f["status"] == "confirmed"}
+    assert "list_left_out" in {f["kind"] for f in many}
+    case.close()

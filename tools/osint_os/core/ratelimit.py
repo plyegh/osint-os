@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import fcntl
 import os
+import stat
 import threading
 import time
 from collections.abc import Callable
@@ -98,9 +99,14 @@ async def wait_for_turn(host: str, interval: float) -> None:
 
 
 def _turn(path: Path, interval: float) -> float:
-    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)      # held for a read and a write
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError("not a regular file")
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)      # held for a read and a write
+        except BlockingIOError:
+            return 0.05                     # never block the event loop: time limits must work
         now = time.time()
         try:
             wait = float(os.read(fd, 40)) + interval - now

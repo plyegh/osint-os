@@ -18,7 +18,8 @@ from .entities import InvalidEntity, normalize
 
 _MAX_INPUT = 4096
 INVISIBLE = dict.fromkeys([0x200B, 0x200E, 0x200F, 0xFEFF, *range(0x202A, 0x202F), *range(0x2066, 0x206A)])
-_RESERVED_TLDS = frozenset({"test", "example", "invalid", "onion", "local", "internal"})
+_RESERVED_TLDS = frozenset({"test", "example", "invalid", "onion", "local", "internal", "localdomain", "lan",
+                            "intranet", "corp"})
 FILE_EXTENSIONS = frozenset("""
 jpg jpeg png gif webp tif tiff bmp heic heif avif svg ico psd raw cr2 nef dng mp4 mkv avi mov webm wmv flv
 m4v 3gp mp3 wav flac ogg opus m4a aac wma pdf doc docx xls xlsx ppt pptx odt ods odp rtf hwp hwpx txt md csv

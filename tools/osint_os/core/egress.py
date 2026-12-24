@@ -14,8 +14,9 @@ from .module import EgressDenied, Module, ModuleError
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
-_LOCAL_SUFFIXES = (".localhost", ".local", ".localdomain", ".internal", ".lan", ".home.arpa",
-                   ".intranet", ".private")
+# Names that only exist inside a private network (RFC 6762, RFC 8375, ICANN "internal", common habits).
+LOCAL_SUFFIXES = (".localhost", ".local", ".localdomain", ".internal", ".lan", ".home.arpa",
+                  ".intranet", ".private", ".corp", ".home")
 
 
 def lookup_failed(host: str) -> ModuleError:
@@ -122,7 +123,7 @@ class EgressPolicy:
                 raise EgressDenied(f"{self.module}: non-public address {ip} refused (SSRF guard)")
             if str(ip) != host.strip("[]"):
                 raise EgressDenied(f"{self.module}: obfuscated IP literal {host!r} refused")
-        elif "." not in host or host == "localhost" or host.endswith(_LOCAL_SUFFIXES):
+        elif "." not in host or host == "localhost" or host.endswith(LOCAL_SUFFIXES):
             raise EgressDenied(f"{self.module}: local host name {host!r} refused (SSRF guard)")
         if not self.host_allowed(host):
             raise EgressDenied(f"{self.module}: host {host!r} is not declared in Module.hosts"

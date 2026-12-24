@@ -69,5 +69,5 @@ Entity attribute `sanctions_check = {candidates, refs: ["<list> <ref>"], lists: 
 outdated, hits}], not_checked: [{list, reason: missing|damaged|unsupported}], left_out}`. `list_date` is the day of the download,
 `published` the publisher's own date ("" when unknown); `age_days < 0` means a download date in the future (outdated).
 "No candidate" may only be said when `lists` is not empty, `candidates == 0` and `left_out == 0`.
-Findings: `list_missing` {input, lists[], reason}; `sanctions_candidate` disappears when its list was checked again without it,
+Findings: `list_missing` {input, lists[], reason}; `list_left_out` {input, count, candidates}; `sanctions_candidate` disappears when its list was checked again without it,
 unless it has a verdict.

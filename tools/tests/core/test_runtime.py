@@ -247,7 +247,7 @@ class Notes(Module):
     ([Entity("domain", "example.com"), LogEvent("info", "x", "no_result")], "nothing"),
     ([LogEvent("info", "x", "private_not_sent")], "not_checked"),
     ([Entity("domain", "example.com"), LogEvent("warning", "x", "list_missing")], "not_checked"),
-    ([LogEvent("warning", "x", "list_missing"), LogEvent("info", "x", "no_result")], "nothing"),
+    ([LogEvent("warning", "x", "list_missing"), LogEvent("info", "x", "no_result")], "not_checked"),
     ([Entity("domain", "example.com", attrs={"a": 1})], "found"),
     ([Entity("ip", "8.8.8.8"), LogEvent("warning", "x", "list_missing")], "found"),
 ])
@@ -283,7 +283,13 @@ async def test_notes_are_bounded_and_failures_are_kept(case: Case) -> None:
     ("domain", "internal.example.com", False), ("email", "kim@mail.corp", True),
     ("email", "kim@example.com", False),
     ("url", "http://192.168.0.1/login", True), ("url", "http://nas.lan/", True),
-    ("url", "https://1.1.1.1/", False),
+    ("url", "https://1.1.1.1/", False), ("keyword", "http://intranet/hr/payroll", True),
+    ("keyword", "http://printer:8080/x", True), ("keyword", r"\\fileserver.corp.internal\hr", True),
+    ("keyword", "john@localhost", True), ("keyword", "login db01.corp.internal", True),
+    ("url", "https://web.archive.org/web/2020/http://db01.corp.internal/x", True),
+    ("username", "anna.home", False),
+    ("url", "http://[2606:4700::1111]:80/", False), ("url", "http://[fd00::1]/x", True),
+    ("keyword", "Samsung Electronics Co., Ltd.", False), ("person", "J. R. Smith", False),
 ])
 def test_internal_names(type_, value, inside) -> None:
     assert internal_name(Entity(type_, value)) is inside
@@ -296,3 +302,17 @@ async def test_internal_name_is_not_sent_to_outside_services(case: Case) -> None
     skipped = {e.module for e in evs if e.data.get("code") == "private_not_sent"}
     assert skipped == set(names)
     assert not {e.module for e in by_kind(evs, "module_started")} & skipped
+
+
+def test_a_held_or_odd_rate_file_never_blocks(tmp_path) -> None:
+    import fcntl
+    import os
+
+    from osint_os.core.ratelimit import _turn
+    held = tmp_path / "rate-a"
+    with held.open("w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        assert _turn(held, 5) == 0.05
+    os.mkfifo(tmp_path / "rate-b")
+    with pytest.raises(OSError):
+        _turn(tmp_path / "rate-b", 5)

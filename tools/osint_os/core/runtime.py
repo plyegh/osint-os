@@ -9,13 +9,12 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Callable, Mapping
 from typing import Any
-from urllib.parse import urlsplit
 
 import httpx
 
 from ..config import Config
 from .context import RunContext
-from .egress import EgressPolicy, is_public_ip, parse_ip_literal
+from .egress import LOCAL_SUFFIXES, EgressPolicy, is_public_ip, parse_ip_literal
 from .entities import LEVEL_ORDER, Entity, Evidence, InvalidEntity, Level, LogEvent, Relation
 from .evidence import EvidenceFiles
 from .module import EgressDenied, Module, ModuleError, RunEvent
@@ -29,13 +28,11 @@ log = logging.getLogger(__name__)
 _DONE = "_done"
 MAX_NOTES, NOTE_TEXT = 5, 300       # per module, kept with the run
 _LEVELS = ("error", "warning", "info")
+_URL_HOST = re.compile(r"(?i)https?://([^/\\\s?#]+)")
 _CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,39}")
-# Names that only exist inside a private network (RFC 6762, RFC 8375, ICANN "internal", common habits).
-_INTERNAL = (".local", ".internal", ".localhost", ".home.arpa", ".lan", ".home",
-             ".corp", ".intranet", ".private")
 # Notes that say why nothing was looked up, or that the source was asked and knows nothing.
 NOT_CHECKED_CODES = frozenset({"list_missing", "list_damaged", "list_unsupported", "private_not_sent",
-                               "text_too_long"})
+                               "text_too_long", "name_too_common"})
 NOTHING_CODES = frozenset({"no_result", "not_seen_baltic", "not_heard_adsb"})
 
 
@@ -76,16 +73,30 @@ def entity_from_id(entity_id: str) -> Entity | None:
     return ent if ent.id == entity_id else None
 
 
+def _internal_host(host: str) -> bool:
+    host = host.rstrip(".").lower()
+    ip = parse_ip_literal(host)
+    return not is_public_ip(ip) if ip is not None else host == "localhost" or host.endswith(LOCAL_SUFFIXES)
+
+
 def internal_name(entity: Entity) -> bool:
-    """Does the domain, e-mail address or URL belong to a private network?"""
+    """Does the value name a computer of a private network? User names are not looked at: people do call
+    themselves ``anna.home``. DNS modules still ask: the resolver belongs to the user's own network."""
     v = entity.value
-    host = {"domain": v, "email": v.rpartition("@")[2]}.get(entity.type, "")
-    if entity.type == "url":
-        host = urlsplit(v).hostname or ""
-        ip = parse_ip_literal(host)
-        if ip is not None:
-            return not is_public_ip(ip)
-    return host.rstrip(".") == "localhost" or host.rstrip(".").endswith(_INTERNAL)
+    if entity.type == "domain":
+        return _internal_host(v)
+    if entity.type == "email":
+        return _internal_host(v.rpartition("@")[2])
+    if entity.type not in ("url", "keyword", "person", "organization"):
+        return False
+    hosts = [h.rpartition("@")[2] for h in _URL_HOST.findall(v)]
+    hosts = [h if h.startswith("[") else h.partition(":")[0] for h in hosts]
+    if any("." not in h and not h.startswith("[") for h in hosts) or v.startswith("\\\\"):
+        return True             # http://intranet/, \\server\share
+    if entity.type != "url":    # the path of a public address may look like anything
+        words = re.split(r"[\s/\\@:,;()<>\"']+", v)
+        hosts += [w for w in words if "." in w.strip(".") or w.lower() == "localhost"]
+    return any(_internal_host(h.strip("[]")) for h in hosts)
 
 
 class Runtime:
@@ -344,7 +355,7 @@ class Runtime:
         said = self._notes.get(module, [])
         codes, gave = {n["code"] for n in said}, self._gave.get(module, set())
         outcome = ("failed" if failed else "found" if "more" in gave
-                   else "nothing" if codes & NOTHING_CODES else "not_checked" if codes & NOT_CHECKED_CODES
+                   else "not_checked" if codes & NOT_CHECKED_CODES else "nothing" if codes & NOTHING_CODES
                    else "found" if gave else "nothing")
         # the most serious ones, in the order in which they were said
         kept = sorted(range(len(said)), key=lambda i: (_LEVELS.index(said[i]["level"]), i))[:MAX_NOTES]
