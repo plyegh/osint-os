@@ -321,7 +321,8 @@ async def test_otx_domain():
 async def test_otx_ipv6_path():
     ctx = FakeContext(OtxPassiveDns)
     ctx.http.add(
-        "https://otx.alienvault.com/api/v1/indicators/IPv6/2001:db8::1/passive_dns", resp({"passive_dns": []})
+        "https://otx.alienvault.com/api/v1/indicators/IPv6/2001:4860::1/passive_dns",
+        resp({"passive_dns": []}),
     )
-    r = await run_module(OtxPassiveDns, ctx, Entity("ip", "2001:db8::1"))
+    r = await run_module(OtxPassiveDns, ctx, Entity("ip", "2001:4860::1"))
     assert len(r.evidence) == 1 and not r.entities

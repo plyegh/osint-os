@@ -8,6 +8,7 @@ services with credentials.
 from __future__ import annotations
 
 from ...core.module import Module
+from .bluesky import Bluesky
 from .crypto import BtcExplorer, CryptoAddress
 from .email_domain import EmailDomain
 from .github import GitHubProfile
@@ -16,7 +17,9 @@ from .gravatar import Gravatar
 from .keyword import KeywordLinks
 from .pgp import OpenPgpKey
 from .phone import PhoneNumber
+from .sanctions import Sanctions
 from .username_tools import Maigret
+from .wikidata import Wikidata
 
 MODULES: list[type[Module]] = [
     GitHubProfile,
@@ -29,4 +32,7 @@ MODULES: list[type[Module]] = [
     BtcExplorer,
     KeywordLinks,
     GitXray,
+    Sanctions,
+    Wikidata,
+    Bluesky,
 ]

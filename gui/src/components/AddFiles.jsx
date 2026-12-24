@@ -2,9 +2,10 @@ import { useRef } from 'react';
 import { useT } from '../lib/i18n.js';
 
 /** "Add file" button: hands the chosen files to onFiles. Nothing leaves this computer. */
-export function AddFilesButton({ onFiles, busy, disabled }) {
+export function AddFilesButton({ onFiles, busy, disabled, pickRef }) {
   const { t } = useT();
-  const input = useRef(null);
+  const own = useRef(null);
+  const input = pickRef || own;      // the start screen opens the same picker
   return (
     <>
       <button type="button" className="btn secondary add-files" disabled={busy || disabled} title={t('files.hint')}

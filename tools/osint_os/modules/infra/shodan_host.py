@@ -22,7 +22,7 @@ from typing import Any
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
 from ._common import _check_status as check_status
-from ._common import as_dict, as_list, info, loads, mk, opt_int, rel, s
+from ._common import as_dict, as_list, info, loads, mk, not_sent, opt_int, public_net, rel, s
 
 API = "https://api.shodan.io/shodan/host/"
 MAX_SERVICES = 200
@@ -74,6 +74,9 @@ class ShodanHost(Module):
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
+        if public_net(entity.value) is None:
+            yield not_sent("shodan")
+            return
         key = ctx.secret("shodan_api_key")
         if not key:
             yield info("shodan: no shodan_api_key in the keyring (osint keys set shodan_api_key), skipped")
@@ -87,7 +90,7 @@ class ShodanHost(Module):
         except ModuleError as e:  # message carries only the host, but never risk echoing the key
             raise ModuleError(str(e).replace(key, "***"), code=e.code) from None
         if resp.status == 404:
-            yield info("shodan: no information available for this IP")
+            yield info("shodan: no information available for this IP", "no_result")
             return
         check_status(resp, "shodan")
         if resp.truncated:

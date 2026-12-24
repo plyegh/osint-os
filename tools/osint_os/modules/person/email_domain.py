@@ -202,7 +202,7 @@ class EmailDomain(Module):
                                  "inherited_from": dmarc_at}
         if look.failed:
             info["lookups_failed"] = look.failed
-            yield warn(f"no answer for {', '.join(look.failed)}: the records may still exist")
+            yield warn(f"no answer for {', '.join(look.failed)}: the records may still exist", "partial")
 
         upd = mk("email", entity.value, n, email_domain=info, disposable=info["disposable"])
         d.attrs["mail"] = info

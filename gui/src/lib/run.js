@@ -2,16 +2,48 @@
 
 export const newRun = (caseName, runId, started = Date.now() / 1000) => ({
   run_id: runId, case: caseName, started, input: '', entity: null, active: [], modules_total: 0, modules_done: 0,
-  errors: 0, codes: {}, found: [], done: false, status: 'running',
+  errors: 0, codes: {}, found: [], checks: {}, done: false, status: 'running',
 });
 
+const newCheck = () => ({ state: 'waiting', n: 0, items: [], facts: false, notes: [], code: '', message: '', lists: null, outcome: '' });
+const MAX_ITEMS = 20;
+const MAX_NOTES = 5;
+const notesOf = (v) => (Array.isArray(v) ? v : []).filter((x) => x && typeof x === 'object').slice(0, MAX_NOTES)
+  .map((x) => ({ level: String(x.level || 'info'), message: String(x.message || ''), code: String(x.code || '') }));
+
+/** What one event says about its check. */
+function reduceCheck(run, ev) {
+  if (!ev.module) return run;
+  const d = ev.data || {};
+  const c = run.checks[ev.module] || newCheck();
+  const put = (patch) => ({ ...run, checks: { ...run.checks, [ev.module]: { ...c, ...patch } } });
+  switch (ev.kind) {
+    case 'module_finished': return put({ state: 'done', outcome: String(d.outcome || ''), notes: d.notes?.length ? notesOf(d.notes) : c.notes });
+    case 'module_error': return put({ state: 'failed', code: errorCode(d.code), message: String(d.message || '') });
+    case 'log':
+      if (d.skipped && NOT_ASKED.includes(d.code)) return put({ state: 'done', outcome: 'not_checked', notes: notesOf([d]) });
+      if (d.skipped) return put({ state: 'skipped', code: errorCode(d.code) });
+      return d.level === 'debug' || c.notes.length >= MAX_NOTES ? run : put({ notes: [...c.notes, ...notesOf([d])] });
+    case 'entity': {
+      if (!d.id) return run;
+      if (d.id === run.entity?.id) return put({ facts: true, ...(ev.module === LISTS_CHECK && d.attrs?.sanctions_check ? { lists: d.attrs.sanctions_check } : {}) });
+      if (c.items.some((x) => x.id === d.id)) return run;
+      const item = { id: d.id, type: String(d.type || ''), value: String(d.value || ''), candidate: !!d.attrs?.match, time: d.type === 'geo' ? d.attrs?.time : undefined };
+      return put({ n: c.n + 1, items: c.items.length < MAX_ITEMS ? [...c.items, item] : c.items });
+    }
+    default: return run;
+  }
+}
+
 /** Pure reducer: `run` + one RunEvent -> next `run`. */
-export function reduceRun(run, ev) {
+export const reduceRun = (run, ev) => reduceTotals(reduceCheck(run, ev), ev);
+
+function reduceTotals(run, ev) {
   const d = ev.data || {};
   switch (ev.kind) {
     case 'started':
       return { ...run, started: ev.ts || run.started, input: String(d.input || ''), entity: d.entity || null,
-        modules_total: (d.modules || []).length };
+        modules_total: (d.modules || []).length, checks: Object.fromEntries((d.modules || []).map((m) => [m, newCheck()])) };
     case 'module_started':
       return { ...run, active: [...run.active, ev.module] };
     case 'module_finished':
@@ -34,6 +66,51 @@ export function reduceRun(run, ev) {
 
 const CODES = ['error', 'offline', 'blocked', 'rate_limited', 'timeout', 'needs_key', 'not_installed', 'bad_input'];
 export const errorCode = (code) => (CODES.includes(code) ? code : 'error');
+
+// stable codes of module messages (X4), with words in `note.<code>`
+const NOTES = ['list_missing', 'list_damaged', 'list_unsupported', 'list_outdated', 'not_seen_baltic', 'not_heard_adsb', 'no_result', 'name_only', 'private_not_sent',
+  'text_too_long', 'name_too_common', 'partial'];
+export const knownNote = (code) => NOTES.includes(code);
+const LISTS_CHECK = 'person.sanctions';
+const NOT_ASKED = ['private_not_sent', 'text_too_long', 'name_too_common'];
+const ORDER = ['failed', 'not_checked', 'found', 'nothing', 'facts'];
+const rows = (v) => (Array.isArray(v) ? v : []);
+
+const NO_LIST = ['list_missing', 'list_damaged', 'list_unsupported'];
+
+/** A finished check that did not (fully) look: never shown as passed. "partial" counts only when
+ *  nothing was found; with finds it says that there may be more. */
+export const notesIncomplete = (notes, outcome) => ['not_checked', 'failed'].includes(outcome)
+  || rows(notes).some((n) => [...NO_LIST, ...NOT_ASKED, ...(outcome === 'found' ? [] : ['partial'])].includes(n?.code));
+
+/**
+ * What every check of a run came to: `state` is found | facts (only details of the input) | nothing |
+ * not_checked | failed; `incomplete` when something was not looked at. A check without a word of its
+ * own end was not done.
+ */
+export function checkResults(run) {
+  return Object.entries(run.checks).map(([module, c]) => {
+    const has = (...codes) => c.notes.some((n) => codes.includes(n.code));
+    const noLists = c.lists ? !rows(c.lists.lists).length : has(...NO_LIST);
+    let state = 'nothing';
+    if (c.state === 'failed') state = 'failed';
+    else if (c.state !== 'done') state = 'not_checked';
+    else if (c.outcome === 'not_checked') state = 'not_checked';
+    else if (c.n) state = 'found';
+    else if (c.outcome === 'nothing') state = 'nothing';
+    else if (noLists || has(...NOT_ASKED)) state = 'not_checked';
+    else if (c.facts && !c.lists && !has('no_result')) state = 'facts';
+    const incomplete = state === 'failed' || state === 'not_checked' || notesIncomplete(c.notes, c.n ? 'found' : '') || rows(c.lists?.not_checked).length > 0;
+    return { module, ...c, state, incomplete };
+  }).sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state));
+}
+
+/** {f: distinct finds, e: checks not (fully) done, z: checks that found nothing}. */
+export function totals(runs) {
+  const all = runs.flatMap(checkResults);
+  return { f: new Set(runs.flatMap((r) => r.found)).size, e: all.filter((c) => c.incomplete).length,
+    z: all.filter((c) => c.state === 'nothing' && !c.incomplete).length };
+}
 
 /**
  * What the investigator must know about an ended run: 'nothing_to_run', 'offline' (nothing was

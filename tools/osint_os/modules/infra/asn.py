@@ -13,7 +13,7 @@ from collections.abc import AsyncIterator
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module
-from ._common import Lookups, clip, mk, rel, txt_join, warn
+from ._common import Lookups, clip, mk, not_sent, public_net, rel, txt_join, warn
 
 
 def origin_name(ip: str) -> str:
@@ -49,7 +49,8 @@ class CymruAsn(Module):
         look = Lookups(ctx)
         asns: list[str] = []
         if entity.type == "ip":
-            if not ipaddress.ip_address(entity.value).is_global:
+            if public_net(entity.value) is None:
+                yield not_sent("asn")
                 return
             for txt in await look(origin_name(entity.value), "TXT", 10) or []:
                 f = _fields(txt, 5)
@@ -96,4 +97,4 @@ class CymruAsn(Module):
                     yield asn
         look.check()
         if look.failed:
-            yield warn(f"no answer for {', '.join(look.failed)}; AS names may be missing")
+            yield warn(f"no answer for {', '.join(look.failed)}; AS names may be missing", "partial")

@@ -302,6 +302,10 @@ def test_report_download(client: TestClient) -> None:
     assert d.status_code == 200 and d.headers["content-disposition"].startswith("attachment")
     assert client.get("/api/cases/acme/reports/..%2Fcase.db", headers=AUTH).status_code in (400, 404)
     assert client.post("/api/cases/acme/report", headers=AUTH, json={"format": "exe"}).status_code == 422
+    r = client.post("/api/cases/acme/report?lang=ko", headers=AUTH, json={"format": "md"})
+    assert "보고서" in client.get(r.json()["url"], headers=AUTH).text
+    r = client.post("/api/cases/acme/report?lang=xx", headers=AUTH, json={"format": "md"})
+    assert r.status_code == 422
 
 
 def test_active_run_needs_authorisation_and_scope(client: TestClient) -> None:
@@ -682,6 +686,11 @@ def test_value_that_does_not_fit_its_type_is_422(client: TestClient) -> None:
                 {"input": "010-1234-5678", "options": {"phone_country": "ZZ"}}):
         r = client.post("/api/cases/acme/runs", headers=AUTH, json=bad)
         assert r.status_code == 422 and "secret" not in r.text, r.text
+        if "type" in bad:
+            assert r.json()["code"] == "bad_value" and r.json()["type"] == bad["type"]
+    r = client.post("/api/cases/acme/runs", headers=AUTH, json={"input": "HL7201", "type": "aircraft"})
+    assert r.status_code == 422 and r.json() == {
+        "detail": "the value does not fit the chosen type", "code": "bad_value", "type": "aircraft"}
     assert client.get("/api/cases/acme/runs", headers=AUTH).json()["history"] == []
 
 

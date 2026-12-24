@@ -10,7 +10,7 @@
 
 | {{ t.kind }} | {{ t.finding }} | {{ t.status }} | {{ t.evidence }} |
 |---|---|---|---|
-{% for f in findings %}| {{ t.to_check if f.severity == "check" else t.info }} | {{ f.text }} | {{ t[f.status] }} | {{ f.evidence|join(" ") }} |
+{% for f in findings %}| {{ t.to_check if f.severity == "check" else t.info }} | {{ f.text }} | {{ f.status_text }} | {{ f.evidence|join(" ") }} |
 {% endfor %}{% else %}_{{ t.no_findings }}_
 {% endif %}
 ## {{ t.notes }}

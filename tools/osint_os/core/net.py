@@ -5,7 +5,7 @@ connect-time pinning: direct connections resolve once inside the network backend
 connection unless every address is public and connect to the vetted IP before any byte is sent,
 see ``netguard``; plus a post-connect peer check), manual redirects (re-checked, max 5), TLS
 verification always on, no cookie persistence, bounded streaming + bounded decompression,
-per-host token bucket, global semaphore, fixed OSINT OS User-Agent.
+per-host token bucket (process-wide), global semaphore, fixed OSINT OS User-Agent.
 """
 from __future__ import annotations
 
@@ -25,11 +25,11 @@ import dns.reversename
 import httpx
 
 from ..config import Config
+from . import ratelimit
 from .egress import EgressPolicy, check_connect_addr, parse_ip_literal
 from .entities import InvalidEntity, normalize
 from .module import EgressDenied, HttpResponse, ModuleError
 from .netguard import GuardedBackend, Resolver, guarded_transport, system_resolve
-from .ratelimit import HostRateLimiter
 
 _REDIRECTS = {301, 302, 303, 307, 308}
 RETRY_STATUSES = frozenset({429, 503})
@@ -60,7 +60,8 @@ def _ssl_context() -> ssl.SSLContext:
 
 
 class SharedNet:
-    """Per-run network state shared by every module's client."""
+    """Per-run network state shared by every module's client. The rate limit per host is shared by all
+    runs of this process."""
 
     def __init__(self, config: Config, *, transport: httpx.AsyncBaseTransport | None = None,
                  resolve: Resolver = system_resolve) -> None:
@@ -70,7 +71,7 @@ class SharedNet:
         self.proxied = kind == "tor"            # Tor resolves names: no local DNS, no peer check
         self.via_proxy = kind == "other"        # other proxy: keep DNS checks, peer unverifiable
         self.semaphore = asyncio.Semaphore(config.concurrency)
-        self.limiter = HostRateLimiter(config.rate_per_host)
+        self.limiter = ratelimit.HostRateLimiter(config.rate_per_host, ratelimit.PROCESS_BUCKETS)
         limits = httpx.Limits(max_connections=config.concurrency * 2, max_keepalive_connections=8)
         if transport is None and not use_proxy:
             # Direct: pin every connection to addresses vetted at connect time (anti-rebinding).

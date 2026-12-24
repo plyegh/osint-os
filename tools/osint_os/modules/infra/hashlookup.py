@@ -108,7 +108,7 @@ class Hashlookup(Module):
         if resp.status == 400:
             raise ModuleError("hashlookup: the service rejected the hash format", code="bad_input")
         if resp.status == 404:
-            yield info(f"hashlookup: {algo} not in any known-file database")
+            yield info(f"hashlookup: {algo} not in any known-file database", "no_result")
             upd = mk("hash", h, n, algorithm=algo, hashlookup={"known": False})
             if upd:
                 yield upd

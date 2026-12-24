@@ -1,16 +1,19 @@
 // Sentences for key findings (contract C5): the engine sends `kind` + `params`, the words live in
 // i18n. `params` are UNTRUSTED text: only ever put into plain strings here.
-import { fileDate } from './attrs.js';
+import { fileDate, listDate } from './attrs.js';
 import { moduleTitle } from './modules.js';
 import { errorCode } from './run.js';
 import { middle, visible } from './safe.js';
 import { typeLabel } from './visual.js';
 
 const GROUP = { location: 'place', date: 'date', document_field: 'text', ocr_text: 'text', contacts: 'contact',
-  disposable_email: 'contact', email_suspicious: 'file', dangerous_attachment: 'file', ai_generated: 'file', type_mismatch: 'file', edited_with: 'file', hidden_text: 'text', module_failed: '' };
+  sanctions_candidate: 'match', list_outdated: 'match', list_missing: 'match', list_left_out: 'match', disposable_email: 'contact', email_suspicious: 'file', dangerous_attachment: 'file', ai_generated: 'file', type_mismatch: 'file', edited_with: 'file', hidden_text: 'text', module_failed: '' };
 const ICON = { location: 'geo', date: 'keyword', document_field: 'file', ocr_text: 'image', contacts: 'email', edited_with: 'file' };
+export const LISTS_COMMAND = 'osint data update sanctions';
 const FIELD = { place: 'place', date: 'date', contact: 'contact' };
 export const findingGroup = (f) => (f.kind === 'document_field' && FIELD[f.params?.group]) || (GROUP[f.kind] ?? 'text');
+// about the lists, not about the subject: there is nothing to confirm
+export const noVerdict = (f) => ['module_failed', 'list_missing', 'list_left_out', 'list_outdated'].includes(f.kind);
 export const isOpenCheck = (f) => f.severity === 'check' && f.status === 'open';
 
 // codes of core/findings.py; anything else is left out
@@ -30,13 +33,27 @@ export function entityName(id, nodes) {
   return node ? String(node.value) : String(id || '').split(':').slice(1).join(':');
 }
 
-/** {title, sub[], value, icon}: `value` is what "Look further" starts from ('' = nothing). */
+/** {title, sub[], value, icon, command}: `command` is one to run in a terminal; `value` is what "Look further" starts from ('' = nothing). */
 export function describeFinding(f, { t, lang, nodes, modules }) {
   const p = f.params && typeof f.params === 'object' ? f.params : {};
   const item = middle(entityName(f.entity_id, nodes), 60);
   const sub = item ? [item] : [];
   const out = (title, extra = [], value = '') => ({ title, sub: [...sub, ...extra.filter(Boolean)], value, icon: ICON[f.kind] || 'keyword' });
   switch (f.kind) {
+    case 'sanctions_candidate':        // a candidate, never an identification (contract D2)
+      return out(t('finding.sanctions_candidate', { name: str(p.matched_name) || '?' }), [
+        t('finding.sanctions_candidate.sub', { list: str(p.list, 40) || '?', date: str(listDate(p, t), 60) || '?', ref: str(p.ref, 60) || '?', score: str(p.score, 10) || '?' }),
+        p.by === 'id' ? '' : t('finding.sanctions_candidate.note')]);
+    case 'list_outdated':
+      return { ...out(t(p.days < 0 ? 'finding.list_outdated.future' : 'finding.list_outdated', { list: str(p.list, 40) || '?', days: str(p.days, 10) || '?' }),
+        [t('finding.list_outdated.sub', { date: str(p.list_date, 40) || '?' })]), command: LISTS_COMMAND };
+    case 'list_missing': {
+      const why = ['damaged', 'unsupported'].includes(p.reason) ? p.reason : 'missing';
+      return { ...out(t('finding.list_missing', { lists: str(p.lists) || '?' }), [t(`finding.list_missing.${why}`)]),
+        command: why === 'unsupported' ? '' : LISTS_COMMAND };
+    }
+    case 'list_left_out':
+      return out(t('finding.list_left_out', { n: str(p.count, 10) || '?' }), [t('finding.list_left_out.sub')]);
     case 'email_suspicious':
       return out(t('finding.email_suspicious'), rows(p.signs).filter((x) => SIGNS.includes(x.code))
         .map((x) => t(`finding.sign.${x.code}`, { shown: str(x.shown, 160), real: str(x.real, 160) })));

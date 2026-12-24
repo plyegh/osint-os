@@ -5,6 +5,10 @@ from pathlib import Path
 import pytest
 
 from osint_os.core.case import Case
+from osint_os.core.entities import Entity, LogEvent
+from osint_os.core.module import Module
+from osint_os.core.runtime import internal_name
+from osint_os.modules import REGISTRY
 
 from . import dummies
 
@@ -223,3 +227,92 @@ async def test_module_http_deadline_is_its_time_budget(case: Case) -> None:
     case.registry = {"test.budget": Budget}
     await collect(case.run("example.com"))
     assert 40.0 < seen["left"] <= 42.0
+
+
+class Notes(Module):
+    name = "test.notes"
+    title = description = "notes"
+    category = "infra"
+    input_types = frozenset({"domain", "keyword", "ip"})
+    say: list = []
+
+    async def run(self, ctx, entity):
+        for f in self.say:
+            yield f
+
+
+@pytest.mark.parametrize(("say", "outcome"), [
+    ([], "nothing"),
+    ([LogEvent("info", "x", "no_result")], "nothing"),
+    ([Entity("domain", "example.com"), LogEvent("info", "x", "no_result")], "nothing"),
+    ([LogEvent("info", "x", "private_not_sent")], "not_checked"),
+    ([Entity("domain", "example.com"), LogEvent("warning", "x", "list_missing")], "not_checked"),
+    ([LogEvent("warning", "x", "list_missing"), LogEvent("info", "x", "no_result")], "not_checked"),
+    ([Entity("domain", "example.com", attrs={"a": 1})], "found"),
+    ([Entity("ip", "8.8.8.8"), LogEvent("warning", "x", "list_missing")], "found"),
+])
+async def test_outcome_and_notes_of_a_module(case: Case, say, outcome) -> None:
+    case.registry = {"test.notes": type("N", (Notes,), {"say": say})}
+    events = await collect(case.run("example.com"))
+    done, = by_kind(events, "module_finished")
+    assert done.data["outcome"] == outcome
+    assert done.data["notes"] == [{"level": x.level, "message": "x", "code": x.code} for x in say
+                                  if isinstance(x, LogEvent)]
+    assert case.store.runs()[-1]["results"] == [
+        {"module": "test.notes", "outcome": outcome, "notes": done.data["notes"], "code": ""}]
+    assert "results" not in case.store.runs()[-1]["stats"]
+
+
+async def test_notes_are_bounded_and_failures_are_kept(case: Case) -> None:
+    say = [LogEvent("info", f"i{i} " + "x" * 900, "BAD code") for i in range(9)]
+    say.append(LogEvent("warning", "late"))
+    case.registry = {"test.notes": type("N", (Notes,), {"say": say}),
+                     "test.expected": dummies.ExpectedErrorModule}
+    events = await collect(case.run("example.com"))
+    notes = by_kind(events, "module_finished")[0].data["notes"]
+    assert len(notes) == 5 and max(len(n["message"]) for n in notes) == 300
+    assert {"level": "warning", "message": "late", "code": ""} in notes     # a warning is never pushed out
+    rows = {r["module"]: r for r in case.store.runs()[-1]["results"]}
+    assert rows["test.expected"]["outcome"] == "failed" and rows["test.expected"]["code"] == "error"
+    assert all(e.data.get("code", "") == "" for e in by_kind(events, "log"))
+
+
+@pytest.mark.parametrize("type_,value,inside", [
+    ("domain", "db01.corp.internal", True), ("domain", "printer.local", True),
+    ("domain", "example.com", False),
+    ("domain", "internal.example.com", False), ("email", "kim@mail.corp", True),
+    ("email", "kim@example.com", False),
+    ("url", "http://192.168.0.1/login", True), ("url", "http://nas.lan/", True),
+    ("url", "https://1.1.1.1/", False), ("keyword", "http://intranet/hr/payroll", True),
+    ("keyword", "http://printer:8080/x", True), ("keyword", r"\\fileserver.corp.internal\hr", True),
+    ("keyword", "john@localhost", True), ("keyword", "login db01.corp.internal", True),
+    ("url", "https://web.archive.org/web/2020/http://db01.corp.internal/x", True),
+    ("username", "anna.home", False),
+    ("url", "http://[2606:4700::1111]:80/", False), ("url", "http://[fd00::1]/x", True),
+    ("keyword", "Samsung Electronics Co., Ltd.", False), ("person", "J. R. Smith", False),
+])
+def test_internal_names(type_, value, inside) -> None:
+    assert internal_name(Entity(type_, value)) is inside
+
+
+async def test_internal_name_is_not_sent_to_outside_services(case: Case) -> None:
+    case.registry = REGISTRY
+    names = ["infra.crtsh", "infra.rdap", "infra.wayback", "infra.waymore"]
+    evs = await collect(case.run("db01.corp.internal", type="domain", modules=names))
+    skipped = {e.module for e in evs if e.data.get("code") == "private_not_sent"}
+    assert skipped == set(names)
+    assert not {e.module for e in by_kind(evs, "module_started")} & skipped
+
+
+def test_a_held_or_odd_rate_file_never_blocks(tmp_path) -> None:
+    import fcntl
+    import os
+
+    from osint_os.core.ratelimit import _turn
+    held = tmp_path / "rate-a"
+    with held.open("w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        assert _turn(held, 5) == 0.05
+    os.mkfifo(tmp_path / "rate-b")
+    with pytest.raises(OSError):
+        _turn(tmp_path / "rate-b", 5)

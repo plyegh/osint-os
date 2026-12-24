@@ -44,6 +44,7 @@ log = logging.getLogger(__name__)
 
 SYSTEM_POLICY = Path("/etc/osint-os/policy.toml")
 MAX_POLICY_BYTES = 200_000
+MAX_NOTES = 30
 LEVELS = ("passive", "direct", "active")
 LOCAL_PROVIDERS = frozenset({"ollama"})
 ALL_PROVIDERS = ("anthropic", "openai", "xai", "ollama")
@@ -416,7 +417,7 @@ class PolicyGateway:
 
     async def _collect(self, gen: AsyncIterator[Any]) -> dict[str, Any]:
         summary: dict[str, Any] = {"run_id": None, "status": "unknown", "stats": {}, "entities": [],
-                                   "relations": 0, "errors": []}
+                                   "relations": 0, "errors": [], "notes": [], "notes_left_out": 0}
         async with self._runs, asyncio.timeout(self.policy.run_timeout_seconds):
             async with contextlib.aclosing(gen):
                 async for ev in gen:
@@ -429,6 +430,14 @@ class PolicyGateway:
                         summary["relations"] += 1
                     elif kind == "module_error" and len(summary["errors"]) < 50:
                         summary["errors"].append({"module": d.get("module"), "message": data.get("message")})
+                    elif kind == "log" and (data.get("code") == "private_not_sent" if data.get("skipped") else
+                                              data.get("code") or data.get("level") in ("warning", "error")):
+                        if len(summary["notes"]) < MAX_NOTES:   # what was not checked or is incomplete
+                            summary["notes"].append({
+                                "module": d.get("module"), "level": data.get("level"),
+                                "code": data.get("code", ""), "message": str(data.get("message"))[:300]})
+                        else:
+                            summary["notes_left_out"] += 1
                     elif kind == "finished":
                         summary["status"] = data.get("status")
                         summary["stats"] = {k: v for k, v in data.items() if k != "status"}

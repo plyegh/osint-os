@@ -276,6 +276,14 @@ def _err(status: int, detail: str) -> HTTPException:
     return HTTPException(status_code=status, detail=detail)
 
 
+class BadValue(HTTPException):
+    """422 for a value that does not fit the type the investigator chose."""
+
+    def __init__(self, type_: str) -> None:
+        super().__init__(status_code=422, detail="the value does not fit the chosen type")
+        self.type = type_
+
+
 @contextlib.contextmanager
 def _mapped_errors() -> Iterator[None]:
     try:
@@ -666,7 +674,7 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
 
     # -------------------------------------------------------------- runs (SSE)
     async def _start(name: str, make_gen: Callable[[Case], Any], level: str,
-                     authorised: bool) -> dict[str, Any]:
+                     authorised: bool, type_: str | None = None) -> dict[str, Any]:
         if level == "active" and not authorised:
             raise _err(400, "level 'active' needs the 'I am authorised to test this target' confirmation")
         with _mapped_errors():
@@ -676,7 +684,7 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
                 try:
                     st = await studio.runs.start(name, make_gen(case), case.close)
                 except InvalidEntity as e:
-                    raise _err(422, "the value does not fit the chosen type") from e
+                    raise BadValue(type_ or "") from e
         except OverflowError as e:
             raise _err(429, str(e)) from e
         return {"run_id": st.run_id}
@@ -704,7 +712,7 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
                                                   modules=body.modules or None,
                                                   level_max=body.level_max, actor=ACTOR,
                                                   allow_local_files=True),
-                            body.level_max, body.authorised)
+                            body.level_max, body.authorised, body.type)
 
     @app.post("/api/cases/{name}/pivot", dependencies=authed, status_code=202)
     async def pivot(name: str, body: PivotRequest) -> dict[str, Any]:
@@ -743,9 +751,9 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
 
     # -------------------------------------------------------------- reports
     @app.post("/api/cases/{name}/report", dependencies=authed)
-    def report(name: str, body: ReportRequest) -> dict[str, Any]:
+    def report(name: str, body: ReportRequest, lang: Literal["en", "ko"] = "en") -> dict[str, Any]:
         with _mapped_errors(), studio.case(name) as case:
-            path = case.report(body.format)
+            path = case.report(body.format, lang=lang)
             case.audit_event(ACTOR, "report.request", {"format": body.format, "file": path.name})
             data = path.read_bytes()
             return {"path": str(path), "url": f"/api/cases/{name}/reports/{path.name}",
@@ -960,7 +968,8 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
 
     @app.exception_handler(HTTPException)
     async def http_error(_: Request, exc: HTTPException) -> JSONResponse:
-        return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+        more = {"code": "bad_value", "type": exc.type} if isinstance(exc, BadValue) else {}
+        return JSONResponse({"detail": exc.detail, **more}, status_code=exc.status_code)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:

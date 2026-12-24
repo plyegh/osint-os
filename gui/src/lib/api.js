@@ -9,8 +9,9 @@ export function onAuthLost(fn) {
 }
 
 export class ApiError extends Error {
-  constructor(status, detail) {
+  constructor(status, detail, code = '') {
     super(typeof detail === 'string' ? detail : `HTTP ${status}`);
+    this.code = code;          // stable word of the engine, e.g. bad_value
     this.status = status;
     this.detail = detail;
   }
@@ -37,8 +38,10 @@ async function readReply(r) {
   if (ct.includes('application/json')) data = await r.json();
   if (!r.ok) {
     let detail = data && data.detail;
+    const code = data?.code || detail?.code || '';
     if (Array.isArray(detail)) detail = detail.map((d) => d.msg).join('; ');
-    throw new ApiError(r.status, detail || `HTTP ${r.status}`);
+    else if (detail?.message) detail = detail.message;
+    throw new ApiError(r.status, detail || `HTTP ${r.status}`, code);
   }
   return data;
 }

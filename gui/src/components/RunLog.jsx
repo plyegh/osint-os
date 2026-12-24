@@ -3,12 +3,14 @@ import { useLoad } from '../lib/load.js';
 import { duration, groupByDay, historyItems } from '../lib/history.js';
 import { useT } from '../lib/i18n.js';
 import { moduleTitle } from '../lib/modules.js';
-import { errorCode, inputName } from '../lib/run.js';
+import { errorCode, inputName, notesIncomplete } from '../lib/run.js';
 import { formatDay, formatTime, middle, visible } from '../lib/safe.js';
 import { typeLabel } from '../lib/visual.js';
 import { ActorBadge, EmptyState, EntityIcon, LevelBadge, StateIcon } from './common.jsx';
+import { Notes, RawNote } from './RunResults.jsx';
 
 const MODULE_STATE = { finish: 'ok', error: 'attention', skip: 'skip' };
+const stateOf = (m) => (m.state === 'finish' && notesIncomplete(m.notes, m.outcome) ? 'attention' : m.state === 'finish' && m.outcome === 'nothing' ? 'skip' : MODULE_STATE[m.state] || 'unknown');
 
 function RunRow({ it, modules, utc }) {
   const { t, lang } = useT();
@@ -25,7 +27,7 @@ function RunRow({ it, modules, utc }) {
       <details>
         <summary>
           <span className="muted small nowrap">{formatTime(it.ts, utc)}</span>
-          <StateIcon state={live ? 'unknown' : odd || st.errors ? 'attention' : 'ok'} />
+          <StateIcon state={live ? 'unknown' : odd || st.errors || it.modules.some((m) => stateOf(m) === 'attention') ? 'attention' : 'ok'} />
           <span className="run-input">{middle(inputName(run.input), 70)}</span>
           <span className="muted small">{bits.join(' · ')}</span>
           {run.level_max !== 'passive' && <LevelBadge level={run.level_max} />}
@@ -35,9 +37,11 @@ function RunRow({ it, modules, utc }) {
           {it.modules.length === 0 && <li className="muted small">{t('log.noChecks')}</li>}
           {it.modules.map((m) => (
             <li key={m.module} className="small">
-              <StateIcon state={MODULE_STATE[m.state] || 'unknown'} /> {moduleTitle(m.module, lang, modules)}
-              {m.state === 'error' && (m.code || !m.message) && <span className="warn-text"> · {t(`err.code.${errorCode(m.code)}`)}</span>}
-              {m.message && <span className="muted wrap"> · {visible(m.message)}</span>}
+              <StateIcon state={stateOf(m)} /> {moduleTitle(m.module, lang, modules)}
+              {(m.state === 'error' || (m.state === 'skip' && m.code)) && <span className="warn-text"> · {t(`err.code.${errorCode(m.code)}`)}</span>}
+              {m.state === 'finish' && ['nothing', 'not_checked'].includes(m.outcome) && <span className={m.outcome === 'nothing' ? 'muted' : 'warn-text'}> · {t(`result.${m.outcome}`)}</span>}
+              {m.state === 'finish' && <Notes notes={m.notes} />}
+              <RawNote text={m.message} />
             </li>
           ))}
         </ul>
@@ -86,9 +90,9 @@ function LiveMessages({ results, onSelect, modules }) {
               <EntityIcon type={r.data.type} size={14} /> <span className="sr-only">{typeLabel(r.data.type, lang)}</span>
               <span className="mono">{middle(r.data.value, 60)}</span></button>
           )}
-          {r.kind === 'module_error' && <span>⚠ {t(`err.code.${errorCode(r.data.code)}`)} <span className="muted small">{visible(r.data.message)}</span></span>}
-          {r.kind === 'module_finished' && <span className="muted">✓ {t('ai.done')}</span>}
-          {r.kind === 'log' && <span className="muted">{visible(r.data.message)}</span>}
+          {r.kind === 'module_error' && <span>⚠ {t(`err.code.${errorCode(r.data.code)}`)} <RawNote text={r.data.message} /></span>}
+          {r.kind === 'module_finished' && <span className="muted">{notesIncomplete(r.data.notes, r.data.outcome) ? `! ${t('result.not_checked')}` : `✓ ${t('ai.done')}`}</span>}
+          {r.kind === 'log' && <span className="muted">{t(r.data.skipped ? `err.code.${errorCode(r.data.code)}` : r.data.level === 'info' ? 'log.info' : 'log.warning')} <Notes notes={[r.data]} /></span>}
           {r.fresh && <span className="new-badge">{t('log.new')}</span>}
         </li>
       ))}

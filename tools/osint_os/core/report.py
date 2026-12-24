@@ -19,7 +19,7 @@ import jinja2
 
 from .. import __version__
 from .detect import mask_sensitive
-from .findings import describe
+from .findings import SUBJECT_VERDICTS, describe
 from .fsutil import write_private
 
 if TYPE_CHECKING:
@@ -120,6 +120,11 @@ def _env(fmt: str) -> jinja2.Environment:
     return env
 
 
+def _status_words(f: dict[str, Any], lang: str) -> str:
+    own = SUBJECT_VERDICTS.get(f["status"]) if f["kind"] == "sanctions_candidate" else None
+    return (own or WORDS[f["status"]])[lang == "ko"]
+
+
 def report_data(case: Case, lang: str = "en") -> dict[str, Any]:
     ok, msg = case.verify_audit()
     entities = case.entities(limit=1_000_000)
@@ -134,7 +139,8 @@ def report_data(case: Case, lang: str = "en") -> dict[str, Any]:
         "case": {"name": case.name, "title": s["title"], "description": s["description"],
                  "created": s["created"], "allow_external_llm": s["allow_external_llm"]},
         "scope": s["scope"],
-        "findings": [{**f, "text": describe(f, lang)} for f in case.findings() if f["status"] != "rejected"],
+        "findings": [{**f, "text": describe(f, lang), "status_text": _status_words(f, lang)}
+                     for f in case.findings() if f["status"] != "rejected"],
         "notes": case.store.notes(),
         "counts": {"entities": len(entities), "relations": case.store.count("relations"),
                    "evidence": case.store.count("evidence"), "runs": case.store.count("runs"),
@@ -156,6 +162,9 @@ def render(case: Case, fmt: str, lang: str = "en") -> bytes:
     if lang not in LANGS:
         raise ValueError(f"unknown report language {lang!r} (en|ko)")
     data = report_data(case, lang)
+    if fmt == "md":
+        for f in data["findings"]:
+            f["status_text"] = MdSafe(f["status_text"])
     if fmt == "json":
         return (json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
     tpl = _env(fmt).get_template(f"report.{fmt}.j2")

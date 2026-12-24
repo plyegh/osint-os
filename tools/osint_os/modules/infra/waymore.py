@@ -147,7 +147,7 @@ class Waymore(Module):
         for line in failed[:5]:
             yield warn(f"waymore: {line}; links may be missing")
         if not res.stdout.strip():
-            yield info("waymore: the archives hold no URL for this domain")
+            yield info("waymore: the archives hold no URL for this domain", "no_result")
             return
         ev = await ctx.save_evidence(res.stdout, content_type="text/plain", note=f"{n}: stdout (links)")
         yield ev

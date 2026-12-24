@@ -27,6 +27,17 @@ describe('FindingsView', () => {
     await click(button('Confirm'));
     expect(setStatus).toHaveBeenCalledWith('2', 'confirmed');
   });
+  it('calls a sanctions hit a possible match and names the update command for an old list', async () => {
+    const list = [finding('1', 'sanctions_candidate', 'check', { input: 'J', matched_name: EVIL, list: 'UN', list_date: '2026-11-01', ref: 'QDi.1', score: 91, by: 'name' }),
+      finding('2', 'list_outdated', 'info', { input: 'J', list: 'UN', list_date: '2026-11-01', days: 53 })];
+    for (const [lang, words] of [['en', ['Possible match', 'check it', '91 of 100', '53 days old']], ['ko', ['확인해 보세요', '91/100', '53일 지났어요']]]) {
+      view = await mount(<FindingsView findings={{ list, setStatus: vi.fn() }} graph={graph} modules={[]} onSelect={() => {}} onRetry={() => {}} onInvestigate={() => {}} />, lang);
+      for (const w of [...words, EVIL, 'QDi.1', 'osint data update sanctions']) expect(view.host.textContent).toContain(w);
+      expect(view.host.querySelector('img')).toBeNull();
+      await view.done();
+      view = null;
+    }
+  });
 });
 
 describe('Inspector', () => {

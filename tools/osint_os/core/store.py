@@ -320,8 +320,10 @@ class Store:
         return [{"id": r["id"], "actor": r["actor"], "input": r["input"], "entity_id": r["entity_id"],
                  "level_max": r["level_max"], "modules": json.loads(r["modules_json"]),
                  "started": r["started"], "finished": r["finished"], "status": r["status"],
-                 "stats": {k: v for k, v in json.loads(r["stats_json"]).items() if k != "owner"}}
-                for r in self._q("SELECT * FROM runs ORDER BY started")]
+                 "stats": {k: v for k, v in stats.items() if k not in ("owner", "results")},
+                 "results": stats.get("results", [])}       # one row per module that ended
+                for r in self._q("SELECT * FROM runs ORDER BY started")
+                for stats in (json.loads(r["stats_json"]),)]
 
     def failed_modules(self) -> dict[tuple[str, str], dict[str, Any]]:
         """(entity id, module) -> the error of its last run, unless a later run succeeded."""

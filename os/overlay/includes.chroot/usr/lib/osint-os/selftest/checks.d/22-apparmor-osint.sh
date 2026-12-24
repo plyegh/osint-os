@@ -149,7 +149,11 @@ fi
 mapfile -t st < <(pgrep -f -- 'osint_os([.]studio[.]server|/studio/shell[.]py)' || true)
 check_running apparmor.studio osint-studio "OSINT Studio" "${st[@]}"
 wait_desktop
-mapfile -t fx < <(pids_exe /usr/bin/fcitx5)
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do     # it starts a little after the session; the wizard restarts it
+	mapfile -t fx < <(pids_exe /usr/bin/fcitx5)
+	{ [ "${#fx[@]}" -eq 0 ] && pgrep -x xfce4-session >/dev/null; } || break
+	sleep 5
+done
 check_running apparmor.fcitx5 osint-fcitx5 "Hangul input (fcitx5)" "${fx[@]}"
 mapfile -t ff < <(pids_exe /usr/lib/firefox-esr/firefox-esr)
 check_running apparmor.firefox osint-firefox "Firefox ESR" "${ff[@]}"

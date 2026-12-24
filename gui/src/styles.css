@@ -169,13 +169,14 @@ button.entity-chip { cursor: pointer; }
 .error-state { padding: var(--space-4); background: var(--color-status-danger-subtle); border-radius: var(--radius-md); }
 
 /* ---------- omni + suggestions (ux.md §3.2) ---------- */
-.omni { position: relative; flex: 1; max-width: 640px; }
+.omni { position: relative; flex: 1; min-width: 0; max-width: 640px; }
 .omni-field { display: flex; align-items: center; gap: var(--space-1); background: var(--color-bg-inset); border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); padding: 0 var(--space-1); height: 36px; }
 .omni-field:focus-within { border-color: var(--color-accent-default); }
 .omni-field input { flex: 1; background: none; border: 0; color: var(--color-text-primary); font-family: var(--font-family-mono); font-feature-settings: var(--font-feature-mono); font-size: var(--font-size-base); min-width: 0; height: 100%; }
 .omni-field input:focus { outline: none; }
 .omni-field input::placeholder { font-family: var(--font-family-ui); }
 .omni-kbd { margin-right: var(--space-1); }
+@media (max-width: 1279px) { .omni-kbd { display: none; } }      /* room for the example */
 .type-chip { display: inline-flex; align-items: center; gap: var(--space-1); background: var(--color-bg-surface-3); border: 1px solid var(--color-border-default); border-radius: var(--radius-sm); color: var(--color-text-primary); font: inherit; font-size: var(--font-size-sm); padding: 0 var(--space-2); height: 26px; cursor: pointer; white-space: nowrap; }
 .country { margin: 0 0 var(--space-2); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .popover, .menu { position: absolute; z-index: var(--z-dropdown); background: var(--color-bg-surface-2); border: 1px solid var(--color-border-default); border-radius: var(--radius-lg); box-shadow: var(--elevation-2); }
@@ -251,6 +252,38 @@ button.entity-chip { cursor: pointer; }
 .result-module { flex: 0 0 180px; }
 .live-log { margin-top: var(--space-6); }
 
+/* ---------- start screen (contract D4) ---------- */
+.start { padding: var(--space-5) var(--space-6); max-width: var(--layout-content-max); }
+.start h1 { margin-bottom: var(--space-1); }
+.start-tiles { list-style: none; margin: var(--space-4) 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
+.start-tile { width: 100%; height: 100%; min-height: 68px; display: flex; align-items: center; gap: var(--space-3); text-align: left; font: inherit; color: var(--color-text-primary); cursor: pointer;
+  background: var(--color-bg-surface-2); border: 1px solid var(--color-border-default); border-radius: var(--radius-lg); padding: var(--space-2) var(--space-3); }
+.start-tile:hover:not(:disabled) { background: var(--color-bg-surface-3); border-color: var(--color-border-strong); }
+.start-tile:disabled { opacity: 0.55; cursor: not-allowed; }
+.start-text { display: flex; flex-direction: column; min-width: 0; }
+.start-text strong { font-weight: var(--font-weight-semibold); }
+.start-unsure { width: 24px; flex: none; text-align: center; font-size: var(--font-size-lg); color: var(--color-text-secondary); }
+
+.start-scroll { flex: 1; min-height: 0; overflow: auto; }
+.more-tiles { white-space: nowrap; margin-left: var(--space-2); }
+.more-tiles.on { color: var(--color-accent-text); }
+
+/* ---------- result of the last run, check by check ---------- */
+.run-results { background: var(--color-bg-surface-1); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-md); padding: var(--space-1) var(--space-3) var(--space-2); margin-bottom: var(--space-3); font-size: var(--font-size-sm); line-height: var(--font-line-sm); }
+.run-results-head { display: flex; align-items: center; gap: var(--space-2); }
+.run-results-head h2 { margin: 0; font-size: var(--font-size-sm); }
+.run-results-head .icon-btn { min-height: 28px; width: 28px; }
+.result-lines li { display: flex; gap: var(--space-2); align-items: flex-start; padding: 2px 0; }
+.result-lines .state-icon { flex: none; }
+.result-line { min-width: 0; overflow-wrap: anywhere; }
+.result-name { font-weight: var(--font-weight-medium); }
+.result-line .link-btn { display: inline; margin-left: var(--space-2); font-size: inherit; }
+.result-line .link-btn .entity-icon { margin-right: var(--space-1); }
+.raw-note { display: inline-block; vertical-align: top; margin-left: var(--space-2); color: var(--color-text-muted); }
+.raw-note[open] { display: block; margin-left: 0; }
+.omni-hint { display: flex; align-items: center; gap: var(--space-3); margin: 0; }
+.omni-hint .btn { flex: none; }
+
 /* ---------- key findings (ux D2) ---------- */
 .filter-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-3); }
 .filter-chip { background: var(--color-bg-surface-2); border: 1px solid var(--color-border-default); border-radius: var(--radius-pill); color: var(--color-text-secondary); font: inherit; font-size: var(--font-size-sm); padding: var(--space-1) var(--space-3); cursor: pointer; }
@@ -259,6 +292,9 @@ button.entity-chip { cursor: pointer; }
 .finding { display: flex; align-items: flex-start; gap: var(--space-3); background: var(--color-bg-surface-2); border: 1px solid var(--color-border-subtle); border-left: 3px solid var(--color-border-default); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); }
 .finding.to-check { border-left-color: var(--color-status-warning); }
 .finding.confirmed { border-left-color: var(--color-status-success); }
+.finding.confirmed.hit { border-left-color: var(--color-status-warning); }
+.verdict { font-weight: var(--font-weight-medium); }
+.command-line { margin: var(--space-1) 0 0; }
 .finding-icon { flex: none; padding-top: 2px; }
 .finding-text { flex: 1; min-width: 0; }
 .finding-text p { margin: 0; }

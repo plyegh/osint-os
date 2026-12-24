@@ -58,7 +58,7 @@ export function NavRail({ route, go, hasCase }) {
     <nav className="navrail" aria-label={t('nav.label')}>
       <ul>
         {PAGES.map(([id, glyph, keys]) => {
-          const needsCase = !['cases', 'settings'].includes(id);
+          const needsCase = !['cases', 'investigate', 'settings'].includes(id);
           return (
             <li key={id}>
               <button type="button" className={`nav-item ${route === id ? 'active' : ''}`} onClick={() => go(id)}

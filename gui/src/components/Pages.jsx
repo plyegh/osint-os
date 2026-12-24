@@ -151,7 +151,7 @@ function AuditLog({ caseName, version, utc }) {
 }
 
 export function ReportsPage({ caseName, utc }) {
-  const { t } = useT();
+  const { t, lang } = useT();
   const [fmt, setFmt] = useState('html');
   const [st, setSt] = useState({ state: 'idle' });
   const [n, setN] = useState(0);
@@ -159,7 +159,7 @@ export function ReportsPage({ caseName, utc }) {
   const run = async () => {
     setSt({ state: 'busy' });
     try {
-      const r = await api.post(`/api/cases/${encodeURIComponent(caseName)}/report`, { format: fmt });
+      const r = await api.post(`/api/cases/${encodeURIComponent(caseName)}/report?lang=${lang}`, { format: fmt });
       setSt({ state: 'ok', r });
       setN((x) => x + 1);
     } catch (e) {

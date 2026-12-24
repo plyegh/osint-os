@@ -97,7 +97,7 @@ class Gleif(Module):
         total = as_dict(as_dict(doc.get("meta")).get("pagination")).get("total")
         records = as_list(doc.get("data"), size)
         if not records:
-            yield info("gleif: no LEI records matched")
+            yield info("gleif: no LEI records matched", "no_result")
             return
         emitted = 0
         for rec in records:
@@ -150,7 +150,7 @@ class Gleif(Module):
                 yield rel(entity, org, "mentions", n, via="gleif_fulltext", candidate=True, lei=lei)
             emitted += 1
         if isinstance(total, int) and not isinstance(total, bool) and total > len(records):
-            yield warn(f"gleif: {total} matching LEI records, showing the first {len(records)}")
+            yield warn(f"gleif: {total} matching LEI records, showing the first {len(records)}", "partial")
         if not emitted:
             yield info("gleif: no usable LEI records in the answer")
 

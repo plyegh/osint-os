@@ -142,7 +142,7 @@ class DnsRecon(Module):
                 raise ModuleError(f"dnsrecon got no records: {shown}", code=code)
             if len(res.stdout.strip()) > 2 and b"ScanInfo" not in res.stdout:
                 raise ModuleError("dnsrecon: no records could be parsed from its output")
-            yield info("dnsrecon: no records for this name")
+            yield info("dnsrecon: no records for this name", "no_result")
             return
         if res.timed_out:
             yield warn("dnsrecon timed out; it writes its JSON only at the end, results may be missing")

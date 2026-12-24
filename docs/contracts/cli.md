@@ -18,6 +18,7 @@ osint net status | tor on|off | lan allow|deny   # (③) needs sudo; prints fire
 osint doctor                                     # self-test of hardening + runtime (③/⑬)
 osint update [--check]                           # apt + catalog + vulnerability scan (⑨)
 osint update --data [--check]                    # newest signed data pack (catalog, maigret DB), gpgv-verified (⑨)
+osint data status | update sanctions [--json]    # sanctions lists (OFAC, UN, UK) on this computer; downloads only on this command, a list that fails keeps its older copy (exit 4) (⑤)
 osint keys list [--json] | set NAME | rm NAME    # data-source API keys in the keyring; value from a hidden prompt or stdin, never argv or output (⑤)
 osint ai setup claude|codex|grok|ollama          # (⑪) configure provider / install pinned CLI
 osint studio                                     # start the GUI

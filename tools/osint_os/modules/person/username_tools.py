@@ -95,7 +95,7 @@ class Maigret(Module):
                                   f"({clip(failed[0][0], 80)}), so no account found means nothing",
                                   code=tool_error_code(failed[0][0]))
         if res.timed_out:
-            yield warn("maigret timed out; partial results")
+            yield warn("maigret timed out; partial results", "partial")
         if failed:
             yield warn(f"maigret: {percent:.0f}% of the site checks failed "
                        f"({', '.join(clip(t, 80) for t, _ in failed[:5])}); accounts may be missing")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Derive the 19 entity-type colours in docs/design/tokens.json (reproducible, no deps).
+"""Derive the 21 entity-type colours in docs/design/tokens.json (reproducible, no deps).
 
 Method
 1. Candidates: an OKLCH grid (L 0.68-0.89, C 0.06-0.14 — calm, no neon — every 8 deg of hue)
@@ -12,8 +12,10 @@ Method
    (Machado, Oliveira & Fernandes 2009, severity 1.0) — so it optimises for the worst viewer.
 3. Assignment: every type has a preferred hue (infra = blues/cyans, identity = warm,
    artefacts = violets/greens); colours are matched to types greedily by hue distance.
+   Types in ADDED came later: they share out the colours the first 19 left, so no colour a
+   user already knows changes its meaning.
 
-19 categories cannot all be told apart by colour alone under every CVD, so the UI ALWAYS pairs
+21 categories cannot all be told apart by colour alone under every CVD, so the UI ALWAYS pairs
 the colour with the type icon (branding/entities/<type>.svg) and a text label (see ux.md).
 
 Usage: python3 design/palette.py     (prints the "entity" object for tokens.json; ~15 s)
@@ -36,7 +38,9 @@ PREFERRED_HUE = {
     "email": 32, "username": 24, "account": 48, "person": 88, "organization": 336,
     "phone": 312,
     "file": 296, "image": 152, "hash": 248, "geo": 176, "crypto_address": 88,
+    "aircraft": 232, "vessel": 200,
 }
+ADDED = ("aircraft", "vessel")
 
 
 def pair_distance(a: str, b: str) -> float:
@@ -62,13 +66,14 @@ def main() -> None:
     while len(chosen) < len(PREFERRED_HUE):
         chosen.append(max(cands, key=lambda c: min(pair_distance(c[0], d[0]) for d in chosen)))
     result: dict[str, str] = {}
-    free = list(chosen)
-    ranked = sorted((min(abs(h - p), 360 - abs(h - p)), t, (hx, h))
-                    for t, p in PREFERRED_HUE.items() for hx, h in chosen)
-    for _, t, c in ranked:
-        if t not in result and c in free:
-            result[t] = c[0]
-            free.remove(c)
+    first = len(PREFERRED_HUE) - len(ADDED)
+    for types, free in ((PREFERRED_HUE.keys() - ADDED, chosen[:first]), (ADDED, chosen[first:])):
+        ranked = sorted((min(abs(h - PREFERRED_HUE[t]), 360 - abs(h - PREFERRED_HUE[t])), t, (hx, h))
+                        for t in types for hx, h in free)
+        for _, t, c in ranked:
+            if t not in result and c in free:
+                result[t] = c[0]
+                free.remove(c)
     d, a, b = min((pair_distance(result[x], result[y]), x, y)
                   for x, y in itertools.combinations(result, 2))
     print(json.dumps({t: result[t] for t in PREFERRED_HUE}, indent=2))

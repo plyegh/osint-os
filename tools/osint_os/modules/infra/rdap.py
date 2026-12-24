@@ -17,7 +17,7 @@ from typing import Any
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, EgressDenied, Module, ModuleError
-from ._common import as_dict, as_list, clip, fetch_json, mk, rel, s
+from ._common import as_dict, as_list, clip, fetch_json, mk, not_sent, public_net, rel, s
 
 BOOTSTRAP = "https://rdap.org"
 RIR_HOSTS = ("rdap.arin.net", "rdap.db.ripe.net", "rdap.apnic.net", "rdap.lacnic.net", "rdap.afrinic.net")
@@ -123,6 +123,9 @@ class Rdap(Module):
         if entity.type == "domain":
             path = f"domain/{entity.value}"
         elif entity.type in ("ip", "netblock"):
+            if public_net(entity.value) is None:
+                yield not_sent("rdap")
+                return
             path = f"ip/{entity.value}"
         else:
             path = f"autnum/{entity.value[2:]}"

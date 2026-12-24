@@ -183,7 +183,7 @@ class DnsRecords(Module):
         look.check()
         if look.failed:
             attrs["lookups_failed"] = look.failed
-            yield warn(f"no answer for {', '.join(look.failed)}: the records may still exist")
+            yield warn(f"no answer for {', '.join(look.failed)}: the records may still exist", "partial")
 
         for tech, via in sorted(techs.items()):
             t = mk("technology", tech, n, kind="service")

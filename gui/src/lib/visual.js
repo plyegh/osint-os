@@ -20,17 +20,17 @@ const TYPE_LABELS = {
   en: { domain: 'Domain', ip: 'IP', netblock: 'Netblock', asn: 'ASN', url: 'URL', email: 'Email',
     username: 'Username', account: 'Account', person: 'Person', organization: 'Organization', phone: 'Phone',
     certificate: 'Certificate', technology: 'Technology', file: 'File', image: 'Image', geo: 'Location',
-    hash: 'Hash', crypto_address: 'Crypto address', keyword: 'Keyword' },
+    hash: 'Hash', crypto_address: 'Crypto address', keyword: 'Keyword', aircraft: 'Aircraft', vessel: 'Vessel' },
   ko: { domain: '도메인', ip: 'IP', netblock: '넷블록', asn: 'ASN', url: 'URL', email: '이메일',
     username: '사용자명', account: '계정', person: '인물', organization: '조직', phone: '전화번호',
     certificate: '인증서', technology: '기술', file: '파일', image: '이미지', geo: '위치',
-    hash: '해시', crypto_address: '암호화폐 주소', keyword: '키워드' },
+    hash: '해시', crypto_address: '암호화폐 주소', keyword: '키워드', aircraft: '항공기', vessel: '선박' },
 };
 export function typeLabel(type, lang = 'en') {
   return (TYPE_LABELS[lang] || TYPE_LABELS.en)[type] || TYPE_LABELS.en[type] || String(type || '?');
 }
 export const MONO_TYPES = new Set(['domain', 'ip', 'netblock', 'asn', 'url', 'email', 'username', 'hash',
-  'crypto_address', 'certificate', 'phone', 'geo']);
+  'crypto_address', 'certificate', 'phone', 'geo', 'aircraft', 'vessel']);
 
 export function cssVar(name, fallback = '#888888') {
   if (typeof document === 'undefined') return fallback;

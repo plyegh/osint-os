@@ -200,10 +200,10 @@ class YtDlpMeta(Module):
         max_items = opt_int(ctx, n, "max_items", 25, 1, 200)
         res = await ctx.run_bin(self.argv(url, max_items), timeout=150.0, network=True)
         if res.timed_out:
-            yield warn("yt-dlp timed out; partial results")
+            yield warn("yt-dlp timed out; partial results", "partial")
         out = res.stdout[:MAX_STDOUT]
         if len(res.stdout) > MAX_STDOUT:
-            yield warn("yt-dlp output exceeded the size cap; truncated")
+            yield warn("yt-dlp output exceeded the size cap; truncated", "partial")
         items, skipped = parse_lines(out, max_items)
         if not items:
             if res.timed_out or res.stderr.strip():

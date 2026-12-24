@@ -18,7 +18,8 @@ from .entities import InvalidEntity, normalize
 
 _MAX_INPUT = 4096
 INVISIBLE = dict.fromkeys([0x200B, 0x200E, 0x200F, 0xFEFF, *range(0x202A, 0x202F), *range(0x2066, 0x206A)])
-_RESERVED_TLDS = frozenset({"test", "example", "invalid", "onion", "local", "internal"})
+_RESERVED_TLDS = frozenset({"test", "example", "invalid", "onion", "local", "internal", "localdomain", "lan",
+                            "intranet", "corp"})
 FILE_EXTENSIONS = frozenset("""
 jpg jpeg png gif webp tif tiff bmp heic heif avif svg ico psd raw cr2 nef dng mp4 mkv avi mov webm wmv flv
 m4v 3gp mp3 wav flac ogg opus m4a aac wma pdf doc docx xls xlsx ppt pptx odt ods odp rtf hwp hwpx txt md csv
@@ -56,6 +57,7 @@ _W3W_RE = re.compile(r"^(?:///)?[^\W\d_]{2,30}(?:\.[^\W\d_]{2,30}){2}$")
 _VERSION_RE = re.compile(r"^[vV]?\d+(?:\.\d+)+(?:[-+.]?\w+)?$")
 # Known identifiers that are neither a user name nor a phone number: CVE, analytics ids, MGRS,
 # Korean aircraft registrations.
+_TRANSPORT_RE = re.compile(r"(?i)^(?:(icao|hex)|(?:imo|mmsi))\s*:?\s*[0-9a-f]{6,9}$")      # never bare digits
 _ID_RE = re.compile(r"^(?:(?i:CVE)-\d{4}-\d{4,}|(?:G|GTM|AW|DC)-[A-Z0-9]{5,12}|UA-\d{4,10}-\d{1,4}|HL\d{4}"
                     r"|\d{1,2}[C-HJ-NP-X][A-HJ-NP-Z]{2}(?:\d\d){1,5})$")
 
@@ -372,6 +374,8 @@ def detect(text: str) -> list[dict[str, str]]:
         cands.append(_try("url", _plain_url(v)))
     elif _EMAIL_RE.match(v):
         cands.append(_try("email", v))
+    elif (m := _TRANSPORT_RE.match(n)) and (t := _try("aircraft", n) if m[1] else _try("vessel", n)):
+        cands.append(t)
     elif (geo := _try("geo", _geo(n))) is not None:
         cands.append(geo)
     else:

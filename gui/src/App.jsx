@@ -10,21 +10,28 @@ import { ActiveAuthorisation, defaultChecked, ModuleList, modulesForType, RunBut
 import { OmniInput } from './components/Omni.jsx';
 import { EvidencePage, ReportsPage, TimelinePage } from './components/Pages.jsx';
 import { RunLogView } from './components/RunLog.jsx';
+import { RunResults } from './components/RunResults.jsx';
 import { SettingsPage } from './components/Settings.jsx';
 import { NavRail, PAGES, RunStrip, StatusBar, TopBar } from './components/Shell.jsx';
+import { StartScreen } from './components/Start.jsx';
 import { api, onAuthLost, path, uploadFile } from './lib/api.js';
 import { isOpenCheck } from './lib/findings.js';
 import { I18nContext, translate, useT } from './lib/i18n.js';
-import { inputName, mergeRuns, newRun, reduceRun, runNotice } from './lib/run.js';
+import { hintKey } from './lib/input.js';
+import { inputName, mergeRuns, newRun, reduceRun, runNotice, totals } from './lib/run.js';
 import { middle, suggestTitle, visible } from './lib/safe.js';
 import { LEVEL_ORDER } from './lib/visual.js';
 
 const emptyGraph = () => ({ nodes: new Map(), edges: new Map(), reset: true });
 const VIEWS = [['findings', 'find.view'], ['graph', 'graph.view'], ['table', 'table.view'], ['log', 'log.view']];
+// narrower than this, Details lies over the page instead of beside it (styles.css)
+const roomForDetails = () => window.innerWidth >= 1280;
 const isTyping = (el) => el && (['input', 'textarea', 'select'].includes(el.tagName.toLowerCase()) || el.isContentEditable);
 
+/** route '' = nothing asked for: the case list, or the start screen while there are no cases. */
 function parseHash() {
-  const [, route = 'cases', sub = ''] = (window.location.hash || '#/cases').split('/');
+  if (!window.location.hash) return { route: '', sub: '' };
+  const [, route = 'cases', sub = ''] = window.location.hash.split('/');
   return { route: PAGES.some(([p]) => p === route) ? route : 'cases', sub };
 }
 
@@ -36,6 +43,7 @@ export default function App() {
   const [cases, setCases] = useState([]);
   const [casesState, setCasesState] = useState({ loading: true, error: null });
   const [caseName, setCaseName] = useState(null);
+  const [prefsRead, setPrefsRead] = useState(false);
   const [caseInfo, setCaseInfo] = useState(null);
   const [system, setSystem] = useState(null);
   const [systemError, setSystemError] = useState(false);
@@ -53,6 +61,8 @@ export default function App() {
   const [queue, setQueue] = useState(null);          // {i, n} while several runs follow each other
   const [notice, setNotice] = useState(null);        // {kind, case, n, message, jobs}
   const [results, setResults] = useState([]);
+  const [ended, setEnded] = useState(null);          // {case, runs}: the last series, shown check by check
+  const [tiles, setTiles] = useState(false);         // start tiles asked for in a case that has items
   const [toasts, setToasts] = useState([]);
   const [extUrl, setExtUrl] = useState(null);
   const [newCase, setNewCase] = useState(null);      // {title, pendingRun, pendingFiles}
@@ -63,6 +73,7 @@ export default function App() {
   const [evidenceFocus, setEvidenceFocus] = useState(null);
 
   const omniRef = useRef(null);
+  const fileRef = useRef(null);
   const graphApi = useRef(null);
   const positions = useRef(new Map());
   const queueRef = useRef(null);
@@ -147,7 +158,7 @@ export default function App() {
 
   useEffect(() => {
     api.get('/api/health').then((h) => setVersion(h.version)).catch(() => {});
-    api.get('/api/prefs').then((p) => { setPrefsState((cur) => ({ ...cur, ...p })); if (p.lastCase) setCaseName(p.lastCase); }).catch(() => {});
+    api.get('/api/prefs').then((p) => { setPrefsState((cur) => ({ ...cur, ...p })); if (p.lastCase) setCaseName(p.lastCase); }).catch(() => {}).finally(() => setPrefsRead(true));
     loadCases();
     loadSystem();
     loadModules();
@@ -179,6 +190,7 @@ export default function App() {
     pending.current.edges = [];
     setSelected(null);
     setView('findings');
+    setTiles(false);
     if (curRun.current?.case !== caseName) setResults([]);
     setCaseInfo(null);
     setGraph(emptyGraph());
@@ -221,6 +233,9 @@ export default function App() {
     const update = (r) => { curRun.current = r; setRun(r); };
     update(newRun(name, runId));
     setResults([]);
+    setAnnounce('');
+    announceAcc.current = { n: 0, errors: 0 };
+    announceAt.current = Date.now();
     const es = new EventSource(path.runEvents(name, runId));
     esRef.current = es;
     es.addEventListener('run', (m) => {
@@ -278,7 +293,8 @@ export default function App() {
       starting.current = false;
       return await ended;
     } catch (e) {
-      toast(translate(prefs.lang, 'run.failed', { msg: e.message }), 'error');
+      const msg = e.code === 'bad_value' ? translate(prefs.lang, hintKey(job.body.type)) : e.message;
+      toast(translate(prefs.lang, 'run.failed', { msg }), 'error');
       return null;
     } finally {
       starting.current = false;
@@ -290,20 +306,22 @@ export default function App() {
     if (!done.length) return;
     const all = mergeRuns(done.map((x) => x.run));
     const kind = runNotice(all);
+    const n = totals(done.map((x) => x.run));
+    setEnded({ case: name, runs: done.map((x) => x.run) });
+    setAnnounce(translate(prefs.lang, 'run.announceEnd', n));       // the last word: live counts lag behind
     if (kind) {
       const again = done.filter((x) => x.job && x.run.codes.offline).map((x) => x.job);
       setNotice({ kind, case: name, n: all.codes.offline || 0, message: all.message || '', jobs: again,
         input: inputName(all.input) });
       return;
     }
-    const n = { f: all.found.length, e: all.errors };
     // nothing new, for example only ready-made search links: show the item itself, they are there
-    if (!n.f && !n.e && all.status !== 'cancelled' && caseRef.current === name && done[0].run.entity?.id) {
+    if (!n.f && !n.e && all.status !== 'cancelled' && caseRef.current === name && roomForDetails() && done[0].run.entity?.id) {
       setSelected(done[0].run.entity.id);
       setDock((d) => (d.open && d.tab === 'ai' ? d : { open: true, tab: 'inspector' }));
     }
     if (all.status === 'cancelled') toast(translate(prefs.lang, 'run.cancelled', n));
-    else toast(translate(prefs.lang, n.e ? 'run.finished' : 'run.finishedOk', n), n.e ? 'warn' : 'ok');
+    else toast(translate(prefs.lang, n.e ? 'run.finished' : 'run.finishedOk', n), n.e ? 'warn' : n.f ? 'ok' : 'info');
   }, [toast, prefs.lang]);
 
   /** Runs `work(one)`; `one(job, i, n)` starts a job of this series. One message at the end. */
@@ -312,6 +330,8 @@ export default function App() {
     const done = [];
     stopAll.current = false;
     setNotice(null);
+    setEnded(null);
+    setTiles(false);
     go('investigate');
     const one = async (job, i, n) => {
       if (id !== series.current) return null;
@@ -350,6 +370,7 @@ export default function App() {
   const onOmniRun = useCallback(({ input, type, options, modules: mods, level, authorised }) => {
     const body = { input, modules: mods, level_max: level, authorised, ...(type ? { type } : {}), ...(options ? { options } : {}) };
     if (!caseName) { setNewCase({ title: suggestTitle(inputName(input)), pendingRun: body }); return; }
+    setView('findings');               // where the result of the checks is
     startRun(caseName, body);
   }, [caseName, startRun]);
 
@@ -447,8 +468,10 @@ export default function App() {
     );
   }
   const openChecks = (findings.list || []).filter(isOpenCheck).length;
-  const needsCase = ['investigate', 'evidence', 'timeline', 'reports'].includes(loc.route);
-  const route = needsCase && !caseName ? 'cases' : loc.route;
+  const asked = loc.route || (casesState.loading || casesState.error || cases.length ? 'cases' : 'investigate');
+  const route = ['evidence', 'timeline', 'reports'].includes(asked) && !caseName ? 'cases' : asked;
+  const emptyCase = caseInfo?.counts?.entities === 0 && !graph.nodes.size && findings.list?.length === 0 && !live;
+  const start = <StartScreen onChoose={(types) => omniRef.current?.choose(types)} onPickFile={() => fileRef.current?.click()} busy={adding} />;
 
   return (
     <I18nContext.Provider value={i18n}>
@@ -458,7 +481,7 @@ export default function App() {
           omni={<OmniInput ref={omniRef} modules={modules} modulesError={modulesError} reloadModules={loadModules}
             ceiling={ceiling} onRun={onOmniRun} onOpenExternal={setExtUrl}
             phoneCountry={prefs.phoneCountry} onPhoneCountry={(c) => setPrefs({ phoneCountry: c })} />}
-          addFiles={<AddFilesButton onFiles={(files) => addFiles(files)} busy={adding} disabled={live} />}
+          addFiles={<AddFilesButton pickRef={fileRef} onFiles={(files) => addFiles(files)} busy={adding} disabled={live} />}
           netMode={netMode} status={status} pending={pendingCount} onApprovals={focusQueue}
           aiOpen={dockOpen && dock.tab === 'ai'} onToggleAI={() => setDock((d) => ({ open: !(d.open && d.tab === 'ai'), tab: 'ai' }))}
           onSettings={(s) => go('settings', s)} />
@@ -470,22 +493,28 @@ export default function App() {
           <div className="main-scroll">
           {route === 'cases' && <CasesPage cases={cases} {...casesState} onOpen={openCase} onNew={() => setNewCase({ title: '' })}
             onRetry={loadCases} utc={prefs.utc} />}
-          {route === 'investigate' && (
+          {route === 'investigate' && !caseName && prefsRead && start}
+          {route === 'investigate' && caseName && (
             <div className="investigate">
               <div className="view-switch" role="tablist" aria-label={t('nav.investigate')}>
                 {VIEWS.map(([v, key]) => (
-                  <button key={v} type="button" role="tab" aria-selected={view === v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>
+                  <button key={v} type="button" role="tab" aria-selected={view === v && !tiles} className={view === v && !tiles ? 'on' : ''}
+                    onClick={() => { setView(v); setTiles(false); }}>
                     {t(key)}{v === 'findings' && openChecks > 0 && <span className="count-badge">{openChecks}</span>}</button>
                 ))}
+                {!emptyCase && <button type="button" className={`btn ghost small more-tiles ${tiles ? 'on' : ''}`} aria-pressed={tiles} onClick={() => setTiles((x) => !x)}>
+                  <span aria-hidden="true">＋</span> {t('start.more')}</button>}
                 {caseInfo && <span className="muted small case-line">{middle(caseTitle(caseInfo), 60)}</span>}
               </div>
-              {view === 'findings' && <FindingsView findings={findings} graph={graph} modules={modules} onSelect={selectEntity} onRetry={retryCheck}
-                onInvestigate={(value) => omniRef.current?.fill(value)} busy={live} />}
-              {view === 'graph' && <GraphView graph={graph} selected={selected} onSelect={selectEntity}
+              {(tiles || (view === 'findings' && emptyCase)) && <div className="start-scroll">{start}</div>}
+              {!tiles && view === 'findings' && !emptyCase && <FindingsView findings={findings} graph={graph} modules={modules} onSelect={selectEntity} onRetry={retryCheck}
+                onInvestigate={(value) => omniRef.current?.fill(value)} busy={live}
+                top={!live && ended?.case === caseName && <RunResults runs={ended.runs} modules={modules} onSelect={selectEntity} onClose={() => setEnded(null)} />} />}
+              {!tiles && view === 'graph' && <GraphView graph={graph} selected={selected} onSelect={selectEntity}
                 onOpenInspector={(id) => { setSelected(id); setDock({ open: true, tab: 'inspector' }); }}
                 onPivot={(id) => setPivotFor(id)} reduceMotion={prefs.reduceMotion} streaming={live} apiRef={graphApi} positions={positions.current} />}
-              {view === 'table' && <TableView graph={graph} selected={selected} onSelect={selectEntity} modules={modules} utc={prefs.utc} />}
-              {view === 'log' && <RunLogView results={run?.case === caseName ? results : []} onSelect={selectEntity} caseName={caseName}
+              {!tiles && view === 'table' && <TableView graph={graph} selected={selected} onSelect={selectEntity} modules={modules} utc={prefs.utc} />}
+              {!tiles && view === 'log' && <RunLogView results={run?.case === caseName ? results : []} onSelect={selectEntity} caseName={caseName}
                 version={dataVersion} modules={modules} utc={prefs.utc} />}
             </div>
           )}

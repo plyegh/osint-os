@@ -51,6 +51,7 @@ function warnings(ent, t) {
   const out = [];
   const host = ent.type === 'email' ? ent.value.split('@').pop() : ent.type === 'domain' ? ent.value : '';
   if (a.ai_generated) out.push([t('insp.ai'), a.ai_generated.tool].filter(Boolean).map(visible).join(' · '));
+  if (a.match) out.push(t('insp.candidate'));
   if (a.type_mismatch) out.push(t('finding.type_mismatch'));
   if (a.disposable === true) out.push(t('insp.disposable'));
   if (host && idnInfo(host).mixedScript) out.push(t('insp.mixed'));

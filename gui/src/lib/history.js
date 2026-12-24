@@ -14,6 +14,14 @@ export function historyItems(runs, timeline) {
     m.state = ev.kind.slice(7);
     if (ev.message) m.message = ev.message;
     if (ev.code) m.code = ev.code;
+    if (Array.isArray(ev.notes)) m.notes = ev.notes;
+  }
+  // what each check came to is stored with the run
+  for (const row of byRun.values()) {
+    for (const r of Array.isArray(row.run.results) ? row.run.results : []) {
+      const m = row.modules.find((x) => x.module === r?.module);
+      if (m) Object.assign(m, { notes: r.notes, outcome: r.outcome });
+    }
   }
   return items.sort((a, b) => (b.ts || 0) - (a.ts || 0));
 }

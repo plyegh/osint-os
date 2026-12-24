@@ -155,7 +155,7 @@ class GitXray(Module):
                 )
             raise tool_failed("gitxray", res)
         if res.timed_out:
-            yield warn("gitxray timed out; partial results")
+            yield warn("gitxray timed out; partial results", "partial")
 
         repos = []
         for rep in reports:

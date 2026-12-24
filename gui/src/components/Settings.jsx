@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api.js';
+import { LISTS_COMMAND } from '../lib/findings.js';
 import { LANGS, useT } from '../lib/i18n.js';
 import { formatTs, MAX_TITLE, visible } from '../lib/safe.js';
 import { LEVELS } from '../lib/visual.js';
 import { ScopeEditor } from './Cases.jsx';
-import { ConfirmDialog, LevelBadge, StateIcon, Switch } from './common.jsx';
+import { ConfirmDialog, CommandLine, LevelBadge, StateIcon, Switch } from './common.jsx';
 
 const SECTIONS = ['security', 'network', 'ai', 'sources', 'case', 'appearance', 'about'];
 
@@ -28,7 +29,7 @@ export function SettingsPage({ section, setSection, system, systemError, refresh
         {cur === 'security' && <SecuritySection system={system} error={systemError} refresh={refreshSystem} utc={utc} />}
         {cur === 'network' && <NetworkSection net={system?.net} refresh={refreshSystem} running={running} />}
         {cur === 'ai' && <ProvidersSection />}
-        {cur === 'sources' && <SourcesSection />}
+        {cur === 'sources' && <><SanctionsLists /><h3>{t('src.keys')}</h3><SourcesSection /></>}
         {cur === 'case' && <CaseSection info={caseInfo} onSaved={onCaseSaved} ceiling={ceiling} setCeiling={setCeiling} />}
         {cur === 'appearance' && (
           <div className="form">
@@ -204,6 +205,19 @@ function ProviderCard({ p, onChange }) {
   );
 }
 
+/** The lists are only downloaded on request (contract D3), and Studio has no call for it. */
+function SanctionsLists() {
+  const { t } = useT();
+  return (
+    <div className="card lists-card">
+      <h3>{t('lists.title')}</h3>
+      <p>{t('lists.why')}</p>
+      <p>{t('lists.how')}</p>
+      <CommandLine command={LISTS_COMMAND} />
+    </div>
+  );
+}
+
 // Collection-source API keys (GitHub, urlscan, OTX, ...). Write-only: the backend only ever
 // reports set / unset / unknown; the value lives in this component just until it is sent.
 export function SourcesSection() {
@@ -238,6 +252,7 @@ function SourceKeyRow({ k, onChange }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
   const id = `srckey-${k.name}`;
+  const known = `srckey.${k.name}`;       // our words; a key we do not know keeps those of the engine
   const state = k.set === true ? 'set' : k.set === false ? 'unset' : 'unknown';
   const url = `/api/sources/keys/${encodeURIComponent(k.name)}`;
   const run = async (fn, ok) => {
@@ -259,7 +274,7 @@ function SourceKeyRow({ k, onChange }) {
         <strong className="mono">{visible(k.name)}</strong>
         <span className={`key-badge key-${state}`}>{t(`src.${state}`)}</span>
       </div>
-      <p className="muted small">{visible(k.description)}</p>
+      <p className="muted small">{t(known) === known ? visible(k.description) : t(known)}</p>
       <form onSubmit={save} className="row">
         <label className="sr-only" htmlFor={id}>{t('src.label', { name: k.name })}</label>
         <input id={id} className="input mono" type="password" autoComplete="off" spellCheck={false}

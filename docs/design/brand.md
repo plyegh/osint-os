@@ -40,7 +40,7 @@ of the mark size). Minimum sizes: mark 16 px (ring + accent dot remain), full lo
 | App icon | `branding/icon-studio.svg`, `icon-studio-256.png` | `.desktop` file for OSINT Studio |
 | Wallpaper | `branding/wallpaper.png` (1920×1080), `wallpaper-2560x1440.png` | XFCE desktop |
 | Boot splash | `os/overlay/bootloaders/grub-pc/splash.png`, `os/overlay/includes.binary/isolinux/splash.png` | GRUB (UEFI) / ISOLINUX (BIOS) |
-| Entity icons | `branding/entities/<type>.svg` | graph nodes, lists, chips (all 19 types) |
+| Entity icons | `branding/entities/<type>.svg` | graph nodes, lists, chips (all 21 types) |
 | Level icons | `branding/levels/{passive,direct,active}.svg` | level badges |
 
 All logo/mark assets are designed for **dark backgrounds** (the whole product is dark). On a

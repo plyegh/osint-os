@@ -18,6 +18,7 @@ _PENDING_TYPES: frozenset[str] = frozenset()
 _SAMPLES = {
     "url": "https://example.com/a", "email": "a@example.com", "ip": "93.184.215.14",
     "netblock": "203.0.113.0/24", "asn": "AS15169", "crypto_address": "0x" + "ab" * 20,
+    "aircraft": "icao:71be10", "vessel": "IMO 9074729",
     "hash": "d41d8cd98f00b204e9800998ecf8427e", "geo": "48.8584, 2.2945",
     "phone": "+1 415 555 0100", "domain": "example.com", "username": "octocat",
     "keyword": "some words", "person": "홍길동", "organization": "(주)카카오",

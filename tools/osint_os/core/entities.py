@@ -18,7 +18,7 @@ from urllib.parse import urlsplit, urlunsplit
 EntityType = Literal[
     "domain", "ip", "netblock", "asn", "url", "email", "username", "account",
     "person", "organization", "phone", "certificate", "technology", "file",
-    "image", "geo", "hash", "crypto_address", "keyword",
+    "image", "geo", "hash", "crypto_address", "keyword", "aircraft", "vessel",
 ]
 ENTITY_TYPES: frozenset[str] = frozenset(EntityType.__args__)  # type: ignore[attr-defined]
 
@@ -95,6 +95,23 @@ def _is_ip(v: str) -> bool:
         return False
 
 
+def _norm_aircraft(v: str) -> str:
+    m = re.fullmatch(r"(?i)(?:(?:icao|hex)\s*:?\s*)?([0-9a-f]{6})", v)
+    if not m:
+        raise InvalidEntity(f"bad aircraft (expected the 6-digit ICAO hex address): {v!r}")
+    return m[1].lower()
+
+
+def _norm_vessel(v: str) -> str:
+    """``mmsi``: 9 digits, or ``imo:`` and 7 digits with a valid check digit."""
+    if m := re.fullmatch(r"(?i)(?:mmsi\s*:?\s*)?([0-9]{9})", v):
+        return m[1]
+    m = re.fullmatch(r"(?i)imo\s*:?\s*([0-9]{7})", v)
+    if not m or sum(int(c) * w for c, w in zip(m[1][:6], range(7, 1, -1), strict=True)) % 10 != int(m[1][6]):
+        raise InvalidEntity(f"bad vessel (expected an MMSI of 9 digits or 'imo:' and 7 digits): {v!r}")
+    return f"imo:{m[1]}"
+
+
 def normalize(type_: str, value: str) -> str:
     """Canonical form used for de-duplication and entity ids."""
     if type_ not in ENTITY_TYPES:
@@ -150,6 +167,10 @@ def normalize(type_: str, value: str) -> str:
         if not (-90 <= lat <= 90 and -180 <= lon <= 180):
             raise InvalidEntity("geo out of range")
         return f"{lat:.6f},{lon:.6f}"
+    if type_ == "aircraft":
+        return _norm_aircraft(value)
+    if type_ == "vessel":
+        return _norm_vessel(value)
     # free-form types: collapse whitespace, keep case
     return re.sub(r"\s+", " ", value)
 
@@ -230,6 +251,7 @@ class Evidence:
 class LogEvent:
     level: Literal["debug", "info", "warning", "error"]
     message: str
+    code: str = ""          # stable name of what it says, for translation (docs/contracts/module-api.md)
 
 
 Finding = Union[Entity, Relation, Evidence, LogEvent]

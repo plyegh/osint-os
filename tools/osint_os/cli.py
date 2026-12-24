@@ -248,7 +248,8 @@ def _print_event(ev: RunEvent) -> None:
         case "log":
             out(f"  . {d.get('level', 'info')} {m}: {d.get('message', '')}")
         case "module_finished":
-            out(f"  = {m} ok ({d.get('findings', 0)} findings, {d.get('seconds', 0)}s)")
+            word = {"nothing": "nothing found", "not_checked": "NOT CHECKED"}.get(d.get("outcome", ""), "ok")
+            out(f"  = {m} {word} ({d.get('findings', 0)} findings, {d.get('seconds', 0)}s)")
         case "module_error":
             out(f"  ! {m} [{d.get('code', 'error')}]: {d.get('message', '')}")
         case "finished" if d["status"] == "nothing_to_run":
@@ -377,7 +378,12 @@ def cmd_findings(a: argparse.Namespace) -> int:
             rows = c.findings()
     for f in rows:
         mark = "!" if f["severity"] == "check" else " "
-        out_json(f) if a.json else out(f"{mark} {f['id']}  {f['status']:9}  {describe(f)}")
+        if a.json:
+            out_json(f)
+            continue
+        verdict = {"confirmed": "same subject", "rejected": "different subject"}.get(
+            f["status"], f["status"]) if f["kind"] == "sanctions_candidate" else f["status"]
+        out(f"{mark} {f['id']}  {verdict:9}  {describe(f)}")
     if a.action == "list" and not a.json:
         out("Taken from the material automatically, not verified as fact." if rows else "no findings yet")
     return EXIT_OK
@@ -488,6 +494,39 @@ def cmd_doctor(a: argparse.Namespace) -> int:
 
 def cmd_update(a: argparse.Namespace) -> int:
     return sysc.cmd_update(a.check, getattr(a, "data", False))
+
+
+def cmd_data(a: argparse.Namespace) -> int:
+    """Local data lists. The only place that downloads them: a person asks for it here."""
+    from .core import datalists
+    if (a.action == "update") != (a.what is not None):
+        err("usage: osint data status | update sanctions")
+        return EXIT_USAGE
+    if a.action == "status":
+        rows = datalists.status()
+    else:
+        from .config import load_config
+
+        async def update() -> int:
+            rows.extend(await datalists.update_sanctions(
+                load_config(), say=lambda label: None if a.json else out(f"downloading: {label}")))
+            return EXIT_OK
+        rows = []
+        if code := _run_async(update()):
+            return code
+    for r in rows:
+        if a.json:
+            out_json(r)
+            continue
+        have = r["state"] in ("ok", "outdated")
+        about = (f"{datalists.as_of(r)}  {r['entries']} entries, {datalists.age_text(r)}" if have
+                 else "not on this computer" if r["state"] == "missing" else r.get("error", ""))
+        out(f"{r['list']:10} {r['state']:9} {about}")
+        if r.get("updated") is False:
+            err(f"{r['list']}: not updated: {r['error']}" + ("; the older copy is kept" if have else ""))
+    if a.action == "status" and any(r["state"] != "ok" for r in rows):
+        err(f"get the newest lists with: {datalists.UPDATE_COMMAND}")
+    return EXIT_PARTIAL if any(r.get("updated") is False for r in rows) else EXIT_OK
 
 
 def cmd_security(a: argparse.Namespace) -> int:
@@ -674,6 +713,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp = cmd("update", cmd_update, "update OS, catalog and run a vulnerability scan")
     sp.add_argument("--check", action="store_true")
     sp.add_argument("--data", action="store_true", help="install the latest signed data pack")
+    sp = cmd("data", cmd_data, "local data lists: status, or download the sanctions lists", js=True)
+    sp.add_argument("action", choices=["status", "update"])
+    sp.add_argument("what", nargs="?", choices=["sanctions"])
     sp = cmd("security", cmd_security, "weekly security watch report (CVE/KEV/EPSS/CWE)", js=True)
     sp.add_argument("--all", action="store_true", help="also list low-priority (P4) findings")
     sp.add_argument("--brief", action="store_true", help="one line if P1/P2 findings need attention")

@@ -5,7 +5,9 @@ Code: `tools/osint_os/core/entities.py` (authoritative).
 * **Entity** `{type, value, attrs, sources, tags, first_seen, last_seen, trust}`; id is
   `"<type>:<normalized value>"` (deterministic → natural de-duplication across modules/runs).
 * Types: `domain ip netblock asn url email username account person organization phone
-  certificate technology file image geo hash crypto_address keyword`.
+  certificate technology file image geo hash crypto_address keyword aircraft vessel`.
+  `aircraft` is the ICAO 24-bit address (6 hex digits), `vessel` an MMSI (9 digits) or `imo:` + 7 digits;
+  both are detected only with a prefix (`icao:`, `mmsi:`, `imo:`).
   `domain` covers sub-domains (link them with `subdomain_of`).
 * **Relation** `{src, dst, kind, source, attrs, ts}`; kinds are a closed set (see code).
 * **Evidence** — raw bytes stored content-addressed (`sha256`) under the case; immutable.

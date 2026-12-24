@@ -71,7 +71,7 @@ class CrtShCertificate(Module):
             ctx, URL, what="crt.sh certificate", params={"d": key}, max_bytes=200_000, timeout=60.0
         )
         if f is None:
-            yield info(f"crt.sh: certificate {key[:20]} not found")
+            yield info(f"crt.sh: certificate {key[:20]} not found", "no_result")
             return
         yield f.evidence
         ev = f.evidence.sha256

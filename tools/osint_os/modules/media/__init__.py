@@ -13,7 +13,9 @@ from .link_packs import FieldLinks, KoreaLinks
 from .links import GeoLinks, ReverseImageLinks
 from .ocr import Ocr
 from .overpass import Overpass
+from .satellite_scenes import SatelliteScenes
 from .sun import SunPosition
+from .transport import Aircraft, Vessel
 from .ytdlp import YtDlpMeta
 
 MODULES: list[type[Module]] = [
@@ -31,4 +33,7 @@ MODULES: list[type[Module]] = [
     Overpass,
     YtDlpMeta,
     GalleryDlMeta,
+    Aircraft,
+    Vessel,
+    SatelliteScenes,
 ]

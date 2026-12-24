@@ -105,6 +105,16 @@ def kinds(entity: Entity) -> dict[str, str]:
         return {"url": v}
     if entity.type == "domain":
         return {"url": f"http://{v}/"}
+    if entity.type == "aircraft":
+        out = {"icao": v}
+        reg = str(entity.attrs.get("registration") or "").strip().upper()
+        if _US_REG.fullmatch(reg):
+            out["registration"] = out["us_registration"] = reg
+        elif _REG.fullmatch(reg):
+            out["registration"] = reg
+        return out
+    if entity.type == "vessel":
+        return {"imo": v[4:]} if v.startswith("imo:") else {"mmsi": v}
     if entity.type not in TEXT:
         return {}
     out = {"text": v[:MAX_QUERY]}
@@ -193,7 +203,7 @@ class FieldLinks(_LinkPack):
         "분야별 링크를 만듭니다: 항공기(ICAO 주소, 등록기호), 선박(MMSI, IMO 번호, 좌표), 팩트체크 사이트, "
         "웹 페이지의 과거 저장본. 네트워크를 쓰지 않습니다."
     )
-    input_types = TEXT | {"geo", "url", "domain"}
-    output_types = TEXT | {"geo", "url", "domain"}
+    input_types = TEXT | {"geo", "url", "domain", "aircraft", "vessel"}
+    output_types = TEXT | {"geo", "url", "domain", "aircraft", "vessel"}
     packs = ("aircraft", "vessels", "fact_check", "web_archives")
     attr = "field_links"

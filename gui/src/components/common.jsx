@@ -71,6 +71,12 @@ export function CopyButton({ value, label }) {
   );
 }
 
+/** A command for the terminal, with a copy button. */
+export function CommandLine({ command }) {
+  const { t } = useT();
+  return <div className="row command-line"><code className="command mono">{command}</code><CopyButton value={command} label={t('lists.copy')} /></div>;
+}
+
 export function HashText({ sha, full = false }) {
   return (
     <span className="hash">

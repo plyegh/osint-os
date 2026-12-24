@@ -12,6 +12,13 @@ export function fileDate(v) {
   return m && m[1] !== '0000' ? `${m[1]}-${m[2]}-${m[3]}${m[4] ? ` ${m[4]}:${m[5]}` : ''}` : '';
 }
 
+const REASONS = ['missing', 'damaged', 'unsupported'];
+const LISTED = ['person', 'entity', 'vessel', 'aircraft'];
+
+/** "published 2026-12-01", or when it was downloaded if the list does not say. */
+export const listDate = (l, t) => (text(l.published) ? t('list.published', { date: fileDate(l.published) || text(l.published) })
+  : text(l.list_date) ? t(text(l.list) === 'Wikidata' ? 'list.changed' : 'list.downloaded', { date: (fileDate(l.list_date) || text(l.list_date)).slice(0, 10) }) : '');
+
 function regionNames(codes, lang) {
   let dn = null;
   try { dn = new Intl.DisplayNames([lang], { type: 'region' }); } catch { /* codes only */ }
@@ -72,6 +79,43 @@ export function facts(ent, t, lang) {
   if (isObj(a.btc_explorer)) { add('balance', a.btc_explorer.balance_btc && `${a.btc_explorer.balance_btc} BTC`); add('transactions', a.btc_explorer.tx_count); }
   if (isObj(a.shodan)) { add('ports', list(a.shodan.ports)); add('operator', a.shodan.org); }
   if (isObj(a.internetdb)) { add('ports', list(a.internetdb.ports)); }
+  if (isObj(a.sanctions_check)) {
+    const c = a.sanctions_check;
+    const checked = (Array.isArray(c.lists) ? c.lists : []).filter(isObj);
+    const names = (ls) => list(ls.map((l) => `${text(l.list)} (${listDate(l, t)})`));
+    const [some, none] = [checked.filter((l) => l.hits > 0), checked.filter((l) => l.hits === 0)];
+    const n = Number(c.candidates) || 0;
+    const left = Number(c.left_out) || 0;
+    if (n > 0) add('sanctions', t('fact.sanctionsHits', { n, lists: names(some.length ? some : checked) }));
+    if (left > 0) add('sanctionsLeftOut', none.length ? t('fact.leftOutIn', { n: left, lists: names(none) }) : t('fact.leftOut', { n: left }));
+    else add('sanctionsNone', names(none));       // only a complete look may say so
+    add('sanctionsNot', list((Array.isArray(c.not_checked) ? c.not_checked : []).map((x) => (isObj(x)
+      ? `${text(x.list)}${REASONS.includes(x.reason) ? ` (${t(`fact.reason.${x.reason}`)})` : ''}` : x))));
+  }
+  if (isObj(a.match)) {                            // a candidate (contract D2)
+    add('matchedName', a.match.matched_name);
+    add('score', a.match.score === undefined ? '' : t('fact.scoreOf', { n: text(a.match.score) }));
+    add('matchList', [text(a.match.list), listDate(a.match, t), a.match.ref && t('fact.ref', { ref: text(a.match.ref) })].filter(Boolean).join(' · '));
+    add('listedAs', LISTED.includes(a.listed_as) ? t(`fact.listed.${a.listed_as}`) : a.listed_as);
+    add('program', a.program);
+    add('details', a.details);
+  }
+  if (isObj(a.ripestat)) { add('operator', a.ripestat.holder); }
+  if (isObj(a.tor)) { add('tor', t(a.tor.exit === true ? 'fact.torExit' : 'fact.torRelay')); }
+  const move = isObj(a.adsb) ? a.adsb : isObj(a.ais) ? a.ais : null;
+  if (move) {
+    add('name', move.name);
+    add('callsign', move.callsign);
+    add('model', move.type_name || move.type);
+    add('destination', move.destination);
+  }
+  add('registration', ent.type === 'aircraft' ? a.registration : '');
+  if (isObj(a.wikidata)) {
+    const w = a.wikidata;
+    add('name', w.label);
+    add('about', w.description);
+    for (const k of ['born', 'died', 'founded', 'citizenship', 'occupations', 'positions_held', 'country', 'headquarters']) add(k, list(w[k]));
+  }
   if (isObj(a.pgp)) { add('keyCreated', fileDate(a.pgp.created)); add('keyNames', list(a.pgp.uids)); }
   if (Array.isArray(a.gleif_records) && isObj(a.gleif_records[0])) {
     const g = a.gleif_records[0];
