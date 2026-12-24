@@ -20,11 +20,12 @@ from typing import Any
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
-from ._common import Fetched, as_dict, as_list, clip, dedupe, fetch_json, info, mk, rel, s, warn
+from ._common import Fetched, as_dict, as_list, clip, dedupe, fetch_json, info, long_text, mk, rel, s, warn
 
 API = "https://www.wikidata.org/w/api.php"
 NOTE = "possible match, check it"
 MAX_QUERY = 200
+LISTED = 50             # the most that one search returns; only their number is used
 SEARCHED = 7
 SHOWN = 5
 MAX_VALUES = 8
@@ -132,19 +133,23 @@ class Wikidata(Module):
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
         query = entity.value
+        if (note := long_text(entity, "wikidata")) is not None:
+            yield note
+            return
         if not 2 <= len(query) <= MAX_QUERY:
             raise ModuleError("wikidata: the name is too short or too long", code="bad_input")
         lang = language_of(query)
         langs = dedupe(["en", lang])
         found = await _ask(ctx, "search", 1_000_000, action="wbsearchentities", search=query, type="item",
-                           language=lang, uselang="en", limit=str(SEARCHED))
+                           language=lang, uselang="en", limit=str(LISTED))
         yield found.evidence
-        hits = {h["id"]: h for h in (as_dict(x) for x in as_list(found.data.get("search"), SEARCHED))
-                if isinstance(h.get("id"), str) and _QID.fullmatch(h["id"])}
+        listed = {h["id"]: h for h in (as_dict(x) for x in as_list(found.data.get("search"), LISTED))
+                  if isinstance(h.get("id"), str) and _QID.fullmatch(h["id"])}
+        hits = {q: listed[q] for q in list(listed)[:SEARCHED]}
         if not hits:
             if found.data["search"]:
                 raise ModuleError("wikidata: unexpected response shape")
-            yield info("wikidata: no item with this name")
+            yield info("wikidata: no item with this name", "no_result")
             return
 
         details: dict[str, Any] = {}
@@ -163,15 +168,19 @@ class Wikidata(Module):
                 yield named.evidence
                 labels = as_dict(named.data["entities"])
         except ModuleError as e:
-            yield warn(f"wikidata: some details are missing ({e})")
+            yield warn(f"wikidata: some details are missing ({e})", "partial")
 
         shown = 0
+        more = len(listed) - len(hits)      # not looked at
         for qid, hit in hits.items():
             item = as_dict(details.get(qid))
             kinds = item_ids(item, "P31")
-            if DISAMBIGUATION in kinds or shown >= SHOWN:
+            if DISAMBIGUATION in kinds:
                 continue
             if kinds and ((entity.type == "person") != (HUMAN in kinds)) and entity.type != "keyword":
+                continue
+            if shown >= SHOWN:
+                more += 1
                 continue
             label = _text(item, "labels", langs) or s(hit.get("label"), 300)
             names = [label, s(hit.get("label"), 300), s(as_dict(hit.get("match")).get("text"), 300)]
@@ -206,6 +215,11 @@ class Wikidata(Module):
                     yield url
                     yield rel(page, url, "links_to", n, via="wikidata-official-website")
         if shown:
-            yield info(f"wikidata: {shown} items with a similar name; each is a {NOTE}")
+            yield info(f"wikidata: {shown} items with a similar name; each is a {NOTE}", "name_only")
         else:
-            yield info(f"wikidata: items with this name exist, but none is a {entity.type}")
+            yield info(f"wikidata: none of the first {len(hits)} items with this name is a {entity.type}",
+                       "no_result")
+        if more:
+            least = "at least " if "search-continue" in found.data else ""
+            yield info(f"wikidata: {least}{more} more items match this name and are not shown; add a word to "
+                       "the name, or search on wikidata.org", "partial")

@@ -11,6 +11,7 @@ entity values always go through the ``Entity`` constructor (which normalises and
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 from collections.abc import Iterable, Mapping
@@ -58,12 +59,36 @@ def rel(src: Entity, dst: Entity, kind: str, module: str, **attrs: Any) -> Relat
     )
 
 
-def info(msg: str) -> LogEvent:
-    return LogEvent(level="info", message=clip(msg, 500))
+def info(msg: str, code: str = "") -> LogEvent:
+    return LogEvent(level="info", message=clip(msg, 500), code=code)
 
 
-def warn(msg: str) -> LogEvent:
-    return LogEvent(level="warning", message=clip(msg, 500))
+def warn(msg: str, code: str = "") -> LogEvent:
+    return LogEvent(level="warning", message=clip(msg, 500), code=code)
+
+
+def public_net(value: str) -> ipaddress.IPv4Network | ipaddress.IPv6Network | None:
+    """The network of an address or block, or None when it is not public address space: such a value is
+    never sent to anyone."""
+    from ...core.egress import is_public_ip  # not at the top: slows every start of the CLI
+    net = ipaddress.ip_network(value, strict=False)
+    mapped = getattr(net[0], "ipv4_mapped", None)
+    if mapped is not None:                  # ::ffff:8.8.8.8
+        net = ipaddress.ip_network((mapped, max(net.prefixlen - 96, 0)), strict=False)
+    return net if is_public_ip(net[0]) and is_public_ip(net[-1]) else None
+
+
+def not_sent(what: str) -> LogEvent:
+    return info(f"{what}: private or reserved, nothing asked", "private_not_sent")
+
+
+def long_text(entity: Entity, what: str) -> LogEvent | None:
+    """A note when a free text is too long for a search term: it is rather a private note than a name,
+    and is not sent."""
+    if entity.type != "keyword" or (len(entity.value) <= 80 and len(entity.value.split()) <= 8):
+        return None
+    return info(f"{what}: only names and short terms are looked up (up to 80 characters and 8 words); "
+                "nothing was sent", "text_too_long")
 
 
 def opt(ctx: Context, module: str, key: str, default: Any) -> Any:

@@ -41,7 +41,8 @@ importing each category package's `MODULES` list).
 ## Runtime guarantees (⑤ implements)
 * Each module run is wrapped: start/finish/error events, wall-clock timeout, exception
   isolation (one module failing never stops the run), audit log entry.
-* Concurrency: global semaphore (default 8) + per-host token bucket.
+* Concurrency: global semaphore (default 8) + per-host token bucket, shared by all runs of one process
+  (hosts in `core.ratelimit.SHARED_HOSTS`, now GDELT: also between processes, by a locked file in the runtime directory).
 * Results are merged into the case store as they stream.
 * Pivot = run modules whose `input_types` include the selected entity's type.
 
@@ -51,3 +52,17 @@ importing each category package's `MODULES` list).
 `ModuleError(code="offline")`. Never store "absent" for a lookup that failed, and never end `ok` when every lookup failed.
 `resolves_target = True` marks modules that send DNS queries for the input name (AI calls of these need scope, analyst input
 or an approval). `person.maigret` sets it too: a user name entered by the investigator is accepted.
+
+## Notes and outcomes (0.5.0)
+`LogEvent(level, message, code="")`: `code` is a stable name the GUI can translate; use `info(msg, code)` / `warn(msg, code)`.
+| Code | Meaning |
+|---|---|
+| `no_result`, `not_seen_baltic`, `not_heard_adsb` | asked, and the source knows nothing |
+| `private_not_sent`, `text_too_long` | nothing was sent |
+| `list_missing`, `list_damaged`, `list_unsupported` | a local list was not checked: no copy, unusable copy, or it never carries such values |
+| `list_outdated`, `partial`, `name_only` | checked with an old list; not everything is here; matched by the name only |
+
+The runtime adds `outcome` and `notes: [{level, message, code}]` (max 5 of 300 characters, warnings first choice) to
+`module_finished` and `module_error`. `outcome`: `failed`; `found` (another entity or a relation, or the input with new
+attributes and no code of the first three rows); `nothing`; `not_checked`. `Case.store.runs()` keeps them in `results`.
+Modules that take an `ip` or `netblock` check it with `public_net()` and yield `not_sent()` for private or reserved ones.

@@ -43,7 +43,8 @@ def case(tmp_path, cfg):
               Entity("email", "b@example.com", sources=["media.document_text"]),
               Entity("domain", "plain.example"),
               Entity("person", "Zdenko Quarlov", trust="analyst", attrs={"sanctions_check": {"lists": [
-                  {"list": "UN", "list_date": "2026-11-01", "age_days": 53, "outdated": True}]}}),
+                  {"list": "UN", "list_date": "2026-11-01", "age_days": 53, "outdated": True}],
+                  "not_checked": [{"list": "UK", "reason": "missing"}, "UN", {"list": "x", "reason": "?"}]}}),
               Entity("person", "QUARLOV, Z [UN 1]", attrs={"match": {"list": "UN"}})):
         s.upsert_entity(e)
     s.upsert_relation(Relation(img.id, geo.id, "located_at", source="media.exif"))
@@ -268,7 +269,7 @@ def test_cli_findings_entities_show_note(case, capsys) -> None:
     rows = [json.loads(line) for line in out.splitlines()]
     assert [r["id"] for r in rows] == [f["id"] for f in findings(case)]
     rc, out, _ = run(capsys, "findings", "confirm", rows[0]["id"], "--case", "f")
-    assert rc == 0 and "confirmed" in out
+    assert rc == 0 and "same subject" in out and "confirmed" not in out     # contract X3
     assert run(capsys, "findings", "confirm", "--case", "f")[0] == 1
     assert run(capsys, "findings", "reject", "0000", "--case", "f")[0] == 2
     rc, out, _ = run(capsys, "entities", "--type", "email", "--q", "mailin", "--case", "f")

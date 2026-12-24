@@ -173,10 +173,10 @@ class GalleryDlMeta(Module):
         max_posts = opt_int(ctx, n, "max_posts", 50, 1, 500)
         res = await ctx.run_bin(self.argv(url, max_files, max_posts), timeout=150.0, network=True)
         if res.timed_out:
-            yield warn("gallery-dl timed out; partial results")
+            yield warn("gallery-dl timed out; partial results", "partial")
         out = res.stdout[:MAX_STDOUT]
         if len(res.stdout) > MAX_STDOUT:
-            yield warn("gallery-dl output exceeded the size cap; truncated")
+            yield warn("gallery-dl output exceeded the size cap; truncated", "partial")
         msgs, skipped = parse_messages(out, max_files + max_posts + 1000)
         errors = [clip(f"{s(e.get('error'), 80) or 'error'}: {s(e.get('message'), 300) or ''}", 400)
                   for e in (as_dict(m[1]) for m in msgs if m[0] == -1 and len(m) >= 2)]

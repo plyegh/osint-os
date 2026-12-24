@@ -47,7 +47,31 @@ async def test_no_list_names_the_command_and_is_no_all_clear() -> None:
     text = " ".join(x.message for x in out if hasattr(x, "message"))
     assert "osint data update sanctions" in text and "no candidate" not in text
     me = next(x for x in out if getattr(x, "type", "") == "person")
-    assert len(me.attrs["sanctions_check"]["not_checked"]) == 3 and not me.attrs["sanctions_check"]["lists"]
+    check = me.attrs["sanctions_check"]
+    assert check == {"candidates": 0, "refs": [], "lists": [], "left_out": 0, "not_checked": [
+        {"list": x, "reason": "missing"} for x in ("OFAC SDN", "UN", "UK")]}
+    assert [x.code for x in out if isinstance(x, LogEvent)] == ["list_missing"]
+
+
+async def test_reasons_are_told_apart() -> None:
+    put(0, HERON)
+    put(1, HERON)
+    d._path(d.SOURCES[1]).write_bytes(b"junk")
+    _, out = await go("vessel", "572469210")
+    logs = {x.code: x.message for x in out if isinstance(x, LogEvent)}
+    assert set(logs) == {"list_unsupported", "list_damaged", "list_missing"}
+    assert "UN" in logs["list_damaged"] and "no copy" not in logs["list_damaged"]
+    assert "OFAC SDN" in logs["list_unsupported"] and "UK" in logs["list_missing"]
+
+
+async def test_no_candidate_is_not_said_when_some_were_left_out() -> None:
+    put(0, *(Entry(str(i), "person", [(f"HASSAN, Omar {w}lomat{w}", False)]) for i, w in enumerate("bcdfgh")),
+        *(Entry(f"f{i}", "person", [(f"filler{i} other{i}", False)]) for i in range(300)))
+    _, out = await go("person", "Omar Hassan")
+    text = " ".join(x.message for x in out if isinstance(x, LogEvent))
+    assert "no candidate" not in text and "6" in text
+    me = next(x for x in out if isinstance(x, Entity))
+    assert me.attrs["sanctions_check"]["left_out"] == 6 and me.attrs["sanctions_check"]["candidates"] == 0
 
 
 async def test_long_text_is_not_an_error() -> None:
@@ -63,7 +87,10 @@ async def test_candidate_never_merges_with_the_input() -> None:
     assert me.attrs["sanctions_check"]["candidates"] == 3 and "match" not in me.attrs
     assert [c.value for c in cands] == [f"QUARLOV, Zdenko [{x} 101]" for x in ("OFAC SDN", "UN", "UK")]
     assert cands[0].attrs["match"] == {"score": 100, "matched_name": "QUARLOV, Zdenko", "list": "OFAC SDN",
-                                       "list_date": "2026-12-24", "ref": "101", "by": "name"}
+                                       "list_date": "2026-12-24", "published": "", "ref": "101", "by": "name"}
+    check = me.attrs["sanctions_check"]
+    assert check["refs"] == ["OFAC SDN 101", "UN 101", "UK 101"]
+    assert [x["hits"] for x in check["lists"]] == [1] * 3
     assert "check it" in cands[0].attrs["note"]
     rels = [f for f in out if isinstance(f, Relation)]
     assert {r.kind for r in rels} == {"mentions"} and {r.src for r in rels} == {me.id}
@@ -94,7 +121,7 @@ async def test_findings_and_report(tmp_path, cfg) -> None:
         ship, = [f for f in hits if f["entity_id"] == "vessel:imo:9074729"]
         assert ship["params"] == {
             "input": "imo:9074729", "score": 100, "matched_name": "GREY HERON", "list": "OFAC SDN",
-            "list_date": "2026-12-24", "ref": "103", "by": "id",
+            "list_date": "2026-12-24", "published": "", "ref": "103", "by": "id",
             "candidate_id": "keyword:GREY HERON [OFAC SDN 103]"}
         old = [f for f in rows if f["kind"] == "list_outdated"]
         assert {f["severity"] for f in old} == {"info"} and len(old) == 2
@@ -110,6 +137,47 @@ async def test_findings_and_report(tmp_path, cfg) -> None:
         left = [f["entity_id"] for f in now.values() if f["kind"] == "list_outdated"]
         assert left == ["person:Zdenko Quarlov"]
         assert "possible match on the" in c.report("md").read_text()
+
+
+async def test_delisted_candidates_vanish_unless_judged(tmp_path, cfg) -> None:
+    async def again(c):
+        [e async for e in c.run("Zdenko Quarlov", type="person", actor="cli")]
+        return {(f["params"]["list"], f["status"])
+                for f in c.findings() if f["kind"] == "sanctions_candidate"}
+    with Case.create(tmp_path / "cases", "s", config=cfg, registry={Sanctions.name: Sanctions}) as c:
+        for i in range(3):
+            put(i, QUARLOV)
+        assert len(await again(c)) == 3
+        judged = next(f for f in c.findings() if f["params"].get("list") == "UN")
+        c.set_finding_status(judged["id"], "confirmed", "gui")
+        put(0, HERON)
+        put(1, HERON)
+        d._path(d.SOURCES[2]).write_bytes(b"junk")      # not looked at again, so nothing is known
+        assert await again(c) == {("UN", "confirmed"), ("UK", "open")}
+        for lang, same, plain in (("en", "judged by the investigator to be the same subject",
+                                   "| confirmed |"),
+                                  ("ko", "조사자가 같은 대상으로 판단함", "| 확인함 |")):
+            for fmt in ("md", "html"):
+                text = c.report(fmt, lang=lang).read_text()
+                assert same in text and plain not in text
+
+
+async def test_missing_lists_are_a_finding_until_checked(tmp_path, cfg) -> None:
+    async def rows(c):
+        [e async for e in c.run("572469210", type="vessel", actor="cli")]
+        return [f for f in c.findings() if f["kind"] == "list_missing"]
+    with Case.create(tmp_path / "cases", "s", config=cfg, registry={Sanctions.name: Sanctions}) as c:
+        only, = await rows(c)
+        assert only["severity"] == "check" and only["params"] == {
+            "input": "572469210", "lists": ["OFAC SDN", "UN", "UK"], "reason": "missing"}
+        put(0, HERON)
+        assert {(f["params"]["reason"], *f["params"]["lists"]) for f in await rows(c)} == {
+            ("unsupported", "OFAC SDN"), ("missing", "UN", "UK")}
+        assert all("{" not in describe(f, x) and "OFAC" in describe(f, x) + "OFAC" for f in await rows(c)
+                   for x in ("en", "ko"))
+        for i in range(3):
+            put(i, Entry("1", "vessel", [("X Y", False)], ids={"572469210"}))
+        assert await rows(c) == []
 
 
 async def test_large_list_stays_fast() -> None:

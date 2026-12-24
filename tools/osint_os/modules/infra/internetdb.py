@@ -15,7 +15,7 @@ from typing import Any
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
-from ._common import as_dict, as_list, fetch_json, info, mk, rel, s
+from ._common import as_dict, as_list, fetch_json, info, mk, not_sent, public_net, rel, s
 
 API = "https://internetdb.shodan.io/"
 NOTE = "CVE numbers are guessed from version banners, not tested; data can be a week old"
@@ -45,12 +45,12 @@ class InternetDb(Module):
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
-        if not ipaddress.ip_address(entity.value).is_global:
-            yield info("internetdb: not a public address, nothing asked")
+        if public_net(entity.value) is None:
+            yield not_sent("internetdb")
             return
         f = await fetch_json(ctx, API + entity.value, what="internetdb", max_bytes=1_000_000)
         if f is None:
-            yield info("internetdb: nothing known about this address")
+            yield info("internetdb: nothing known about this address", "no_result")
             return
         yield f.evidence
         ev = f.evidence.sha256

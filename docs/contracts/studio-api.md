@@ -31,8 +31,12 @@ GET  /api/detect?q=
 GET  /api/suggest?q=&category=&limit=
 GET  /api/modules
 POST /api/cases/{name}/runs {input, type?, options?, modules?, level_max}   -> {run_id}
+     A value that does not fit `type`: 422 {detail, code: "bad_value", type}
      422 for an unknown `phone_country`, a value that does not fit `type`, or an identity/payment number without `type`
 GET  /api/cases/{name}/findings | PUT /api/cases/{name}/findings/{id} {status}   (docs/releases/0.4.0.md, C5)
+GET  /api/cases/{name}/runs                                 -> {live, history}; history rows carry
+     results: [{module, code, outcome: found|nothing|not_checked|failed, notes: [{level, message, code}]}]
+     (skipped modules too: not_checked with code not_installed|needs_key)
 GET  /api/cases/{name}/runs/{run_id}/events                 -> text/event-stream of RunEvent
 POST /api/cases/{name}/files?name=  (raw file body, <= 512 MiB) -> 201 {input, name, size, sha256, type, renamed}
      `renamed`: the name held an identity or payment number and was starred out
@@ -41,7 +45,7 @@ POST /api/cases/{name}/pivot {entity_id, modules?, level_max} -> {run_id}
 GET  /api/cases/{name}/graph | /entities?type=&q= | /entities/{id} | /evidence | /timeline | /audit
 GET  /api/cases/{name}/evidence/{sha256}                    -> download
 GET  /api/cases/{name}/thumbnails/{entity_id}               -> small picture re-encoded in the no-network sandbox
-POST /api/cases/{name}/report {format}                      -> {path, url}
+POST /api/cases/{name}/report?lang=en|ko {format}           -> {path, url}
 GET  /api/approvals?case= | POST /api/approvals/{id}/approve | /deny
      `level` is the level that will run; a stored request whose `level` and `level_max` differ is refused (409)
 GET  /api/ai/providers | PUT /api/ai/providers/{p} {model, enabled} (keys via POST /api/ai/keys/{p} -> libsecret)

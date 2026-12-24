@@ -122,7 +122,8 @@ class Aircraft(Module):
         yield ev
         if not ac:
             yield info("adsb.fi: not heard by its receivers right now (on the ground, switched off or out of "
-                       "range); this does not mean that the aircraft does not exist")
+                       "range); this does not mean that the aircraft does not exist",
+                       "not_heard_adsb")
             return
         now = num(data.get("now"), 0, 1e14)
         if now is None:
@@ -204,7 +205,7 @@ class Vessel(Module):
                 yield upd
         if not located:
             yield info(f"digitraffic: {'no position' if got else 'not seen'} in the last 24 hours; "
-                       f"{AIS_AREA}, so this does not mean that the ship does not exist")
+                       f"{AIS_AREA}, so this does not mean that the ship does not exist", "not_seen_baltic")
 
     async def _by_imo(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         """Ships that reported this IMO number; the crew types it in, so several can claim the same."""
@@ -216,7 +217,7 @@ class Vessel(Module):
         recs = [r for r in map(as_dict, got.data) if r.get("imo") == imo]
         if not recs:
             yield info(f"digitraffic: no ship reported this IMO number in the last 24 hours; {AIS_AREA}, "
-                       "so this does not mean that the ship does not exist")
+                       "so this does not mean that the ship does not exist", "not_seen_baltic")
         if len(recs) > 1:
             yield warn(f"digitraffic: {len(recs)} ships report this IMO number; at most one can be right")
         for rec in recs[:MAX_SHIPS]:
@@ -231,7 +232,8 @@ class Vessel(Module):
                 located = located or isinstance(f, Entity)
                 yield f
             if not located:
-                yield info(f"digitraffic: no position of {ship.value} in the last 24 hours; {AIS_AREA}")
+                yield info(f"digitraffic: no position of {ship.value} in the last 24 hours; {AIS_AREA}",
+                           "not_seen_baltic")
 
     def _static(self, mmsi: str, rec: dict[str, Any], ev: str) -> Entity | None:
         imo = str(rec.get("imo"))

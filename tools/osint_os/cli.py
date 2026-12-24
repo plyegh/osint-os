@@ -377,7 +377,12 @@ def cmd_findings(a: argparse.Namespace) -> int:
             rows = c.findings()
     for f in rows:
         mark = "!" if f["severity"] == "check" else " "
-        out_json(f) if a.json else out(f"{mark} {f['id']}  {f['status']:9}  {describe(f)}")
+        if a.json:
+            out_json(f)
+            continue
+        verdict = {"confirmed": "same subject", "rejected": "different subject"}.get(
+            f["status"], f["status"]) if f["kind"] == "sanctions_candidate" else f["status"]
+        out(f"{mark} {f['id']}  {verdict:9}  {describe(f)}")
     if a.action == "list" and not a.json:
         out("Taken from the material automatically, not verified as fact." if rows else "no findings yet")
     return EXIT_OK
@@ -513,7 +518,7 @@ def cmd_data(a: argparse.Namespace) -> int:
             out_json(r)
             continue
         have = r["state"] in ("ok", "outdated")
-        about = (f"{r['list_date']}  {r['entries']} entries, {r['age_days']} day(s) old" if have
+        about = (f"{datalists.as_of(r)}  {r['entries']} entries, {datalists.age_text(r)}" if have
                  else "not on this computer" if r["state"] == "missing" else r.get("error", ""))
         out(f"{r['list']:10} {r['state']:9} {about}")
         if r.get("updated") is False:

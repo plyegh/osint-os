@@ -100,7 +100,7 @@ async def test_asn_module():
 async def test_asn_skips_private_ip():
     ctx = FakeContext(CymruAsn)
     r = await run_module(CymruAsn, ctx, Entity("ip", "10.1.2.3"))
-    assert not r.findings and not ctx.dns.calls
+    assert not r.entities and [x.code for x in r.logs] == ["private_not_sent"] and not ctx.dns.calls
 
 
 async def test_ptr_fcrdns():

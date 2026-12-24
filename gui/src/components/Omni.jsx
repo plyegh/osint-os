@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState }
 import { api } from '../lib/api.js';
 import { countries, defaultCountry, needsCountry } from '../lib/countries.js';
 import { useT } from '../lib/i18n.js';
+import { hintKey, misfit, prefixType } from '../lib/input.js';
 import { localPathType } from '../lib/run.js';
 import { visible } from '../lib/safe.js';
 import { ENTITY_TYPES, LEVEL_ORDER, typeLabel } from '../lib/visual.js';
@@ -59,7 +60,8 @@ export const OmniInput = forwardRef(function OmniInput({ modules, modulesError, 
   const sensitive = !!query && !pickedHere && detected && det.cands.some((c) => c.sensitive);
   const wanted = (detected && det.cands.find((c) => picked?.types?.includes(c.type))?.type) || picked?.type;
   const kept = pickedHere || det.state !== 'error' ? wanted : null;      // an unchecked text drops the choice
-  const type = !query ? (picked?.preset && picked.type) || null : sensitive ? null : kept || localPathType(query) || det.cands[0]?.type || (det.state === 'idle' || det.state === 'detecting' ? null : 'keyword');
+  const type = !query ? (picked?.preset && picked.type) || null : sensitive ? null : kept || localPathType(query) || prefixType(query) || det.cands[0]?.type || (det.state === 'idle' || det.state === 'detecting' ? null : 'keyword');
+  const bad = !!type && detected && localPathType(query) === null && misfit(type, query, det.cands);
   const country = phoneCountry || defaultCountry(lang);
 
   useEffect(() => {
@@ -123,7 +125,7 @@ export const OmniInput = forwardRef(function OmniInput({ modules, modulesError, 
   // the type must be known for this text: chosen for it, a file path, or looked at by the engine
   const ready = !!type && (pickedHere || localPathType(query) !== null || (det.for === query && det.state !== 'detecting'));
   const run = () => {
-    if (!query || !ready || !plan.n || (plan.level === 'active' && !authorised)) return;
+    if (!query || !ready || bad || !plan.n || (plan.level === 'active' && !authorised)) return;
     const found = det.for === query ? det.cands.find((c) => c.type === type) : null;
     const body = { input: found?.value || query, modules: plan.names, level: plan.level, authorised };
     // a file path is typed by the engine; so is a text that could not be checked here
@@ -140,6 +142,7 @@ export const OmniInput = forwardRef(function OmniInput({ modules, modulesError, 
     if (!query) return;
     if (sensitive) { setEnter(false); setOpen(true); return; }
     if (!ready) { setEnter(true); return; }
+    if (bad) { setOpen(true); return; }
     if (!plan.n || plan.level !== 'passive' || modulesError) { setOpen(true); setTimeout(() => runRef.current?.focus(), 0); return; }
     run();
   };
@@ -176,6 +179,7 @@ export const OmniInput = forwardRef(function OmniInput({ modules, modulesError, 
         )}
         <input ref={inputRef} type="text" value={text} spellCheck={false} autoComplete="off"
           aria-label={t('omni.label')} placeholder={example || t('omni.placeholder')} maxLength={4096}
+          aria-invalid={bad || undefined} aria-describedby={bad && show ? 'omni-hint' : undefined}
           onChange={(e) => { setText(e.target.value); setOpen(true); setMenu(false); }} onClick={() => { if (query) setOpen(true); setMenu(false); }} />
         {(text || type) && <button type="button" className="btn ghost icon-btn" aria-label={t('common.close')} onClick={() => { setText(''); setPicked(null); setOpen(false); setMenu(false); inputRef.current?.focus(); }}>✕</button>}
         <kbd className="omni-kbd" aria-hidden="true">/</kbd>
@@ -195,15 +199,17 @@ export const OmniInput = forwardRef(function OmniInput({ modules, modulesError, 
         <div className="popover suggestion-panel" role="dialog" aria-label={t('omni.label')}>
           {det.state === 'error' && <p className="inline-error">{t('omni.detectFailed')}</p>}
           {sensitive && <p className="banner warn">{t('omni.sensitive')} <button type="button" className="btn secondary small" onClick={() => setMenu(true)}>{t('omni.typeMenu')}</button></p>}
-          {phone && <CountrySelect id="omni-country" value={country} onChange={onPhoneCountry} />}
-          {type && <ModuleList type={type} list={list} ceiling={ceiling} checked={checked} setChecked={setChecked}
+          {bad && <p className="banner warn omni-hint" id="omni-hint" role="status"><span>{t(hintKey(type))}</span>
+            <button type="button" className="btn secondary small" onClick={() => setMenu(true)}>{t('run.chooseType')}</button></p>}
+          {phone && !bad && <CountrySelect id="omni-country" value={country} onChange={onPhoneCountry} />}
+          {type && !bad && <ModuleList type={type} list={list} ceiling={ceiling} checked={checked} setChecked={setChecked}
             error={modulesError} onRetry={reloadModules} onChooseType={() => setMenu(true)} />}
-          <ActiveAuthorisation plan={plan} authorised={authorised} setAuthorised={setAuthorised} />
-          <CatalogList items={catalog} onOpenExternal={onOpenExternal} />
-          <div className="panel-footer">
+          {!bad && <ActiveAuthorisation plan={plan} authorised={authorised} setAuthorised={setAuthorised} />}
+          {!bad && <CatalogList items={catalog} onOpenExternal={onOpenExternal} />}
+          {!bad && <div className="panel-footer">
             <span className="muted">{t('sugg.ceiling')} <LevelBadge level={ceiling} /></span>
             <RunButton plan={plan} onRun={run} busy={!ready || (plan.level === 'active' && !authorised)} buttonRef={runRef} />
-          </div>
+          </div>}
         </div>
       )}
     </div>

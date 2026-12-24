@@ -34,7 +34,7 @@ h2,h3{break-after:avoid}tr{break-inside:avoid}.long tr{break-inside:auto}thead{d
 {% if findings %}<p class="muted">{{ t.findings_note }}</p>
 <table>
 <thead><tr><th style="width:12%">{{ t.kind }}</th><th>{{ t.finding }}</th><th style="width:12%">{{ t.status }}</th><th style="width:22%">{{ t.evidence }}</th></tr></thead>
-{% for f in findings %}<tr{% if f.severity == "check" %} class="check"{% endif %}><td>{{ t.to_check if f.severity == "check" else t.info }}</td><td>{{ f.text }}</td><td>{{ t[f.status] }}</td><td>{% for e in f.evidence %}<code>{{ e[:16] }}</code> {% endfor %}</td></tr>
+{% for f in findings %}<tr{% if f.severity == "check" %} class="check"{% endif %}><td>{{ t.to_check if f.severity == "check" else t.info }}</td><td>{{ f.text }}</td><td>{{ f.status_text }}</td><td>{% for e in f.evidence %}<code>{{ e[:16] }}</code> {% endfor %}</td></tr>
 {% endfor %}</table>{% else %}<p class="muted">{{ t.no_findings }}</p>{% endif %}
 
 <h2>{{ t.notes }}</h2>

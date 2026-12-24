@@ -15,6 +15,8 @@
   `run_approved`.
   * `findings` is read-only: the key findings of a case (0.4.0 C5), filtered by severity / status.
     No AI tool can confirm or reject a finding.
+  * Run summaries carry `notes: [{module, level, code, message}]` (max 30, `notes_left_out` counts the rest): every
+    warning and every coded note, so that "not checked" is never read as "nothing found".
   * `request_active` never runs anything: it creates a pending approval (stored in the case)
     and returns its id. A human approves via Studio or `osint approvals approve <id>`,
     which pops a **zenity/GTK dialog on the desktop** (cannot be answered from a pipe).

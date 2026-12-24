@@ -251,6 +251,7 @@ class Evidence:
 class LogEvent:
     level: Literal["debug", "info", "warning", "error"]
     message: str
+    code: str = ""          # stable name of what it says, for translation (docs/contracts/module-api.md)
 
 
 Finding = Union[Entity, Relation, Evidence, LogEvent]

@@ -64,7 +64,7 @@ def wiki(query, search, facts=None, names=None, *, ids="Q42|Q99", wanted="Q5|Q36
     def add(route, **params):
         ctx.http.add(wikidata.API, resp(route) if isinstance(route, dict) else route, {**base, **params})
 
-    add(search, action="wbsearchentities", search=query, type="item", language=lang, uselang="en", limit="7")
+    add(search, action="wbsearchentities", search=query, type="item", language=lang, uselang="en", limit="50")
     if facts is not None:
         add(facts, action="wbgetentities", ids=ids, props="info|labels|aliases|descriptions|claims",
             languages=langs)
@@ -116,6 +116,25 @@ async def test_wikidata_nothing_and_failures():
                         ({"search": [{"id": 5}]}, "error")):
         assert await _code(Wikidata, wiki(e.value, route), e) == code
     assert await _code(Wikidata, FakeContext(Wikidata), Entity("person", "x")) == "bad_input"
+
+
+async def test_wikidata_says_how_many_more_there_are():
+    e = Entity("person", "John Smith")
+    many = [{"id": f"Q{i}", "label": "John Smith"} for i in range(1, 51)]
+    for found, words in ((many, "at least 45 more"), (many[:9], "4 more"), (many[:5], None)):
+        answer = {"search": found, **({"search-continue": 50} if len(found) == 50 else {})}
+        ids = "|".join(x["id"] for x in found[:7])
+        r = await run_module(Wikidata, wiki(e.value, answer, {"entities": {}}, ids=ids), e)
+        assert len(r.rels("mentions")) == 5 and "name_only" in [x.code for x in r.logs]
+        more = [x.message for x in r.logs if x.code == "partial"]
+        assert len(more) == (words is not None) and (not words or words in more[0])
+
+
+async def test_wikidata_does_not_send_long_text():
+    for text in ("x" * 81, "one two three four five six seven eight nine"):
+        ctx = FakeContext(Wikidata)
+        r = await run_module(Wikidata, ctx, Entity("keyword", text))
+        assert not ctx.http.calls and [(x.level, x.code) for x in r.logs] == [("info", "text_too_long")]
 
 
 async def test_wikidata_searches_in_the_language_of_the_name():

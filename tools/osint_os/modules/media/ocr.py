@@ -262,7 +262,8 @@ class Ocr(Module):
             except ModuleError as e:
                 if psm == "3" or e.code != "timeout":
                     raise
-                yield warn("the second pass, for scattered words, took too long; small texts may be missing")
+                yield warn("the second pass, for scattered words, took too long; small texts may be missing",
+                           "partial")
                 break
             got = parse_tsv(res.stdout.decode("utf-8", "replace"), min_conf)
             if got[1] > best[1]:
@@ -271,7 +272,7 @@ class Ocr(Module):
                 break
         text, words, conf = best
         if not words:
-            yield info("no readable text found in this picture")
+            yield info("no readable text found in this picture", "no_result")
             return
         ev = await ctx.save_evidence(text.encode("utf-8"), content_type="text/plain",
                                      note=f"{n}: recognised text ({langs})", entity_ids=[entity.id])

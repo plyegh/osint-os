@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable, Mapping
@@ -25,6 +26,13 @@ from .store import Store
 
 log = logging.getLogger(__name__)
 _DONE = "_done"
+MAX_NOTES, NOTE_TEXT = 5, 300       # per module, kept with the run
+_LEVELS = ("error", "warning", "info")
+_CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,39}")
+# Notes that say why nothing was looked up, or that the source was asked and knows nothing.
+NOT_CHECKED_CODES = frozenset({"list_missing", "list_damaged", "list_unsupported", "private_not_sent",
+                               "text_too_long"})
+NOTHING_CODES = frozenset({"no_result", "not_seen_baltic", "not_heard_adsb"})
 
 
 def default_registry() -> Mapping[str, type[Module]]:
@@ -90,6 +98,10 @@ class Runtime:
         self.secret_lookup = cached
         self._evidence_seen: set[tuple[str, str]] = set()     # (module, sha256) of the current run
         self._found: set[str] = set()       # ids of the entities of the current run, its input included
+        self._input = ""
+        self._notes: dict[str, list[dict[str, str]]] = {}       # module -> what it said
+        self._gave: dict[str, set[str]] = {}                    # module -> "input" and/or "more"
+        self._results: list[dict[str, Any]] = []
 
     # ----------------------------------------------------------------- selection
     def select(self, entity: Entity, modules: list[str] | None) -> list[type[Module]]:
@@ -134,6 +146,8 @@ class Runtime:
                                  "relations": 0, "evidence": 0}
         self._evidence_seen = set()
         self._found = {entity.id}
+        self._input = entity.id
+        self._notes, self._gave, self._results = {}, {}, []
         status = "cancelled"
         queue: asyncio.Queue[tuple[str, str, Any]] = asyncio.Queue()
         shared = SharedNet(self.config, transport=self.transport)
@@ -153,6 +167,9 @@ class Runtime:
                     self.store.audit_append(actor, "module.skip", {"run_id": run_id, "module": cls.name,
                                                                    "reason": reason[1],
                                                                    "code": reason[2]}, "skipped")
+                    self._results.append({"module": cls.name, "code": reason[2], "outcome": "not_checked",
+                                          "notes": [{"level": "warning", "message": reason[1][:NOTE_TEXT],
+                                                     "code": ""}]})
                     yield self._ev("log", run_id, cls.name, {
                         "level": "warning", "message": f"skipped {cls.name}: {reason[1]}",
                         "skipped": True, "reason": reason[1], "code": reason[2]})
@@ -186,7 +203,7 @@ class Runtime:
                 t.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             await shared.aclose()
-            self.store.finish_run(run_id, status, stats)
+            self.store.finish_run(run_id, status, {**stats, "results": self._results})
             self.store.audit_append(actor, "run.finish", {"run_id": run_id, "status": status, **stats},
                                     "ok" if status == "ok" else status)
 
@@ -277,6 +294,8 @@ class Runtime:
                       "module_error": "module.error"}[kind]
             self.store.audit_append(actor, action, {"run_id": run_id, "module": module, **data},
                                     "error" if kind == "module_error" else "ok")
+            if kind != "module_started":
+                data = {**data, **self._result(module, data, failed=kind == "module_error")}
             return self._ev(kind, run_id, module, dict(data))
         if kind in ("log", "evidence"):
             if kind == "evidence" and not self._new_evidence(module, data["sha256"], stats):
@@ -289,6 +308,25 @@ class Runtime:
                 return self._ev("log", run_id, module, {"level": "warning",
                                                         "message": f"rejected finding: {e}"[:1000]})
         return None
+
+    def _result(self, module: str, data: dict[str, Any], *, failed: bool) -> dict[str, Any]:
+        """``outcome`` (found | nothing | not_checked | failed) and ``notes`` of a module that ended."""
+        said = self._notes.get(module, [])
+        codes, gave = {n["code"] for n in said}, self._gave.get(module, set())
+        outcome = ("failed" if failed else "found" if "more" in gave
+                   else "nothing" if codes & NOTHING_CODES else "not_checked" if codes & NOT_CHECKED_CODES
+                   else "found" if gave else "nothing")
+        # the most serious ones, in the order in which they were said
+        kept = sorted(range(len(said)), key=lambda i: (_LEVELS.index(said[i]["level"]), i))[:MAX_NOTES]
+        out = {"outcome": outcome, "notes": [said[i] for i in sorted(kept)]}
+        self._results.append({"module": module, "code": str(data.get("code", "")), **out})
+        return out
+
+    def _note(self, module: str, level: str, message: str, code: str) -> None:
+        said = self._notes.setdefault(module, [])
+        if level in _LEVELS and (len(said) < 100 or level != "info"):
+            said.append({"level": level, "message": message[:NOTE_TEXT], "code": code})
+            del said[1000:]
 
     def _new_evidence(self, module: str, sha256: str, stats: dict[str, Any]) -> bool:
         """A module saves evidence and often also yields it: one event, one count per file."""
@@ -307,6 +345,7 @@ class Runtime:
             if module not in f.sources:
                 f.sources.append(module)
             row = self.store.upsert_entity(f)
+            self._gave.setdefault(module, set()).add("input" if row["id"] == self._input else "more")
             self._found.add(row["id"])
             stats["entities"] = len(self._found) - 1    # without the input, each once
             return self._ev("entity", run_id, module, row)
@@ -320,6 +359,7 @@ class Runtime:
                     self.store.upsert_entity(stub)
             f.source = f.source or module
             stats["relations"] += 1
+            self._gave.setdefault(module, set()).add("more")
             return self._ev("relation", run_id, module, self.store.upsert_relation(f))
         if isinstance(f, Evidence):
             if not self.files.path_for(f.sha256).is_file():
@@ -331,5 +371,9 @@ class Runtime:
             return self._ev("evidence", run_id, module, row)
         if isinstance(f, LogEvent):
             level = f.level if f.level in ("debug", "info", "warning", "error") else "info"
-            return self._ev("log", run_id, module, {"level": level, "message": str(f.message)[:4000]})
+            code = f.code if _CODE_RE.fullmatch(str(f.code)) else ""
+            message = str(f.message)[:4000]
+            self._note(module, level, message, code)
+            return self._ev("log", run_id, module, {"level": level, "message": message,
+                                                    **({"code": code} if code else {})})
         raise TypeError(f"unsupported finding type {type(f).__name__}")

@@ -53,8 +53,12 @@ MAX_NAMES = 500                     # per entry
 MAX_NAME = 300                      # characters
 MAX_WORDS = 12                      # a longer text is not a name
 MAX_PER_LIST = 5                    # candidates returned per list
-_MAX_XML_TEXT = 200_000             # characters in one XML element
+_MAX_TEXT = 200_000                 # characters in one record of a list
+_MAX_NODES = 20_000                 # XML elements in one record
+_MAX_XML_NAMES = 2_000              # different element and attribute names in one file
 _MAX_XML_DEPTH = 30
+_KEEP = 0.8                         # a new copy with less than this share of the older one looks cut off
+_CLOCK_SKEW = 300                   # seconds
 
 
 @dataclasses.dataclass(slots=True)
@@ -150,47 +154,56 @@ class _Node:
 
 # DTD and entities are refused here, so the expat of the standard library is enough.
 def _records(data: bytes, root: str, tags: frozenset[str],
-             head: str = "") -> tuple[dict[str, str], list[_Node]]:
-    """(attributes of the root and the text of ``head``, elements named in ``tags``). A document type
-    declaration, an entity, another root, deep nesting or an oversized text ends the parsing."""
+             make: Callable[[_Node], Entry], head: str = "") -> tuple[dict[str, str], list[Entry]]:
+    """(attributes of the root and the text of ``head``, an entry of each element named in ``tags``). A
+    document type declaration, an entity, another root, deep nesting or an oversized record ends the
+    parsing. Only one record is held as a tree at any time."""
     parser = expat.ParserCreate()
     parser.buffer_text = True
     stack: list[_Node] = []
     about: dict[str, str] = {}
-    found: list[_Node] = []
-    depth = size = 0
+    found: list[Entry] = []
+    texts: dict[int, list[str]] = {}        # by depth: joined once, when the element ends
+    depth = size = nodes = 0
     take = False                    # inside a record, or inside ``head``
 
     def refuse(*_: Any) -> int:
         raise ValueError("a document type or entity declaration is not allowed")
 
     def start(tag: str, attrs: dict[str, str]) -> None:
-        nonlocal depth, take, size
+        nonlocal depth, take, size, nodes
         depth += 1
-        size = 0
         if depth == 1:
             if tag != root:
                 raise ValueError(f"not the expected document (<{tag[:40]}>)")
             about.update(attrs)
         if depth > _MAX_XML_DEPTH:
             raise ValueError("nested too deeply")
+        if len(parser.intern) > _MAX_XML_NAMES:
+            raise ValueError("too many different element names")
+        if not take:
+            size = nodes = 0
         take = take or tag in tags or (bool(head) and tag == head)
         if take:
+            nodes += 1
+            if nodes > _MAX_NODES:
+                raise ValueError("too many elements in one record")
             node = _Node(tag)
             if stack:
                 stack[-1].kids.append(node)
             stack.append(node)
 
     def end(tag: str) -> None:
-        nonlocal depth, take, size
+        nonlocal depth, take
+        text_here = "".join(texts.pop(depth, ()))
         depth -= 1
-        size = 0
         if take:
             node = stack.pop()
+            node.text = text_here
             if not stack:
                 take = False
                 if tag in tags:
-                    found.append(node)
+                    found.append(make(node))
                     if len(found) > MAX_ENTRIES:
                         raise ValueError("too many entries")
                 else:
@@ -198,11 +211,11 @@ def _records(data: bytes, root: str, tags: frozenset[str],
 
     def text(chunk: str) -> None:
         nonlocal size
-        size += len(chunk)
-        if size > _MAX_XML_TEXT:
-            raise ValueError("oversized text")
         if stack:
-            stack[-1].text += chunk
+            size += len(chunk)
+            if size > _MAX_TEXT:
+                raise ValueError("oversized record")
+            texts.setdefault(depth, []).append(chunk)
 
     parser.StartDoctypeDeclHandler = refuse
     parser.EntityDeclHandler = refuse
@@ -238,26 +251,34 @@ _OFAC_KINDS = {"individual": "person", "vessel": "vessel", "aircraft": "aircraft
 
 def parse_ofac(files: list[bytes]) -> tuple[str, list[Entry]]:
     sdn, alt, comments = files
-    more: dict[str, str] = defaultdict(str)
+    more: dict[str, list[str]] = defaultdict(list)
+    size: Counter[str] = Counter()
     aliases: dict[str, list[str]] = defaultdict(list)
     for num, text in _csv(comments, 2):
-        more[num.strip()] += text
+        num = num.strip()
+        size[num] += len(text) + 1
+        if size[num] > _MAX_TEXT:
+            raise ValueError("oversized record")
+        more[num].append(text)
     for num, _, _, name, _ in _csv(alt, 5):
         aliases[num.strip()].append(name)
-    out = []
+    for name, rows in (("SDN_COMMENTS.CSV", more), ("ALT.CSV", aliases)):
+        if not rows:            # one always holds something: empty means that the download went wrong
+            raise ValueError(f"no rows in {name}")
+    out: list[Entry] = []
     for row in _csv(sdn, 12):
+        if len(out) >= MAX_ENTRIES:
+            raise ValueError("too many entries")
         num, kind = row[0].strip(), _OFAC_KINDS.get(row[2].strip().lower(), "entity")
-        remarks = row[11] + more.get(num, "")       # cut at 1000 characters, in the middle of a word
-        out.append(Entry(num, kind, [(row[1], False), *((n, False) for n in aliases[num]),
+        remarks = row[11] + "".join(more.pop(num, ()))       # cut at 1000 characters, in the middle of a word
+        out.append(Entry(num, kind, [(row[1], False), *((n, False) for n in aliases.pop(num, ())),
                                      *((n, True) for n in _WEAK_AKA.findall(remarks))],
                          program=row[3], details=remarks, ids=_ids(remarks, ship=kind == "vessel")))
     return "", out
 
 
 def parse_un(files: list[bytes]) -> tuple[str, list[Entry]]:
-    about, records = _records(files[0], "CONSOLIDATED_LIST", frozenset({"INDIVIDUAL", "ENTITY"}))
-    out = []
-    for r in records:
+    def entry(r: _Node) -> Entry:
         full = " ".join(k.text.strip() for t in ("FIRST_NAME", "SECOND_NAME", "THIRD_NAME", "FOURTH_NAME")
                         for k in r.kids if k.tag == t and k.text.strip())
         names = [(full, False)]
@@ -268,17 +289,17 @@ def parse_un(files: list[bytes]) -> tuple[str, list[Entry]]:
         names.append((r.get("NAME_ORIGINAL_SCRIPT"), False))
         born = r.values("INDIVIDUAL_DATE_OF_BIRTH")
         note = r.get("COMMENTS1")
-        out.append(Entry(r.get("REFERENCE_NUMBER") or r.get("DATAID"),
-                         "person" if r.tag == "INDIVIDUAL" else "entity", names,
-                         program=r.get("UN_LIST_TYPE"), details=_details(born, r.values("NATIONALITY"), note),
-                         ids=_ids(note, ship=r.tag == "ENTITY")))      # the UN lists ships as entities
+        return Entry(r.get("REFERENCE_NUMBER") or r.get("DATAID"),
+                     "person" if r.tag == "INDIVIDUAL" else "entity", names,
+                     program=r.get("UN_LIST_TYPE"), details=_details(born, r.values("NATIONALITY"), note),
+                     ids=_ids(note, ship=r.tag == "ENTITY"))           # the UN lists ships as entities
+
+    about, out = _records(files[0], "CONSOLIDATED_LIST", frozenset({"INDIVIDUAL", "ENTITY"}), entry)
     return next((v for k, v in about.items() if k.lower() == "dategenerated"), ""), out
 
 
 def parse_uk(files: list[bytes]) -> tuple[str, list[Entry]]:
-    about, records = _records(files[0], "Designations", frozenset({"Designation"}), "DateGenerated")
-    out = []
-    for r in records:
+    def entry(r: _Node) -> Entry:
         kind = {"individual": "person", "ship": "vessel"}.get(r.get("IndividualEntityShip").lower(), "entity")
         names: list[tuple[str, bool]] = []
         for n in (n for block in r.all("Names") for n in block.kids if n.tag == "Name"):
@@ -292,14 +313,38 @@ def parse_uk(files: list[bytes]) -> tuple[str, list[Entry]]:
         for n in r.all("IMONumber"):
             if kind == "vessel" and (m := re.search(r"(?<!\d)\d{7}(?!\d)", n.text)):
                 ids.add(f"imo:{m[0]}")
-        out.append(Entry(r.get("UniqueID"), kind, names, program=r.get("RegimeName"), ids=ids,
-                         details=_details(r.values("DOB"), r.values("Nationality"), note)))
+        return Entry(r.get("UniqueID"), kind, names, program=r.get("RegimeName"), ids=ids,
+                     details=_details(r.values("DOB"), r.values("Nationality"), note))
+
+    about, out = _records(files[0], "Designations", frozenset({"Designation"}), entry, "DateGenerated")
     return about.get("DateGenerated", ""), out
 
 
 def _details(born: list[str], nationality: list[str], note: str) -> str:
     return "; ".join(filter(None, (born and "born " + ", ".join(born[:5]),
                                    nationality and "nationality " + ", ".join(nationality[:5]), note)))
+
+
+def _iso(published: str) -> str:
+    """The publisher's date as YYYY-MM-DD; the UK writes DD/MM/YYYY. "" when it is no date."""
+    m = re.match(r"(\d{4})-(\d\d)-(\d\d)", published) or re.match(r"(\d\d)/(\d\d)/(\d{4})", published)
+    if not m:
+        return ""
+    parts = [int(x) for x in m.groups()]
+    y, mo, d = parts if len(m[1]) == 4 else reversed(parts)
+    try:
+        return dt.date(y, mo, d).isoformat()
+    except ValueError:
+        return ""
+
+
+def _script(word: str) -> str:
+    """LATIN, CYRILLIC, HANGUL, CJK ...; "" for digits."""
+    return next((unicodedata.name(c, "").split(" ")[0] for c in word if c.isalpha()), "")
+
+
+def _ident_kind(ident: str) -> str:
+    return ident.partition(":")[0] if ":" in ident else "mmsi"
 
 
 _OFAC = "https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/"
@@ -342,6 +387,7 @@ def _build(meta: dict[str, Any], entries: Iterable[Entry]) -> bytes:
         db.executescript(_SCHEMA)
         ids: dict[str, int] = {}
         seen: Counter[int] = Counter()
+        kinds: Counter[str] = Counter()
         n_name = count = 0
         for e in entries:
             names = dict.fromkeys((t, w) for t, w in ((_clean(n), w) for n, w in e.names) if t)
@@ -359,11 +405,15 @@ def _build(meta: dict[str, Any], entries: Iterable[Entry]) -> bytes:
                 db.executemany("INSERT INTO post VALUES (?,?)", ((w, n_name) for w in mine))
                 in_entry |= mine
             seen.update(in_entry)
+            kinds.update({_ident_kind(i) for i in e.ids})
             db.executemany("INSERT INTO ident VALUES (?,?)", ((i, count) for i in e.ids))
         if not count:
             raise ValueError("no entries in it")
         db.executemany("INSERT INTO word VALUES (?,?,?)", ((i, w, seen[i]) for w, i in ids.items()))
-        meta |= {"entries": count, "names": n_name}
+        scripts: Counter[str] = Counter()
+        for w, i in ids.items():
+            scripts[_script(w)] += seen[i]
+        meta |= {"entries": count, "names": n_name, "idents": kinds, "scripts": scripts}
         db.execute("INSERT INTO meta VALUES (?)", (json.dumps(meta),))
         db.commit()
         return db.serialize()
@@ -391,6 +441,7 @@ def _open(source: Source) -> Iterator[tuple[sqlite3.Connection, dict[str, Any]] 
             meta = json.loads(db.execute("SELECT json FROM meta").fetchone()[0])
             if meta["format"] != FORMAT:
                 raise ValueError("written by another version")
+            meta["idents"], meta["scripts"] = dict(meta["idents"]), dict(meta["scripts"])
             meta = _age(meta)
         except (ValueError, KeyError, TypeError, RecursionError) as e:
             raise unusable(e) from e
@@ -403,8 +454,21 @@ def _open(source: Source) -> Iterator[tuple[sqlite3.Connection, dict[str, Any]] 
 
 
 def _age(meta: dict[str, Any]) -> dict[str, Any]:
-    days = max(0, int((time.time() - float(meta["retrieved_at"])) // 86400))
-    return {**meta, "age_days": days, "outdated": days > MAX_AGE_DAYS}
+    """``age_days`` is negative when the download date lies in the future: the clock was wrong then or is
+    wrong now, so the age is not known and the list counts as outdated."""
+    seconds = time.time() - float(meta["retrieved_at"])
+    days = 0 if -_CLOCK_SKEW <= seconds < 0 else int(seconds // 86400)
+    return {**meta, "age_days": days, "outdated": not 0 <= days <= MAX_AGE_DAYS}
+
+
+def as_of(meta: dict[str, Any]) -> str:
+    """The date of the download and, when the list names one, the publisher's own."""
+    return meta["list_date"] + (f", published {meta['published']}" if meta.get("published") else "")
+
+
+def age_text(meta: dict[str, Any]) -> str:
+    days = meta["age_days"]
+    return f"{days} days old" if days >= 0 else "dated in the future (check the clock)"
 
 
 def status() -> list[dict[str, Any]]:
@@ -470,14 +534,20 @@ def _store(s: Source, files: list[bytes], about: list[dict[str, Any]]) -> None:
     now = time.time()
     meta = {"format": FORMAT, "id": s.id, "list": s.label, "retrieved_at": now,
             "list_date": dt.datetime.fromtimestamp(now, dt.UTC).date().isoformat(),
-            "published": _clean(published, 40), "files": about}
+            "published": _iso(published), "files": about}
+    if len(files) > 1:              # each file must be whole, not only the first
+        meta["lines"] = [f.count(b"\n") for f in files]
     data = _build(meta, entries)
-    before = 0
+    before: dict[str, Any] = {}
     with contextlib.suppress(ModuleError), _open(s) as old:
-        before = old[1]["entries"] if old else 0
-    if meta["entries"] < before / 2:
-        raise ValueError(f"only {meta['entries']} entries, the copy here has {before}: it looks incomplete "
-                         f"(to accept it, delete {_path(s)} and try again)")
+        before = old[1] if old else {}
+    counts = [(k, meta[k], before.get(k, 0)) for k in ("entries", "names")]
+    counts += [(f"lines in {u.rpartition('/')[2]}", new, had) for (u, _), new, had in
+               zip(s.urls, meta.get("lines", ()), before.get("lines", ()), strict=False)]
+    for what, new, had in counts:
+        if new < had * _KEEP and (had - new > 5 or not what.startswith("lines")):    # some files are short
+            raise ValueError(f"only {new} {what}, the copy here has {had}: it looks incomplete "
+                             f"(to accept it, delete {_path(s)} and try again)")
     write_private(_path(s), data)
 
 
@@ -495,12 +565,14 @@ class Hit:
     list_id: str
     list: str
     list_date: str
+    published: str                  # the publisher's date, "" when the list names none
 
 
 _KINDS = {"person": ("person",), "organization": ("entity",)}
 _MIN_SCORE = 80                     # names that only overlap
 _COMMON = 5                         # more entries than this hold all the words: the name says too little
 _WHOLE_ONLY = 70                    # one word, or an alias the list itself calls weak
+_ONE_WORD = 60                      # at most, when the one word asked for is only a part of the name
 _LETTERS = "abcdefghijklmnopqrstuvwxyz"
 
 
@@ -526,10 +598,10 @@ def _select(db: sqlite3.Connection, sql: str, values: Iterable[Any]) -> Iterator
 
 
 def _by_name(db: sqlite3.Connection, meta: dict[str, Any], query: tuple[str, ...],
-             kinds: tuple[str, ...] | None) -> dict[int, tuple[int, str]]:
-    """entry -> (score, name in the list)."""
+             kinds: tuple[str, ...] | None) -> tuple[dict[int, tuple[int, str]], int]:
+    """(entry -> (score, name in the list), number of entries left out because the name is common)."""
     known: dict[str, tuple[int, float]] = {}                    # word of the list -> (id, weight)
-    near = {q: _spellings(q) for q in query}
+    near = {q: _spellings(q) if len(query) > 1 else set() for q in query}
 
     def weigh(entries: int) -> float:                           # rare words count more
         return math.log(1 + meta["entries"] / max(1, entries))
@@ -541,7 +613,7 @@ def _by_name(db: sqlite3.Connection, meta: dict[str, Any], query: tuple[str, ...
 
     look_up(set(query).union(*near.values()))
     if len(query) == 1 and query[0] not in known:
-        return {}
+        return {}, 0
     unknown = weigh(1)
     found: Counter[int] = Counter()
     for q in query:                                             # names that share a word, per query word
@@ -560,8 +632,11 @@ def _by_name(db: sqlite3.Connection, meta: dict[str, Any], query: tuple[str, ...
         if have == qwords:
             score = _WHOLE_ONLY if weak or (len(have) == 1 and not _full_cjk(query[0])) else 100
             into = out
-        elif weak or len(query) == 1 or len(have) == 1:
+        elif weak or len(have) == 1:
             continue
+        elif len(query) == 1:
+            part = known[query[0]][1]
+            score, into = max(1, round(_ONE_WORD * 2 * part / (part + sum(known[w][1] for w in have)))), out
         else:
             left = have - qwords
             pairs: dict[str, tuple[str, float]] = {q: (q, 1.0) for q in qwords & have}
@@ -584,7 +659,8 @@ def _by_name(db: sqlite3.Connection, meta: dict[str, Any], query: tuple[str, ...
             hit = sum(known[w][1] * sim for w, sim in pairs.values())
             overlap = 2 * hit / (wq + wn)
             inside = len(pairs) == len(qwords) or not left
-            if inside and overlap >= 0.6:                       # Viktor Bout / BOUT, Viktor Anatolijevitch
+            # Viktor Bout / BOUT, Viktor Anatolijevitch; every word asked for is there: never drop it unsaid
+            if qwords <= have or (inside and overlap >= 0.6):
                 score = min(99, round(50 * hit / min(wq, wn) + 50 * overlap))
                 into = out if overlap * 100 >= _MIN_SCORE else loose
             elif overlap * 100 >= _MIN_SCORE:
@@ -593,10 +669,11 @@ def _by_name(db: sqlite3.Connection, meta: dict[str, Any], query: tuple[str, ...
                 continue
         if score > into.get(eid, (0, ""))[0]:
             into[eid] = (score, text)
-    if len(loose.keys() | out.keys()) <= _COMMON:
-        for eid, got in loose.items():
-            out[eid] = max(out.get(eid, (0, "")), got)
-    return out
+    if len(loose.keys() | out.keys()) > _COMMON:
+        return out, len(loose.keys() - out.keys())
+    for eid, got in loose.items():
+        out[eid] = max(out.get(eid, (0, "")), got)
+    return out, 0
 
 
 def _alike(a: str, b: str) -> float:
@@ -607,45 +684,54 @@ def _full_cjk(word: str) -> bool:
     return len(word) > 2 and _CJK.fullmatch(word) is not None
 
 
+def _cannot_answer(meta: dict[str, Any], ident: str, query: tuple[str, ...]) -> bool:
+    """True when the list (nearly) never carries this kind of identifier or this script, so that
+    finding nothing says nothing."""
+    if ident:
+        return not meta["idents"].get(_ident_kind(ident))
+    asked = {x for x in map(_script, query) if x}
+    return bool(asked) and all(meta["scripts"].get(x, 0) * 1000 < meta["entries"] for x in asked)
+
+
 def search(type_: str, value: str) -> dict[str, Any]:
-    """Look ``value`` up in the local lists. ``{"lists": [meta], "missing": [label], "hits": [Hit],
-    "left_out": n}``. No list on this computer: all are
-    "missing". Raises ModuleError when every list is damaged or the text is no name."""
+    """Look ``value`` up in the local lists. ``{"lists": [meta + hits], "not_checked": [{list, reason}],
+    "hits": [Hit], "left_out": n}``; reason is missing, damaged or unsupported. ``left_out`` counts
+    entries that match but are not in ``hits``. Raises ModuleError when the text is no name."""
     ident = crypto_id(value) if type_ == "crypto_address" else value if type_ == "vessel" else ""
     query = () if ident else words(value[:MAX_NAME * 4])
     if not ident and (not query or len(query) > MAX_WORDS):
         raise ModuleError("this is not a name that can be looked up in a list (too long, or no letters)",
                           code="bad_input")
-    lists, missing, hits, left_out = [], [], [], 0
-    damaged: ModuleError | None = None
+    lists, not_checked, hits, left_out = [], [], [], 0
     for s in SOURCES:
         try:
             with _open(s) as got:
                 if got is None:
-                    missing.append(s.label)
+                    not_checked.append({"list": s.label, "reason": "missing"})
                     continue
                 db, meta = got
+                common = 0
                 if ident:
                     found = {e: (100, name) for e, name in db.execute(
                         "SELECT e.id, e.name FROM ident i JOIN entry e ON e.id = i.entry WHERE i.value = ?",
                         (ident,))}
                 else:
-                    found = _by_name(db, meta, query, _KINDS.get(type_))
+                    found, common = _by_name(db, meta, query, _KINDS.get(type_))
                 best = sorted(found.items(), key=lambda kv: (-kv[1][0], kv[0]))
                 mine = []
                 for eid, (score, text) in best[:MAX_PER_LIST]:
                     row = db.execute("SELECT ref, kind, name, program, details FROM entry WHERE id = ?",
                                      (eid,)).fetchone()
                     mine.append(Hit(score, "id" if ident else "name", text, *row, s.id, s.label,
-                                    meta["list_date"]))
-        except ModuleError as e:                    # one damaged file does not hide the other lists
-            missing.append(s.label)
-            damaged = e
+                                    meta["list_date"], meta["published"]))
+        except ModuleError:                         # one damaged file does not hide the other lists
+            not_checked.append({"list": s.label, "reason": "damaged"})
             continue
-        lists.append(meta)
+        if not found and not common and _cannot_answer(meta, ident, query):
+            not_checked.append({"list": s.label, "reason": "unsupported"})
+            continue
+        lists.append({**meta, "hits": len(mine)})
         hits += mine
-        left_out += len(best[MAX_PER_LIST:])
-    if not lists and damaged is not None:
-        raise damaged
-    return {"lists": lists, "missing": missing, "left_out": left_out,
+        left_out += len(best[MAX_PER_LIST:]) + common
+    return {"lists": lists, "not_checked": not_checked, "left_out": left_out,
             "hits": sorted(hits, key=lambda h: -h.score)}

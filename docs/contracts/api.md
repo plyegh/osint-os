@@ -63,3 +63,11 @@ class Case:
 ## 0.4.0
 `create_case(name=None, title=...)`, `list_cases(include_damaged=True)`, `Case.run/pivot(type=, options=)`, `Case.report(lang=)`,
 `Case.findings()`, `Case.set_finding_status(id, status, actor)`. New errors: `CaseDamaged`, `SensitiveInput`.
+
+## 0.5.0: sanctions lists
+Entity attribute `sanctions_check = {candidates, refs: ["<list> <ref>"], lists: [{list, list_date, published, entries, age_days,
+outdated, hits}], not_checked: [{list, reason: missing|damaged|unsupported}], left_out}`. `list_date` is the day of the download,
+`published` the publisher's own date ("" when unknown); `age_days < 0` means a download date in the future (outdated).
+"No candidate" may only be said when `lists` is not empty, `candidates == 0` and `left_out == 0`.
+Findings: `list_missing` {input, lists[], reason}; `sanctions_candidate` disappears when its list was checked again without it,
+unless it has a verdict.

@@ -96,7 +96,7 @@ async def test_download_records_and_finds(cfg) -> None:
     assert len(web.asked) == 5 and all(u.startswith("https://") for u in web.asked)
     assert rows[0]["files"][0] == {"url": web.asked[0], "sha256": hashlib.sha256(SDN).hexdigest(),
                                    "size": len(SDN)}
-    assert rows[1]["published"].startswith("2026-12-20") and rows[2]["published"] == "23/12/2026"
+    assert rows[1]["published"] == "2026-12-20" and rows[2]["published"] == "2026-12-23"
     for f in d.lists_dir().iterdir():
         assert stat.S_IMODE(f.stat().st_mode) == 0o600
     assert len(list(d.lists_dir().iterdir())) == 3          # no temporary files
@@ -216,8 +216,12 @@ def test_close_spellings_and_extra_names() -> None:
 
 def test_common_names_do_not_flood() -> None:
     put(*[f"HASSAN, Omar {w}lomat{w}" for w in "bcdfghjklm"], "HASSAN", "OMAR, Hassan", n=300)
-    assert refs("Omar") == [] and refs("Hassan") == ["11"]      # one word: only as the whole name
-    assert refs("Omar Hassan") == ["12"]                         # ten longer names left out
+    one = d.search("person", "Hassan")                           # the whole name first, then a few weak ones
+    assert [h.ref for h in one["hits"]][0] == "11" and [h.score for h in one["hits"]][0] == 70
+    assert len(one["hits"]) == d.MAX_PER_LIST and one["left_out"] == 7
+    assert all(h.score < 60 for h in one["hits"][1:])
+    two = d.search("person", "Omar Hassan")
+    assert [h.ref for h in two["hits"]] == ["12"] and two["left_out"] == 10     # said, not dropped
     put(*["HASSAN, Omar"] * 9, n=300)
     got = d.search("person", "Omar Hassan")
     assert len(got["hits"]) == d.MAX_PER_LIST and got["left_out"] == 4
@@ -243,8 +247,97 @@ def test_damaged_file() -> None:
     for junk in (b"not a database", b"", d._path(d.SOURCES[0]).read_bytes()[:5000]):
         d._path(d.SOURCES[0]).write_bytes(junk)
         assert d.status()[0]["state"] == "damaged"
-        with pytest.raises(ModuleError, match="osint data update"):
-            d.search("person", "Zdenko Quarlov")
+        got = d.search("person", "Zdenko Quarlov")
+        assert got["not_checked"][0] == {"list": "OFAC SDN", "reason": "damaged"}
+        assert {x["reason"] for x in got["not_checked"][1:]} == {"missing"} and got["lists"] == []
+
+
+def test_one_word_and_long_names_are_never_dropped_silently() -> None:
+    put("QUARLOV, Zdenko Ivorovich", n=300)
+    hit, = d.search("person", "Quarlov")["hits"]
+    assert hit.ref == "1" and hit.score < 60
+    assert refs("Quarlow") == []                    # one word: no close spellings
+    # both words are there, but five rarer ones as well
+    put("QUARLOV BRESK TAMMER OLDIN FESK, Zdenko Marwen Ulf", n=300)
+    got = d.search("person", "Zdenko Quarlov")
+    assert len(got["hits"]) + got["left_out"] == 1
+
+
+def test_a_list_that_cannot_answer_says_so() -> None:
+    d.ensure_private_dir(d.lists_dir())
+    s = d.SOURCES[0]
+    d.write_private(d._path(s), d._build(
+        {"format": d.FORMAT, "list": s.label, "list_date": "x", "published": "", "retrieved_at": time.time()},
+        [Entry("1", "vessel", [("GREY HERON", False)], ids={"imo:9074729"})]))
+    for type_, value in (("vessel", "572469210"), ("person", "Виктор Кварлов"), ("person", "김정은"),
+                         ("crypto_address", XBT)):
+        got = d.search(type_, value)
+        assert got["not_checked"][0] == {"list": "OFAC SDN", "reason": "unsupported"}, value
+        assert got["lists"] == []
+    for type_, value in (("vessel", "imo:9187629"), ("person", "Zdenko Quarlov"),
+                         ("keyword", "Кварлов Bout")):
+        assert [m["list"] for m in d.search(type_, value)["lists"]] == ["OFAC SDN"], value
+
+
+async def test_an_empty_or_cut_file_never_replaces_a_good_copy(cfg) -> None:
+    many = b"".join(b'101,%d,"aka","KVARLOV%d, Zdenko",-0- \r\n' % (i, i) for i in range(40))
+    notes = b"".join(b'%d,"text"\r\n' % i for i in range(1000, 1040))
+    await d.update_sanctions(cfg, transport=server(**{"ALT.CSV": many, "SDN_COMMENTS.CSV": notes}))
+    before = d._path(d.SOURCES[0]).read_bytes()
+    for change in ({"ALT.CSV": b""}, {"SDN_COMMENTS.CSV": b""}, {"ALT.CSV": many[:700]},
+                   {"SDN_COMMENTS.CSV": notes[:200]}):
+        rows = await d.update_sanctions(cfg, transport=server(**{
+            "ALT.CSV": many, "SDN_COMMENTS.CSV": notes, **change}))
+        assert not rows[0]["updated"] and rows[0]["state"] == "ok", change
+        assert d._path(d.SOURCES[0]).read_bytes() == before
+    rows = await d.update_sanctions(cfg, transport=server(**{"ALT.CSV": many, "SDN_COMMENTS.CSV": notes}))
+    assert rows[0]["updated"]
+
+
+async def test_an_empty_file_is_refused_on_the_first_download_too(cfg) -> None:
+    for name in ("ALT.CSV", "SDN_COMMENTS.CSV"):
+        rows = await d.update_sanctions(cfg, transport=server(**{name: b""}))
+        assert rows[0]["state"] == "missing" and "no rows" in rows[0]["error"]
+
+
+def test_fewer_names_with_the_same_entries_is_refused() -> None:
+    def un(aliases: int) -> bytes:
+        return (b"<CONSOLIDATED_LIST><INDIVIDUAL><DATAID>1</DATAID><FIRST_NAME>Zdenko</FIRST_NAME>"
+                + b"".join(b"<INDIVIDUAL_ALIAS><ALIAS_NAME>Alias%d</ALIAS_NAME></INDIVIDUAL_ALIAS>" % i
+                           for i in range(aliases)) + b"</INDIVIDUAL></CONSOLIDATED_LIST>")
+    d.ensure_private_dir(d.lists_dir())
+    d._store(d.SOURCES[1], [un(20)], [])
+    with pytest.raises(ValueError, match="names"):
+        d._store(d.SOURCES[1], [un(3)], [])
+    d._store(d.SOURCES[1], [un(19)], [])
+
+
+def test_one_record_cannot_exhaust_the_parser() -> None:
+    row = b'1,"A","","","","","","","","","",""\n'
+    one = b"<Designations><Designation>%s</Designation></Designations>"
+    start = time.monotonic()
+    for parse, files in (
+        (d.parse_ofac, [row, ALT, b'1,"aaaaaaaaaaaa"\n' * 100_000]),
+        (d.parse_uk, [one % (b"aaaaaaa<b/>" * 100_000)]),                    # text between children
+        (d.parse_uk, [one % (b"<b/>" * 1_000_000)]),
+        (d.parse_uk, [one % b"".join(b"<b%d/>" % i for i in range(100_000))]),
+        (d.parse_uk, [b"<Designations>" + b"".join(b"<b%d/>" % i for i in range(100_000))
+                      + b"</Designations>"])):
+        with pytest.raises(ValueError):
+            parse(files)
+    # the same number twice: the remarks belong to one of them only
+    _, twice = d.parse_ofac([row * 3, ALT, b'1,"' + b"a" * 1000 + b'"\n'])
+    assert [len(e.details) for e in twice] == [1000, 0, 0]
+    assert time.monotonic() - start < 5
+
+
+def test_a_download_date_in_the_future_is_outdated() -> None:
+    put("QUARLOV, Zdenko")
+    now = time.time()
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(time, "time", lambda: now - 40 * 86400)
+        row = d.status()[0]
+    assert row["state"] == "outdated" and row["age_days"] < 0
 
 
 # ------------------------------------------------------------------ CLI and gateway

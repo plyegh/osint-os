@@ -33,7 +33,8 @@ def is_public_ip(ip: IPAddress) -> bool:
         for embedded in (ip.ipv4_mapped, ip.sixtofour, ip.teredo[1] if ip.teredo else None):
             if embedded is not None and not is_public_ip(embedded):
                 return False
-    return not (ip.is_multicast or not ip.is_global or ip.is_unspecified or ip.is_reserved)
+    return not (ip.is_multicast or not ip.is_global or ip.is_unspecified or ip.is_reserved
+                or getattr(ip, "is_site_local", False))
 
 
 def parse_ip_literal(host: str) -> IPAddress | None:

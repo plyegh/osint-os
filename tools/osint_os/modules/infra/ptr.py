@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module
-from ._common import Lookups, mk, rel, warn
+from ._common import Lookups, mk, not_sent, public_net, rel, warn
 
 
 class ReverseDns(Module):
@@ -28,6 +28,9 @@ class ReverseDns(Module):
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
         addr = ipaddress.ip_address(entity.value)
+        if public_net(entity.value) is None:
+            yield not_sent("ptr")
+            return
         look = Lookups(ctx)
         rdtype = "A" if addr.version == 4 else "AAAA"
         for rd in (await ctx.dns.resolve(addr.reverse_pointer, "PTR"))[:20]:
@@ -38,7 +41,8 @@ class ReverseDns(Module):
             d.attrs["ptr_for"] = entity.value
             confirmed: bool | None = None  # unknown: the forward lookup got no answer
             if answers is None:
-                yield warn(f"{d.value}: forward lookup failed, so the PTR name is not confirmed or refuted")
+                yield warn(f"{d.value}: forward lookup failed, so the PTR name is not confirmed or refuted",
+                           "partial")
             else:
                 confirmed = entity.value in {str(ipaddress.ip_address(x)) for x in answers if _is_ip(x)}
                 d.attrs["fcrdns"] = confirmed

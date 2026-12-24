@@ -172,7 +172,15 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
         if mail := _dict(a.get("email")):
             _mail(name, mail, lambda kind, params, key="", eid=eid: add(
                 kind, "check", eid, "media.email_file", params, key=key))
-        for old in _list(_dict(a.get("sanctions_check")).get("lists")):
+        check = _dict(a.get("sanctions_check"))
+        reasons: dict[str, list[str]] = defaultdict(list)
+        for miss in map(_dict, _list(check.get("not_checked"))):
+            if miss.get("reason") in LIST_REASONS:
+                reasons[miss["reason"]].append(_clip(miss.get("list", ""), 40))
+        for reason, labels in reasons.items():
+            add("list_missing", "check", eid, "person.sanctions", {
+                "input": name, "lists": labels, "reason": reason}, key="\0".join([reason, *labels]))
+        for old in _list(check.get("lists")):
             if _dict(old).get("outdated") is True:
                 p = {k: _clip(old.get(k, ""), 40) for k in ("list", "list_date")}
                 add("list_outdated", "info", eid, "person.sanctions", {
@@ -209,11 +217,16 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
             continue
         if r["kind"] == "mentions" and r["source"] == "person.sanctions" and (
                 m := _dict(r["attrs"].get("match"))):
-            p = {k: _clip(m.get(k, "")) for k in ("matched_name", "list", "list_date", "ref", "by")}
+            p = {k: _clip(m.get(k, "")) for k in ("matched_name", "list", "list_date", "published", "ref",
+                                                  "by")}
+            key = f"{p['list']}\0{p['ref']}\0{p['matched_name']}"
+            if status.get(_fid("sanctions_candidate", src["id"], key), "open") == "open" and _delisted(
+                    _dict(src["attrs"].get("sanctions_check")), p["list"], p["ref"]):
+                continue
             sha = r["attrs"].get("evidence")
             add("sanctions_candidate", "check", src["id"], r["source"], {
                 "input": _clip(src["value"]), "score": m.get("score"), **p, "candidate_id": dst["id"]},
-                key=f"{p['list']}\0{p['ref']}\0{p['matched_name']}",
+                key=key,
                 evidence=[sha] if isinstance(sha, str) else [])
         if r["kind"] != "located_at":
             continue
@@ -232,6 +245,13 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
                 members[fid] = [e["id"] for e in some]
     order = {k: i for i, k in enumerate(KINDS)}
     return sorted(out, key=lambda f: (f["severity"] != "check", order[f["kind"]], f["entity_id"])), members
+
+
+def _delisted(check: dict[str, Any], label: str, ref: str) -> bool:
+    """True when the last look into this list no longer gave the candidate (contract X2). A list that
+    could not be read then says nothing about it."""
+    looked = any(_dict(x).get("list") == label for x in _list(check.get("lists")))
+    return looked and isinstance(check.get("refs"), list) and f"{label} {ref}" not in check["refs"]
 
 
 def _mail(name: str, mail: dict[str, Any], add: Callable[..., Any]) -> None:
@@ -267,10 +287,12 @@ def set_status(case: Case, finding_id: str, status: str, actor: str) -> dict[str
 # ---------------------------------------------------------------- words for the CLI and the report
 KINDS: dict[str, tuple[str, str]] = {       # in display order: kind -> (en, ko)
     "sanctions_candidate": (
-        "{input}: possible match on the {list} sanctions list of {list_date}, check it: {matched_name} "
+        "{input}: possible match on the {list} sanctions list ({date_words}), check it: {matched_name} "
         "(no. {ref}, similarity {score}/100)",
-        "{input}: {list} 제재 명단({list_date})에 일치할 수 있는 항목이 있음, 확인 필요: {matched_name} "
+        "{input}: {list} 제재 명단({date_words})에 일치할 수 있는 항목이 있음, 확인 필요: {matched_name} "
         "(번호 {ref}, 유사도 {score}/100)"),
+    "list_missing": ("{input} was not checked against: {lists} ({reason_words}). This is no all-clear",
+                     "{input}: 다음 명단은 확인하지 못함: {lists} ({reason_words}). 명단에 없다는 뜻이 아님"),
     "email_suspicious": ("{file} has signs of a forged or phishing mail: {signs}",
                          "{file}: 위조나 피싱이 의심되는 메일: {signs}"),
     "dangerous_attachment": ("{file} carries the attachment {name} ({flags}); do not open it",
@@ -290,12 +312,23 @@ KINDS: dict[str, tuple[str, str]] = {       # in display order: kind -> (en, ko)
     "ocr_text": ("Text in the picture {file}: {text}", "사진 속 글자 ({file}): {text}"),
     "date": ("Date {date} {readings} ({file})", "날짜 {date} {readings} ({file})"),
     "contacts": ("Found: {count} × {type}: {values}", "찾음: {type} {count}개: {values}"),
-    "list_outdated": ("{input} was checked against a {list} list that was {days} days old ({list_date})",
-                      "{input}: {days}일 지난 {list} 명단({list_date})으로 확인함"),
+    "list_outdated": ("{input} was checked against an old {list} list: {age_words} ({list_date})",
+                      "{input}: 오래된 {list} 명단으로 확인함: {age_words} ({list_date})"),
     "edited_with": ("{file} was saved with {tool} {date}", "{file}: {tool}로 저장됨 {date}"),
 }
 
 
+LIST_REASONS: dict[str, tuple[str, str]] = {        # why a list was not checked
+    "missing": ("no copy on this computer", "이 컴퓨터에 명단이 없음"),
+    "damaged": ("the copy on this computer is damaged", "이 컴퓨터의 명단이 손상됨"),
+    "unsupported": ("these lists do not carry this kind of number or script",
+                    "이 명단에는 이런 종류의 번호나 문자가 없음"),
+}
+# A verdict on a candidate says whether it is the same subject, never that a match is "confirmed" (X3).
+SUBJECT_VERDICTS: dict[str, tuple[str, str]] = {
+    "confirmed": ("judged by the investigator to be the same subject", "조사자가 같은 대상으로 판단함"),
+    "rejected": ("judged by the investigator to be a different subject", "조사자가 다른 대상으로 판단함"),
+}
 SIGNS: dict[str, tuple[str, str]] = {       # reasons of email_suspicious
     "from_missing": ("no readable sender address", "읽을 수 있는 보낸 사람 주소가 없음"),
     "from_many": ("more than one sender address", "보낸 사람 주소가 둘 이상"),
@@ -328,9 +361,18 @@ def describe(f: dict[str, Any], lang: str = "en") -> str:
     p = dict(f["params"])
     p["tool"] = p.get("tool") or ("unknown tool" if lang != "ko" else "도구 알 수 없음")
     p["readings"] = "(= " + " / ".join(p["readings"]) + ")" if len(p.get("readings") or []) > 1 else ""
-    for k in ("characters", "values"):
+    for k in ("characters", "values", "lists"):
         p[k] = ", ".join(p.get(k) or [])
     ko = lang == "ko"
+    p["reason_words"] = LIST_REASONS.get(p.get("reason", ""), ("", ""))[ko]
+    p["date_words"] = (f"{'발행일' if ko else 'published'} {p['published']}" if p.get("published")
+                       else f"{'받은 날' if ko else 'downloaded'} {p.get('list_date') or '?'}")
+    days = p.get("days")
+    if isinstance(days, int) and days < 0:
+        p["age_words"] = ("받은 날짜가 미래임, 시계 확인 필요" if ko
+                          else "its date is in the future, check the clock")
+    else:
+        p["age_words"] = f"{days}일 지남" if ko else f"{days} days old"
     p["signs"] = "; ".join(_fill(SIGNS[x["code"]][ko], x) for x in p.get("signs") or [])
     p["flags"] = ", ".join(ATTACHMENT_FLAGS[x][ko] for x in p.get("flags") or [])
     return " ".join(_fill(KINDS[f["kind"]][ko], p).split())

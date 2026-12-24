@@ -10,6 +10,7 @@ from conftest import FakeContext, fixture_bytes, resp, run_module
 
 from osint_os.core.entities import Entity
 from osint_os.core.module import ModuleError
+from osint_os.modules import REGISTRY
 from osint_os.modules.infra import gdelt_news, ripestat, tor_relay
 from osint_os.modules.infra.gdelt_news import GdeltNews, build_query
 from osint_os.modules.infra.ripestat import RipeStat, public_asn, public_net
@@ -177,7 +178,39 @@ async def test_ripestat_failures():
 async def test_ripestat_never_sends_private_or_reserved(typ, value):
     ctx = FakeContext(RipeStat)
     r = await run_module(RipeStat, ctx, Entity(typ, value))
-    assert not ctx.http.calls and not r.entities and r.logs
+    assert not ctx.http.calls and not r.entities and [x.code for x in r.logs] == ["private_not_sent"]
+
+
+TAKES_ADDRESSES = [m for m in REGISTRY.values() if m.name.startswith("infra.")
+                   and m.input_types & {"ip", "netblock"}]
+
+
+@pytest.mark.parametrize("m", TAKES_ADDRESSES, ids=lambda m: m.name)
+async def test_no_module_sends_a_private_address(m):
+    values = [("ip", x) for x in (
+        "10.0.0.1", "192.168.1.5", "127.0.0.1", "169.254.1.1", "224.0.0.1", "100.64.0.1", "240.0.0.1", "::1",
+        "fd00::1", "fec0::1", "::ffff:10.0.0.1", "2002:c0a8:105::1", "64:ff9b::c0a8:105", "::c0a8:105")]
+    values += [("netblock", x) for x in ("10.0.0.0/8", "192.168.0.0/16", "fd00::/8", "0.0.0.0/0")]
+    for typ, value in values:
+        if typ not in m.input_types:
+            continue
+        ctx = FakeContext(m, secrets={x: "k" for x in m.requires_secrets})
+        r = await run_module(m, ctx, Entity(typ, value))
+        assert not ctx.http.calls and not ctx.dns.calls and not r.entities, value
+        assert [x.code for x in r.logs] == ["private_not_sent"], value
+
+
+def test_every_infra_module_with_addresses_is_covered():
+    assert {m.name for m in TAKES_ADDRESSES} >= {
+        "infra.asn", "infra.internetdb", "infra.otx_pdns", "infra.ptr", "infra.rdap", "infra.ripestat",
+        "infra.shodan_host", "infra.tor_relay"}
+
+
+@pytest.mark.parametrize("text", ["x" * 81, "one two three four five six seven eight nine"])
+async def test_gdelt_does_not_send_long_text(text):
+    ctx = FakeContext(GdeltNews)
+    r = await run_module(GdeltNews, ctx, Entity("keyword", text))
+    assert not ctx.http.calls and [(x.level, x.code) for x in r.logs] == [("info", "text_too_long")]
 
 
 def test_ripestat_public_resources():

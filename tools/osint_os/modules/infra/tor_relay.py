@@ -16,7 +16,7 @@ from typing import Any
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
-from ._common import as_dict, as_list, fetch_json, info, mk, s
+from ._common import as_dict, as_list, fetch_json, info, mk, not_sent, public_net, s
 
 API = "https://onionoo.torproject.org/details"
 FIELDS = ("nickname,fingerprint,or_addresses,exit_addresses,flags,running,first_seen,last_seen,"
@@ -59,11 +59,11 @@ class TorRelay(Module):
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
-        ip = ipaddress.ip_address(entity.value)
-        ip = getattr(ip, "ipv4_mapped", None) or ip
-        if not ip.is_global:
-            yield info("tor relay: not a public address, nothing asked")
+        net = public_net(entity.value)
+        if net is None:
+            yield not_sent("tor relay")
             return
+        ip = net[0]
         term = f"[{ip}]" if ip.version == 6 else str(ip)
         f = await fetch_json(ctx, API, what="onionoo", params={"search": term, "fields": FIELDS},
                              max_bytes=5_000_000, not_found_ok=False)
@@ -95,7 +95,7 @@ class TorRelay(Module):
             relays.append({k: v for k, v in row.items() if v is not None and v != []})
         if not relays:
             yield info(f"tor relay: no relay used this address in the past week "
-                       f"(list of {published or 'today'}); bridges are not public")
+                       f"(list of {published or 'today'}); bridges are not public", "no_result")
             return
         main = mk("ip", entity.value, n, evidence=f.evidence.sha256,
                   tor={"relay": True, "exit": is_exit, "count": len(relays), "as_of": published,

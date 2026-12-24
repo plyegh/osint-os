@@ -11,7 +11,7 @@ from collections.abc import AsyncIterator
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
-from ._common import as_dict, as_list, fetch_json, is_subdomain, mk, opt_int, rel, s
+from ._common import as_dict, as_list, fetch_json, is_subdomain, mk, not_sent, opt_int, public_net, rel, s
 
 API = "https://otx.alienvault.com/api/v1/indicators"
 
@@ -35,6 +35,9 @@ class OtxPassiveDns(Module):
         n = self.name
         if entity.type == "domain":
             kind = "domain"
+        elif public_net(entity.value) is None:
+            yield not_sent("otx")
+            return
         else:
             kind = "IPv4" if ipaddress.ip_address(entity.value).version == 4 else "IPv6"
         cap = opt_int(ctx, n, "max_records", 1000, 1, 10000)

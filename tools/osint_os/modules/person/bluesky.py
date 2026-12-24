@@ -65,7 +65,7 @@ class Bluesky(Module):
         refusal = _refusal(resp.content) if resp.status == 400 else {}
         status = _CLOSED.get(str(refusal.get("error")))
         if refusal.get("message") == "Profile not found":
-            yield info("bluesky: no profile with this handle")
+            yield info("bluesky: no profile with this handle", "no_result")
             return
         if not status:
             _check_status(resp, "bluesky")

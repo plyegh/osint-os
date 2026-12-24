@@ -107,7 +107,7 @@ class SatelliteScenes(Module):
         yield ev
         if not scenes:
             yield info(f"earth-search: no Sentinel-2 scene of this place in the last {days} days (the open "
-                       "sea and the poles are not photographed)")
+                       "sea and the poles are not photographed)", "no_result")
             return
         clearest = sorted(scenes, key=lambda x: 101 if x["cloud"] is None else x["cloud"])[:cap]
         upd = mk("geo", entity.value, n, evidence=ev.sha256, satellite_scenes={

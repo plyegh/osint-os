@@ -127,7 +127,7 @@ class TheHarvester(Module):
                        "so this is not proof that nothing exists")
             return
         if res.timed_out:
-            yield warn("theHarvester timed out; partial results")
+            yield warn("theHarvester timed out; partial results", "partial")
         ev = await ctx.save_evidence(res.stdout, content_type="text/plain", note=f"{n}: stdout")
         yield ev
         e = ev.sha256

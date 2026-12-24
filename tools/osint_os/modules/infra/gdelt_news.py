@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
-from ._common import as_dict, as_list, clip, fetch, info, is_subdomain, mk, opt_int, rel, s
+from ._common import as_dict, as_list, clip, fetch, info, is_subdomain, long_text, mk, opt_int, rel, s
 
 API = "https://api.gdeltproject.org/api/v2/doc/doc"
 MAX_QUERY = 200
@@ -81,6 +81,9 @@ class GdeltNews(Module):
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
+        if (note := long_text(entity, "gdelt")) is not None:
+            yield note
+            return
         query = build_query(entity)
         if not query:
             raise ModuleError("gdelt: nothing to search for in this text", code="bad_input")
@@ -117,13 +120,16 @@ class GdeltNews(Module):
                 yield rel(url, entity, "hosted_on", n, via="gdelt")
         if not articles:
             yield info("gdelt: no article of the last 3 months "
-                       + ("comes from this site" if site else "matches this text"))
+                       + ("comes from this site" if site else "matches this text"), "no_result")
         elif not shown:
             raise ModuleError("gdelt: no usable article in the answer")
+        elif site is None:
+            yield info("gdelt: found by the text only; an article can be about someone else of that name",
+                       "name_only")
         if copies:
             yield info(f"gdelt: left out {copies} articles with a repeated title (all are in the evidence)")
         if len(articles) >= cap:
-            yield info(f"gdelt: showing the first {cap} articles, there may be more")
+            yield info(f"gdelt: showing the first {cap} articles, there may be more", "partial")
 
 
 def _seen(v: Any) -> str | None:

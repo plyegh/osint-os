@@ -17,26 +17,13 @@ from typing import Any
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
-from ._common import Fetched, as_dict, as_list, clip, fetch_json, info, mk, rel, s, warn
+from ._common import Fetched, as_dict, as_list, clip, fetch_json, info, mk, not_sent, public_net, rel, s, warn
 
 API = "https://stat.ripe.net/data/{}/data.json"
 MAX_HISTORY = 20
 MAX_ORIGINS = 5
 Net = ipaddress.IPv4Network | ipaddress.IPv6Network
 _TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d")
-
-
-def public_net(value: str) -> Net | None:
-    """The network of an address or block, or None when it is not public address space."""
-    net = ipaddress.ip_network(value, strict=False)
-    mapped = getattr(net[0], "ipv4_mapped", None)
-    if mapped is not None:                  # ::ffff:8.8.8.8
-        net = ipaddress.ip_network((mapped, max(net.prefixlen - 96, 0)), strict=False)
-    for addr in (net[0], net[-1]):
-        if (not addr.is_global or addr.is_multicast or addr.is_reserved
-                or getattr(addr, "is_site_local", False)):
-            return None
-    return net
 
 
 def public_asn(number: int) -> bool:
@@ -104,7 +91,7 @@ class RipeStat(Module):
             public, resource = net is not None, str(net)
             calls = ["prefix-overview", "routing-history", "abuse-contact-finder"]
         if not public:
-            yield info("ripestat: private or reserved, nothing asked")
+            yield not_sent("ripestat")
             return
 
         out: dict[str, Any] = {}
@@ -171,9 +158,10 @@ class RipeStat(Module):
             yield e
             yield rel(entity, e, "registered_by", n, role="abuse")
         if failed:
-            yield warn(f"ripestat: no answer for {', '.join(failed)} ({error}); unknown, not absent")
+            yield warn(f"ripestat: no answer for {', '.join(failed)} ({error}); unknown, not absent",
+                       "partial")
         elif not (out.get("announced") or out.get("routing_history") or emails):
-            yield info("ripestat: not announced, and no history or abuse contact is known")
+            yield info("ripestat: not announced, and no history or abuse contact is known", "no_result")
 
 
 def _block(data: dict[str, Any], net: Net) -> Net:
