@@ -24,7 +24,9 @@ def test_migration_was_reviewed_for_these_build_inputs():
 
 
 def test_removed_packages_are_in_a_migration():
-    """The one list that hook 0905, the final assert and the self-test read. "never shipped" names have no migration."""
+    """The one list that hook 0905, the final assert and the self-test read.
+
+    "never shipped" names have no migration."""
     text = (REPO / "os/overlay/includes.chroot/usr/lib/osint-os/removed-packages.txt").read_text()
     left_out = set(re.findall(r"^(?:forbid|image) (\S+)$", text, re.M))
     gone = {m for f in MIG.parent.glob("*/remove.txt")
@@ -50,7 +52,8 @@ def asked_for(tmp_path, name, files):
     script = tmp_path / "migrate.sh"
     text = (MIG.parent / "0.6.0/migrate.sh").read_text()
     assert "set -euo pipefail" in text and "/var/log/apt/" in text
-    script.write_text(text.replace("/var/log/apt/", f"{logs}/") + '\nif asked_for "$2"; then echo yes; else echo no; fi\n')
+    ask = '\nif asked_for "$2"; then echo yes; else echo no; fi\n'
+    script.write_text(text.replace("/var/log/apt/", f"{logs}/") + ask)
     out = subprocess.run(["bash", str(script), "files", name], capture_output=True, text=True, check=True)
     return out.stdout.strip()
 
@@ -61,8 +64,10 @@ IT = "gnome-system-tools"
 
 @pytest.mark.parametrize("files", [
     {"history.log": [f"apt install {IT}"]},
-    {"history.log": [f"apt-get -y install vim {IT}"] + LATER},         # grep -q left here, "not found" (review M4)
-    {"history.log": LATER, "history.log.1.gz": LATER + [f"apt install {IT}=1.0"] + LATER, "history.log.2.gz": LATER},
+    # grep -q left here, "not found" (review M4)
+    {"history.log": [f"apt-get -y install vim {IT}"] + LATER},
+    {"history.log": LATER, "history.log.1.gz": LATER + [f"apt install {IT}=1.0"] + LATER,
+     "history.log.2.gz": LATER},
     {"history.log.12.gz": [f"apt reinstall {IT}:amd64"]},
 ])
 def test_a_package_that_the_owner_installed_is_found(tmp_path, files):
@@ -82,12 +87,15 @@ def test_no_early_exit_at_the_end_of_a_pipe():
     bad = []
     for top in ("os", "installer", "verify"):
         for f in (REPO / top).rglob("*"):
-            if not f.is_file() or f.is_symlink() or "reports" in f.parts or f.name in fine or f.stat().st_size > 200_000:
+            if not f.is_file() or f.is_symlink() or "reports" in f.parts or f.name in fine:
+                continue
+            if f.stat().st_size > 200_000:
                 continue
             text = f.read_bytes().decode("utf-8", "replace")
             if not re.match(r"#!.*\bbash\b", text) or not re.search(r"^set -\w*o pipefail", text, re.M):
                 continue
             text = re.sub(r"^\s*#.*$", "", text, flags=re.M)
             joined = re.sub(r"\\\n\s*|\|\s*\n\s*", lambda m: "| " if "|" in m[0] else " ", text)
-            bad += [f"{f.relative_to(REPO)}: {m[0]}" for m in re.finditer(r"[^|\n]\|\s*(?:\w+ )?[ezf]?grep\s+(?:-\w+\s+)*-\w*q.*", joined)]
+            early = re.finditer(r"[^|\n]\|\s*(?:\w+ )?[ezf]?grep\s+(?:-\w+\s+)*-\w*q.*", joined)
+            bad += [f"{f.relative_to(REPO)}: {m[0]}" for m in early]
     assert not bad
