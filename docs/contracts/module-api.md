@@ -76,6 +76,16 @@ Two class attributes tell a watch (`core/watch.py`) how to compare two answers o
 * `history: bool = False`: `True` for an archive or a part of a longer list. What is missing from a later answer is not gone, so the module
   never produces `removed`.
 
+* `rotating: frozenset[str] = frozenset()`: entity types of which a source shows only some at a time. DNS gives a few addresses of a large
+  pool in turns, so `infra.dns` has `{"ip"}`. Such an entity (and its relations) is `removed` only when it is missing in **two complete checks
+  in a row**; a check that did not answer does not count. `finished` lists the first miss in `waiting`. This is a simple rule, not proof: from a
+  pool that is much larger than one answer an address can still be reported as gone and come back later.
+
+**Cut lists.** Whoever keeps only a part of a list must say so, or a watch reports the entry that fell out as `removed`. Cut with
+`as_list(value, cap)` or `first(items, cap)` of `_common.py`: they note it (`core/cuts.py`) and the runtime adds a `partial` note. With a plain
+slice, yield `info(msg, "partial")` yourself or declare the attribute in `volatile_attrs`. `tests/modules/test_cut_lists.py` holds one answer
+over the limit for every module that can be watched; a new module needs an entry there.
+
 An answer is compared only when it is complete: end with an error, or say what is missing (`warn(msg, "partial")` or any other warning),
 and the baseline is kept. A warning that does not mean a hole must be in `_COMPLETE` of `core/watch.py`.
 An answer without anything in it is believed only the second time in a row (`empty_answer`). Tell "asked, nothing known" (`no_result`)

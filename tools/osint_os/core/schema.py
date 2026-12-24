@@ -75,6 +75,7 @@ MIGRATIONS: list[str] = [
     );
     CREATE TABLE watch_items (
         watch_id INTEGER NOT NULL, module TEXT NOT NULL, item TEXT NOT NULL, attrs_json TEXT NOT NULL,
+        missed INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (watch_id, module, item),
         FOREIGN KEY (watch_id, module) REFERENCES watch_modules(watch_id, module) ON DELETE CASCADE
     );

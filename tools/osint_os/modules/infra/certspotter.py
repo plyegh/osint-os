@@ -13,7 +13,7 @@ from urllib.parse import urlencode
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
-from ._common import as_dict, as_list, fetch_json, is_subdomain, mk, opt_int, rel, s, warn
+from ._common import as_dict, as_list, fetch_json, first, info, is_subdomain, mk, opt_int, rel, s, warn
 
 API = "https://api.certspotter.com/v1/issuances"
 _HEX64 = re.compile(r"[0-9a-fA-F]{64}")
@@ -61,7 +61,7 @@ class CertSpotter(Module):
             except ModuleError as e:
                 if after is None:
                     raise
-                yield warn(f"certspotter: stopped paging: {e}")
+                yield warn(f"certspotter: stopped paging: {e}", "partial")
                 return
             if f is None:
                 return
@@ -101,14 +101,16 @@ class CertSpotter(Module):
                     not_before=s(it.get("not_before"), 40),
                     not_after=s(it.get("not_after"), 40),
                     revoked=it.get("revoked") if isinstance(it.get("revoked"), bool) else None,
-                    names=sorted({d.value for d in names})[:100],
+                    names=first(sorted({d.value for d in names}), 100),
                     url=f"https://crt.sh/?sha256={fp.lower()}",
                 )
                 if cert is None or cert.value in seen_certs:
                     continue
                 seen_certs.add(cert.value)
                 yield cert
-                for d in names[:100]:
+                for d in first(names, 100):
                     yield rel(cert, d, "issued_for", n)
             if len(batch) < 2:
                 return
+        yield info(f"certspotter: read {pages} pages, there may be more (setting modules.{n}.max_pages)",
+                   "partial")

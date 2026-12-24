@@ -131,6 +131,9 @@ class Module(abc.ABC):
     # True: a record of what was seen in the past, or only a part of a longer list. Something that is
     # missing from a later answer is not gone, so a watch reports what is new, never ``removed``.
     history: ClassVar[bool] = False
+    # Entity types of which the source shows only some at a time (address pools of DNS): one that is missing
+    # counts as removed only after it was missing in two checks in a row.
+    rotating: ClassVar[frozenset[str]] = frozenset()
     catalog_refs: ClassVar[tuple[str, ...]] = ()  # cipher387 catalog ids this module wraps
 
     @abc.abstractmethod
@@ -147,6 +150,7 @@ class Module(abc.ABC):
             "output_types": sorted(cls.output_types), "level": cls.level,
             "hosts": list(cls.hosts), "requires_bins": list(cls.requires_bins),
             "requires_secrets": list(cls.requires_secrets), "catalog_refs": list(cls.catalog_refs),
+            "resolves_target": cls.resolves_target,
         }
 
 

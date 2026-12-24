@@ -91,6 +91,7 @@ case.watch_sources(entity_id) -> list[dict]  # {module, resolves_target, chosen:
     # over all runs of the entity, not only the last one; "chosen" is the default selection of add_watch
 case.gone() -> dict[str, dict]     # entity id or relation id -> {since, module, watch_id}: a watch saw it leave and no source has shown it since
 case.settings["imported"]          # None | {at, sha256, missing_evidence}
-change["role"]                     # str: kind of the relation that tied the subject to the watched entity ("" if none)
+change["role"], ["role_detail"]                     # str: kind of the relation that tied the subject to the watched entity ("" if none)
 Module.info()["resolves_target"]   # bool
+case.watch_checks() -> dict[str, dict]   # run id -> {changes, first, missed}
 ```

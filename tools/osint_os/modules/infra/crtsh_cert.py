@@ -17,7 +17,7 @@ from collections.abc import AsyncIterator
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
-from ._common import clip, fetch, info, mk, rel
+from ._common import clip, fetch, first, info, mk, rel
 from ._x509 import CertParseError, parse_cert
 from .crtsh import URL
 
@@ -108,9 +108,9 @@ class CrtShCertificate(Module):
 
         seen: set[str] = set()
         names = list(cert.dns_names) + list(cert.subject.get("CN", []))
-        for raw in names[: MAX_NAMES * 2]:
+        for raw in first(names, MAX_NAMES * 2):
             if len(seen) >= MAX_NAMES:
-                yield info(f"crt.sh: certificate lists more than {MAX_NAMES} names; rest ignored")
+                yield info(f"crt.sh: certificate lists more than {MAX_NAMES} names; rest ignored", "partial")
                 break
             wildcard = raw.startswith("*.")
             d = mk("domain", raw, n, evidence=ev, wildcard_cert=True if wildcard else None)
@@ -119,17 +119,17 @@ class CrtShCertificate(Module):
             seen.add(d.id)
             yield d
             yield rel(main, d, "issued_for", n, wildcard=wildcard or None)
-        for raw in cert.ip_addresses[:100]:
+        for raw in first(cert.ip_addresses, 100):
             ip = mk("ip", raw, n, evidence=ev)
             if ip:
                 yield ip
                 yield rel(main, ip, "mentions", n, field="san_ip")
-        for raw in cert.emails[:100]:
+        for raw in first(cert.emails, 100):
             em = mk("email", raw, n, evidence=ev)
             if em:
                 yield em
                 yield rel(main, em, "mentions", n, field="san_email")
-        for org_name in cert.subject.get("O", [])[:3]:
+        for org_name in first(cert.subject.get("O", []), 3):
             org = mk("organization", org_name, n, evidence=ev, country=(cert.subject.get("C") or [None])[0])
             if org:
                 yield org

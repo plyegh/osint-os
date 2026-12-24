@@ -100,16 +100,83 @@ def test_csv_cell_is_linear(text: str) -> None:
 def test_csv(case: Case, tmp_path: Path) -> None:
     fill(case)
     with zipfile.ZipFile(case.export_data("csv", tmp_path)) as z:
-        assert z.namelist() == ["entities.csv", "relations.csv"]
-        ents, rels = (list(csv.DictReader(io.StringIO(z.read(n).decode("utf-8-sig"), newline="")))
+        assert z.namelist() == ["entities.csv", "relations.csv", "changes.csv"]
+        ents, rels, changes = (list(csv.DictReader(io.StringIO(z.read(n).decode("utf-8-sig"), newline="")))
                       for n in z.namelist())
     assert len(ents) == 25 and len(rels) == 2
     by_id = {e["id"]: e for e in ents}
     assert by_id["phone:+821012345678"]["value"] == "'+821012345678"
     assert by_id["file:사진.jpg"]["value"] == "사진.jpg"
+    assert changes == []
+    geo = by_id["geo:-33.800000,-151.200000"]
+    assert (float(geo.pop("latitude")), float(geo.pop("longitude"))) == (-33.8, -151.2)     # numbers for a map
+    assert by_id["ip:192.0.2.1"]["latitude"] == ""
+    assert by_id["account:https://github.com/alice"]["fact: site"] == "GitHub"
     for row in (*ents, *rels):
         assert not any(v.lstrip(" \"'\t")[:1] in "=+-@" and v[0] != "'" for v in row.values() if v)
     assert rels[0]["source"] in by_id and rels[0]["target"] in by_id
+
+
+def test_facts_are_columns_only_when_they_fit(case: Case, tmp_path: Path) -> None:
+    c = case.store
+    c.upsert_entity(Entity("domain", "a.org", attrs={
+        "rdap": {"registrar": "=cmd()", "n": -5, "deep": {"x": 1}, "ns": ["b", "a"], "path": "/home/me"},
+        "links": {"x": "https://e.org/"}, "evidence": "e" * 64, "@x": "1", "ok": True, "long": "x" * 5000}))
+    for i in range(40):
+        c.upsert_entity(Entity("ip", f"192.0.2.{i}", attrs={"org": "o", f"rare{i}": 1}))
+    with zipfile.ZipFile(case.export_data("csv", tmp_path)) as z:
+        rows = list(csv.DictReader(io.StringIO(z.read("entities.csv").decode("utf-8-sig"), newline="")))
+    facts = [k for k in rows[0] if k.startswith("fact: ")]
+    assert len(facts) == 30 and "fact: org" in facts            # the most common ones
+    a = next(r for r in rows if r["value"] == "a.org")
+    assert "/home/me" not in str(a) and json.loads(a["attributes"])["rdap"]["deep"] == {"x": 1}
+    from osint_os.core.export_formats import _facts
+    assert _facts(json.loads(a["attributes"])) == {
+        "rdap.registrar": "=cmd()", "rdap.n": -5, "rdap.ns": "b, a", "@x": "1", "ok": "True"}
+
+
+def test_no_local_path_at_any_depth(case: Case, tmp_path: Path) -> None:
+    mine = str(case.path)
+    case.store.upsert_entity(Entity("file", "a.zip", attrs={
+        "members": [{"path": "/home/me/a", "name": "x"}, {"deep": {"path": "/home/me/b"}}],
+        "seen": {f"{mine}/files/a.zip": f"{mine}/x"}}))
+    for fmt in ("csv", "geojson", "graphml", "stix"):
+        out = case.export_data(fmt, tmp_path / fmt)
+        data = out.read_bytes()
+        if fmt == "csv":
+            with zipfile.ZipFile(out) as z:
+                data = z.read("entities.csv")
+            assert b"[case]/files/a.zip" in data and b'""name"": ""x""' in data
+        assert b"/home/me" not in data and mine.encode() not in data
+
+
+def test_what_is_gone_and_the_changes(case: Case, tmp_path: Path) -> None:
+    c = case.store
+    dom, old = Entity("domain", "a.org", last_seen=5.0), Entity("domain", "ns1.old", last_seen=5.0)
+    c.upsert_entity(dom)
+    c.upsert_entity(old)
+    c.upsert_relation(Relation(dom.id, old.id, "name_server", "infra.dns", {"role": "registrar"}, 5.0))
+    with c.tx() as t:
+        t.executemany("INSERT INTO changes(watch_id, entity_id, run_id, ts, module, kind, subject, attr, old_json,"
+                      " new_json) VALUES (1,?,'r',86400,'infra.dns',?,?,?,?,?)", [
+                          (dom.id, "removed", old.id, "", "null", "null"),
+                          (dom.id, "changed", dom.id, "x", '"=1"', "[1]"),
+                          (dom.id, "changed", dom.id, "path", '"/home/me"', "null"),
+                          (dom.id, "changed", dom.id, "y", '{"path": "/home/me"}', json.dumps(f"{case.path}/f"))])
+    with zipfile.ZipFile(case.export_data("csv", tmp_path)) as z:
+        ents, rels, changes = (list(csv.DictReader(io.StringIO(z.read(n).decode("utf-8-sig"), newline="")))
+                               for n in z.namelist())
+    assert [(e["value"], e["gone_since"], e["gone_according_to"]) for e in ents] == [
+        ("a.org", "", ""), ("ns1.old", "1970-01-02T00:00:00Z", "infra.dns")]
+    assert rels[0]["gone_since"] == "1970-01-02T00:00:00Z" and rels[0]["role"] == "registrar"
+    assert len(changes) == 3 and "/home/me" not in str(changes) and str(case.path) not in str(changes)
+    gone = next(x for x in changes if x["kind"] == "removed")
+    assert (gone["watched"], gone["item"], gone["relation"], gone["role"]) == (
+        dom.id, old.id, "name_server", "registrar")
+    assert next(x for x in changes if x["attribute"] == "x")["old"] == "'=1"
+    root = ET.parse(case.export_data("graphml", tmp_path)).getroot()
+    assert [d.text for d in root.iter(f"{NS}data") if d.get("key") in ("n_gone_since", "e_gone_since")] == [
+        "1970-01-02T00:00:00Z"] * 2
 
 
 def test_graphml(case: Case, tmp_path: Path) -> None:

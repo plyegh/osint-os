@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from ..config import Config
+from . import cuts
 from .context import RunContext
 from .egress import LOCAL_SUFFIXES, EgressPolicy, is_public_ip, parse_ip_literal
 from .entities import LEVEL_ORDER, Entity, Evidence, InvalidEntity, Level, LogEvent, Relation
@@ -214,7 +215,8 @@ class Runtime:
                 t.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             await shared.aclose()
-            self.store.finish_run(run_id, status, {**stats, "results": self._results})
+            about = given.about if given is not None else {}
+            self.store.finish_run(run_id, status, {**stats, **about, "results": self._results})
             self.store.audit_append(actor, "run.finish", {"run_id": run_id, "status": status, **stats},
                                     "ok" if status == "ok" else status)
 
@@ -257,6 +259,7 @@ class Runtime:
         try:
             async with sem:
                 sink("module_started", name, {"level": cls.level, "timeout": cls.timeout})
+                cut, said = cuts.begin(), False     # a list was cut; the module said so itself
                 if isinstance(ctx.http, PolicyHttpClient):   # retry waits must fit the budget
                     ctx.http.deadline = time.monotonic() + cls.timeout
                 try:
@@ -265,6 +268,7 @@ class Runtime:
                         try:
                             async for finding in agen:
                                 count += 1
+                                said = said or getattr(finding, "code", "") == "partial"
                                 if count > self.config.max_findings_per_module:
                                     raise ModuleError("too many findings; stopped")
                                 sink("finding", name, finding)
@@ -286,6 +290,8 @@ class Runtime:
                     if silent is not None:      # it asked, nobody answered, and it did not say so
                         fail(str(silent)[:1000], silent.code)
                     else:
+                        if cut and not said:
+                            sink("finding", name, LogEvent("info", f"{name}: {cuts.message(cut)}", "partial"))
                         sink("module_finished", name, {"findings": count,
                                                        "seconds": round(time.monotonic() - started, 3)})
         finally:

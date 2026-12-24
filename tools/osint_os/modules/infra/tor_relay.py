@@ -16,7 +16,7 @@ from typing import Any
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
-from ._common import as_dict, as_list, fetch_json, info, mk, not_sent, public_net, s
+from ._common import as_dict, as_list, fetch_json, first, info, mk, not_sent, public_net, s
 
 API = "https://onionoo.torproject.org/details"
 FIELDS = ("nickname,fingerprint,or_addresses,exit_addresses,flags,running,first_seen,last_seen,"
@@ -100,6 +100,6 @@ class TorRelay(Module):
             return
         main = mk("ip", entity.value, n, evidence=f.evidence.sha256,
                   tor={"relay": True, "exit": is_exit, "count": len(relays), "as_of": published,
-                       "relays": relays[:MAX_RELAYS]})
+                       "relays": first(relays, MAX_RELAYS)})
         if main:
             yield main

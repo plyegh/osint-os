@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fileDate } from '../lib/attrs.js';
-import { bounds, cluster, fitView, places, scaleBar, separable, worldView, zoomAt, clampView } from '../lib/geo.js';
+import { apartScale, bounds, cluster, fitView, OUTLINE_SCALE, outlineVeil, places, scaleBar, separable, worldView, zoomAt, clampView } from '../lib/geo.js';
 import { useT } from '../lib/i18n.js';
 import { inputName } from '../lib/run.js';
 import { middle, visible } from '../lib/safe.js';
@@ -34,7 +34,11 @@ export function MapView({ graph, selected, onSelect }) {
     import('../map/world.json').then((m) => { if (live) setWorld(m.default); }).catch(() => {});
     return () => { live = false; };
   }, []);
-  const v = clampView(view || fitView(all, size), size);
+  const needle = q.trim().toLowerCase();
+  // the map shows the places that the list holds
+  const listed = useMemo(() => all.filter((p) => (!only || only.has(p.id)) && (!needle || words(p).includes(needle))), [all, only, needle]);
+  const real = listed.filter((p) => !p.suspect);      // 0,0 of a device without a position would stretch the picture
+  const v = clampView(view || fitView(real.length ? real : listed.length ? listed : all, size), size);
   const now = useRef(null);
   now.current = { v, size };
   const zoom = (f, x, y) => setView(zoomAt(now.current.v, now.current.size, f, x, y));
@@ -55,12 +59,18 @@ export function MapView({ graph, selected, onSelect }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [all.length > 0]);
 
-  const markers = useMemo(() => cluster(all, v.k), [all, v.k]);
-  // a place chosen in the list, the table or the graph is brought into view
+  const markers = useMemo(() => cluster(listed, v.k), [listed, v.k]);
+  // a place chosen in the list, the table or the graph is brought into view, near enough to have its own marker
+  const first = useRef(true);
   useEffect(() => {
     const p = all.find((x) => x.id === selected);
-    if (!p) return;
+    const opened = first.current;
+    first.current = false;
+    if (!p || opened) return;
     const { v: cur, size: s } = now.current;
+    const shared = markers.some((m) => m.items.length > 1 && m.items.includes(p));
+    const k = shared ? Math.max(cur.k, apartScale(p, listed) ?? OUTLINE_SCALE) : cur.k;
+    if (k > cur.k) { setView(clampView({ x: p.x, y: p.y, k }, s)); return; }
     const [px, py] = [(p.x - cur.x) * cur.k + s.w / 2, (p.y - cur.y) * cur.k + s.h / 2];
     if (px < 24 || py < 24 || px > s.w - 24 || py > s.h - 24) setView(clampView({ ...cur, x: p.x, y: p.y }, s));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -68,8 +78,7 @@ export function MapView({ graph, selected, onSelect }) {
 
   if (!all.length) return <div className="map-empty"><EmptyState title={t('map.empty')} hint={t('map.emptyHint')} /></div>;
 
-  const needle = q.trim().toLowerCase();
-  const listed = all.filter((p) => (!only || only.has(p.id)) && (!needle || words(p).includes(needle)));
+  const showAll = () => { setOnly(null); setQ(''); setView(null); };
   const openMarker = (m) => {
     if (m.items.length === 1) { onSelect(m.items[0].id); return; }
     if (separable(m.items)) {
@@ -87,7 +96,7 @@ export function MapView({ graph, selected, onSelect }) {
     if (move) setView(clampView({ ...v, x: v.x + move[0] / v.k, y: v.y + move[1] / v.k }, size));
     else if (e.key === '+' || e.key === '=') zoom(1.5);
     else if (e.key === '-') zoom(1 / 1.5);
-    else if (e.key === 'f' || e.key === 'F') setView(null);
+    else if (e.key === 'f' || e.key === 'F') showAll();
     else if (e.key === '0') setView(worldView(size));
     else return;
     e.preventDefault();
@@ -105,6 +114,7 @@ export function MapView({ graph, selected, onSelect }) {
   const at = (p) => `translate(${((p.x - v.x) * v.k + size.w / 2).toFixed(1)} ${((p.y - v.y) * v.k + size.h / 2).toFixed(1)})`;
   const inView = (p) => Math.abs(p.x - v.x) * v.k < size.w / 2 + 40 && Math.abs(p.y - v.y) * v.k < size.h / 2 + 40;
   const bar = scaleBar(v, size);
+  const veil = outlineVeil(v.k);
 
   return (
     <div className="map-wrap">
@@ -112,7 +122,7 @@ export function MapView({ graph, selected, onSelect }) {
         <div className="map-toolbar" role="toolbar" aria-label={t('map.view')}>
           <button type="button" className="btn ghost icon-btn" onClick={() => zoom(1.5)} title={`${t('map.zoomIn')} (+)`} aria-label={t('map.zoomIn')}>+</button>
           <button type="button" className="btn ghost icon-btn" onClick={() => zoom(1 / 1.5)} title={`${t('map.zoomOut')} (−)`} aria-label={t('map.zoomOut')}>−</button>
-          <button type="button" className="btn ghost small" onClick={() => setView(null)} aria-keyshortcuts="F">{t('map.fit')}</button>
+          <button type="button" className="btn ghost small" onClick={showAll} aria-keyshortcuts="F" title={all.some((p) => p.suspect) ? t('map.fitHint') : undefined}>{t('map.fit')}</button>
           <button type="button" className="btn ghost small" onClick={() => setView(worldView(size))} aria-keyshortcuts="0">{t('map.world')}</button>
         </div>
         <div ref={host} className="map-canvas" tabIndex={0} role="application" aria-label={t('map.label', { n: all.length })} onKeyDown={onKeyDown}
@@ -123,6 +133,7 @@ export function MapView({ graph, selected, onSelect }) {
               <path className="map-border" d={world.borders} />
               <path className="map-border disputed" d={world.disputed} />
             </g>
+            {veil > 0 && <rect className="map-veil" width={size.w} height={size.h} opacity={veil} />}
             {[...markers].filter(inView).sort((a, b) => a.y - b.y).map((m) => {
               const n = m.items.length;
               const on = m.items.some((p) => p.id === selected);
@@ -137,14 +148,16 @@ export function MapView({ graph, selected, onSelect }) {
               );
             })}
           </svg>
-          {bar && <span className="map-scale" style={{ width: bar.px }} title={t('map.scaleHint')}>{bar.km} km</span>}
+          {bar && <span className="map-scale" style={{ width: bar.px }} title={t('map.scaleHint')}>{bar.label}</span>}
+          {veil === 1 && <p className="map-deep small">{t('map.deep')}</p>}
         </div>
         <details className="map-note small"><summary>{t('map.note')}</summary><p className="muted">{t('map.about')}</p></details>
       </div>
       <section className="map-list" aria-label={t('map.places', { n: all.length })}>
-        <h2>{only ? t('map.many', { n: only.size }) : t('map.places', { n: all.length })}</h2>
+        <h2 aria-live="polite">{listed.length < all.length ? t('map.some', { n: listed.length, all: all.length }) : t('map.places', { n: all.length })}</h2>
+        {only && <p className="small">{t('map.tooClose')}</p>}
         {only && <button type="button" className="btn secondary small" onClick={() => setOnly(null)}>{t('map.showAll')}</button>}
-        <input id="map-find" type="search" className="input" placeholder={t('map.filter')} aria-label={t('map.filter')} value={q} onChange={(e) => setQ(e.target.value)} />
+        <input id="map-find" type="search" className="input" placeholder={t('map.filter')} aria-label={t('map.filter')} value={q} onChange={(e) => { setQ(e.target.value); setView(null); }} />
         <ul className="plain" ref={listRef}>
           {listed.slice(0, SHOWN).map((p) => {
             const name = title(p);

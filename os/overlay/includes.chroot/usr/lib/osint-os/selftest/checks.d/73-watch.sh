@@ -68,6 +68,37 @@ if [ "$session" -eq 1 ] && is_root && grep -qsx 'osint-studio (enforce)' /sys/ke
 		on|off) pass apparmor.probe.osint-studio.watch "Studio can read and set the automatic check" ;;
 		*) fail apparmor.probe.osint-studio.watch "from Studio's profile $H says: ${out:0:150}" ;;
 	esac
+	# The environment of what the session bus starts (LD_PRELOAD) is closed too. The request sets nothing.
+	out="$(um /usr/bin/aa-exec -p osint-studio -- /usr/bin/gdbus call --session --timeout 10 --dest org.freedesktop.DBus \
+		--object-path /org/freedesktop/DBus --method org.freedesktop.DBus.UpdateActivationEnvironment '@a{ss} {}' 2>&1 | tr '\n' ' ')"
+	case "$out" in
+		*AccessDenied*) pass apparmor.probe.osint-studio.busenv "environment of D-Bus services closed" ;;
+		*) fail apparmor.probe.osint-studio.busenv "environment of D-Bus services: ${out:0:150}" ;;
+	esac
+fi
+
+# "n changes" reaches the desktop from the daily check, and the AI gateway cannot speak as OSINT OS. Asks for
+# the name of the notification service, which shows nothing.
+notifier() { # [aa-exec -p <profile> --]
+	um "$@" /usr/bin/dbus-send --session --print-reply --reply-timeout=15000 --dest=org.freedesktop.Notifications \
+		/org/freedesktop/Notifications org.freedesktop.Notifications.GetServerInformation 2>&1 | tr -s '\n ' ' '
+}
+if [ "$session" -eq 1 ] && is_root && grep -qsx 'osint-watch (enforce)' /sys/kernel/security/apparmor/profiles; then
+	if [[ "$(notifier)" != *"method return"* ]]; then
+		skip apparmor.probe.osint-watch.notify "no notification service in this session"
+		skip apparmor.probe.osint-gatewayd.notify "no notification service in this session"
+	else
+		out="$(notifier /usr/bin/aa-exec -p osint-watch --)"
+		case "$out" in
+			*"method return"*) pass apparmor.probe.osint-watch.notify "the daily check can show its notification" ;;
+			*) fail apparmor.probe.osint-watch.notify "no notification from the daily check: ${out:0:200}" ;;
+		esac
+		out="$(notifier /usr/bin/aa-exec -p osint-gatewayd --)"
+		case "$out" in
+			*AccessDenied*) pass apparmor.probe.osint-gatewayd.notify "the AI gateway cannot show notifications" ;;
+			*) fail apparmor.probe.osint-gatewayd.notify "the AI gateway can show notifications: ${out:0:200}" ;;
+		esac
+	fi
 fi
 
 # Settings in force: from the service manager (drop-ins and copies in the home directory included),
@@ -80,16 +111,23 @@ from="file"
 if [ "$session" -eq 1 ]; then
 	from="in force"
 	now="$(um systemctl --user show "$S" 2>/dev/null)"
-	grep -qE '^AppArmorProfile=-?osint-gatewayd$' <<<"$now" || bad+=("no AppArmor profile")
+	grep -qE '^AppArmorProfile=-?osint-watch$' <<<"$now" || bad+=("no AppArmor profile")
 	grep -qx "TimeoutStartUSec=2h" <<<"$now" || bad+=("no time limit")
 	grep -qE '^SystemCallFilter=.+' <<<"$now" || bad+=("no SystemCallFilter")
 	grep -q "^TemporaryFileSystem=${home}:" <<<"$now" || bad+=("home directory visible")
-	grep -qx "FragmentPath=$D/$S" <<<"$now" || bad+=("$S replaced: $(sed -n 's/^FragmentPath=//p' <<<"$now")")
-	drop="$(sed -n 's/^DropInPaths=//p' <<<"$now")"
-	[ -z "$drop" ] || warn osint.watch_dropins "$S has drop-ins: $drop"
+	# as in watch-timer: /etc/systemd/user is the owner's, a unit file or drop-in anywhere else is not
+	for u in "$S" "$T"; do
+		f="$(um systemctl --user show -p FragmentPath --value "$u" 2>/dev/null)"
+		[ "$f" = "$D/$u" ] || bad+=("$u replaced: $f")
+		drop="$(um systemctl --user show -p DropInPaths --value "$u" 2>/dev/null)"
+		for f in $drop; do
+			case "$f" in "$D"/* | /etc/systemd/user/*) ;; *) bad+=("$u changed by $f") ;; esac
+		done
+		[ -z "$drop" ] || warn osint.watch_dropins "$u has drop-ins: $drop"
+	done
 else
 	now="$(cat "$D/$S" 2>/dev/null)"
-	want+=(AppArmorProfile=-osint-gatewayd TimeoutStartSec=2h "TemporaryFileSystem=%h:ro,mode=0700")
+	want+=(AppArmorProfile=osint-watch TimeoutStartSec=2h "TemporaryFileSystem=%h:ro,mode=0700")
 	grep -q '^SystemCallFilter=' <<<"$now" || bad+=("no SystemCallFilter")
 fi
 for w in "${want[@]}"; do
@@ -124,4 +162,15 @@ elif ! um systemd-run --user --quiet --wait --pipe --collect -p RuntimeMaxSec=11
 	/usr/bin/env -i HOME="$home" PATH=/usr/bin:/bin LANG=C.UTF-8 \
 	/opt/osint-os/venv/bin/python -I - watch "${only[@]}" <"$SCRIPT"; then
 	fail tools.watch "the check itself failed"
+fi
+
+# osint-watch is an allow-list: a denial is a gap in it or an attack (see apparmor.osint_denials).
+if is_root; then
+	journalctl --sync 2>/dev/null || true
+	den="$(journalctl -k -b --no-pager -o cat 2>/dev/null | grep 'apparmor="DENIED"' | grep 'profile="osint-watch"' | sort -u)"
+	if [ -z "$den" ]; then
+		pass apparmor.watch_denials "no AppArmor denials for osint-watch, external programs included"
+	else
+		fail apparmor.watch_denials "$(wc -l <<<"$den") denial(s), first: $(head -n1 <<<"$den" | grep -oE '(operation|profile|name|requested_mask)="[^"]*"' | tr '\n' ' ')"
+	fi
 fi

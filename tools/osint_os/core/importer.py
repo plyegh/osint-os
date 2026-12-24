@@ -10,7 +10,8 @@ The archive is hostile input. Nothing in it is trusted:
 
 Not taken over: the permission for outside AI services, approvals (an approved one would open a door on
 this computer), the scope, the "analyst" mark (it lets an AI client send the name to DNS servers), local
-paths, reports (web pages; make them again), the schedule of watches. The audit log is taken over as it is,
+paths, reports (web pages; make them again), the schedule of watches. Notes are marked as the sender's
+(``imported:`` before the author). The audit log is taken over as it is,
 its chain would break otherwise; the chain proves that nothing was changed after the fact, not who wrote it.
 """
 from __future__ import annotations
@@ -45,21 +46,30 @@ from .store import _JSON_LIMIT, Store, _dumps
 
 MAX_TOTAL = 16 << 30            # unpacked
 MAX_FILE = 2 << 30
-MAX_DB = 256 << 20
+MAX_DB = 64 << 20
 MAX_MANIFEST = 16 << 20
 MAX_FILES = 50_000
 MAX_ROWS = 500_000              # per table
+# Memory: "{}," is 3 bytes in the database and about 70 when it is read. Counted before anything is parsed.
+MAX_ELEMENTS = 100_000          # in one JSON value
+MAX_WEIGHT = 2_000_000          # elements of the whole case; a row counts as ROW_WEIGHT of them
+ROW_WEIGHT = 8
+PART_CHARS, PART_ROWS = 1 << 20, 2000      # shown at a time when the pages are tried
+MAX_SQL = 1 << 16               # our longest statement is far shorter
 MAX_RATIO, RATIO_FREE = 200, 64 << 20      # unpacked / packed, checked after the first 64 MB
 MAX_PAX = 16 << 10
 MAX_DEPTH = 50
 DISK_RESERVE = 256 << 20
 DB_SECONDS = 300
-STALE = 3600
+CHECK_SECONDS = 600
+STALE = 60                      # a running import holds a lock; this is for the moment before it has it
 _CHUNK = 1 << 20
 _BLOCK = tarfile.BLOCKSIZE
 _MAGIC = b"\x28\xb5\x2f\xfd"
 _SHA = re.compile(r"[0-9a-f]{64}")
+_STRING = re.compile(r'"(?:[^"\\]++|\\.)*+"?', re.DOTALL)     # linear, also when the end is missing
 _FINDING_ID = re.compile(r"[0-9a-f]{16}")
+IMPORTED = "imported:"          # before the author of a note that came with an archive
 _END_OF_TIME = 253402300800.0   # year 10000
 _MAX_ID = 1 << 53               # SQLite stops giving out ids after the largest one
 
@@ -194,6 +204,17 @@ def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return out
 
 
+def _elements(text: str, limit: int) -> int:
+    """At least as many as the values in a JSON text; commas in strings are told apart when it matters."""
+    n = sum(map(text.count, ",[{"))
+    if n > limit:
+        text = _STRING.sub("", text)
+        n = sum(map(text.count, ",[{"))
+    if n > limit:
+        raise ImportRefused("too_large", f"an entry of the case has more than {limit} elements")
+    return n
+
+
 def _parse_json(text: str | bytes, pairs: Callable[[list[tuple[str, Any]]], Any] | None = None) -> Any:
     """Limited depth, no infinite numbers; ValueError for everything that is not good."""
     def number(s: str) -> float | None:
@@ -222,11 +243,14 @@ def _read_manifest(s: _Stream) -> tuple[str, dict[str, str]]:
         raise ImportRefused("manifest", "the manifest has an impossible size")
     raw = s.exactly(first[1] + -first[1] % _BLOCK)[:first[1]]
     try:
+        _elements(raw.decode("utf-8"), 2 * MAX_FILES)
         data = _parse_json(raw, _unique)
         files = data["files"]
         validate_name(data["case"])
         good = isinstance(files, dict) and "case.db" in files and data["case"] == top and all(
             isinstance(v, str) and _SHA.fullmatch(v) for v in files.values())
+    except ImportRefused:
+        raise
     except (InvalidCaseName, ValueError, KeyError, TypeError) as e:
         raise ImportRefused("manifest", "the manifest of the archive cannot be read") from e
     if not good:
@@ -302,7 +326,7 @@ def _foreign(db: Path) -> Iterator[tuple[sqlite3.Connection, int]]:
     with contextlib.closing(sqlite3.connect(f"{db.as_uri()}?mode=ro&immutable=1", uri=True,
                                             isolation_level=None)) as conn:
         try:
-            conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 32 << 20)
+            conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_SQL)     # the schema is read first
             conn.setlimit(sqlite3.SQLITE_LIMIT_ATTACHED, 0)
             for option, on in ((sqlite3.SQLITE_DBCONFIG_DEFENSIVE, True),
                                (sqlite3.SQLITE_DBCONFIG_TRUSTED_SCHEMA, False),
@@ -321,6 +345,7 @@ def _foreign(db: Path) -> Iterator[tuple[sqlite3.Connection, int]]:
                 if ledger[0] in master and conn.execute(newer, (len(MIGRATIONS),)).fetchone()[0] == 1:
                     raise ImportRefused("newer", "this case was written by a newer version of OSINT OS")
                 raise ImportRefused("schema", "the database in the archive is not one of ours")
+            conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 32 << 20)
             # finds pages used twice, indexes that hide rows, broken CHECK / UNIQUE / NOT NULL
             if conn.execute("PRAGMA integrity_check(1)").fetchone()[0] != "ok":
                 raise ImportRefused("damaged", "the database in the archive is damaged")
@@ -387,12 +412,19 @@ class _Rows:
         self.added = added              # sha256 -> final path of a file in <case>/files
         self.names: dict[str, str] = {}         # entity id -> name of a file entity, "" for others
         self.evidence: set[str] = set()
+        self.missing = 0                        # evidence whose file is not in the archive
+        self.left = MAX_WEIGHT
 
     def each(self, table: str, columns: str, order: str = "rowid") -> Iterator[tuple[Any, ...]]:
+        parsed = [i for i, c in enumerate(columns.split(", ")) if c.endswith("_json")]
         for n, row in enumerate(self.src.execute(
                 f"SELECT {columns} FROM {table} NOT INDEXED ORDER BY {order}")):  # nosec B608 - own constants
             if n >= MAX_ROWS:
                 raise ImportRefused("too_large", f"the case has more than {MAX_ROWS} {table}")
+            self.left -= ROW_WEIGHT + sum(_elements(row[i], MAX_ELEMENTS) for i in parsed
+                                          if isinstance(row[i], str) and len(row[i]) <= _JSON_LIMIT)
+            if self.left < 0:
+                raise ImportRefused("too_large", "the case has more data than can be shown at once")
             yield row
 
     def insert(self, table: str, *values: Any) -> None:
@@ -462,6 +494,7 @@ class _Rows:
                     or self.sizes.get(f"evidence/{sha[:2]}/{sha}", size) != size:
                 raise _Bad("evidence that does not fit its file")
             self.evidence.add(sha)
+            self.missing += f"evidence/{sha[:2]}/{sha}" not in self.sizes
             self.insert("evidence", sha, _text(module, 200), _text(url), _text(type_, 200), size, _time(at),
                         _text(note))
 
@@ -494,7 +527,8 @@ class _Rows:
         for nid, eid, ts, actor, text in self.each("notes", "id, entity_id, ts, actor, text"):
             if eid not in self.names:
                 raise _Bad("a note on nothing")
-            self.insert("notes", _count(nid), eid, _time(ts), _text(actor, 200), _text(text, MAX_NOTE))
+            who = IMPORTED + _text(actor, 200).removeprefix(IMPORTED)
+            self.insert("notes", _count(nid), eid, _time(ts), who, _text(text, MAX_NOTE))
 
     def settings(self) -> None:
         keep: dict[str, Any] = {"title": "", "description": "", "scope": [], "allow_external_llm": False,
@@ -535,10 +569,12 @@ class _Rows:
     def baselines(self) -> None:
         for wid, module, partial in self.each("watch_modules", "watch_id, module, partial"):
             self.insert("watch_modules", _count(wid), _text(module, 200), int(bool(_count(partial))))
-        for wid, module, item, attrs in self.each("watch_items", "watch_id, module, item, attrs_json"):
+        for wid, module, item, attrs, missed in self.each(
+                "watch_items", "watch_id, module, item, attrs_json, missed"):
             if _text(item, 13_000).count("\t") not in (0, 2):      # an entity, or a relation in three parts
                 raise _Bad("broken baseline")
-            self.insert("watch_items", _count(wid), _text(module, 200), item, _dumps(_json(attrs, dict)))
+            self.insert("watch_items", _count(wid), _text(module, 200), item, _dumps(_json(attrs, dict)),
+                        int(bool(_count(missed))))
 
     def changes(self) -> None:
         top = 0
@@ -555,18 +591,68 @@ class _Rows:
         self.dst.execute("INSERT INTO sqlite_sequence(name, seq) VALUES ('watches', ?)", (top,))
 
 
-def _copy_rows(db: Path, store: Store, sizes: dict[str, int], added: dict[str, str]) -> None:
+def _copy_rows(db: Path, store: Store, sizes: dict[str, int], added: dict[str, str]) -> int:
+    """Returns how many files of evidence the archive does not have."""
     with _foreign(db) as (src, version), store.tx() as dst:
-        _Rows(src, dst, sizes=sizes, added=added).copy(version)
+        rows = _Rows(src, dst, sizes=sizes, added=added)
+        rows.copy(version)
+        return rows.missing
+
+
+# table -> what one row of it costs to show
+_SHOWN = {"entities": "length(value) + length(attrs_json) + length(sources_json) + length(tags_json)",
+          "relations": "length(attrs_json)", "evidence": "length(url) + length(note)",
+          "runs": "length(input) + length(stats_json)", "audit": "length(params_json)",
+          "notes": "length(text)", "changes": "length(subject)"}
+
+
+def _parts(conn: sqlite3.Connection, table: str) -> Iterator[tuple[int, int]]:
+    """Ranges of rows that are small enough to be shown at once; a relation comes with its ends."""
+    rows = f"SELECT rowid, {_SHOWN[table]} FROM main.{table}"       # nosec B608 - own constants
+    if table == "relations":
+        rows = ("SELECT r.rowid, length(r.attrs_json) + length(a.attrs_json) + length(b.attrs_json)"
+                " FROM main.relations r JOIN main.entities a ON a.id = r.src"
+                " JOIN main.entities b ON b.id = r.dst")
+    first = last = None
+    size = n = 0
+    for rowid, chars in conn.execute(rows + " ORDER BY 1"):
+        if first is not None and (size + chars > PART_CHARS or n >= PART_ROWS):
+            yield first, last or first
+            first, size, n = None, 0, 0
+        first, last, size, n = rowid if first is None else first, rowid, size + chars, n + 1
+    yield first or 0, last or 0
+
+
+def _look_at(conn: sqlite3.Connection, table: str, lo: int, hi: int) -> None:
+    """Hide the rest of the case behind temporary views: SQLite finds them before the tables."""
+    here = f"rowid BETWEEN {int(lo)} AND {int(hi)}"
+    where = dict.fromkeys((*_SHOWN, "evidence_links"), "0") | {table: here}
+    if table == "relations":
+        where["entities"] = " OR ".join(
+            f"id IN (SELECT {end} FROM main.relations WHERE {here})" for end in ("src", "dst"))  # nosec B608
+    if table == "evidence":
+        where["evidence_links"] = f"sha256 IN (SELECT sha256 FROM main.evidence WHERE {here})"  # nosec B608
+    for name, rows in where.items():
+        conn.execute(f"DROP VIEW IF EXISTS temp.{name}")
+        conn.execute(f"CREATE TEMP VIEW {name} AS SELECT * FROM main.{name} WHERE {rows}")  # nosec B608
 
 
 def _check_usable(case_dir: Path) -> None:
-    """Draw every page once: attributes of a shape no module writes may break them for good."""
+    """Draw every page once, a part at a time: attributes of a shape no module writes may break them."""
     from .report import render
+    end = time.monotonic() + CHECK_SECONDS
     with Case(case_dir) as case:
+        conn = case.store._conn
         try:
-            render(case, "html")
-            render(case, "json")
+            for table in _SHOWN:
+                for lo, hi in list(_parts(conn, table)):
+                    _look_at(conn, table, lo, hi)
+                    render(case, "html")
+                    render(case, "json")
+                    if time.monotonic() > end:
+                        raise ImportRefused("too_large", "the case takes too long to show")
+        except ImportRefused:
+            raise
         except Exception as e:  # noqa: BLE001 - whatever it is, this case could not be used
             raise ImportRefused("bad_data", f"the case cannot be shown: {type(e).__name__}") from e
 
@@ -597,28 +683,42 @@ def _opened(archive: Path) -> Iterator[tuple[IO[bytes], int]]:
         yield fh, st.st_size
 
 
-def _rebuild(fh: IO[bytes], size: int, tmp: Path, name: str | None, root: Path | None,
-             actor: str) -> tuple[Path, str]:
+def _taken(path: Path) -> bool:
+    return path.exists() or path.is_symlink()
+
+
+def _free_name(root: Path, name: str) -> str:
+    """The name itself, or the first of name-2, name-3, ... that is not taken."""
+    n, free = 1, name
+    while _taken(root / free):
+        n += 1
+        free = f"{name[:63 - len(str(n))]}-{n}"
+    return free
+
+
+def _rebuild(fh: IO[bytes], size: int, tmp: Path, name: str | None, root: Path | None, actor: str,
+             archive_sha256: str = "") -> tuple[Path, str]:
     """Check the archive and make the case of it inside ``tmp``: (its directory, its name). ``root`` is the
     folder it is meant for; without one the archive is only checked."""
     db = tmp / ".incoming.db"         # no case can have this name
     with _decompressed(fh) as plain:
         stream = _Stream(plain, min(MAX_TOTAL, max(RATIO_FREE, MAX_RATIO * size)))
         top, files = _read_manifest(stream)
-        name = name or top
+        name = name or (_free_name(root, top) if root else top)
         target = (root or tmp / "nowhere") / name
-        if target.exists() or target.is_symlink():
-            raise FileExistsError(f"case {name!r} already exists; choose another name (--name)")
         case_dir = ensure_private_dir(tmp / name)
         for sub in ("evidence", "reports", "exports"):
             ensure_private_dir(case_dir / sub)
         sizes = _unpack(stream, top, files, db, case_dir, root is not None)
     store = Store(case_dir / "case.db")
     try:
-        _copy_rows(db, store, sizes, {sha: str(target / rel) for rel, sha in files.items()
-                                      if rel.startswith("files/")})
+        missing = _copy_rows(db, store, sizes, {sha: str(target / rel) for rel, sha in files.items()
+                                                if rel.startswith("files/")})
+        store.set_settings({"imported": {"at": time.time(), "sha256": archive_sha256,
+                                         "missing_evidence": missing}})
         store.audit_append(actor, "case.import", {
             "name": name, "from_case": top, "files": len(files), "database_sha256": files["case.db"],
+            "archive_sha256": archive_sha256, "missing_evidence": missing,
             "not_taken_over": ["allow_external_llm", "approvals", "scope", "trust", "local paths",
                                "reports", "watch schedule"]})
     finally:
@@ -642,7 +742,9 @@ def problem(archive: Path) -> dict[str, str] | None:
 
 
 def import_case(root: Path, archive: Path, *, name: str | None = None, actor: str) -> str:
-    """Take over ``archive`` as a new case below ``root``; returns its name."""
+    """Take over ``archive`` as a new case below ``root``; returns its name. Without ``name`` it is the one in
+    the archive, with a number behind it when that is taken. A ``name`` that is taken is an error, said when
+    the archive has been found good."""
     if name is not None:
         validate_name(name)
     with _opened(archive) as (fh, size):
@@ -653,8 +755,12 @@ def import_case(root: Path, archive: Path, *, name: str | None = None, actor: st
         lock = os.open(tmp, os.O_RDONLY | os.O_DIRECTORY)
         try:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            case_dir, name = _rebuild(fh, size, tmp, name, root, actor)
+            sha = hashlib.file_digest(fh, "sha256").hexdigest()      # type: ignore[arg-type]
+            fh.seek(0)
+            case_dir, name = _rebuild(fh, size, tmp, name, root, actor, sha)
             target = root / name
+            if _taken(target):          # an empty folder would be replaced
+                raise FileExistsError(f"case {name!r} already exists; choose another name (--name)")
             try:
                 os.rename(case_dir, target)
             except OSError as e:

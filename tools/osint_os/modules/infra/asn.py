@@ -13,7 +13,7 @@ from collections.abc import AsyncIterator
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module
-from ._common import Lookups, clip, mk, not_sent, public_net, rel, txt_join, warn
+from ._common import Lookups, clip, first, mk, not_sent, public_net, rel, txt_join, warn
 
 
 def origin_name(ip: str) -> str:
@@ -69,7 +69,7 @@ class CymruAsn(Module):
                     continue
                 yield nb
                 yield rel(entity, nb, "belongs_to", n)
-                for a in f[0].split()[:5]:
+                for a in first(f[0].split(), 5):
                     asn = mk("asn", a, n)
                     if asn:
                         yield asn

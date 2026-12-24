@@ -1,6 +1,7 @@
 #!/bin/bash
 # OSINT OS 0.5.0 -> 0.6.0 (role 9). Phases: ../README.
-# Hooks 0900, 0905, zz: file modes (set by apply.sh from the bundle) and the packages below.
+# Hooks 0900, 0905, zz: file modes (set by apply.sh from the bundle) and the packages below. Hook 0920: one more
+# profile (osint-watch), which apply.sh installs, compiles and loads.
 # Hook 0975 (no other languages, no documentation) and 0980 (ISO layout) are for new images only: an installed
 # system keeps its files and goes on getting them, because its owner may use one of those languages.
 # The timer osint-watch stays off: each user decides ("osint watch auto on").
@@ -14,10 +15,12 @@ MM_MASK=/etc/systemd/system/ModemManager.service
 installed() { [ "$(dpkg-query -W -f '${db:Status-Abbrev}' "$1" 2>/dev/null)" = "ii " ]; }
 listed() { sed -nE 's/^(remove|orphan) //p' remove.txt | sort -u; }
 plan() { apt-get -s "$@" 2>/dev/null | sed -nE 's/^(Purg|Remv) ([^ :]+).*/\2/p' | sort -u; }
+# No "| grep -q" in here: with pipefail its early exit kills the program before it (SIGPIPE), and "found"
+# becomes "not found". Look at the output instead.
 # asked_for <name>: somebody installed it by name on this system
 asked_for() {
-	zgrep -hE '^Commandline: ' /var/log/apt/history.log* 2>/dev/null \
-		| grep -E '^Commandline: [^ ]+ (.* )?(install|reinstall) ' | grep -qE "[ /]$1([ :=]|\$)"
+	[ -n "$(zgrep -hE '^Commandline: ' /var/log/apt/history.log* 2>/dev/null \
+		| grep -E '^Commandline: [^ ]+ (.* )?(install|reinstall) ' | grep -E "[ /]$1([ :=]|\$)")" ]
 }
 
 # wanted <names>: why this optional group stays; no output = it may go
@@ -27,7 +30,7 @@ wanted() {
 		installed "$p" || continue
 		if asked_for "$p"; then echo "you installed $p"; return; fi
 		# in the image these are marked as automatically installed
-		if [ "$p" != qt5ct ] && ! apt-mark showauto "$p" | grep -qx "$p"; then echo "you marked $p as wanted"; return; fi
+		if [ "$p" != qt5ct ] && [ -z "$(apt-mark showauto "$p")" ]; then echo "you marked $p as wanted"; return; fi
 		users="$(dpkg-query -W -f '${db:Status-Abbrev}|${Package}|${Pre-Depends}, ${Depends}, ${Recommends}\n' \
 			| awk -F'|' -v p="$p" '/^ii / { n = $2; sub(/^[^|]*\|[^|]*\|/, ""); gsub(/\([^)]*\)|:any/, ""); gsub(/[ ,|]+/, " ")
 				if (index(" " $0 " ", " " p " ")) print n }' \
@@ -39,7 +42,7 @@ wanted() {
 			if [ "$(readlink "$MM_MASK")" != /dev/null ]; then echo "you turned ModemManager on"; return; fi
 			if grep -qsE '^type=(gsm|cdma)$' /etc/NetworkManager/system-connections/*; then echo "you have a mobile broadband connection"; return; fi ;;
 		*" qt5ct "*)
-			if ! plan --auto-remove purge qt5ct | grep -qx libqt5core5t64; then echo "another program uses Qt 5"; return; fi ;;
+			if [ -z "$(plan --auto-remove purge qt5ct | grep -x libqt5core5t64)" ]; then echo "another program uses Qt 5"; return; fi ;;
 	esac
 	users="$(comm -23 <(plan purge "$@") <(listed) | tr '\n' ' ')"
 	[ -z "$users" ] || echo "$users would go too"
@@ -84,6 +87,8 @@ case "${1:-}" in
 	check) check ;;
 	before-removal) before_removal ;;
 	after-removal) after_removal ;;
-	files|apply|undo|user) ;;
+	# the new AppArmor rules keep Studio, Firefox and the AI gateway from making these themselves
+	user) mkdir -p "$HOME/.config" "$HOME/.local/share" ;;
+	files|apply|undo) ;;
 	*) echo "usage: migrate.sh check|files|apply|undo|before-removal|after-removal|user" >&2; exit 2 ;;
 esac

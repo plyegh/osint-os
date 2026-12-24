@@ -19,6 +19,7 @@
 # Transitions (exec rules below win over the inherited "allow all" exec):
 #  * sudo PUx  - sudo runs as it would from the desktop, so osint-net gets its own profile
 #  * watch-timer PUx - on|off|status of the daily check; Studio itself has no access to the service manager
+#    and cannot write where it reads units (deny-persistence); the helper checks again before "on"
 #  * open-url PUx - Studio's "open externally": the wrapper re-checks http(s) and execs Firefox under
 #    osint-firefox instead of this profile (which may read case data)
 # Everything else is inherited (ix): python, bwrap and the tools inside it, zenity, secret-tool.

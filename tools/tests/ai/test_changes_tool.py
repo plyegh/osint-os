@@ -160,6 +160,22 @@ async def test_socket_and_mcp_server(watched, make_gw) -> None:
     assert watched() == before
 
 
+async def test_what_is_gone_is_said_with_the_entity(watched, make_gw, opener) -> None:
+    old = "domain:ns1.example.com"
+    with opener("c1") as c:
+        c.store.upsert_entity(Entity("domain", "ns1.example.com", last_seen=5.0))
+        with c.store.tx() as t:
+            t.execute("INSERT INTO changes(watch_id, entity_id, run_id, ts, module, kind, subject) VALUES"
+                      " (1,?,'r',400,'m','removed',?)", (DOM, old))
+    g = make_gw()
+    got = unwrap((await g.call("mcp:local", "entity_get", {"case": "c1", "entity_id": old}))["data"])
+    assert got["gone"] == [{"id": old, "since": 400.0, "module": "m", "watch_id": 1}]
+    got = unwrap((await g.call("mcp:local", "graph_query", {"case": "c1"}))["data"])
+    assert [x["id"] for x in got["gone"]] == [old]
+    got = unwrap((await g.call("mcp:local", "changes", {"case": "c1", "limit": 1}))["data"])
+    assert got["changes"][0]["role"] == ""
+
+
 async def test_chat_in_studio(watched, make_gw, opener) -> None:
     providers.set_provider("anthropic", enabled=True)
     before = watched()

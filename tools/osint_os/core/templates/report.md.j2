@@ -17,7 +17,7 @@
 
 {% if notes %}| {{ t.time }} | {{ t.about }} | {{ t.note }} |
 |---|---|---|
-{% for n in notes %}| {{ n.ts|iso }} | {{ n.entity_id }} | {{ n.text|whole }} |
+{% for n in notes %}| {{ n.ts|iso }} | {{ n.entity_id }}{% if n.actor.startswith("imported:") %} ({{ t.from_sender }}){% endif %} | {{ n.text|whole }} |
 {% endfor %}{% else %}_{{ t.no_notes }}_
 {% endif %}
 ## {{ t.summary }}
@@ -26,7 +26,8 @@
 |---|---|
 | {{ t.name }} | {{ case.name }} |
 | {{ t.title }} | {{ case.title }} |
-| {{ t.description }} | {{ case.description }} |
+{% if imported %}| {{ t.imported }} | {{ fill("imported_note", date=date(imported.at)) }}{% if imported.missing_evidence %} {{ fill("missing_evidence", n=imported.missing_evidence) }}{% endif %} |
+{% endif %}| {{ t.description }} | {{ case.description }} |
 | {{ t.created }} | {{ case.created|iso }} |
 | {{ t.llm }} | {{ t.yes if case.allow_external_llm else t.no }} |
 | {{ t.counts }} | {{ counts.entities }} / {{ counts.relations }} / {{ counts.evidence }} / {{ counts.runs }} |
@@ -43,7 +44,7 @@
 
 | {{ t.value }} | {{ t.trust }} | {{ t.sources }} | {{ t.last_seen }} | {{ t.attributes }} |
 |---|---|---|---|---|
-{% for e in items %}| {{ e.value }} | {{ e.trust }} | {{ e.sources|join(", ") }} | {{ e.last_seen|iso }} | {{ e.attrs if e.attrs else "" }} |
+{% for e in items %}| {{ e.value }}{% if e.id in gone %} ({{ gone_text(e.id) }}){% endif %} | {{ e.trust }} | {{ e.sources|join(", ") }} | {{ e.last_seen|iso }} | {{ e.attrs if e.attrs else "" }} |
 {% endfor %}{% else %}
 _{{ t.no_entities }}_
 {% endfor %}
@@ -51,7 +52,7 @@ _{{ t.no_entities }}_
 
 {% if relations %}| {{ t.source }} | {{ t.kind }} | {{ t.target }} | {{ t.module }} |
 |---|---|---|---|
-{% for r in relations %}| {{ r.src }} | {{ r.kind }} | {{ r.dst }} | {{ r.source }} |
+{% for r in relations %}| {{ r.src }} | {{ r.kind }}{% if role_text(r) %} ({{ role_text(r) }}){% endif %} | {{ r.dst }}{% if r.id in gone %} ({{ gone_text(r.id) }}){% endif %} | {{ r.source }} |
 {% endfor %}{% else %}_{{ t.no_relations }}_
 {% endif %}
 ## {{ t.evidence }}

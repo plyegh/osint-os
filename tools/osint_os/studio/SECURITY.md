@@ -60,7 +60,8 @@ page:   /auth (static, own JS file): read fragment, history.replaceState('/auth'
 ## Watches, exports, import, map (0.6.0)
 
 * `POST /api/cases/import` streams the archive to a private file (0600, `.tmp-import-*`) in the cases folder (a disk;
-  `/tmp` may be memory), one import at a time. The file is deleted when the request ends, also when the browser goes away
+  `/tmp` may be memory). Archives are checked one at a time, but uploads do not wait for each other, and one that
+  sends nothing for 60 s is ended (also for `/files`). The file is deleted when the request ends, also when the browser goes away
   or the archive is refused; what a killed Studio left is removed at the next start after 6 hours. All checks of the hostile
   content are in `core/importer.py`; Studio forwards its `code`. An existing case is never touched: when the folder name
   is taken the new case gets a generated one.

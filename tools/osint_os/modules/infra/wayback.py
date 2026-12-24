@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
-from ._common import fetch_json, is_subdomain, mk, opt_int, rel, s
+from ._common import fetch_json, info, is_subdomain, mk, opt_int, rel, s
 
 API = "https://web.archive.org/cdx/search/cdx"
 _TS = re.compile(r"\d{14}")
@@ -96,5 +96,7 @@ class Wayback(Module):
                         yield rel(hd, entity, "subdomain_of", n, via="wayback")
                 yield rel(u, hd, "hosted_on", n)
             count += 1
-        if count >= limit:
+        if len(rows) > limit:
+            yield info(f"wayback: the first {limit} addresses, there may be more (setting modules.{n}.limit)",
+                       "partial")
             yield mk("domain", dom, n, wayback_truncated_at=limit) or entity

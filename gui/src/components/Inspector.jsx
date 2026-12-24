@@ -6,10 +6,10 @@ import { useT } from '../lib/i18n.js';
 import { moduleTitle } from '../lib/modules.js';
 import { formatTs, hasInvisible, idnInfo, jsonText, visible } from '../lib/safe.js';
 import { MONO_TYPES, typeLabel } from '../lib/visual.js';
-import { CopyButton, EntityChip, EntityIcon, HashText, TrustBadge } from './common.jsx';
+import { ActorBadge, CopyButton, EntityChip, EntityIcon, HashText, TrustBadge } from './common.jsx';
 import { relationLabel } from './Graph.jsx';
 import { CountrySelect } from './Omni.jsx';
-import { WatchBox } from './Watch.jsx';
+import { GoneMark, WatchBox } from './Watch.jsx';
 
 const isUrlish = (v) => /^https?:\/\//i.test(String(v));
 
@@ -98,7 +98,11 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
   const evidence = [...new Map((ent.evidence || []).map((e) => [e.sha256, e])).values()];
   const notes = ent.notes || [];
   const relGroups = {};
-  for (const r of ent.relations || []) (relGroups[r.kind] ||= []).push(r);
+  for (const r of ent.relations || []) {
+    const label = relationLabel(r.kind, t, r.attrs?.role);
+    (relGroups[r.src === ent.id ? label : t('rel.toHere', { kind: label })] ||= []).push(r);
+  }
+  const gone = watches?.gone || {};
   const noCountry = ent.type === 'phone' && attrs.phone?.valid === false && !attrs.phone.e164;
   const addNote = async (e) => {
     e.preventDefault();
@@ -124,6 +128,7 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
         <span className={MONO_TYPES.has(ent.type) ? 'mono wrap' : 'wrap'}>{visible(ent.value)}</span>
         <CopyButton value={ent.value} />
       </div>
+      {gone[ent.id] && <p className="gone-line"><GoneMark gone={gone[ent.id]} modules={modules} utc={utc} /></p>}
       {idn?.isIdn && <p className="muted small mono">{t('insp.idn', { ascii: idn.ascii })}</p>}
       <div className="row">
         <button type="button" className="btn primary small" onClick={() => onPivot(ent.id)} aria-keyshortcuts="P">{t('insp.pivot')}</button>
@@ -172,13 +177,13 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
         )}
         {(ent.relations || []).length > 0 && (
           <details open><summary>{t('insp.relations', { n: ent.relations.length })}</summary>
-            {Object.entries(relGroups).map(([kind, rels]) => (
-              <div key={kind} className="rel-group"><span className="muted small">{relationLabel(kind, t)}</span>
+            {Object.entries(relGroups).map(([label, rels]) => (
+              <div key={label} className="rel-group"><span className="muted small">{label}</span>
                 <ul className="plain">
                   {rels.slice(0, 100).map((r) => {
                     const other = r.src === ent.id ? r.dst : r.src;
                     const [ty, ...rest] = other.split(':');
-                    return <li key={r.id}><EntityChip type={ty} value={rest.join(':')} onClick={() => onSelect(other)} /></li>;
+                    return <li key={r.id}><EntityChip type={ty} value={rest.join(':')} onClick={() => onSelect(other)} /> <GoneMark gone={gone[r.id] || gone[other]} link={!!gone[r.id]} modules={modules} utc={utc} /></li>;
                   })}
                 </ul></div>
             ))}</details>
@@ -186,7 +191,7 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
         <details ref={notesRef} open={notes.length > 0}><summary>{t('insp.notes', { n: notes.length })}</summary>
           <ul className="plain">
             {notes.map((n) => (
-              <li key={n.id || n.ts} className="note"><span className="muted small">{formatTs(n.ts, utc)}</span><p className="wrap">{visible(n.text)}</p></li>
+              <li key={n.id || n.ts} className="note"><span className="muted small">{formatTs(n.ts, utc)}</span>{String(n.actor).startsWith('imported:') && <> <ActorBadge actor={n.actor} /></>}<p className="wrap">{visible(n.text)}</p></li>
             ))}
           </ul>
           <form onSubmit={addNote} className="note-form">

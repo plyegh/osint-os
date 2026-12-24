@@ -34,7 +34,7 @@ from urllib.parse import urlsplit
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
 from ._accounts import account
-from ._common import as_dict, as_list, clip, info, mk, opt, opt_int, rel, tool_failed, warn
+from ._common import as_dict, as_list, clip, first, info, mk, opt, opt_int, rel, tool_failed, warn
 
 _LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 _REPO_RE = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
@@ -81,7 +81,7 @@ def extract_reports(stdout: str) -> list[dict[str, Any]]:
 def _results(d: Any) -> dict[str, list[str]]:
     """``{rtype: [line, ...]}`` with string lines only, bounded."""
     res: dict[str, list[str]] = {}
-    for k, v in list(as_dict(d).items())[:100]:
+    for k, v in first(list(as_dict(d).items()), 100):
         if not isinstance(k, str):
             continue
         lines = [clip(x, 1000) for x in as_list(v, 2000) if isinstance(x, str)]
@@ -206,7 +206,7 @@ class GitXray(Module):
                     "repository": repo_url,
                     "contributors": len(contr),
                     "anonymous_contributors": len(anon),
-                    "findings": {k: v[:_MAX_LINES] for k, v in shown.items()},
+                    "findings": {k: first(v, _MAX_LINES) for k, v in shown.items()},
                     "emails_redacted": not keep_emails,
                     "evidence": ev.sha256,
                 },
@@ -222,7 +222,7 @@ class GitXray(Module):
                     login,
                     evidence=ev.sha256,
                     gitxray_findings={
-                        k: v[:_MAX_LINES] for k, v in (cres if keep_emails else _redact(cres)).items()
+                        k: first(v, _MAX_LINES) for k, v in (cres if keep_emails else _redact(cres)).items()
                     },
                 )
                 if acc is None:

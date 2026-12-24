@@ -62,7 +62,7 @@ def _summary(rec: dict[str, Any]) -> dict[str, Any]:
     }
     for key in ("parents", "children"):
         rel_list = []
-        for p in as_list(rec.get(key), MAX_RELATIVES):
+        for p in as_list(rec.get(key), 10_000)[:MAX_RELATIVES]:      # the total is stored beside it
             p = as_dict(p)
             sha1 = _hex(p.get("SHA-1"), 40)
             if sha1:
@@ -91,6 +91,8 @@ class Hashlookup(Module):
     rate_per_host = 1.0
     timeout = 60.0
     catalog_refs = ()
+    # only the first few are kept; the totals beside them are compared
+    volatile_attrs = ("hashlookup.parents", "hashlookup.children")
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

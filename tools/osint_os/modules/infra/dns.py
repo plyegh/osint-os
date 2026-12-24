@@ -90,6 +90,7 @@ class DnsRecords(Module):
     resolves_target = True
     catalog_refs = ()
     volatile_attrs = ("dns.soa.serial",)
+    rotating = frozenset({"ip"})
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

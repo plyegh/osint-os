@@ -3,19 +3,47 @@
 # (osint_os.core.watch, "osint watch auto").
 #   watch-timer on|off|status      status prints on, off or unavailable
 # Studio's AppArmor profile keeps Studio away from the user's service manager; it may exec only this
-# helper unconfined (PUx), which can do nothing but these three things.
+# helper unconfined (PUx), which can do nothing but these three things. The programs that Studio's profile holds
+# back cannot write units either (abstractions/osint/deny-persistence). "on" makes sure of it: it starts nothing
+# when the units are not the ones of OSINT OS. Drop-ins in /etc/systemd/user are fine: only root can write
+# there, so they are the owner's. Not those in the home or runtime directory ("systemctl --user edit").
 set -eu
 PATH=/usr/bin:/bin
 export PATH
 T=osint-watch.timer
+S=osint-watch.service
+D=/usr/lib/systemd/user
 [ "$#" -eq 1 ] || { echo "usage: watch-timer on|off|status" >&2; exit 64; }
 user_systemctl() { env -i PATH="$PATH" XDG_RUNTIME_DIR="/run/user/$(id -u)" LC_ALL=C systemctl --user --quiet "$@"; }
+# the two units as the service manager has them now
+ours() {
+	units="$(user_systemctl show -p FragmentPath -p DropInPaths "$T" "$S")"
+	[ "$(printf '%s\n' "$units" | grep -cxE "FragmentPath=$D/($T|$S)")" -eq 2 ] || return 1
+	set -f
+	for f in $(printf '%s\n' "$units" | sed -n 's/^DropInPaths=//p'); do
+		case "$f" in
+			*/../*) return 1 ;;
+			"$D"/* | /etc/systemd/user/*) ;;
+			*) return 1 ;;
+		esac
+	done
+}
+refuse() {
+	echo "$T or $S was replaced or changed outside /etc/systemd/user, so the check stays off. See: systemctl --user cat $T $S" >&2
+	exit 1
+}
 case "$1" in
-	on) user_systemctl enable --now "$T" ;;
+	on)
+		# read again first: a file may be there that the service manager has not seen yet, and "enable" reads it too
+		user_systemctl daemon-reload
+		ours || refuse
+		user_systemctl enable "$T"
+		if ! ours; then user_systemctl disable "$T"; refuse; fi
+		user_systemctl start "$T" ;;
 	off)
 		user_systemctl disable --now "$T"
 		# a check that is running now ends too
-		user_systemctl stop osint-watch.service ;;
+		user_systemctl stop "$S" ;;
 	status)
 		if [ "$(id -un)" != osint ] || ! user_systemctl cat "$T" >/dev/null 2>&1; then echo unavailable
 		elif user_systemctl is-enabled "$T"; then echo on

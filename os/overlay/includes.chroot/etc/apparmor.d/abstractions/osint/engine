@@ -1,0 +1,127 @@
+# vim:syntax=apparmor
+# OSINT OS (role 3): what the engine (python, the app, bubblewrap and the external programs in it) needs,
+# for the allow-list profiles osint-gatewayd and osint-watch. What only one of them needs is in its profile:
+# nothing here lets a program write a setting or show something to the user.
+
+  abi <abi/5.0>,
+
+  include <abstractions/base>
+  include <abstractions/nameservice>
+  include <abstractions/openssl>
+  include <abstractions/ssl_certs>
+  include <abstractions/python>
+  include <abstractions/dbus-session-strict>
+
+  include <abstractions/osint/deny-credentials>
+  include <abstractions/osint/deny-persistence>
+  include <abstractions/osint/deny-escape>
+  deny /usr/bin/sudo x,
+  deny /var/lib/osint-ai/{,**} mrwlkx,
+  deny @{HOME}/.mozilla/{,**} mrwlkx,
+
+  # ---- python, app venv, OSINT OS files (read/execute only) ----------------------------------
+  /usr/bin/python3* ixr,
+  /usr/lib/python3*/{,**} r,
+  /usr/lib/python3*/**.so* mr,
+  /opt/osint-os/{,**} r,
+  /opt/osint-os/**.so* mr,
+  /opt/osint-os/venv/bin/* ixr,
+  /opt/osint-os/tools/** ixr,
+  /opt/osint-os/bin/* ixr,
+  /usr/local/bin/* ixr,
+  /usr/lib/osint-os/tool-shims/{,**} r,
+  /usr/share/osint-os/{,**} r,
+  /var/lib/osint-os/{,**} r,
+  /etc/osint-os/{,**} r,
+  /etc/maigret/{,**} r,
+  /etc/theHarvester/proxies.yaml r,
+  /run/osint-os/net-mode r,
+  deny /opt/osint-os/** wl,
+  deny /usr/lib/python3*/** wl,
+
+  # ---- system files the engine, python and the tools read ------------------------------------
+  /usr/share/{,**} r,
+  /usr/share/dnsrecon/dnsrecon.py ixr,   # /usr/bin/dnsrecon is a link to it
+  /usr/lib/{,**} r,
+  /usr/lib/**.so* mr,
+  /usr/libexec/{,**} r,
+  /etc/{localtime,timezone,mime.types,os-release,gai.conf,host.conf,hosts,resolv.conf} r,
+  /etc/{alternatives,ca-certificates,ssl,pki,ld.so.conf.d,python3*,fonts}/{,**} r,
+  /etc/ld.so.{cache,conf} r,
+  /usr/lib/os-release r,
+  /etc/machine-id r,
+  @{PROC}/@{pid}/{,**} r,
+  @{PROC}/@{pid}/{uid_map,gid_map,setgroups,oom_score_adj} rw,
+  @{PROC}/sys/kernel/{cap_last_cap,osrelease,ngroups_max,random/**} r,
+  # bwrap --disable-userns writes the limit of its own user namespace; the one of the host is root's
+  @{PROC}/sys/user/max_user_namespaces rw,
+  @{PROC}/sys/kernel/overflow{u,g}id r,
+  @{PROC}/{cpuinfo,meminfo,stat,filesystems,loadavg,uptime,version} r,
+  @{sys}/devices/system/cpu/{,**} r,
+  @{sys}/fs/cgroup/{,**} r,
+  /dev/{null,zero,full,random,urandom,tty} rw,
+  /dev/pts/{,*} rw,
+  /dev/ptmx rw,
+  /dev/shm/{,**} rwk,
+
+  # ---- executables: the engine runs tools only through bwrap (sandbox.py); everything
+  # inherits this profile, so a tool can never read outside the paths below either
+  /usr/bin/{bwrap,secret-tool,zstd} ixr,
+  /usr/bin/** ixr,
+  /usr/sbin/** ixr,
+
+  # ---- read-write: cases, the time of the last request to each host, sandbox work directories
+  # (tempfile.mkdtemp) and the paths seen inside bwrap's namespace ------------------------------
+  owner @{HOME}/cases/{,**} rwkl,
+  owner @{run}/user/@{uid}/osint-os/{,**} rwk,
+  /tmp/ r,
+  owner /tmp/** rwkl,
+  /var/tmp/ r,
+  owner /var/tmp/** rwkl,
+  /work/{,**} rwkl,
+  /home/sandbox/{,**} rwkl,
+  /newroot/{,**} rwkl,
+  # its mount point for --proc, seen without the /newroot prefix; the /proc of the host cannot be changed
+  /proc/ w,
+  /oldroot/{,**} rwkl,
+  # directory listings needed by python / shutil.which / bwrap (not the home directories)
+  / r,
+  /{usr,opt,etc,run,var,var/lib}/ r,
+  /usr/{bin,sbin,local,local/bin}/ r,
+
+  # ---- bubblewrap: user namespace, mounts, pivot_root, capabilities inside the new userns ----
+  userns,
+  mount,
+  remount,
+  umount,
+  pivot_root,
+  capability sys_admin,
+  capability sys_chroot,
+  capability setpcap,
+  capability net_admin,
+  capability setuid,
+  capability setgid,
+  capability dac_override,
+  capability dac_read_search,
+  capability fowner,
+  capability chown,
+  # --disable-userns: the namespace's own limit in /proc/sys/user can only be written with this one
+  capability sys_resource,
+  capability sys_ptrace,
+  capability kill,
+
+  # ---- IPC / network -----------------------------------------------------------------------
+  network inet stream,
+  network inet6 stream,
+  network inet dgram,
+  network inet6 dgram,
+  network netlink raw,
+  network netlink dgram,
+  unix,
+  # no X11: neither has a GUI; a reachable X server would allow input injection
+  deny /tmp/.X11-unix/* w,
+  deny unix (connect) type=stream peer=(addr="@/tmp/.X11-unix/X[0-9]*"),
+  # secret-tool -> Secret Service (gnome-keyring), API keys of modules
+  dbus send bus=session path=/org/freedesktop/secrets{,/**},
+
+  include if exists <abstractions/osint/engine.d>

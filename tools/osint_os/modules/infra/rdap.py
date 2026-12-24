@@ -17,7 +17,7 @@ from typing import Any
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, EgressDenied, Module, ModuleError
-from ._common import as_dict, as_list, clip, fetch_json, mk, not_sent, public_net, rel, s
+from ._common import as_dict, as_list, clip, fetch_json, first, mk, not_sent, public_net, rel, s
 
 BOOTSTRAP = "https://rdap.org"
 RIR_HOSTS = ("rdap.arin.net", "rdap.db.ripe.net", "rdap.apnic.net", "rdap.lacnic.net", "rdap.afrinic.net")
@@ -76,6 +76,7 @@ def _vcard(ent: dict[str, Any]) -> dict[str, Any]:
 def _walk(entities: Any, depth: int = 0) -> Iterator[dict[str, Any]]:
     """Flatten nested RDAP entities (e.g. registrar -> abuse contact), bounded."""
     if depth > 3:
+        as_list(entities, 0)        # says that something is left out
         return
     for e in as_list(entities, MAX_ENTITIES):
         if isinstance(e, dict):
@@ -172,7 +173,7 @@ class Rdap(Module):
                 start, end = s(obj.get("startAddress"), 50), s(obj.get("endAddress"), 50)
                 if start and end:
                     nets.extend(_range_to_cidrs(start, end))
-            for net in nets[:10]:
+            for net in first(nets, 10):
                 nb = mk(
                     "netblock",
                     net,
@@ -223,7 +224,7 @@ class Rdap(Module):
                     seen.add((org.id, role))
                     yield org
                     yield rel(subject, org, "registered_by", n, role=role)
-            for addr in vc["emails"][:5]:
+            for addr in first(vc["emails"], 5):
                 em = mk("email", addr, n, evidence=ev, role=role)
                 if em and not _redacted(em.value) and (em.id, role) not in seen:
                     seen.add((em.id, role))
@@ -246,6 +247,6 @@ def _range_to_cidrs(start: str, end: str) -> list[str]:
         a, b = ipaddress.ip_address(start), ipaddress.ip_address(end)
         if a.version != b.version or a > b:
             return []
-        return [str(c) for c in ipaddress.summarize_address_range(a, b)][:10]  # type: ignore[arg-type]
+        return [str(c) for c in ipaddress.summarize_address_range(a, b)]  # type: ignore[arg-type]
     except ValueError:
         return []

@@ -19,3 +19,6 @@ it('is readable', () => {
   expect(contrast(light['--color-accent-default'], light['--color-accent-contrast'])).toBeGreaterThan(4.5);
   expect(contrast(light['--color-border-strong'], light['--color-bg-inset'])).toBeGreaterThan(3);
 });
+it('shows borders, coasts and places of the map on its land', () => {
+  for (const c of [dark, light]) for (const k of ['--color-graph-edge-hover', '--color-accent-default']) expect(contrast(c[k], c['--color-border-default'])).toBeGreaterThan(3);
+});

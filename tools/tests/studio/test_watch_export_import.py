@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import hashlib
 import os
 import re
 import shutil
@@ -12,6 +13,7 @@ import sys
 import time
 import types
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,7 +21,7 @@ from fastapi.testclient import TestClient
 from osint_os import api
 from osint_os.core import watch
 from osint_os.core.case import Case
-from osint_os.core.entities import Entity
+from osint_os.core.entities import Entity, Relation
 from osint_os.core.errors import CaseDamaged
 from osint_os.studio import server as srv
 from osint_os.studio.security import Auth
@@ -75,6 +77,9 @@ def test_watch_life(client, static_dir):  # noqa: F811
 
         assert check()["changes"] == 0                      # the baseline
         assert check()["changes"] == 2
+        history = c.get(f"{BASE}/runs", headers=AUTH).json()["history"]
+        assert [h["watch"] for h in history] == [{"first": 1, "changes": 0, "missed": 0},
+                                                 {"first": 0, "changes": 2, "missed": 0}]
         got = c.get(f"{BASE}/changes", headers=AUTH).json()
         assert {(x["kind"], x["subject"]) for x in got} == {("added", "ip:93.184.215.16"),
                                                             ("removed", "ip:93.184.215.15")}
@@ -120,7 +125,16 @@ def test_automatic_check_switch(client, monkeypatch):  # noqa: F811
     state = {"enabled": False, "available": True}
     monkeypatch.setattr(watch, "auto_status", lambda: dict(state))
     monkeypatch.setattr(watch, "auto_set", lambda on: state.update(enabled=on))
-    assert client.get("/api/watch/auto", headers=AUTH).json() == state
+    nothing = {"cases": 0, "items": 0}
+    assert client.get("/api/watch/auto", headers=AUTH).json() == {**state, "scheduled": nothing}
+    for name in ("one", "two"):                 # the switch covers every case
+        make_case(client, name)
+        with api.open_case(name) as case:
+            for host in ("a.example", "b.example"):
+                case.store.upsert_entity(Entity("domain", host))
+                case.add_watch(f"domain:{host}", modules=["infra.dns"], actor="gui",
+                               every="daily" if name == "one" else "manual")
+    assert client.get("/api/watch/auto", headers=AUTH).json()["scheduled"] == {"cases": 1, "items": 2}
     assert client.put("/api/watch/auto", headers=AUTH, json={"enabled": True}).json()["enabled"] is True
     assert client.put("/api/watch/auto", headers=AUTH, json={}).status_code == 422
 
@@ -134,6 +148,8 @@ def test_automatic_check_switch(client, monkeypatch):  # noqa: F811
 # ----------------------------------------------------------------------------- exports
 def test_export_is_a_private_download(client, monkeypatch):  # noqa: F811
     make_case(client)
+    with api.open_case("acme") as case:
+        case.update_settings(title="한성 도메인/조사")
     monkeypatch.setattr(Case, "export_data", lambda self, fmt, out: (out.write_text(fmt), out)[1],
                         raising=False)
     seen = set()
@@ -146,7 +162,10 @@ def test_export_is_a_private_download(client, monkeypatch):  # noqa: F811
         seen.add(d["name"])
         got = client.get(d["url"], headers=AUTH)
         assert got.text == fmt and got.headers["content-type"] == "application/octet-stream"
+        # the saved copy is named after the title of the case
         assert got.headers["content-disposition"].startswith("attachment")
+        assert d["name"].startswith("한성 도메인_조사-2")
+        assert quote(d["name"]) in got.headers["content-disposition"]
     root = api.cases_root() / "acme" / "exports"
     assert stat.S_IMODE(root.stat().st_mode) == 0o700
     assert client.post(f"{BASE}/exports", headers=AUTH, json={"format": "exe"}).status_code == 422
@@ -219,7 +238,7 @@ def left() -> list[Path]:
 def test_import_streams_to_a_private_file(client, importer):  # noqa: F811
     data = os.urandom(300_000)                   # larger than the JSON body limit of the fixture
     r = client.post("/api/cases/import", headers=RAW, content=data)
-    assert r.status_code == 201 and r.json() == {"name": "taken-over"}
+    assert r.status_code == 201 and r.json() == {"name": "taken-over", "imported": None, "before": []}
     (path, got, mode, actor), = importer.seen
     assert got == data and mode == 0o600 and actor == "gui"
     assert path.parent == api.cases_root()       # a disk, not a /tmp that may live in memory
@@ -286,6 +305,86 @@ def test_import_that_is_cut_off_leaves_nothing(static_dir, importer):  # noqa: F
     with contextlib.suppress(Exception):
         asyncio.run(app(scope, receive, send))
     assert during[-1] and not left() and not importer.seen
+
+
+def test_a_stalled_upload_stops_nobody_else(static_dir, importer, monkeypatch):  # noqa: F811
+    """One upload hangs after a few bytes: another import still works, and the first is given up."""
+    import asyncio
+    monkeypatch.setattr(srv, "UPLOAD_IDLE", 0.5)
+    app = srv.create_app(Auth(TOKEN), host=HOST, native_confirm="never", static_dir=static_dir)
+
+    def call(length: int):
+        headers = [(b"host", HOST.encode()), (b"authorization", AUTH["Authorization"].encode()),
+                   (b"content-length", str(length).encode()), (b"content-type", b"application/octet-stream")]
+        scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
+                 "path": "/api/cases/import", "raw_path": b"/api/cases/import", "query_string": b"",
+                 "headers": headers, "scheme": "http", "server": ("127.0.0.1", 8765),
+                 "client": ("127.0.0.1", 1)}
+        sent: list[dict] = []
+        first = [{"type": "http.request", "body": b"xyz", "more_body": length != 3}]
+
+        async def receive():
+            if first:
+                return first.pop()
+            await asyncio.sleep(3600)
+
+        async def send(m):
+            sent.append(m)
+        return app(scope, receive, send), sent
+
+    async def both():
+        slow, slow_sent = call(100_000)
+        task = asyncio.create_task(slow)
+        await asyncio.sleep(0.1)
+        quick, quick_sent = call(3)
+        await asyncio.wait_for(quick, 5)
+        assert quick_sent[0]["status"] == 201 and not slow_sent and not task.done()
+        await asyncio.wait_for(task, 5)
+        assert slow_sent[0]["status"] == 408 and b"cut_off" in slow_sent[1]["body"]
+    asyncio.run(both())
+    assert not left()
+
+
+def test_an_import_says_so(client, importer, monkeypatch):  # noqa: F811
+    make_case(client)
+    data = b"archive"
+    came = {"at": 5.0, "sha256": hashlib.sha256(data).hexdigest(), "missing_evidence": 2}
+    real = Case.settings.fget
+    monkeypatch.setattr(Case, "settings", property(lambda self: {**real(self), "imported": came}))
+    r = client.post("/api/cases/import", headers=RAW, content=data)
+    assert r.json() == {"name": "taken-over", "imported": came, "before": ["acme"]}
+    assert client.get(BASE, headers=AUTH).json()["imported"] == came
+    assert {c["name"]: c["imported"] for c in client.get("/api/cases", headers=AUTH).json()}["acme"] == came
+    assert client.post("/api/cases/import", headers=RAW, content=b"other").json()["before"] == []
+
+
+# ----------------------------------------------------------------------------- after the review of 0.6.0
+def test_sources_of_a_watch_and_what_is_gone(client, monkeypatch):  # noqa: F811
+    make_case(client)
+    rows = [{"module": "infra.dns", "resolves_target": True, "chosen": True, "why": ""}]
+    left = {"ip:1.2.3.4": {"since": 1.0, "module": "infra.dns", "watch_id": 1}}
+    monkeypatch.setattr(Case, "watch_sources", lambda self, e: rows if e == "url:https://a/b?c" else [],
+                        raising=False)
+    monkeypatch.setattr(Case, "gone", lambda self: left, raising=False)
+    get = lambda u, **kw: client.get(f"{BASE}{u}", headers=AUTH, **kw)  # noqa: E731
+    assert get("/watches/sources", params={"entity_id": "url:https://a/b?c"}).json() == rows
+    assert get("/watches/sources").status_code == 422
+    assert get("/gone").json()["ip:1.2.3.4"]["module"] == "infra.dns"
+    for url in ("/watches/sources?entity_id=x", "/gone"):
+        assert client.get(f"{BASE}{url}").status_code == 401
+
+
+def test_graph_says_what_a_registration_contact_is(client):  # noqa: F811
+    make_case(client)
+    with api.open_case("acme") as case:
+        d, o = Entity("domain", "example.com"), Entity("organization", "Reg Inc.")
+        case.store.upsert_entity(d)
+        case.store.upsert_entity(o)
+        case.store.upsert_relation(Relation(d.id, o.id, "registered_by", attrs={"role": "registrar"}))
+        case.store.upsert_relation(Relation(d.id, o.id, "mentions"))
+    edges = client.get(f"{BASE}/graph", headers=AUTH).json()["edges"]
+    assert {e["data"]["kind"]: e["data"].get("role") for e in edges} == {"registered_by": "registrar",
+                                                                         "mentions": None}
 
 
 # ----------------------------------------------------------------------------- with the real engine

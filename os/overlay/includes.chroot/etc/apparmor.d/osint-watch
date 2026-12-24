@@ -1,0 +1,31 @@
+# vim:syntax=apparmor
+# OSINT OS (role 3): osint-watch.service - the daily check of watched entities ("osint watch run --due", off by
+# default). ALLOW-LIST, ENFORCE. Set by AppArmorProfile= in the unit, like osint-gatewayd; no transitions
+# inside for the same reason (NoNewPrivileges). It reads data from the network without anybody looking, so it
+# has a profile of its own: the engine, the settings read-only, and "n changes" on the desktop.
+
+abi <abi/5.0>,
+
+include <tunables/global>
+
+profile osint-watch flags=(attach_disconnected) {
+  include <abstractions/osint/engine>
+
+  # settings and data lists; the unit hides the rest of the home directory
+  owner @{HOME}/.config/osint-os/{,**} r,
+  owner @{HOME}/.local/share/osint-os/{,**} rk,
+
+  # notify-send, nothing else of the desktop. ":*": the client library addresses the notifier by the unique name
+  # of its connection once it knows it, and dbus-daemon compares the name in the message.
+  dbus send bus=session path=/org/freedesktop/Notifications interface=org.freedesktop.Notifications
+       member={Notify,GetCapabilities,GetServerInformation}
+       peer=(name="{org.freedesktop.Notifications,:*}", label=unconfined),
+  dbus receive bus=session path=/org/freedesktop/{DBus,Notifications,secrets{,/**}},
+
+  signal (send, receive) peer=osint-watch,
+  signal (receive) peer=unconfined,
+  ptrace (read) peer=osint-watch,
+
+  # Site-specific additions and overrides.
+  include if exists <local/osint-watch>
+}

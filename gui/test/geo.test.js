@@ -1,6 +1,6 @@
 // Map arithmetic: places, markers, zoom limits; and the outlines file itself.
 import { describe, expect, it } from 'vitest';
-import { clampView, cluster, fitView, MAX_SCALE, places, position, scaleBar, separable, WORLD, worldView, zoomAt } from '../src/lib/geo.js';
+import { apartScale, clampView, cluster, fitView, MAX_SCALE, outlineVeil, OUTLINE_SCALE, places, position, scaleBar, separable, WORLD, worldView, zoomAt } from '../src/lib/geo.js';
 import world from '../src/map/world.json';
 
 const size = { w: 900, h: 600 };
@@ -44,6 +44,12 @@ describe('view', () => {
     const b = scaleBar({ x: 30000, y: 9000, k: 1 }, size);        // equator: 1.1132 km per pixel
     expect(b.km).toBe(100);
     expect(b.px).toBeCloseTo(100 / 1.1132, 3);
+    expect(scaleBar({ x: 30000, y: 9000, k: 100 }, size).label).toBe('1 km');
+    expect(scaleBar({ x: 30000, y: 9000, k: MAX_SCALE }, size).label).toBe('100 m');
+    expect(scaleBar({ x: 30000, y: 10, k: 100 }, size)).toBeNull();
+  });
+  it('hides the outlines before their errors show', () => {
+    expect([outlineVeil(0.1), outlineVeil(OUTLINE_SCALE), outlineVeil(OUTLINE_SCALE * 4), outlineVeil(MAX_SCALE)]).toEqual([0, 0, 1, 1]);
   });
 });
 
@@ -57,6 +63,9 @@ describe('markers', () => {
     }
     expect(separable(list)).toBe(true);
     expect(separable([pt('a', 1, 1), pt('b', 1, 1)])).toBe(false);
+    const [hall, station] = [pt('a', 37.5665, 126.978), pt('b', 37.5547, 126.9707)];
+    expect(cluster([hall, station], apartScale(hall, [hall, station]))).toHaveLength(2);
+    expect(apartScale(hall, [hall, pt('c', 37.5665, 126.978)])).toBeNull();
   });
 });
 

@@ -15,7 +15,7 @@ from typing import Any
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
-from ._common import _check_status, as_dict, as_list, clip, loads, mk, opt_int, rel, s
+from ._common import _check_status, as_dict, as_list, clip, info, loads, mk, opt_int, rel, s
 
 API = "https://overpass-api.de/api/interpreter"
 TAG_KEYS = (
@@ -105,6 +105,9 @@ class Overpass(Module):
         data = as_dict(loads(resp.content, "overpass"))
         if "elements" not in data:
             raise ModuleError(f"overpass: unexpected response ({clip(data.get('remark', ''), 200)})")
+        if len(as_list(data["elements"], limit * 2)) >= limit:
+            yield info(f"overpass: the first {limit} places, there may be more (modules.{n}.max_results)",
+                       "partial")
         feats = []
         for el in as_list(data.get("elements"), limit * 2):
             el = as_dict(el)

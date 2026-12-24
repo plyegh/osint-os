@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { addAndRun, AddFilesButton } from './components/AddFiles.jsx';
 import { AIPanel } from './components/AIPanel.jsx';
-import { CasesPage, caseTitle, NewCaseDialog } from './components/Cases.jsx';
-import { Dialog, ExternalLinkDialog, Toasts } from './components/common.jsx';
+import { caseLabel, CasesPage, NewCaseDialog } from './components/Cases.jsx';
+import { Dialog, ExternalLinkDialog, ImportedNote, Toasts } from './components/common.jsx';
 import { FindingsView, useFindings } from './components/Findings.jsx';
 import { GraphView, TableView } from './components/Graph.jsx';
 import { MapView } from './components/Map.jsx';
@@ -21,7 +21,7 @@ import { isOpenCheck } from './lib/findings.js';
 import { I18nContext, translate, useT } from './lib/i18n.js';
 import { hintKey } from './lib/input.js';
 import { inputName, mergeRuns, newRun, reduceRun, runNotice, totals } from './lib/run.js';
-import { middle, suggestTitle, visible } from './lib/safe.js';
+import { formatDay, middle, suggestTitle, visible } from './lib/safe.js';
 import { LEVEL_ORDER } from './lib/visual.js';
 
 const emptyGraph = () => ({ nodes: new Map(), edges: new Map(), reset: true });
@@ -71,6 +71,7 @@ export default function App() {
   const [adding, setAdding] = useState(false);
   const [pivotFor, setPivotFor] = useState(null);
   const [watchFor, setWatchFor] = useState(null);
+  const [newWatch, setNewWatch] = useState(null);    // its box takes the focus: the button that opened the dialog is gone
   const [showKeys, setShowKeys] = useState(false);
   const [announce, setAnnounce] = useState('');
   const [evidenceFocus, setEvidenceFocus] = useState(null);
@@ -103,11 +104,16 @@ export default function App() {
   const dockOpen = dock.open && (dock.tab === 'ai' || inspecting);
   const findings = useFindings(caseName, dataVersion);
   const watches = useWatches(caseName, dataVersion);
+  useEffect(() => {
+    const box = newWatch && document.getElementById(`watch-${newWatch}`);
+    if (box) { box.focus(); setNewWatch(null); }
+  }, [newWatch, watches.list]);
   const pendingCount = approvals.filter((a) => a.status === 'pending').length;
 
-  const toast = useCallback((text, kind = 'info') => {
+  /** `topic`: the newer message about the same thing takes the place of the older one. */
+  const toast = useCallback((text, kind = 'info', topic = '') => {
     const id = Math.random().toString(36).slice(2);
-    setToasts((xs) => [...xs.slice(-3), { id, text, kind }]);
+    setToasts((xs) => [...xs.filter((x) => !topic || x.topic !== topic).slice(-2), { id, text, kind, topic }]);
     setTimeout(() => setToasts((xs) => xs.filter((x) => x.id !== id)), 8000);
   }, []);
 
@@ -181,7 +187,7 @@ export default function App() {
         api.get(`/api/cases/${encodeURIComponent(name)}/graph`),
       ]);
       const nodes = new Map(ents.map((e) => [e.id, e]));
-      const edges = new Map(g.edges.map(({ data: d }) => [d.id, { id: d.id, src: d.source, dst: d.target, kind: d.kind }]));
+      const edges = new Map(g.edges.map(({ data: d }) => [d.id, { id: d.id, src: d.source, dst: d.target, kind: d.kind, role: d.role }]));
       if (caseRef.current === name) setGraph({ nodes, edges, reset });
     } catch {
       if (caseRef.current === name) setGraph(emptyGraph());
@@ -210,7 +216,10 @@ export default function App() {
   const openCase = useCallback((name) => {
     setCaseName(name);
     setPrefs({ lastCase: name });
-    if (name) go('investigate');
+    if (!name) return;
+    go('investigate');
+    // the button that was pressed is gone with its page: the keyboard goes on in the case
+    setTimeout(() => { if (document.activeElement === document.body) document.getElementById('main')?.focus(); }, 50);
   }, [go, setPrefs]);
 
   // ------------------------------------------------------------------ runs (SSE)
@@ -252,7 +261,7 @@ export default function App() {
       if (ev.kind === 'entity') announceAcc.current.n += 1;
       if (here()) {
         if (ev.kind === 'entity') pending.current.nodes.push(d);
-        if (ev.kind === 'relation') pending.current.edges.push({ id: d.id, src: d.src, dst: d.dst, kind: d.kind });
+        if (ev.kind === 'relation') pending.current.edges.push({ id: d.id, src: d.src, dst: d.dst, kind: d.kind, role: d.attrs?.role });
         if (!pending.current.timer) pending.current.timer = setTimeout(flush, 300);
         if (['entity', 'module_error', 'module_finished', 'log'].includes(ev.kind)) {
           const key = m.lastEventId;
@@ -299,7 +308,7 @@ export default function App() {
       return await ended;
     } catch (e) {
       const msg = e.code === 'bad_value' ? translate(prefs.lang, hintKey(job.body.type)) : e.message;
-      toast(translate(prefs.lang, 'run.failed', { msg }), 'error');
+      toast(translate(prefs.lang, 'run.failed', { msg }), 'error', 'run');
       return null;
     } finally {
       starting.current = false;
@@ -315,11 +324,10 @@ export default function App() {
     const checked = (!kind || kind === 'offline_partly') && all.status !== 'cancelled' && done[0].run.watch;
     if (checked) {                      // a repeated check: what counts is what is different
       const { changes: c, first, missed } = checked;
-      const key = c ? 'watch.done' : missed >= all.modules_total ? '' : first ? 'watch.doneFirst' : 'watch.doneNone';
-      const say = [key && translate(prefs.lang, key, { n: c }), missed && translate(prefs.lang, 'watch.doneMissed', { n: missed })].filter(Boolean);
-      setAnnounce(say.join(' '));
-      if (key) toast(say[0], c ? 'ok' : 'info');
-      if (missed) toast(say.at(-1), 'warn');
+      const key = c ? 'watch.done' : missed >= all.modules_total ? '' : first ? 'watch.doneFirst' : missed ? 'watch.donePart' : 'watch.doneNone';
+      const say = [key && translate(prefs.lang, key, { n: c }), missed && translate(prefs.lang, 'watch.doneMissed', { n: missed })].filter(Boolean).join(' ');
+      setAnnounce(say);
+      toast(say, missed ? 'warn' : c ? 'ok' : 'info', 'run');
       return;
     }
     setEnded({ case: name, runs: done.map((x) => x.run) });
@@ -335,8 +343,8 @@ export default function App() {
       setSelected(done[0].run.entity.id);
       setDock((d) => (d.open && d.tab === 'ai' ? d : { open: true, tab: 'inspector' }));
     }
-    if (all.status === 'cancelled') toast(translate(prefs.lang, 'run.cancelled', n));
-    else toast(translate(prefs.lang, n.e ? 'run.finished' : 'run.finishedOk', n), n.e ? 'warn' : n.f ? 'ok' : 'info');
+    if (all.status === 'cancelled') toast(translate(prefs.lang, 'run.cancelled', n), 'info', 'run');
+    else toast(translate(prefs.lang, n.e ? 'run.finished' : 'run.finishedOk', n), n.e ? 'warn' : n.f ? 'ok' : 'info', 'run');
   }, [toast, prefs.lang]);
 
   /** Runs `work(one)`; `one(job, i, n)` starts a job of this series. One message at the end. */
@@ -509,7 +517,14 @@ export default function App() {
             onRetry={() => startRuns(notice.case, notice.jobs)} onNetwork={() => go('settings', 'network')} />}
           <div className="main-scroll">
           {route === 'cases' && <CasesPage cases={cases} {...casesState} onOpen={openCase} onNew={() => setNewCase({ title: '' })}
-            onImported={async (name) => { await loadCases(); openCase(name); toast(t('imp.done'), 'ok'); }} onRetry={loadCases} utc={prefs.utc} />}
+            onImported={async ({ name, imported, before }) => {
+              await loadCases();
+              openCase(name);
+              const lost = Number(imported?.missing_evidence) || 0;
+              toast([t('imp.done'), lost > 0 && t('imported.missing', { n: lost }),
+                before?.length > 0 && t('imported.again', { names: before.slice(0, 3).map((x) => middle(x, 40)).join(', ') })].filter(Boolean).join(' '),
+              lost || before?.length ? 'warn' : 'ok', 'import');
+            }} onRetry={loadCases} utc={prefs.utc} />}
           {route === 'investigate' && !caseName && prefsRead && start}
           {route === 'investigate' && caseName && (
             <div className="investigate">
@@ -521,27 +536,28 @@ export default function App() {
                 ))}
                 {!emptyCase && <button type="button" className={`btn ghost small more-tiles ${tiles ? 'on' : ''}`} aria-pressed={tiles} onClick={() => setTiles((x) => !x)}>
                   <span aria-hidden="true">＋</span> {t('start.more')}</button>}
-                {caseInfo && <span className="muted small case-line">{middle(caseTitle(caseInfo), 60)}</span>}
+                {caseInfo && <span className="muted small case-line">{middle(caseLabel(caseInfo, cases, t), 60)}{caseInfo.imported && ` · ${t('imported.short', { date: formatDay(caseInfo.imported.at, prefs.utc) })}`}</span>}
               </div>
               {(tiles || (view === 'findings' && emptyCase)) && <div className="start-scroll">{start}</div>}
               {!tiles && view === 'findings' && !emptyCase && <FindingsView findings={findings} graph={graph} modules={modules} onSelect={selectEntity} onRetry={retryCheck}
                 onInvestigate={(value) => omniRef.current?.fill(value)} busy={live}
-                top={!live && ended?.case === caseName && <RunResults runs={ended.runs} modules={modules} onSelect={selectEntity} onClose={() => setEnded(null)} />} />}
+                top={<>{(findings.list || []).some((f) => f.status !== 'open') && <ImportedNote imported={caseInfo?.imported} utc={prefs.utc} />}
+                  {!live && ended?.case === caseName && <RunResults runs={ended.runs} modules={modules} onSelect={selectEntity} onClose={() => setEnded(null)} />}</>} />}
               {!tiles && view === 'graph' && <GraphView graph={graph} selected={selected} onSelect={selectEntity}
                 onOpenInspector={(id) => { setSelected(id); setDock({ open: true, tab: 'inspector' }); }}
-                onPivot={(id) => setPivotFor(id)} reduceMotion={prefs.reduceMotion} streaming={live} apiRef={graphApi} positions={positions.current} />}
+                onPivot={(id) => setPivotFor(id)} reduceMotion={prefs.reduceMotion} streaming={live} apiRef={graphApi} positions={positions.current} gone={watches.gone} />}
               {!tiles && view === 'map' && <MapView graph={graph} selected={selected} onSelect={selectEntity} />}
-              {!tiles && view === 'table' && <TableView graph={graph} selected={selected} onSelect={selectEntity} modules={modules} utc={prefs.utc} />}
+              {!tiles && view === 'table' && <TableView graph={graph} selected={selected} onSelect={selectEntity} modules={modules} utc={prefs.utc} gone={watches.gone} />}
               {!tiles && view === 'log' && <RunLogView results={run?.case === caseName ? results : []} onSelect={selectEntity} caseName={caseName}
-                version={dataVersion} modules={modules} utc={prefs.utc} />}
+                version={dataVersion} modules={modules} utc={prefs.utc} imported={caseInfo?.imported} />}
             </div>
           )}
           {route === 'evidence' && <EvidencePage caseName={caseName} version={dataVersion} modules={modules} focusSha={evidenceFocus}
-            onSelectEntity={(id) => { selectEntity(id); go('investigate'); }} onOpenExternal={setExtUrl} utc={prefs.utc} />}
-          {route === 'timeline' && <TimelinePage caseName={caseName} version={dataVersion} modules={modules} utc={prefs.utc}
+            onSelectEntity={(id) => { selectEntity(id); go('investigate'); }} onOpenExternal={setExtUrl} utc={prefs.utc} imported={caseInfo?.imported} />}
+          {route === 'timeline' && <TimelinePage caseName={caseName} imported={caseInfo?.imported} version={dataVersion} modules={modules} utc={prefs.utc}
             tab={loc.sub} setTab={(tab) => go('timeline', tab)} graph={graph} watches={watches} busy={live} onRun={(w) => runWatch(caseName, w)} onSeen={watches.reload}
             onSelect={(id) => { selectEntity(id); go('investigate'); }} onSettings={() => go('settings', 'watch')} />}
-          {route === 'reports' && <ReportsPage caseName={caseName} hasPlaces={hasPlaces} utc={prefs.utc} />}
+          {route === 'reports' && <ReportsPage caseName={caseName} imported={caseInfo?.imported} hasPlaces={hasPlaces} utc={prefs.utc} />}
           {route === 'settings' && <SettingsPage section={loc.sub} setSection={(s) => go('settings', s)} system={system}
             systemError={systemError} refreshSystem={loadSystem} caseInfo={caseInfo}
             onCaseSaved={(info) => { setCaseInfo(info); loadCases(); }} prefs={prefs} setPrefs={setPrefs} ceiling={ceiling}
@@ -593,9 +609,14 @@ export default function App() {
         }} />}
       {pivotFor && caseName && <PivotDialog entityId={pivotFor} node={graph.nodes.get(pivotFor)} modules={modules} ceiling={ceiling}
         onClose={() => setPivotFor(null)} onRun={(body) => { setPivotFor(null); startRun(caseName, body, 'pivot'); }} />}
-      {watchFor && caseName && <WatchDialog caseName={caseName} entityId={watchFor} onClose={() => setWatchFor(null)}
-        onSettings={() => { setWatchFor(null); go('settings', 'watch'); }}
-        onAdded={(w) => { setWatchFor(null); watches.reload(); if (!live) runWatch(caseName, w); }} />}
+      {watchFor && caseName && <WatchDialog caseName={caseName} entityId={watchFor} modules={modules} busy={live} onClose={() => setWatchFor(null)}
+        onAdded={(w, autoFailed) => {
+          setWatchFor(null);
+          setNewWatch(w.id);
+          watches.reload();
+          if (autoFailed) toast(t('auto.failed'), 'error');
+          if (live) toast(t('watch.firstLater'), 'info', 'run'); else runWatch(caseName, w);
+        }} />}
       {showKeys && <ShortcutSheet onClose={() => setShowKeys(false)} />}
     </I18nContext.Provider>
   );

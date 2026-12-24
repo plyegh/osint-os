@@ -165,6 +165,12 @@ for f in /usr/sbin/mount.nfs /usr/bin/ntfs-3g; do
 done
 [ ! -e /usr/lib/xorg/Xorg.wrap ] || fail "Xorg.wrap (set-uid root) in the image"
 
+# ---- home directory of a new user -----------------------------------------------------------------
+# Confined programs cannot make these themselves (abstractions/osint/deny-persistence).
+for d in /etc/skel/.config /etc/skel/.local/share; do
+	[ -d "$d" ] && [ ! -L "$d" ] || fail "$d missing"
+done
+
 # ---- languages and documentation (hook 0975) -------------------------------------------------
 [ -s /etc/dpkg/dpkg.cfg.d/osint-slim ] || fail "/etc/dpkg/dpkg.cfg.d/osint-slim missing"
 [ -e /usr/share/locale/ko/LC_MESSAGES/gtk30.mo ] && [ -d /usr/share/man/ko/man1 ] || fail "Korean texts missing"

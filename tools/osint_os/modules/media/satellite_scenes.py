@@ -130,4 +130,5 @@ class SatelliteScenes(Module):
                           cloud_cover_percent=x["cloud"])
         if len(scenes) > len(clearest):
             yield info(f"earth-search: {len(scenes)}{' or more' if len(feats) >= LIMIT else ''} scenes in "
-                       f"the last {days} days; the {len(clearest)} with the least cloud are listed")
+                       f"the last {days} days; the {len(clearest)} with the least cloud are listed",
+                       "partial")

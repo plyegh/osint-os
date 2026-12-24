@@ -27,6 +27,7 @@ from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
 from ._common import (
     clip,
+    first,
     info,
     is_subdomain,
     mk,
@@ -58,7 +59,7 @@ def parse_links(stdout: bytes, dom: str, limit: int) -> tuple[list[str], int]:
     """URLs under ``dom`` from waymore's stdout. Returns (urls, lines_considered)."""
     urls: dict[str, None] = {}
     count = 0
-    for raw in stdout.splitlines()[:MAX_LINES]:
+    for raw in first(stdout.splitlines(), MAX_LINES):
         line = strip_ansi(raw.decode("utf-8", errors="replace")).strip()
         if not line or len(line) > MAX_LINE or " " in line:
             continue
@@ -144,7 +145,8 @@ class Waymore(Module):
                 shown = next((x for x in failed if tool_error_code(x) == code), failed[0])
                 raise ModuleError(f"waymore found nothing, but some archives failed: {shown}", code=code)
         if res.timed_out:
-            yield warn("waymore timed out; it prints links only at the end, results may be missing")
+            yield warn("waymore timed out; it prints links only at the end, results may be missing",
+                       "partial")
         for line in failed[:5]:
             yield warn(f"waymore: {line}; links may be missing")
         if not res.stdout.strip():
@@ -172,6 +174,6 @@ class Waymore(Module):
                     yield rel(hd, entity, "subdomain_of", n, via="waymore")
             yield rel(u, hd, "hosted_on", n)
         if len(urls) >= limit:
-            yield warn(f"waymore: stopped at {limit} URLs (setting modules.{n}.max_urls)")
+            yield warn(f"waymore: stopped at {limit} URLs (setting modules.{n}.max_urls)", "partial")
         elif considered and not urls:
             yield warn("waymore: output contained no URLs for this domain")

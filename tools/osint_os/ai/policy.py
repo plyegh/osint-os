@@ -506,13 +506,16 @@ class PolicyGateway:
         ents = case.entities(type=a.get("type"), q=a.get("q"), limit=limit)
         ids = {e["id"] for e in ents}
         rels = [r for r in case.relations() if r["src"] in ids or r["dst"] in ids][: self.policy.max_items]
-        return {"entities": ents, "relations": rels}
+        shown = ids | {r["id"] for r in rels}       # "gone": no source has shown it since a check
+        return {"entities": ents, "relations": rels,
+                "gone": [{"id": k, **v} for k, v in case.gone().items() if k in shown]}
 
     async def _t_entity_get(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         ent = case.entity(a["entity_id"])
         if ent is None:
             raise LookupError(f"no entity {a['entity_id']!r} in case")
-        return ent
+        shown = {ent["id"], *(r["id"] for r in ent["relations"])}
+        return {**ent, "gone": [{"id": k, **v} for k, v in case.gone().items() if k in shown]}
 
     async def _t_findings(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         from ..core.findings import findings

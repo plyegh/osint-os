@@ -86,6 +86,17 @@ osint.watch_units
 osint.watch_timer
 osint.watch_sandbox
 apparmor.probe.osint-studio.watch
+# 0.6.0 review (M1, L1)
+apparmor.profile.osint-watch
+apparmor.probe.osint-studio.units
+apparmor.probe.osint-firefox.units
+apparmor.probe.osint-fcitx5.units
+apparmor.probe.osint-gatewayd.units
+apparmor.probe.osint-watch.units
+apparmor.probe.osint-studio.busenv
+apparmor.probe.osint-watch.notify
+apparmor.probe.osint-gatewayd.notify
+apparmor.watch_denials
 tools.watch.dnsrecon
 tools.watch.exiftool
 tools.watch.ffmpeg

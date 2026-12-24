@@ -28,6 +28,8 @@ export const path = {
   runs: (c) => `/api/cases/${enc(c)}/runs`,
   watches: (c) => `/api/cases/${enc(c)}/watches`,
   watch: (c, id) => `/api/cases/${enc(c)}/watches/${enc(id)}`,
+  watchSources: (c, id) => `/api/cases/${enc(c)}/watches/sources?entity_id=${enc(id)}`,
+  gone: (c) => `/api/cases/${enc(c)}/gone`,
   changes: (c) => `/api/cases/${enc(c)}/changes`,
   changesSeen: (c) => `/api/cases/${enc(c)}/changes/seen`,
   exports: (c) => `/api/cases/${enc(c)}/exports`,
@@ -67,7 +69,7 @@ async function sendFile(url, file) {
 export const uploadFile = (caseName, file) => sendFile(`${path.case(caseName)}/files?name=${enc(file.name)}`, file);
 
 export const MAX_UPLOAD = 512 * 1024 * 1024;       // MAX_UPLOAD of studio/server.py
-/** A case archive -> {name} of the new case. The size is checked here too: a refused upload is cut off without an answer. */
+/** A case archive -> {name, imported, before} of the new case. The size is checked here too: a refused upload is cut off without an answer. */
 export async function importCase(file) {
   if (file.size > MAX_UPLOAD) throw new ApiError(413, 'too large');
   return sendFile('/api/cases/import', file);

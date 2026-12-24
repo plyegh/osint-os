@@ -68,7 +68,8 @@ TOOLS: dict[str, dict[str, Any]] = {
                               "modules": _modules, "level": _level_run}, ["case", "entity_id"]),
     },
     "graph_query": {
-        "description": "Query entities (optionally by type / substring) and their relations in a case.",
+        "description": ("Query entities (optionally by type / substring) and their relations in a case. "
+                        "'gone' lists those that no source has shown since a check."),
         "input_schema": _obj({
             "case": _case,
             "type": {"type": "string", "pattern": r"^[a-z_]{2,32}$"},
@@ -77,7 +78,8 @@ TOOLS: dict[str, dict[str, Any]] = {
         }, ["case"]),
     },
     "entity_get": {
-        "description": "Get one entity with its relations, evidence and notes.",
+        "description": ("Get one entity with its relations, evidence and notes. 'gone' lists what no source "
+                        "has shown since a check."),
         "input_schema": _obj({"case": _case, "entity_id": {"type": "string", "pattern": ENTITY_ID_RE}},
                              ["case", "entity_id"]),
     },
@@ -93,6 +95,7 @@ TOOLS: dict[str, dict[str, Any]] = {
     "changes": {
         "description": ("List what repeated checks (watches) of a case found to be new, gone or different, "
                         "newest first, and what the last check could not look at: nothing is known there. "
+                        "'role' is the relation that ties the subject to the watched entity. "
                         "Read-only: only the investigator adds, runs or removes watches."),
         "input_schema": _obj({
             "case": _case,

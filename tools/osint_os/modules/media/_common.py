@@ -14,10 +14,11 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from ...core import cuts
 from ...core.entities import Entity, Evidence, InvalidEntity, LogEvent, Relation
 from ...core.module import BinResult, Context, HttpResponse, ModuleError
 
@@ -175,7 +176,14 @@ async def fetch_json(ctx: Context, url: str, *, what: str, **kw: Any) -> Fetched
 
 def as_list(v: Any, cap: int = MAX_LIST) -> list[Any]:
     """Return v as a bounded list (non-lists become [])."""
-    return list(v[:cap]) if isinstance(v, list) else []
+    return first(v, cap) if isinstance(v, list) else []
+
+
+def first[T](items: Sequence[T], cap: int) -> list[T]:
+    """The first ``cap`` entries. Leaving some out makes the answer ``partial`` (core/cuts.py): use this and
+    ``as_list`` for everything that ends up in the case, never a bare slice."""
+    cuts.note(items, cap)
+    return list(items[:cap])
 
 
 def as_dict(v: Any) -> dict[str, Any]:
@@ -265,7 +273,7 @@ class Lookups:
             self.error = e
             return None
         self.answered += 1
-        return out[:cap]
+        return first(out, cap)
 
     def check(self) -> None:
         """Raise when nothing at all could be looked up."""
@@ -324,7 +332,7 @@ def parse_spf(txt: str) -> dict[str, Any] | None:
         "all": None,
         "exists": [],
     }
-    for term in parts[1:60]:
+    for term in first(parts[1:], 59):
         q = "+"
         if term[:1] in "+-~?":
             q, term = term[0], term[1:]
@@ -347,13 +355,13 @@ def parse_dmarc(txt: str) -> dict[str, Any] | None:
     if not txt.lower().lstrip().startswith("v=dmarc1"):
         return None
     tags: dict[str, Any] = {}
-    for part in txt.split(";")[:30]:
+    for part in first(txt.split(";"), 30):
         k, sep, v = part.partition("=")
         if sep:
             tags[k.strip().lower()[:20]] = clip(v.strip(), 500)
     for k in ("rua", "ruf"):
         if k in tags:
-            tags[k] = [clip(x.strip(), 255) for x in str(tags[k]).split(",") if x.strip()][:20]
+            tags[k] = first([clip(x.strip(), 255) for x in str(tags[k]).split(",") if x.strip()], 20)
     return tags
 
 

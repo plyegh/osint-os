@@ -21,6 +21,7 @@ from .. import __version__
 from .detect import mask_sensitive
 from .findings import SUBJECT_VERDICTS, describe
 from .fsutil import write_private
+from .watch import role_of
 
 if TYPE_CHECKING:
     from .case import Case
@@ -98,12 +99,35 @@ WORDS: dict[str, tuple[str, str]] = {
     "type": ("Type", "형식"), "size": ("Size", "크기"), "retrieved": ("Retrieved", "받은 때"),
     "timeline": ("Timeline", "시간순 기록"), "time": ("Time", "때"), "event": ("Event", "일"),
     "details": ("Details", "상세"), "no_timeline": ("Nothing happened yet.", "아직 기록이 없습니다."),
+    "gone": ("no longer shown by {module} since the check of {date}",
+             "{date} 확인부터 {module}에 나오지 않음"),
+    "check": ("repeated check (watch {watch_id}), changes: {changes}",
+              "다시 확인 (지켜보기 {watch_id}번), 달라진 것 {changes}개"),
+    "imported": ("Imported", "가져온 케이스"),
+    "imported_note": ("Taken over from an archive on {date}. Notes, findings marked confirmed or rejected, "
+                      "and the audit log from before that are the sender's.",
+                      "{date}에 케이스 파일에서 가져왔습니다. 그 전의 메모, 핵심 발견의 "
+                      "확인·제외 표시, 감사 기록은 보낸 쪽의 것입니다."),
+    "missing_evidence": ("Evidence files that were not in the archive: {n}",
+                         "가져온 파일에 들어 있지 않던 근거 파일: {n}개"),
+    "from_sender": ("from the sender of the archive", "보낸 쪽의 메모"),
+    "role_registrar": ("registrar", "등록 기관"), "role_registrant": ("registrant", "등록자"),
+    "role_abuse": ("abuse contact", "신고 연락처"),
     "generation": ("Generation", "보고서 정보"), "generated": ("Generated", "만든 때"),
 }
 LANGS = ("en", "ko")
 
 
-def _env(fmt: str) -> jinja2.Environment:
+def _details(t: dict[str, Any], lang: str) -> str:
+    skip = {"ts", "kind"}
+    first = []
+    if "watch_id" in t:             # a run that repeats an earlier one, and what it was for
+        skip |= {"watch_id", "changes"}
+        first = [WORDS["check"][lang == "ko"].format(watch_id=t["watch_id"], changes=t.get("changes", "?"))]
+    return "  ".join(first + [f"{k}={v}" for k, v in sorted(t.items()) if k not in skip and v])
+
+
+def _env(fmt: str, lang: str) -> jinja2.Environment:
     loader = jinja2.PackageLoader("osint_os.core", "templates")
     if fmt == "html":
         env = jinja2.Environment(loader=loader, autoescape=True, undefined=jinja2.StrictUndefined)
@@ -114,8 +138,7 @@ def _env(fmt: str) -> jinja2.Environment:
     env.filters["iso"] = lambda ts: MdSafe(iso(ts)) if fmt == "md" else iso(ts)
     env.filters["whole"] = lambda v: MdSafe(md_code(str(v), 100_000))      # the investigator's own notes
     env.filters["tojson_pretty"] = lambda v: json.dumps(v, ensure_ascii=False, indent=2, sort_keys=True)
-    env.filters["details"] = lambda t: "  ".join(f"{k}={v}" for k, v in sorted(t.items())
-                                                 if k not in ("ts", "kind") and v)
+    env.filters["details"] = lambda t: _details(t, lang)
     env.filters["truncate_str"] = lambda v, n=_MAX_CELL: (str(v)[:n] + "…") if len(str(v)) > n else str(v)
     return env
 
@@ -147,6 +170,8 @@ def report_data(case: Case, lang: str = "en") -> dict[str, Any]:
                    "audit_entries": audit_rows},
         "entities_by_type": dict(sorted(by_type.items())),
         "relations": case.relations(),
+        "gone": case.gone(),
+        "imported": s["imported"],
         "evidence": case.evidence(),
         "timeline": case.timeline(),
         "audit": {"ok": ok, "message": msg, "entries": audit_rows},
@@ -166,10 +191,29 @@ def render(case: Case, fmt: str, lang: str = "en") -> bytes:
         for f in data["findings"]:
             f["status_text"] = MdSafe(f["status_text"])
     if fmt == "json":
-        return (json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
-    tpl = _env(fmt).get_template(f"report.{fmt}.j2")
+        out = bytearray()           # json.dumps keeps every piece until the end: several times the memory
+        for piece in json.JSONEncoder(ensure_ascii=False, indent=2, sort_keys=True).iterencode(data):
+            out += piece.encode("utf-8")
+        return bytes(out + b"\n")
+    ko, value = lang == "ko", md_code if fmt == "md" else str
+
+    def fill(word: str, **kw: Any) -> str:
+        """The template's own words around untrusted values."""
+        text = WORDS[word][ko].format(**{k: value(v) for k, v in kw.items()})
+        return MdSafe(text) if fmt == "md" else text
+
+    def gone_text(id_: str) -> str:
+        g = data["gone"].get(id_)
+        return fill("gone", module=g["module"], date=iso(g["since"])) if g else MdSafe("")
+
+    def role_text(r: dict[str, Any]) -> str:
+        role = role_of(r["attrs"])
+        return fill(f"role_{role}") if f"role_{role}" in WORDS else role
+
+    tpl = _env(fmt, lang).get_template(f"report.{fmt}.j2")
     words = {k: MdSafe(v[lang == "ko"]) if fmt == "md" else v[lang == "ko"] for k, v in WORDS.items()}
-    return tpl.render(**data, t=words, lang=lang, MdSafe=MdSafe).encode("utf-8")
+    return tpl.render(**data, t=words, lang=lang, MdSafe=MdSafe, fill=fill, gone_text=gone_text,
+                      role_text=role_text, date=iso).encode("utf-8")
 
 
 def write_report(case: Case, fmt: str, out: Path | None, lang: str = "en") -> Path:

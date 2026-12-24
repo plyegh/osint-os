@@ -24,8 +24,8 @@ CPUWeight=idle
 IOSchedulingClass=idle
 MemoryMax=60%
 TasksMax=1024
-# The engine's allow-list profile, same as the AI gateway (/etc/apparmor.d/osint-gatewayd). "-": see there.
-AppArmorProfile=-osint-gatewayd
+# Allow-list, /etc/apparmor.d/osint-watch. No "-": without the profile the check does not run.
+AppArmorProfile=osint-watch
 UMask=0077
 LimitCORE=0
 NoNewPrivileges=yes

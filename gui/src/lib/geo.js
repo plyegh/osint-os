@@ -1,7 +1,8 @@
 // Places of a case on a plain equirectangular picture (contract E5). World units are hundredths of
 // a degree, as in map/world.json: x = longitude + 180, y = 90 - latitude. Values are UNTRUSTED.
 export const WORLD = { w: 36000, h: 18000 };
-export const MAX_SCALE = 1.2;          // pixels per world unit: about 1 km per pixel, the outlines are much coarser
+export const OUTLINE_SCALE = 1.2;      // pixels per world unit: about 1 km per pixel, the outlines are much coarser
+export const MAX_SCALE = 1000;         // about 1 m per pixel: only the places and the scale bar are drawn by then
 const REACH = 34;                      // pixels between two markers that are shown apart
 
 /** {lat, lon, x, y} of a `geo` value "lat,lon", or null. */
@@ -91,6 +92,16 @@ export function cluster(list, k) {
   return out;
 }
 
+/** How far the outlines are hidden at scale `k`, 0 to 1: they are off by many kilometres, so they go when that would show. */
+export const outlineVeil = (k) => Math.min(1, Math.max(0, Math.log(k / OUTLINE_SCALE) / Math.log(4)));
+
+/** The scale at which `p` has a marker of its own, or null when no zoom can do that. */
+export function apartScale(p, list) {
+  const d = list.reduce((min, q) => (q.id === p.id ? min : Math.min(min, Math.hypot(q.x - p.x, q.y - p.y))), Infinity);
+  const k = (REACH * 1.1) / d;
+  return k <= MAX_SCALE ? k : null;
+}
+
 /** Would zooming in ever show these places apart? */
 export function separable(list) {
   const b = bounds(list);
@@ -101,9 +112,9 @@ export function separable(list) {
 export function scaleBar(v, size) {
   if (size.h / v.k > 6000) return null;                    // more than 60 degrees high: no single scale is right
   const kmPerPx = (1.1132 * Math.cos(((90 - v.y / 100) * Math.PI) / 180)) / v.k;
-  if (!(kmPerPx > 0.05)) return null;
+  if (Math.abs(90 - v.y / 100) > 87) return null;           // so near to a pole nothing fits "left to right"
   const want = kmPerPx * 110;
   const p = 10 ** Math.floor(Math.log10(want));
   const km = [5, 2, 1].map((x) => x * p).find((x) => x <= want);
-  return { km, px: km / kmPerPx };
+  return { km, px: km / kmPerPx, label: km >= 1 ? `${km} km` : `${Math.round(km * 1000)} m` };
 }

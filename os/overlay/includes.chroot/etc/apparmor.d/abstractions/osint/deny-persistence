@@ -1,6 +1,7 @@
 # vim:syntax=apparmor
 # OSINT OS (role 3): no writes to files that run code at the next login / shell / session
-# start (shell rc files, XDG autostart, systemd user units, ~/.local/bin, .desktop launchers).
+# start (shell rc files, XDG autostart, systemd user units, ~/.local/bin, .desktop launchers), or that a
+# service outside the profile runs: the user's service manager, the session bus, systemd-tmpfiles.
 # "w" also covers append; "l" stops hard-link tricks.
 
   abi <abi/5.0>,
@@ -10,6 +11,18 @@
   deny @{HOME}/.config/{autostart,systemd,environment.d}/{,**} wl,
   deny @{HOME}/.local/bin/{,**} wl,
   deny @{HOME}/.local/share/applications/{,**} wl,
-  deny @{HOME}/.local/share/systemd/{,**} wl,
+  deny @{HOME}/.local/share/{systemd,dbus-1}/{,**} wl,
+  deny @{HOME}/{.config,.local/share}/user-tmpfiles.d/{,**} wl,
+
+  # The same in the runtime directory. The service manager reads units there BEFORE /usr/lib/systemd/user.
+  # Nothing confined writes here: systemctl (as the user, or in the unconfined watch-timer) does.
+  deny @{run}/user/*/{systemd,dbus-1,user-tmpfiles.d}/{,**} wl,
+
+  # Renaming ~/.config away, filling it elsewhere and moving it back would get around all of the above, so the
+  # directories themselves cannot be renamed, removed, created or given another mode (files in them can).
+  # They come from /etc/skel (checked by zz-osint-final-assert). Not /home/sandbox: that is the private, empty
+  # home of a tool inside bubblewrap (core/sandbox.py), and AppArmor has no "all but" for names.
+  deny /home/{[^s]*,s,s[^a]*,sa,sa[^n]*,san,san[^d]*,sand,sand[^b]*,sandb,sandb[^o]*,sandbo,sandbo[^x]*,sandbox?*}/{.config,.local,.local/share}/ wl,
+  deny /root/{.config,.local,.local/share}/ wl,
 
   include if exists <abstractions/osint/deny-persistence.d>

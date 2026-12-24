@@ -9,6 +9,7 @@ import os
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tarfile
 import time
 from collections.abc import Callable
@@ -99,8 +100,8 @@ def fill(c: Case) -> None:
     with s.tx() as t:
         t.execute("INSERT INTO watches VALUES (7,?,'[\"test.m\"]','daily',5,6,'run1','[]',1,3)", (dom.id,))
         t.execute("INSERT INTO watch_modules VALUES (7,'test.m',1)")
-        t.execute("INSERT INTO watch_items VALUES (7,'test.m',?,'{\"a\": [1]}')", (dom.id,))
-        t.execute("INSERT INTO watch_items VALUES (7,'test.m','a\tlinks_to\tb','{}')")
+        t.execute("INSERT INTO watch_items VALUES (7,'test.m',?,'{\"a\": [1]}',0)", (dom.id,))
+        t.execute("INSERT INTO watch_items VALUES (7,'test.m','a\tlinks_to\tb','{}',1)")
         t.execute("INSERT INTO changes VALUES (3,9,?,'run1',7,'test.m','changed',?,'a','1','[2]')",
                   (dom.id, dom.id))
 
@@ -152,7 +153,11 @@ def test_round_trip(tmp_path: Path) -> None:
             assert ea == eb and len(eb) == 6
             assert a.relations() == b.relations() and len(b.relations()) == 1
             assert a.evidence() == b.evidence() and len(b.evidence()) == 1
-            assert a.store.notes() == b.store.notes() and len(b.store.notes()) == 1
+            assert strip(a.store.notes(), "actor") == strip(b.store.notes(), "actor")
+            assert [n["actor"] for n in b.store.notes()] == ["imported:cli"]        # not written here
+            got = b.settings["imported"]
+            assert got.pop("at") > 0 and a.settings["imported"] is None
+            assert got == {"sha256": hashlib.sha256(out.read_bytes()).hexdigest(), "missing_evidence": 0}
             state = [{f["id"]: f["status"] for f in c.findings()} for c in (a, b)]
             assert state[0].items() <= state[1].items() and "confirmed" in state[1].values()
             rows = b.audit(limit=9999)
@@ -167,6 +172,9 @@ def test_round_trip(tmp_path: Path) -> None:
                 assert [tuple(r) for r in a.store._q(f"SELECT * FROM {t}")] == [
                     tuple(r) for r in b.store._q(f"SELECT * FROM {t}")]
             assert b.settings["title"] == "사건 하나" and b.settings["created"] == a.settings["created"]
+            with api.import_case(b.export(tmp_path / "b.tar.zst"), name="third", actor="cli") as c:
+                assert [n["actor"] for n in c.store.notes()] == ["imported:cli"]
+                assert c.settings["imported"]["sha256"] != got["sha256"]
 
 
 def test_what_is_not_taken_over(tmp_path: Path, good: Files) -> None:
@@ -212,11 +220,89 @@ def test_v1_archive(tmp_path: Path, good: Files) -> None:
 def test_existing_case_is_never_overwritten(tmp_path: Path, good: Files) -> None:
     a = pack(tmp_path / "a", good)
     api.create_case("src", description="mine").close()
-    with pytest.raises(FileExistsError):
-        api.import_case(a, actor="cli")
+    root = api.cases_root()
+    (root / "empty").mkdir()
+    (root / "link").symlink_to(tmp_path / "nowhere")
+    for name in ("src", "empty", "link"):
+        with pytest.raises(FileExistsError, match="--name"):
+            api.import_case(a, name=name, actor="cli")
+        with pytest.raises(ImportRefused):          # what is wrong with the archive is said first
+            api.import_case(pack(tmp_path / "bad", {}), name=name, actor="cli")
+    assert sorted(p.name for p in root.iterdir()) == ["empty", "link", "src"]
+    for want in ("src-2", "src-3"):                 # nobody asked for a name: the next free one
+        with api.import_case(a, actor="cli") as c:
+            assert c.name == want and c.entity("file:사진 1.txt")["attrs"]["path"].startswith(str(c.path))
     with api.open_case("src") as c:
         assert c.settings["description"] == "mine"
-    assert [p.name for p in api.cases_root().iterdir()] == ["src"]
+
+
+def test_free_name_fits(tmp_path: Path) -> None:
+    long = "a" * 64
+    (tmp_path / long).mkdir()
+    (tmp_path / ("a" * 62 + "-2")).mkdir()
+    assert importer._free_name(tmp_path, long) == "a" * 62 + "-3"
+
+
+def test_missing_evidence_is_counted(tmp_path: Path, good: Files) -> None:
+    files = {k: v for k, v in good.items() if not k.startswith("evidence/")}
+    with api.import_case(pack(tmp_path / "a", files), actor="cli") as c:
+        assert c.settings["imported"]["missing_evidence"] == 1
+        assert c.audit()[-1]["params"]["missing_evidence"] == 1
+
+
+def attrs(value: str) -> Callable[[sqlite3.Connection], Any]:
+    return lambda c: c.execute("UPDATE entities SET attrs_json=? WHERE type='domain'", (value,))
+
+
+def test_elements_are_counted_before_parsing(tmp_path: Path, good: Files,
+                                             monkeypatch: pytest.MonkeyPatch) -> None:
+    n = importer.MAX_ELEMENTS
+    monkeypatch.setattr(importer, "_parse_json", lambda *a, real=importer._parse_json: (
+        real(*a) if len(a[0]) < n else pytest.fail("parsed before it was counted")))
+    for bad in ('{"a":[' + ",".join(["{}"] * n) + "]}", '{"a":"' + "\\\"" * n + '", "b":[' + "0," * n + "0]}"):
+        refused(pack(tmp_path / "a", edit_db(good, tmp_path, attrs(bad))), "too_large")
+    monkeypatch.undo()
+    monkeypatch.setenv("OSINT_CASES_DIR", str(tmp_path / "cases"))
+    text = json.dumps({"ocr_text": "[a], {b}, \\ \" " * n})         # a long text is one element
+    with api.import_case(pack(tmp_path / "a", edit_db(good, tmp_path, attrs(text))), actor="cli") as c:
+        assert len(c.entity("domain:example.com")["attrs"]["ocr_text"]) > n
+
+
+def test_counting_an_open_string_is_linear() -> None:
+    start = time.monotonic()
+    with pytest.raises(ImportRefused):
+        importer._elements("," * 200_000 + '"' + '\\"' * 900_000, 100_000)
+    assert time.monotonic() - start < 2
+
+
+def test_weight_of_the_whole_case(tmp_path: Path, good: Files, monkeypatch: pytest.MonkeyPatch) -> None:
+    a = pack(tmp_path / "a", edit_db(good, tmp_path, attrs('{"a":[' + "0," * 5000 + "0]}")))
+    monkeypatch.setattr(importer, "MAX_WEIGHT", 5000)
+    refused(a, "too_large")
+    bad = importer.problem(a)       # the warning after an export knows the same limits
+    assert bad is not None and bad["code"] == "too_large"
+    monkeypatch.setattr(importer, "MAX_WEIGHT", 6000)
+    assert importer.problem(a) is None
+
+
+def test_pages_are_tried_in_parts(tmp_path: Path, good: Files, monkeypatch: pytest.MonkeyPatch) -> None:
+    from osint_os.core import report
+    monkeypatch.setattr(importer, "PART_ROWS", 2)
+    seen: list[dict[str, Any]] = []
+
+    def look(case: Case, fmt: str, real: Any = report.render) -> bytes:
+        seen.append(json.loads(real(case, "json")))
+        return real(case, fmt)
+    monkeypatch.setattr(report, "render", look)
+    api.import_case(pack(tmp_path / "a", good), actor="cli").close()
+    shown = [[e["id"] for es in d["entities_by_type"].values() for e in es] for d in seen]
+    assert max(map(len, shown)) == 2 and len({i for s in shown for i in s}) == 6
+    assert any(d["relations"] and len(ids) == 2 for d, ids in zip(seen, shown, strict=True))
+    assert any(d["evidence"] and d["evidence"][0]["entity_ids"] for d in seen)
+    assert any(d["notes"] for d in seen) and any(d["timeline"] for d in seen)
+    monkeypatch.setattr(importer, "CHECK_SECONDS", -1)
+    shutil.rmtree(api.cases_root())
+    refused(pack(tmp_path / "a", good), "too_large")
 
 
 def test_cli(tmp_path: Path, good: Files, capsys: pytest.CaptureFixture[str]) -> None:
@@ -224,7 +310,17 @@ def test_cli(tmp_path: Path, good: Files, capsys: pytest.CaptureFixture[str]) ->
     assert cli.main(["case", "import", str(a), "--name", "two"]) == 0
     assert "two" in capsys.readouterr().out
     assert cli.main(["case", "import", str(a), "--name", "two"]) == 1
+    capsys.readouterr()
     assert cli.main(["case", "import", str(tmp_path / "none")]) == 2
+    assert capsys.readouterr().err == f"osint: no such file: {tmp_path / 'none'}\n"
+    pack(tmp_path / "b", {k: v for k, v in good.items() if not k.startswith("evidence/")})
+    assert cli.main(["case", "import", str(tmp_path / "b"), "--name", "part"]) == 0
+    assert "1 evidence file(s)" in capsys.readouterr().err
+    assert cli.main(["show", "domain:example.com", "--case", "part"]) == 0
+    assert "note (cli, from the sender of the archive)" in capsys.readouterr().out
+    pack(tmp_path / "c", good, extra=member("src/evil", b"x"))
+    assert cli.main(["case", "import", str(tmp_path / "c")]) == 1
+    assert "never writes; do not trust it" in capsys.readouterr().err
     a.write_bytes(b"no archive")
     assert cli.main(["case", "import", str(a), "--name", "x"]) == 1
     with pytest.raises(SystemExit):
@@ -616,7 +712,7 @@ def test_rest_of_a_killed_import_is_removed(tmp_path: Path, good: Files) -> None
     (root / ".import-new").mkdir()
     (tmp_path / "keep").mkdir()
     (root / ".import-link").symlink_to(tmp_path / "keep")
-    old = time.time() - 7200
+    old = time.time() - 120
     os.utime(root / ".import-dead", (old, old))
     api.import_case(pack(tmp_path / "a", good), actor="cli").close()
     assert sorted(p.name for p in root.iterdir()) == [".import-link", ".import-new", "src"]
@@ -669,3 +765,22 @@ def test_problem_has_the_code_of_the_import(tmp_path: Path, good: Files) -> None
         assert bad is not None and bad["code"] == code
     assert importer.problem(tmp_path / "missing") == {
         "code": "unchecked", "message": f"[Errno 2] No such file or directory: '{tmp_path / 'missing'}'"}
+
+
+# ------------------------------------------------------------------------------- memory
+@pytest.mark.parametrize("fill", ["[" * 45 + "0" + "]" * 45, '{"a":1.5}'])
+def test_memory_of_the_worst_case_that_is_accepted(tmp_path: Path, good: Files, fill: str) -> None:
+    """3 MB in the database, two million elements: once 4 GB and more. Taken over with 1 GB of addresses."""
+    each = importer.MAX_ELEMENTS // (sum(map(fill.count, ",[{")) + 1) - 10
+    value = '{"a":[' + ",".join([fill] * each) + "]}"
+
+    def change(c: sqlite3.Connection) -> None:
+        c.executemany("INSERT INTO entities VALUES (?,'keyword',?,?,'[]','[]',1,1,'untrusted')",
+                      [(f"keyword:k{i}", f"k{i}", value) for i in range(19)])
+    a = pack(tmp_path / "a", edit_db(good, tmp_path, change))
+    code = ("import resource, sys; resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30));"
+            "from osint_os import api; api.import_case(sys.argv[1], name='big', actor='cli').close()")
+    done = subprocess.run([sys.executable, "-c", code, str(a)], capture_output=True, text=True, timeout=300,
+                          env={**os.environ, "OSINT_CASES_DIR": str(tmp_path / "cases")})
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert (tmp_path / "cases" / "big" / "case.db").is_file()

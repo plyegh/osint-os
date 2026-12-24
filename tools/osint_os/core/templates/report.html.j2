@@ -15,7 +15,7 @@ th{background:#f6f8fa}code,pre{font:12px/1.4 ui-monospace,Menlo,Consolas,monospa
 pre{white-space:pre-wrap;word-break:break-word;margin:0;max-height:16rem;overflow:auto}
 .ok{color:#116329;font-weight:600}.bad{color:#a40e26;font-weight:600}
 .note{background:#fff8c5;border:1px solid #d4a72c;padding:.5rem .75rem;border-radius:4px}
-.muted{color:#57606a}.check td:first-child{font-weight:600}
+.muted{color:#57606a}.gone{color:#a40e26;font-size:.9em}.check td:first-child{font-weight:600}
 @page{margin:16mm 14mm}
 @media print{
 body{margin:0;max-width:none;padding:0;font-size:10.5pt}
@@ -40,13 +40,14 @@ h2,h3{break-after:avoid}tr{break-inside:avoid}.long tr{break-inside:auto}thead{d
 <h2>{{ t.notes }}</h2>
 {% if notes %}<table class="long">
 <thead><tr><th style="width:16%">{{ t.time }}</th><th style="width:28%">{{ t.about }}</th><th>{{ t.note }}</th></tr></thead>
-{% for n in notes %}<tr><td>{{ n.ts|iso }}</td><td><code>{{ n.entity_id }}</code></td><td style="white-space:pre-wrap">{{ n.text }}</td></tr>
+{% for n in notes %}<tr><td>{{ n.ts|iso }}</td><td><code>{{ n.entity_id }}</code>{% if n.actor.startswith("imported:") %}<br><span class="muted">{{ t.from_sender }}</span>{% endif %}</td><td style="white-space:pre-wrap">{{ n.text }}</td></tr>
 {% endfor %}</table>{% else %}<p class="muted">{{ t.no_notes }}</p>{% endif %}
 
 <h2>{{ t.summary }}</h2>
 <table>
 <tr><th style="width:14rem">{{ t.name }}</th><td>{{ case.name }}</td></tr>
 {% if case.title %}<tr><th>{{ t.title }}</th><td>{{ case.title }}</td></tr>
+{% endif %}{% if imported %}<tr><th>{{ t.imported }}</th><td>{{ fill("imported_note", date=date(imported.at)) }}{% if imported.missing_evidence %} {{ fill("missing_evidence", n=imported.missing_evidence) }}{% endif %}</td></tr>
 {% endif %}<tr><th>{{ t.description }}</th><td>{{ case.description }}</td></tr>
 <tr><th>{{ t.created }}</th><td>{{ case.created|iso }}</td></tr>
 <tr><th>{{ t.llm }}</th><td>{{ t.yes if case.allow_external_llm else t.no }}</td></tr>
@@ -63,7 +64,7 @@ h2,h3{break-after:avoid}tr{break-inside:avoid}.long tr{break-inside:auto}thead{d
 <table class="long">
 <thead><tr><th style="width:28%">{{ t.value }}</th><th style="width:10%">{{ t.trust }}</th><th style="width:18%">{{ t.sources }}</th><th style="width:14%">{{ t.last_seen }}</th><th>{{ t.attributes }}</th></tr></thead>
 {% for e in items %}
-<tr><td><code>{{ e.value }}</code></td><td>{{ e.trust }}</td><td>{{ e.sources|join(", ") }}</td><td>{{ e.last_seen|iso }}</td><td>{% if e.attrs %}<pre>{{ e.attrs|tojson_pretty|truncate_str(4000) }}</pre>{% endif %}</td></tr>
+<tr><td><code>{{ e.value }}</code>{% if e.id in gone %}<br><span class="gone">{{ gone_text(e.id) }}</span>{% endif %}</td><td>{{ e.trust }}</td><td>{{ e.sources|join(", ") }}</td><td>{{ e.last_seen|iso }}</td><td>{% if e.attrs %}<pre>{{ e.attrs|tojson_pretty|truncate_str(4000) }}</pre>{% endif %}</td></tr>
 {% endfor %}
 </table>
 {% else %}<p class="muted">{{ t.no_entities }}</p>{% endfor %}
@@ -71,7 +72,7 @@ h2,h3{break-after:avoid}tr{break-inside:avoid}.long tr{break-inside:auto}thead{d
 <h2>{{ t.relations }}</h2>
 {% if relations %}<table>
 <thead><tr><th>{{ t.source }}</th><th style="width:14%">{{ t.kind }}</th><th>{{ t.target }}</th><th style="width:16%">{{ t.module }}</th></tr></thead>
-{% for r in relations %}<tr><td><code>{{ r.src }}</code></td><td>{{ r.kind }}</td><td><code>{{ r.dst }}</code></td><td>{{ r.source }}</td></tr>
+{% for r in relations %}<tr><td><code>{{ r.src }}</code></td><td>{{ r.kind }}{% if role_text(r) %} ({{ role_text(r) }}){% endif %}</td><td><code>{{ r.dst }}</code>{% if r.id in gone %}<br><span class="gone">{{ gone_text(r.id) }}</span>{% endif %}</td><td>{{ r.source }}</td></tr>
 {% endfor %}</table>{% else %}<p class="muted">{{ t.no_relations }}</p>{% endif %}
 
 <h2>{{ t.evidence }}</h2>

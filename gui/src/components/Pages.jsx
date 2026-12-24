@@ -4,7 +4,7 @@ import { useT } from '../lib/i18n.js';
 import { useLoad } from '../lib/load.js';
 import { moduleTitle } from '../lib/modules.js';
 import { formatSize, formatTs, middle, shortHash, visible } from '../lib/safe.js';
-import { ActorBadge, EmptyState, EntityChip, EntityIcon, HashText } from './common.jsx';
+import { ActorBadge, EmptyState, EntityChip, EntityIcon, HashText, ImportedNote } from './common.jsx';
 import { ExportSection } from './Export.jsx';
 import { RunHistory } from './RunLog.jsx';
 import { ChangesView } from './Watch.jsx';
@@ -23,7 +23,7 @@ function DownloadLink({ href, children }) {
   return <a className="btn secondary small" href={href} download rel="noopener noreferrer">{children}</a>;
 }
 
-export function EvidencePage({ caseName, version, focusSha, modules, onSelectEntity, onOpenExternal, utc }) {
+export function EvidencePage({ caseName, version, focusSha, modules, onSelectEntity, onOpenExternal, utc, imported }) {
   const { t, lang } = useT();
   const { data, error, loading } = useLoad(`/api/cases/${encodeURIComponent(caseName)}/evidence`, [version]);
   const [sel, setSel] = useState(focusSha || null);
@@ -48,6 +48,7 @@ export function EvidencePage({ caseName, version, focusSha, modules, onSelectEnt
         <div className="page-head"><h1>{t('ev.title')}</h1>
           <input type="search" className="input search" placeholder={t('ev.filter')} aria-label={t('ev.filter')} value={q}
             onChange={(e) => setQ(e.target.value)} /></div>
+        <ImportedNote imported={imported} utc={utc} />
         {error && <p className="inline-error">{visible(error)}</p>}
         {loading && !data ? <div className="skeleton block" /> : rows.length === 0 ? <EmptyState title={t('ev.empty')} /> : (
           <table className="data-table">
@@ -106,7 +107,7 @@ export function EvidencePage({ caseName, version, focusSha, modules, onSelectEnt
 
 const TABS = ['runs', 'changes', 'audit'];
 /** What was done, one row per run and day (ux 22), what repeated checks found different, and the audit log. */
-export function TimelinePage({ caseName, version, modules, utc, tab: asked, setTab, ...changes }) {
+export function TimelinePage({ caseName, version, modules, utc, tab: asked, setTab, imported, ...changes }) {
   const { t } = useT();
   const tab = TABS.includes(asked) ? asked : 'runs';
   const news = (changes.watches?.list || []).reduce((n, w) => n + (w.unseen || 0), 0);
@@ -117,19 +118,22 @@ export function TimelinePage({ caseName, version, modules, utc, tab: asked, setT
   return (
     <div className="page page-narrow">
       <h1>{t('tl.title')}</h1>
+      <ImportedNote imported={imported} utc={utc} />
       <div className="tabs" role="tablist" aria-label={t('tl.title')}>{TABS.map(tabBtn)}</div>
-      {tab === 'runs' ? <RunHistory caseName={caseName} version={version} modules={modules} utc={utc} notes />
+      {tab === 'runs' ? <RunHistory caseName={caseName} version={version} modules={modules} utc={utc} imported={imported} notes />
         : tab === 'changes' ? <ChangesView caseName={caseName} version={version} modules={modules} utc={utc} {...changes} />
-        : <AuditLog caseName={caseName} version={version} utc={utc} />}
+        : <AuditLog caseName={caseName} version={version} utc={utc} imported={imported} />}
     </div>
   );
 }
 
-function AuditLog({ caseName, version, utc }) {
+function AuditLog({ caseName, version, utc, imported }) {
   const { t } = useT();
   const au = useLoad(`/api/cases/${encodeURIComponent(caseName)}/audit?limit=500`, [version]);
   const [actor, setActor] = useState('');
   const entries = (au.data?.entries || []).slice().reverse();
+  // entries older than the one of the import came with the file; their order is part of the hash chain
+  const came = imported ? entries.find((e) => e.action === 'case.import')?.seq || 0 : 0;
   const actors = [...new Set(entries.map((e) => e.actor))].sort();
   const verify = au.data?.verify;
   return (
@@ -148,7 +152,7 @@ function AuditLog({ caseName, version, utc }) {
         <tbody>
           {entries.filter((e) => !actor || e.actor === actor).map((e) => (
             <tr key={e.seq}><td className="mono small">{e.seq}</td><td className="small nowrap">{formatTs(e.ts, utc)}</td>
-              <td><ActorBadge actor={e.actor} /></td><td className="mono small">{visible(e.action)}</td><td className="small">{visible(e.result)}</td></tr>
+              <td><ActorBadge actor={e.actor} before={e.seq < came} /></td><td className="mono small">{visible(e.action)}</td><td className="small">{visible(e.result)}</td></tr>
           ))}
         </tbody>
       </table>
@@ -156,7 +160,7 @@ function AuditLog({ caseName, version, utc }) {
   );
 }
 
-export function ReportsPage({ caseName, hasPlaces, utc }) {
+export function ReportsPage({ caseName, hasPlaces, utc, imported }) {
   const { t, lang } = useT();
   const [fmt, setFmt] = useState('html');
   const [st, setSt] = useState({ state: 'idle' });
@@ -175,6 +179,7 @@ export function ReportsPage({ caseName, hasPlaces, utc }) {
   return (
     <div className="page page-narrow">
       <h1>{t('rep.title')}</h1>
+      <ImportedNote imported={imported} utc={utc} />
       <h2 className="first">{t('rep.one')}</h2>
       <p className="muted">{t('rep.hint')}</p>
       <fieldset className="radio-row">

@@ -63,7 +63,8 @@ if [ -f "$ISO.sha256" ]; then
 else r WARN iso.sha256_file "no $(basename "$ISO").sha256 next to the ISO"; fi
 
 ISO_ARCH=amd64
-if xorriso -osirrox on -indev "$ISO" -find /boot/grub -maxdepth 1 2>/dev/null | grep -q arm64-efi; then ISO_ARCH=arm64; fi
+# No "| grep -q" in this file: with pipefail its early exit can turn "found" into "not found".
+if [[ "$(xorriso -osirrox on -indev "$ISO" -find /boot/grub -maxdepth 1 2>/dev/null)" == *arm64-efi* ]]; then ISO_ARCH=arm64; fi
 r INFO iso.arch "$ISO_ARCH"
 et="$(xorriso -indev "$ISO" -report_el_torito plain 2>/dev/null)"
 printf '%s\n' "$et" >"$OUT/el-torito.txt"
@@ -114,7 +115,7 @@ for f in live.cfg grub.cfg; do
 done
 if [ -z "$bad" ]; then r PASS boot.tor_only_entry "live entry with osint.net=tor-strict in every menu"
 else r FAIL boot.tor_only_entry "missing in:$bad"; fi
-if grep -hE '^\s*(append|linux)\s.*boot=live' "$ISOX/live.cfg" "$ISOX/grub.cfg" 2>/dev/null | grep -qv ' live-config\.nottyautologin '; then
+if [ -n "$(grep -hE '^\s*(append|linux)\s.*boot=live' "$ISOX/live.cfg" "$ISOX/grub.cfg" 2>/dev/null | grep -v ' live-config\.nottyautologin ')" ]; then
 	r FAIL boot.tty_autologin "live entry without live-config.nottyautologin"
 else r PASS boot.tty_autologin "no automatic login on tty1-6"; fi
 # Easy installer: both menus offer it, it loads the shipped preseed, and the preseed never
@@ -210,7 +211,7 @@ for f in "$R/etc/sudoers" "$R"/etc/sudoers.d/*; do
 	b="$(basename "$f")"
 	if [ "$f" != "$R/etc/sudoers" ]; then case "$b" in *.*|*~) echo "# ignored by sudo: /etc/sudoers.d/$b" >>"$OUT/sudoers-active.txt"; continue ;; esac; fi
 	{ echo "## ${f#"$R"} $(entry "${f#"$R"}" | awk '{print $1, $2}')"; grep -vE '^\s*(#|$)' "$f"; } >>"$OUT/sudoers-active.txt"
-	if grep -vE '^\s*#' "$f" | grep -q 'NOPASSWD'; then
+	if [ -n "$(grep -vE '^\s*#' "$f" | grep 'NOPASSWD')" ]; then
 		case "$b" in
 			osint-net|osint-ai|osint-tools)
 				if cmp -s "$f" "$REPO/os/overlay/includes.chroot/etc/sudoers.d/$b"; then :; else nopw_bad+=" /etc/sudoers.d/$b(differs from overlay)"; fi ;;

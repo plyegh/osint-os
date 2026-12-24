@@ -17,10 +17,25 @@ from typing import Any
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
-from ._common import Fetched, as_dict, as_list, clip, fetch_json, info, mk, not_sent, public_net, rel, s, warn
+from ._common import (
+    Fetched,
+    as_dict,
+    as_list,
+    clip,
+    fetch_json,
+    first,
+    info,
+    mk,
+    not_sent,
+    public_net,
+    rel,
+    s,
+    warn,
+)
 
 API = "https://stat.ripe.net/data/{}/data.json"
 MAX_HISTORY = 20
+MAX_ROWS = 500          # what we ask for
 MAX_ORIGINS = 5
 Net = ipaddress.IPv4Network | ipaddress.IPv6Network
 _TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d")
@@ -78,7 +93,8 @@ class RipeStat(Module):
     rate_per_host = 1.0
     timeout = 120.0
     catalog_refs = ()
-    volatile_attrs = ("ripestat.routing_history.last_seen",)
+    # the list is cut to the newest routes: a new one pushes an old one out. ``origins_seen`` is compared.
+    volatile_attrs = ("ripestat.routing_history",)
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
@@ -104,7 +120,7 @@ class RipeStat(Module):
             try:
                 # the history of the announced prefix, once the overview has named it
                 if call == "routing-history":
-                    f = await _call(ctx, call, out.get("prefix", resource), max_rows="500")
+                    f = await _call(ctx, call, out.get("prefix", resource), max_rows=str(MAX_ROWS))
                 else:
                     f = await _call(ctx, call, resource)
                 block = _block(f.data, net) if call == "prefix-overview" and net else None
@@ -141,8 +157,11 @@ class RipeStat(Module):
             elif call == "routing-history":
                 rows = history(d)
                 out["routing_history"] = rows[:MAX_HISTORY]
-                out["origins_seen"] = sorted({r["origin"] for r in rows})[:50]
-                if len(rows) > MAX_HISTORY:
+                out["origins_seen"] = first(sorted({r["origin"] for r in rows}), 50)
+                if len(rows) >= MAX_ROWS:
+                    yield warn(f"ripestat: only the first {MAX_ROWS} routes of the history were read",
+                               "partial")
+                elif len(rows) > MAX_HISTORY:
                     yield info(f"ripestat: {len(rows)} routes in the history, kept the latest {MAX_HISTORY}")
             else:
                 out["registry"] = s(d.get("authoritative_rir"), 40)

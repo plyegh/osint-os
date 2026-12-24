@@ -1,7 +1,8 @@
 """``osint case export --format csv|graphml|stix|geojson`` (contract E3): the data of a case for other tools.
 
-What is in it: entities and relations. Never in it: local file paths, keys, the audit log, notes of the
-investigator, runs and evidence files. All values are untrusted text and are escaped for their format.
+What is in it: entities and relations, what a watch no longer sees and, in csv, the changes. Never in it:
+local file paths, keys, the audit log, notes of the investigator, runs and evidence files. All values are
+untrusted text and are escaped for their format.
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ import math
 import re
 import uuid
 import zipfile
+from collections import Counter
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -35,9 +37,10 @@ def _clean(v: Any) -> str:
 
 
 def _plain(v: Any, own: str) -> Any:
-    """Attributes without the folder of the case on this computer and without NaN (no JSON)."""
+    """Attributes without the paths of this computer (``path`` at any depth, the folder of the case in any
+    text) and without NaN (no JSON)."""
     if isinstance(v, dict):
-        return {str(k): _plain(x, own) for k, x in v.items()}
+        return {str(k).replace(own, "[case]"): _plain(x, own) for k, x in v.items() if k != "path"}
     if isinstance(v, list):
         return [_plain(x, own) for x in v]
     if isinstance(v, float) and not math.isfinite(v):
@@ -79,22 +82,64 @@ def csv_cell(v: Any) -> str:
 def _csv(header: list[str], rows: Iterable[list[Any]]) -> bytes:
     out = io.StringIO()
     w = csv.writer(out, quoting=csv.QUOTE_ALL)
-    w.writerow(header)
-    w.writerows([csv_cell(v) for v in row] for row in rows)
+    w.writerow(map(csv_cell, header))
+    # a number is no formula, and -33.8 has to stay one
+    w.writerows([v if type(v) in (int, float) else csv_cell(v) for v in row] for row in rows)
     return out.getvalue().encode("utf-8-sig")       # without the mark, Excel reads Hangul as garbage
 
 
+_NO_FACTS = frozenset({"evidence", "text_evidence", "text", "sources", "catalog_tools"})
+MAX_FACTS = 30          # columns
+
+
+def _facts(attrs: dict[str, Any]) -> dict[str, Any]:
+    """The attributes a person can read in a cell: one value, or a short list of them. Links and what is
+    nested deeper stay in the column with all attributes."""
+    out = {}
+    for k, v in attrs.items():
+        for name, x in ([(f"{k}.{k2}", x) for k2, x in v.items()] if isinstance(v, dict) else [(k, v)]):
+            if isinstance(x, list) and 0 < len(x) <= 20 and not any(isinstance(i, dict | list) for i in x):
+                x = ", ".join(map(str, x))
+            short = isinstance(x, int | float) or (isinstance(x, str) and 0 < len(x) <= 1000
+                                                   and not x.startswith(("http://", "https://")))
+            if short and _NO_FACTS.isdisjoint((k, name.rpartition(".")[2])):
+                out[name] = str(x) if isinstance(x, bool) else x
+    return out
+
+
+def _gone(gone: dict[str, Any], id_: str) -> list[str]:
+    g = gone.get(id_)
+    return [_iso(g["since"]), g["module"]] if g else ["", ""]
+
+
 def _to_csv(case: Case, entities: Rows, relations: Rows) -> bytes:
+    from .watch import role_of
+    gone, here = case.gone(), str(case.path)
+    facts = [_facts(e["attrs"]) for e in entities]
+    # a case about many things has hundreds of them: the most common ones
+    count = Counter(name for f in facts for name in f)
+    columns = sorted(sorted(count, key=lambda n: (-count[n], n))[:MAX_FACTS])
+    changes = _plain(case.changes(limit=1_000_000), here)
     tables = {
         "entities.csv": _csv(
-            ["id", "type", "value", "trust", "sources", "tags", "first_seen", "last_seen", "attributes"],
-            ([e["id"], e["type"], e["value"], e["trust"], ", ".join(map(str, e["sources"])),
-              ", ".join(map(str, e["tags"])), _iso(e["first_seen"]), _iso(e["last_seen"]), _json(e["attrs"])]
-             for e in entities)),
+            ["id", "type", "value", "latitude", "longitude", "trust", "sources", "tags", "first_seen",
+             "last_seen", "gone_since", "gone_according_to", *(f"fact: {n}" for n in columns), "attributes"],
+            ([e["id"], e["type"], e["value"],
+              *(_lat_lon(e["value"]) if e["type"] == "geo" else ("", "")), e["trust"],
+              ", ".join(map(str, e["sources"])), ", ".join(map(str, e["tags"])), _iso(e["first_seen"]),
+              _iso(e["last_seen"]), *_gone(gone, e["id"]), *(f.get(n, "") for n in columns),
+              _json(e["attrs"])]
+             for e, f in zip(entities, facts, strict=True))),
         "relations.csv": _csv(
-            ["id", "source", "target", "kind", "module", "time", "attributes"],
-            ([r["id"], r["src"], r["dst"], r["kind"], r["source"], _iso(r["ts"]), _json(r["attrs"])]
-             for r in relations))}
+            ["id", "source", "target", "kind", "role", "module", "time", "gone_since", "gone_according_to",
+             "attributes"],
+            ([r["id"], r["src"], r["dst"], r["kind"], role_of(r["attrs"]), r["source"], _iso(r["ts"]),
+              *_gone(gone, r["id"]), _json(r["attrs"])] for r in relations)),
+        "changes.csv": _csv(
+            ["time", "watched", "kind", "item", "relation", "role", "attribute", "old", "new", "module"],
+            ([_iso(c["ts"]), c["entity_id"], c["kind"], c["subject"], c["role"], c["role_detail"], c["attr"],
+              *("" if v is None else v if isinstance(v, str) else _json(v) for v in (c["old"], c["new"])),
+              c["module"]] for c in changes if c["attr"] != "path"))}
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for name, data in tables.items():
@@ -110,8 +155,11 @@ def _xml(v: Any) -> str:
 
 
 def _to_graphml(case: Case, entities: Rows, relations: Rows) -> bytes:
-    fields = {"node": ("label", "type", "entity_id", "trust", "sources", "tags", "first_seen", "last_seen"),
-              "edge": ("label", "module", "time")}
+    from .watch import role_of
+    fields = {"node": ("label", "type", "entity_id", "trust", "sources", "tags", "first_seen", "last_seen",
+                       "gone_since", "gone_according_to"),
+              "edge": ("label", "role", "module", "time", "gone_since", "gone_according_to")}
+    gone = case.gone()
     out = ['<?xml version="1.0" encoding="UTF-8"?>',
            '<graphml xmlns="http://graphml.graphdrawing.org/xmlns">']
     out += [f'<key id="{what[0]}_{f}" for="{what}" attr.name="{f}" attr.type="string"/>'
@@ -126,11 +174,13 @@ def _to_graphml(case: Case, entities: Rows, relations: Rows) -> bytes:
     for i, e in enumerate(entities):
         node[e["id"]] = f"n{i}"         # an entity id is no valid XML name
         values = [e["value"], e["type"], e["id"], e["trust"], ", ".join(map(str, e["sources"])),
-                  ", ".join(map(str, e["tags"])), _iso(e["first_seen"]), _iso(e["last_seen"])]
+                  ", ".join(map(str, e["tags"])), _iso(e["first_seen"]), _iso(e["last_seen"]),
+                  *_gone(gone, e["id"])]
         out.append(f'<node id="n{i}">{data("node", values)}</node>')
     for i, r in enumerate(relations):
+        values = [r["kind"], role_of(r["attrs"]), r["source"], _iso(r["ts"]), *_gone(gone, r["id"])]
         out.append(f'<edge id="e{i}" source="{node[r["src"]]}" target="{node[r["dst"]]}">'
-                   f'{data("edge", [r["kind"], r["source"], _iso(r["ts"])])}</edge>')
+                   f'{data("edge", values)}</edge>')
     out.append("</graph>\n</graphml>\n")
     return "\n".join(out).encode("utf-8")
 
@@ -257,7 +307,6 @@ def export_data(case: Case, fmt: str, out: Path) -> Path:
     here = str(case.path)
     entities, relations = case.store.list_entities(limit=1_000_000), case.store.relations()
     for row in (*entities, *relations):
-        row["attrs"].pop("path", None)
         row["attrs"] = _plain(row["attrs"], here)
     data = make(case, entities, relations)
     with new_file(out) as fh:

@@ -62,7 +62,12 @@ class Mail(_Scripted):
     input_types = frozenset({"email"})
 
 
-REG = {m.name: m for m in (Src, Hist, Links, Direct, Mail)}
+class Pool(_Scripted):
+    name = "test.pool"
+    rotating = frozenset({"ip"})
+
+
+REG = {m.name: m for m in (Src, Hist, Links, Direct, Mail, Pool)}
 
 
 def ent(id_: str, **attrs):
@@ -281,6 +286,163 @@ def test_what_an_incomplete_first_look_lacked_is_not_new(case) -> None:
     assert check(case, w)["changes"] == 0
     SAYS["test.hist"].append(ent("ip:3.3.3.3"))
     assert check(case, w)["changes"] == 1
+
+
+# ------------------------------------------------------------------------------ addresses in turns
+def test_an_address_of_a_pool_is_gone_when_it_is_missing_twice(case) -> None:
+    w = new(case, "test.pool")
+    a, b, c = ([ent(f"ip:1.1.1.{n}", v=1), rel(DOM, "resolves_to", f"ip:1.1.1.{n}")] for n in (1, 2, 3))
+    mx = ent("domain:mx.example.com")
+
+    def look(*says) -> tuple[int, list[str]]:
+        SAYS["test.pool"] = [x for s in says for x in s]
+        d = check(case, w)
+        return d["changes"], d["waiting"]
+    look(a, b, [mx])
+    assert look(a, [mx]) == (0, ["ip:1.1.1.2"]) and said(case) == [] and case.gone() == {}
+    assert look(a, b, [mx]) == (0, [])                      # it was only its turn
+    assert look(a, [mx]) == (0, ["ip:1.1.1.2"])             # counted from the beginning again
+    assert look(a, c) == (3, [])                            # a name does not take turns: gone at once
+    assert {x[:2] for x in said(case)} == {("added", "ip:1.1.1.3"), ("removed", "ip:1.1.1.2"),
+                                           ("removed", "domain:mx.example.com")}
+    look(c)
+    assert case.watches()[0]["not_checked"] == []
+    assert look() == (0, []) and look() == (2, [])          # twice nothing at all: nothing is waited for
+
+
+# ------------------------------------------------------------------------------ what is gone, and what it was
+def test_gone_until_a_source_shows_it_again(case) -> None:
+    w = new(case)
+    ns = [ent("domain:ns1.old"), rel(DOM, "name_server", "domain:ns1.old")]
+    keep = [ent("ip:1.1.1.1"), rel(DOM, "resolves_to", "ip:1.1.1.1"), ent("ip:2.2.2.2")]
+    SAYS["test.src"] = [*ns, *keep]
+    check(case, w)
+    ids = {r["dst"]: r["id"] for r in case.relations()}
+    SAYS["test.src"] = [ent("ip:1.1.1.1"), ent("ip:2.2.2.2")]
+    check(case, w)
+    change = next(c for c in case.changes() if c["subject"] == "domain:ns1.old")
+    want = {"since": change["ts"], "module": "test.src", "watch_id": w}
+    assert case.gone() == {"domain:ns1.old": want, ids["domain:ns1.old"]: want, ids["ip:1.1.1.1"]: want}
+    assert (change["role"], change["role_detail"]) == ("name_server", "")
+    # any source that shows it again takes the mark away, and only that one
+    case.store.upsert_entity(Entity("domain", "ns1.old"))
+    assert set(case.gone()) == {ids["domain:ns1.old"], ids["ip:1.1.1.1"]}
+    SAYS["test.src"] = [*ns, *keep]
+    check(case, w)
+    assert case.gone() == {}
+
+
+def test_role_is_the_relation_to_the_watched_entity(case) -> None:
+    w = new(case)
+    SAYS["test.src"] = [ent(DOM, a=1)]
+    check(case, w)
+    SAYS["test.src"] = [ent(DOM, a=2), ent("organization:R"), ent("ip:9.9.9.9"), ent("ip:1.1.1.1"),
+                        lambda: Relation(DOM, "organization:R", "registered_by", attrs={"role": "registrar"}),
+                        rel("organization:R", "links_to", "ip:1.1.1.1")]
+    check(case, w)
+    assert {c["subject"]: (c["role"], c["role_detail"]) for c in case.changes()} == {
+        DOM: ("", ""), "organization:R": ("registered_by", "registrar"), "ip:9.9.9.9": ("", ""),
+        "ip:1.1.1.1": ("", "")}
+
+
+def test_sources_come_from_every_run(case, monkeypatch) -> None:
+    off, none = ModuleError("no route", code="offline"), LogEvent("info", "-", "no_result")
+    ran = ["test.src", "test.hist", "test.links", "test.direct", "test.pool"]
+    SAYS.update({"test.src": [ent("ip:1.1.1.1")], "test.hist": [none], "test.pool": [off],
+                 "test.links": [ent(DOM, links={"a": "https://a.example"})],
+                 "test.direct": [ent("ip:2.2.2.2")]})
+    assert case.watch_sources(DOM) == []
+    asyncio.run(collect(case.pivot(DOM, modules=ran, level_max="direct")))
+    SAYS["test.src"] = [off]
+    asyncio.run(collect(case.pivot(DOM, modules=["test.src"])))         # it did answer once
+    rows = case.watch_sources(DOM)
+    assert [(r["module"], r["chosen"], r["why"]) for r in rows] == [
+        ("test.src", True, ""), ("test.direct", False, "above_level"), ("test.hist", False, "gave_nothing"),
+        ("test.links", False, "cannot_change"), ("test.pool", False, "not_connected")]
+    assert all(r["resolves_target"] is False for r in rows)
+    assert case.add_watch(DOM, actor="cli")["modules"] == ["test.src"]
+    with pytest.raises(LookupError):
+        case.watch_sources("domain:nope.example")
+
+
+def test_no_source_that_can_change(case) -> None:
+    SAYS["test.links"] = [ent(DOM, links={"a": "https://a.example"})]
+    with pytest.raises(ValueError, match="run it first"):
+        case.add_watch(DOM, actor="cli")
+    asyncio.run(collect(case.pivot(DOM, modules=["test.links"])))
+    with pytest.raises(ValueError, match="can change later"):
+        case.add_watch(DOM, actor="cli")
+
+
+def test_the_run_says_that_it_was_a_repeated_check(case) -> None:
+    w = new(case)
+    SAYS["test.src"] = [ent("ip:1.1.1.1")]
+    check(case, w)
+    SAYS["test.src"] = [ent("ip:2.2.2.2")]
+    check(case, w)
+    stats = case.store.runs()[-1]["stats"]
+    assert (stats["watch_id"], stats["changes"], stats["not_checked"]) == (w, 2, 0)
+    runs = [x for x in case.timeline() if x["kind"] == "run"]
+    assert [(x["watch_id"], x["changes"]) for x in runs] == [(w, 0), (w, 2)]
+    asyncio.run(collect(case.pivot(DOM, modules=["test.src"])))
+    assert "watch_id" not in case.timeline()[-1] and "watch_id" not in case.store.runs()[-1]["stats"]
+
+
+# ------------------------------------------------------------------------------ limits that say so
+def test_what_falls_out_of_a_cut_list_is_not_gone(case, monkeypatch) -> None:
+    """The source lists one address more; the module keeps five and has no word about it of its own."""
+    from osint_os.modules.infra._common import first
+    listed = [f"ip:1.1.1.{n}" for n in range(1, 6)]
+
+    async def run(self, ctx, entity):
+        for x in first(sorted(listed), 5):
+            yield Entity("ip", x[3:])
+    monkeypatch.setattr(Src, "run", run)
+    w = new(case)
+    assert check(case, w)["not_checked"] == []
+    listed.append("ip:1.1.1.0")
+    d = check(case, w)
+    assert said(case) == [] and case.gone() == {}
+    assert [(x["module"], x["code"]) for x in d["not_checked"]] == [("test.src", "partial")]
+    monkeypatch.setattr("osint_os.core.cuts.note", lambda *a: None)     # what happened before
+    check(case, w)
+    assert ("removed", "ip:1.1.1.5", "", None, None) in said(case)
+
+
+def test_new_things_never_push_out_what_is_gone(case, monkeypatch) -> None:
+    monkeypatch.setattr(watch, "MAX_CHANGES", 4)
+    w = new(case)
+    SAYS["test.src"] = [ent("ip:9.9.9.9"), ent(DOM, a=1)]
+    check(case, w)
+    SAYS["test.src"] = [ent(f"domain:x{n}.org") for n in range(9)] + [ent(DOM, a=2)]
+    d = check(case, w)
+    assert d["changes"] == 4
+    assert sorted(c["kind"] for c in case.changes()) == ["added", "added", "changed", "removed"]
+    (row,) = case.watches()[0]["not_checked"]           # it stays with the watch, not only in the log
+    assert row["code"] == "too_many_changes" and "7 added" in row["message"]
+    assert [a["params"]["left_out"] for a in case.audit() if "left_out" in a["params"]] == [7]
+
+
+def test_changes_and_baselines_of_a_watch_are_limited(case, monkeypatch) -> None:
+    monkeypatch.setattr(watch, "MAX_KEPT", 5)
+    monkeypatch.setattr(watch, "MAX_ITEMS", 6)
+    w = new(case)
+    for n in range(6):
+        SAYS["test.src"] = [ent(f"ip:1.1.1.{n}")]
+        d = check(case, w)
+    kinds = [c["kind"] for c in case.changes(watch_id=w)]
+    assert len(kinds) == 5 and kinds.count("removed") == 5      # they carry the marks
+    assert [x["code"] for x in d["not_checked"]] == ["too_many_changes"]
+    h = new(case, "test.hist")
+    count = lambda: case.store._q("SELECT COUNT(*) FROM watch_items WHERE watch_id = ?", (h,))[0][0]  # noqa: E731
+    for n in range(3):
+        SAYS["test.hist"] = [ent(f"ip:2.2.{n}.{i}") for i in range(3)]
+        d = check(case, h)
+        assert count() <= 6
+    assert any(x["code"] == "too_many_items" and "3 of the oldest" in x["message"] for x in d["not_checked"])
+    SAYS["test.hist"] = [ent(f"ip:3.3.3.{i}") for i in range(9)]
+    d = check(case, h)
+    assert d["changes"] == 0 and d["not_checked"][0]["code"] == "too_many_items" and count() == 6
 
 
 def test_a_stopped_check_changes_nothing(case) -> None:
@@ -509,7 +671,8 @@ def test_run_due_goes_on_after_a_damaged_case(cases, capsys, monkeypatch) -> Non
     monkeypatch.setattr(watch, "notify", told.append)
     rc, out, err = osint(capsys, "watch", "run", "--due", "--all-cases")
     assert rc == 4 and out.count("checked: 0 change(s)") == 2 and "case b" in err and "example.com" not in out
-    assert osint(capsys, "watch", "run", "--due", "--all-cases")[1] == ""       # not due again
+    rc, out, err = osint(capsys, "watch", "run", "--due", "--case", "a")        # not due again
+    assert (rc, out) == (0, "") and "nothing is due" in err
     for name in ("a", "c"):
         with Case.open(cases, name) as c:
             c.store._conn.execute("UPDATE watches SET last_run = last_run - 90000")
@@ -606,11 +769,18 @@ def test_cli_life_of_a_watch(cases, capsys) -> None:
     rc, out, _ = osint(capsys, "watch", "add", DOM, "-m", "test.src", "--every", "weekly", "--json")
     w = str(json.loads(out)["id"])
     assert rc == 0 and json.loads(out)["every"] == "weekly"
+    assert "no watch 9 (see `osint watch list`)" in osint(capsys, "watch", "changes", "9")[2]
+    assert osint(capsys, "watch", "changes", "9")[0] == 2 == osint(capsys, "watch", "run", "9")[0]
+    assert "not checked yet: run `osint watch run` first" in osint(capsys, "watch", "changes")[2]
     rc, out, _ = osint(capsys, "watch", "run", w)
     assert rc == 0 and "first look" in out and "changes:" not in out
+    assert osint(capsys, "watch", "changes")[2] == "osint: no changes\n"
     assert "changes: none" in osint(capsys, "watch", "run", w)[1]
     SAYS["test.src"] = [ent("keyword:evil\x1b[31m text"), ent(DOM, note="line\nbreak \x1b]0;x\x07")]
-    assert "changes: 3" in osint(capsys, "watch", "run", w)[1]
+    out = osint(capsys, "watch", "run", w)[1]
+    lines = out.splitlines()                                    # nothing that was known already
+    assert "\x1b" not in out and lines[1] == "changes: 3" and lines[0].startswith(f"watch {w}:")
+    assert [x.split()[2] for x in lines[2:]] == ["removed", "changed", "added"]
     assert "3 new change(s)" in osint(capsys, "watch", "list")[1]
     rc, out, _ = osint(capsys, "watch", "changes", w, "--since", "1d")
     assert rc == 0 and len(out.splitlines()) == 3 and "\x1b" not in out and "removed  ip:1.1.1.1" in out
@@ -623,3 +793,49 @@ def test_cli_life_of_a_watch(cases, capsys) -> None:
     assert osint(capsys, "watch", "rm", w)[0] == 0 and osint(capsys, "watch", "rm", w)[0] == 2
     assert osint(capsys, "watch", "rm", "x")[0] == 1 and osint(capsys, "watch", "run", "--all-cases")[0] == 1
     assert osint(capsys, "watch", "auto", "maybe")[0] == 1
+
+
+def test_cli_run_verbose_and_long_lists(cases, capsys, monkeypatch) -> None:
+    monkeypatch.setattr(cli, "MAX_SHOWN", 2)
+    cli.main(["case", "use", "a"])
+    capsys.readouterr()
+    w = json.loads(osint(capsys, "watch", "add", DOM, "-m", "test.src", "--json")[1])["id"]
+    assert "module(s)" in osint(capsys, "watch", "run", str(w), "-v")[1]
+    SAYS["test.src"] = [ent(f"ip:3.3.3.{n}") for n in range(5)]
+    out = osint(capsys, "watch", "run", str(w))[1]
+    assert "changes: 6" in out and f"and 4 more: osint watch changes {w}" in out and "  + ip" not in out
+
+
+def test_cli_marks_what_is_gone(cases, capsys) -> None:
+    cli.main(["case", "use", "a"])
+    capsys.readouterr()
+    SAYS["test.src"] = [ent("organization:Old"), lambda: Relation(
+        DOM, "organization:Old", "registered_by", attrs={"role": "registrar"})]
+    w = json.loads(osint(capsys, "watch", "add", DOM, "-m", "test.src", "--json")[1])["id"]
+    osint(capsys, "watch", "run", str(w))
+    SAYS["test.src"] = [ent("ip:1.1.1.1")]
+    assert "removed  organization:Old (registered_by, registrar)" in osint(capsys, "watch", "run", str(w))[1]
+    out = osint(capsys, "show", "organization:Old")[1]
+    assert out.count("no longer shown by test.src since the check of") == 2
+    assert f"{DOM} -registered_by (registrar)-> organization:Old" in out
+    got = json.loads(osint(capsys, "show", DOM, "--json")[1])
+    assert got["gone"] is None and [bool(r["gone"]) for r in got["relations"]] == [True]
+    assert osint(capsys, "entities")[1].count("no longer shown") == 1
+
+
+@pytest.mark.parametrize("argv", [("watch", "add"), ("show",), ("pivot",), ("note",)])
+def test_cli_names_the_id_that_was_meant(cases, capsys, argv) -> None:
+    cli.main(["case", "use", "a"])
+    more = ("text",) if argv == ("note",) else ()
+    rc, _, err = osint(capsys, *argv, "example.com", *more)
+    assert rc == 2 and "did you mean domain:example.com?" in err
+    rc, _, err = osint(capsys, *argv, "other.org", *more)
+    assert rc == 2 and "did you mean" not in err and "osint entities" in err
+
+
+def test_auto_says_what_it_covers(cases, timer, capsys) -> None:
+    timer("on")
+    _, out, err = osint(capsys, "watch", "auto", "on")
+    assert "2 watch(es) in 2 case(s)" in out
+    for fact in ("ALL cases", "network mode that is active at that moment", "your IP address", "3 am"):
+        assert fact in err

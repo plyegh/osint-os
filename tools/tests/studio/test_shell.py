@@ -51,6 +51,7 @@ def test_display_url_shows_punycode_and_escapes() -> None:
 @pytest.mark.parametrize(("name", "expected"), [
     ("report.html", "report.html"), ("../../.bashrc", "bashrc"), ("a/b/c.bin", "c.bin"),
     ("", "download.bin"), ("..", "download.bin"), ("x y;rm -rf ~.txt", "x_y_rm_-rf__.txt"),
+    ("한성 조사-1.csv.zip", "한성_조사-1.csv.zip"), ("a\u202egpj.exe", "a_gpj.exe"),
 ])
 def test_safe_filename(name: str, expected: str) -> None:
     assert shell.safe_filename(name) == expected

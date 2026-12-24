@@ -4,7 +4,7 @@ import { useT } from '../lib/i18n.js';
 import { moduleTitle } from '../lib/modules.js';
 import { elapsed, inputName } from '../lib/run.js';
 import { middle } from '../lib/safe.js';
-import { caseTitle } from './Cases.jsx';
+import { caseLabel } from './Cases.jsx';
 import { LevelBadge, StateIcon } from './common.jsx';
 
 export const PAGES = [
@@ -27,7 +27,7 @@ export function TopBar({ cases, caseName, onCase, onNewCase, omni, addFiles, net
         if (e.target.value === '__new__') onNewCase(); else onCase(e.target.value || null);
       }}>
         <option value="">{t('top.noCase')}</option>
-        {cases.filter((c) => !c.damaged).map((c) => <option key={c.name} value={c.name}>{caseTitle(c)}</option>)}
+        {cases.filter((c) => !c.damaged).map((c) => <option key={c.name} value={c.name}>{caseLabel(c, cases, t)}</option>)}
         <option value="__new__">{t('top.newCase')}</option>
       </select>
       {omni}

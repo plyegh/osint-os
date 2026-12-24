@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, path } from '../lib/api.js';
-import { byCheck, splitId, subject } from '../lib/changes.js';
+import { byCheck, splitId, subject, tie } from '../lib/changes.js';
 import { useT } from '../lib/i18n.js';
 import { useLoad } from '../lib/load.js';
 import { moduleTitle } from '../lib/modules.js';
 import { errorCode, knownNote } from '../lib/run.js';
-import { formatTs, middle, visible } from '../lib/safe.js';
+import { formatDay, formatTs, middle, visible } from '../lib/safe.js';
 import { typeLabel } from '../lib/visual.js';
 import { Dialog, EntityChip, Switch } from './common.jsx';
 import { relationLabel } from './Graph.jsx';
@@ -14,29 +14,75 @@ const EVERY = ['manual', 'daily', 'weekly'];
 const KINDS = ['added', 'removed', 'changed'];
 const DAY = 86400;
 
-/** The watches of a case: {list, error, reload, remove}. */
+const NONE = {};
+
+/** The watches of a case: {list, error, reload, gone: {id of an item or connection: {since, module}}}. */
 export function useWatches(caseName, version) {
   const [n, setN] = useState(0);
   const { data, error } = useLoad(caseName && path.watches(caseName), [version, n]);
   const reload = useCallback(() => setN((x) => x + 1), []);
-  return { list: caseName && Array.isArray(data) ? data : [], error, reload };
+  const { data: gone } = useLoad(caseName && path.gone(caseName), [version, n]);
+  return { list: caseName && Array.isArray(data) ? data : [], error, reload, gone: (caseName && gone) || NONE };
 }
 
-/** "Check again later" (contract E1): the first check only remembers how things are now. */
-export function WatchDialog({ caseName, entityId, onClose, onAdded, onSettings }) {
+/** A repeated check saw this item or connection leave its source; it stays in the case, but it may be history. */
+export function GoneMark({ gone, link, modules, utc }) {
+  const { t, lang } = useT();
+  if (!gone) return null;
+  return <span className="gone-mark small" title={formatTs(gone.since, utc)}>
+    {t(link ? 'gone.link' : 'gone.mark', { source: visible(moduleTitle(gone.module, lang, modules)), date: formatDay(gone.since, utc) })}</span>;
+}
+
+const names = (list, lang, modules) => list.map((m) => visible(moduleTitle(m, lang, modules))).join(', ');
+
+const WHY = ['not_connected', 'gave_nothing', 'not_checked', 'cannot_change', 'above_level'];
+const NEVER = ['cannot_change', 'above_level'];
+
+function Sources({ list, chosen, setChosen, modules }) {
+  const { t, lang } = useT();
+  const toggle = (m) => setChosen((c) => (c.includes(m) ? c.filter((x) => x !== m) : [...c, m]));
+  const can = list.filter((s) => !NEVER.includes(s.why));
+  const never = list.filter((s) => NEVER.includes(s.why));
+  const why = (s) => (s.why ? <span className="muted small"> · {t(`watch.why.${WHY.includes(s.why) ? s.why : 'not_checked'}`)}</span> : null);
+  return (
+    <fieldset className="radio-list source-list">
+      <legend>{t('watch.which')}</legend>
+      {can.map((s) => (
+        <label key={s.module} className="check"><input type="checkbox" value={s.module} checked={chosen.includes(s.module)}
+          onChange={() => toggle(s.module)} /> <span>{visible(moduleTitle(s.module, lang, modules))}{why(s)}</span></label>
+      ))}
+      {never.length > 0 && <div className="small missed"><span className="muted">{t('watch.leftOut')}</span>
+        <ul>{never.map((s) => <li key={s.module}>{visible(moduleTitle(s.module, lang, modules))}{why(s)}</li>)}</ul></div>}
+    </fieldset>
+  );
+}
+
+/** "Check again later" (contract E1): which sources, how often, and what that gives away. `busy`: another run is going on. */
+export function WatchDialog({ caseName, entityId, modules, busy: running, onClose, onAdded }) {
   const { t } = useT();
+  const { data: sources, error } = useLoad(path.watchSources(caseName, entityId), []);
+  const [chosen, setChosen] = useState([]);
   const [every, setEvery] = useState('manual');
   const [auto, setAuto] = useState(null);
+  const [turnOn, setTurnOn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
+  const form = useRef(null);
   useEffect(() => { api.get('/api/watch/auto').then(setAuto).catch(() => {}); }, []);
+  useEffect(() => { if (sources) setChosen(sources.filter((s) => s.chosen).map((s) => s.module)); }, [sources]);
+  useEffect(() => { if (sources) form.current?.querySelector('input')?.focus(); }, [sources]);      // they come after the dialog has opened
+  const none = !!sources && !sources.some((s) => !NEVER.includes(s.why));
+  const autoOff = every !== 'manual' && auto?.enabled === false;
   const save = async (e) => {
     e.preventDefault();
-    if (busy) return;
+    if (busy || !chosen.length) return;
     setBusy(true);
     setErr(null);
     try {
-      onAdded(await api.post(path.watches(caseName), { entity_id: entityId, every }));
+      const w = await api.post(path.watches(caseName), { entity_id: entityId, modules: chosen, every });
+      let failed = false;
+      if (autoOff && turnOn) await api.put('/api/watch/auto', { enabled: true }).catch(() => { failed = true; });
+      onAdded(w, failed);
     } catch (x) {
       setErr(x);
       setBusy(false);
@@ -46,22 +92,29 @@ export function WatchDialog({ caseName, entityId, onClose, onAdded, onSettings }
     <Dialog title={t('watch.title', { value: middle(splitId(entityId).value, 40) })} onClose={onClose}
       footer={<>
         <button type="button" className="btn secondary" onClick={onClose}>{t('common.cancel')}</button>
-        <button type="submit" form="watch-form" className="btn primary" aria-disabled={busy}>{t('watch.start')}</button>
+        <button type="submit" form="watch-form" className="btn primary" aria-disabled={busy || !chosen.length}>{t('watch.start')}</button>
       </>}>
-      <form id="watch-form" onSubmit={save}>
-        <p>{t('watch.what')}</p>
+      <form id="watch-form" ref={form} onSubmit={save}>
+        <p>{t('watch.what')} {t(running ? 'watch.firstLater' : 'watch.first')}</p>
+        {error && <p className="inline-error" role="alert">{visible(error)}</p>}
+        {!sources && !error && <div className="skeleton line" />}
+        {sources?.length > 0 && <Sources list={sources} chosen={chosen} setChosen={setChosen} modules={modules} />}
+        {(sources || []).some((s) => s.resolves_target && chosen.includes(s.module)) && <p className="small warn-text" data-testid="dns-note">{t('watch.dns')}</p>}
+        {none && <p className="banner warn" role="status">{t('watch.nothing')}</p>}
+        {sources && !none && !chosen.length && <p className="warn-text small" role="status">{t('watch.pickOne')}</p>}
         <fieldset className="radio-list">
           <legend>{t('watch.when')}</legend>
-          {EVERY.map((v, i) => (
-            <label key={v} className="radio"><input type="radio" name="every" value={v} checked={every === v} data-autofocus={i === 0 || undefined}
-              onChange={() => setEvery(v)} /> {t(`watch.every.${v}`)}</label>
+          {EVERY.map((v) => (
+            <label key={v} className="radio"><input type="radio" name="every" value={v} checked={every === v} onChange={() => setEvery(v)} /> {t(`watch.every.${v}`)}</label>
           ))}
         </fieldset>
-        {every !== 'manual' && auto?.enabled === false && (
-          <p className="banner warn">{t('watch.autoOff')} <button type="button" className="link-btn underlined" onClick={onSettings}>{t('watch.toSettings')}</button></p>
+        {autoOff && (
+          <div className="banner warn"><p>{t('watch.autoOff')} {!auto.available && t('auto.unavailable')}</p>
+            {auto.available && <Switch checked={turnOn} onChange={setTurnOn} label={t('watch.turnOn')} describedBy="watch-auto" />}
+            {auto.available && turnOn && <p id="watch-auto" className="small">{t('auto.privacy')} {t('auto.how')}</p>}</div>
         )}
         <p className="muted small">{t('watch.privacy')}</p>
-        {err && <p className="inline-error" role="alert">{/given anything/.test(err.message) ? t('watch.nothing') : `${t('watch.failed')} ${visible(err.message)}`}</p>}
+        {err && <p className="inline-error" role="alert">{t('watch.failed')} {visible(err.message)}</p>}
       </form>
     </Dialog>
   );
@@ -80,6 +133,7 @@ function LastCheck({ w, modules, utc }) {
   const missed = Array.isArray(w.not_checked) ? w.not_checked : [];
   return (
     <>
+      <span className="muted small wrap">{t('watch.sources', { n: w.modules.length, names: names(w.modules, lang, modules) })}</span>
       <span className="muted small">{w.last_run ? t('watch.last', { time: formatTs(w.last_run, utc) }) : t('watch.never')}</span>
       {missed.length > 0 && (
         <div className="missed small"><span className="warn-text">{t('watch.missed', { n: missed.length })}</span>
@@ -105,7 +159,7 @@ function WatchButtons({ caseName, w, busy, onRun, reload }) {
       <select className="input small" value={EVERY.includes(w.every) ? w.every : 'manual'} onChange={(e) => change(e.target.value)} aria-label={`${t('watch.when')} ${item}`}>
         {EVERY.map((v) => <option key={v} value={v}>{t(`watch.every.${v}`)}</option>)}
       </select>
-      <button type="button" className="btn secondary small" disabled={busy} onClick={() => onRun(w)} aria-label={`${t('watch.now')}: ${item}`}>{t('watch.now')}</button>
+      <button type="button" className="btn secondary small" aria-disabled={busy} onClick={() => { if (!busy) onRun(w); }} aria-label={`${t('watch.now')}: ${item}`}>{t('watch.now')}</button>
       <button type="button" className="btn ghost small" onClick={stop} aria-label={`${t('watch.stop')}: ${item}`}>{t('watch.stop')}</button>
       {err && <span className="inline-error small" role="alert">{visible(err)}</span>}
     </span>
@@ -116,7 +170,7 @@ function WatchButtons({ caseName, w, busy, onRun, reload }) {
 export function WatchBox({ caseName, w, modules, busy, onRun, reload, onShowChanges, utc }) {
   const { t } = useT();
   return (
-    <section className="watch-box" aria-label={t('watch.watched')}>
+    <section className="watch-box" id={`watch-${w.id}`} tabIndex={-1} aria-label={t('watch.watched')}>
       <strong>{t('watch.watched')}</strong>
       <LastCheck w={w} modules={modules} utc={utc} />
       <div className="row"><WatchButtons caseName={caseName} w={w} busy={busy} onRun={onRun} reload={reload} /></div>
@@ -129,23 +183,25 @@ export function WatchBox({ caseName, w, modules, busy, onRun, reload, onShowChan
 /** Label of an attribute ("rdap.status"): our word when there is one, else the name the source uses. */
 function attrLabel(attr, t) {
   const last = String(attr || '').split('.').at(-1);
-  const k = `fact.${{ expiration: 'expires', registration: 'registered' }[last] || last}`;
+  const k = `fact.${{ expiration: 'expires', registration: 'registered', 'last changed': 'lastChanged', registrar_iana_id: 'registrarId' }[last] || last}`;
   return t(k) === k ? visible(last.replace(/_/g, ' ')) : t(k);
 }
 
-function Change({ c, graph, onSelect }) {
+function Change({ c, watched, graph, onSelect }) {
   const { t, lang } = useT();
   const s = subject(c.subject, graph.nodes);
+  const link = s.src ? s : tie(s.id, watched, c.role, graph.edges);      // what it was to the watched item
+  const role = link && <span className="muted small">{relationLabel(link.kind, t, link.role)}</span>;
   const chip = (id) => {
     const { type, value } = splitId(id);
     const node = graph.nodes.get(id);
-    return <span className="row tight"><EntityChip type={type} value={node?.value || value} max={60} onClick={node ? () => onSelect(id) : undefined} />{!s.src && <span className="muted small"> {typeLabel(type, lang)}</span>}</span>;
+    return <span className="row tight"><EntityChip type={type} value={node?.value || value} max={60} onClick={node ? () => onSelect(id) : undefined} />{!link && <span className="muted small"> {typeLabel(type, lang)}</span>}</span>;
   };
   return (
     <li className={`change change-${KINDS.includes(c.kind) ? c.kind : 'changed'}`}>
       <span className="change-kind">{t(`chg.${c.kind}`)}</span>
       <div className="change-text">
-        {s.src ? <div className="change-link">{chip(s.src)} <span className="muted small">{relationLabel(s.kind, t)}</span> {chip(s.dst)}</div> : <div>{chip(s.id)}</div>}
+        {link ? <div className="change-link">{(s.src || link.src !== watched) && chip(link.src)} {role} {chip(link.dst)}</div> : <div>{chip(s.id)}</div>}
         {c.kind === 'changed' && (
           <ul className="plain small">
             {c.diffs.map((d, i) => (
@@ -211,13 +267,13 @@ export function ChangesView({ caseName, version, modules, graph, watches, busy, 
             {[0, 1, 7, 30].map((d) => <option key={d} value={d}>{t(`chg.since.${d}`)}</option>)}
           </select>
         </div>
-        {!data ? <div className="skeleton block" /> : checks.length === 0 ? <p className="muted">{t('chg.none')}</p> : (
+        {!data ? <div className="skeleton block" /> : checks.length === 0 ? <p className="muted">{t(watches.list.some((w) => !w.last_run) && !watches.list.some((w) => w.last_run) && !data.length ? 'chg.notYet' : 'chg.none')}</p> : (
           <ol className="plain check-list">
             {checks.map((g) => (
               <li key={`${g.run_id}|${g.watch_id}`} className="check-group">
                 <h3>{t('chg.check', { time: formatTs(g.ts, utc), item: middle(splitId(g.entity_id).value, 50) })}</h3>
-                <ul className="plain">{g.items.map((c) => <Change key={c.id} c={c} graph={graph} onSelect={onSelect} />)}</ul>
-                <p className="muted small">{t('chg.by', { names: g.modules.map((m) => visible(moduleTitle(m, lang, modules))).join(', ') })}</p>
+                <ul className="plain">{g.items.map((c) => <Change key={c.id} c={c} watched={g.entity_id} graph={graph} onSelect={onSelect} />)}</ul>
+                <p className="muted small">{t('chg.by', { names: names(g.modules, lang, modules) })}</p>
               </li>
             ))}
           </ol>
@@ -245,6 +301,7 @@ export function AutoCheck() {
       <p id="auto-warn" className="banner warn">{t('auto.privacy')}</p>
       <Switch checked={!!st?.enabled} disabled={busy || !st || (!st.available && !st.enabled)} onChange={set} label={t('auto.switch')} describedBy="auto-warn auto-how" />
       <p id="auto-how" className="muted">{t('auto.how')}</p>
+      {st?.scheduled && <p>{st.scheduled.items ? t('auto.scope', { n: st.scheduled.items, c: st.scheduled.cases }) : t('auto.scopeNone')}</p>}
       <p className="muted">{t('auto.notice')}</p>
       {st && !st.available && <p className="warn-text" role="status">{t('auto.unavailable')}</p>}
       {err && <p className="inline-error" role="alert">{t('auto.failed')}</p>}

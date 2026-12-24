@@ -3,7 +3,8 @@
 A watch keeps, for each of its modules, what the module itself gave the last time (its baseline), not the
 merged entity of the case. A baseline is compared with, and replaced by, a complete answer only: after a
 module that failed, was skipped or saw only a part, nothing may be called gone. An offline resolver or a
-blocked page also looks like an answer with nothing in it: only the second one in a row is believed.
+blocked page also looks like an answer with nothing in it: only the second one in a row is believed. The same
+holds for one address of a pool that DNS shows in turns (``Module.rotating``).
 Everything compared here comes from outside and is untrusted: sizes are capped, nothing is interpreted.
 """
 from __future__ import annotations
@@ -17,6 +18,7 @@ import shutil
 import sqlite3
 import subprocess  # nosec B404 - argv lists only
 import time
+from collections import Counter
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -32,17 +34,23 @@ if TYPE_CHECKING:
 EVERY = {"manual": None, "daily": 20 * 3600.0, "weekly": 6.5 * 86400}     # the timer has a random delay
 HUMANS = frozenset({"cli", "gui"})
 MAX_WATCHES = 200           # per case
-MAX_CHANGES = 2000          # kept per check
+MAX_CHANGES = 2000          # kept per check, what is gone first
+MAX_KEPT = 10_000           # changes kept per watch
+MAX_ITEMS = 50_000          # entries of a baseline, per watch and module
 MAX_ATTRS = 500             # compared one by one per entity
 LEAF, SHOWN, TEXT = 16_000, 1000, 300     # characters: compared value, value in ``changes``, reason
 LOCK = ".watch.lock"        # in the folder of the cases; no case can have this name
 UNIT = "osint-watch.timer"
 TIMER = "/usr/lib/osint-os/watch-timer"     # on|off|status; all that Studio's AppArmor profile allows
-AUTO_WARNING = ("Repeated requests tell the sources what is being watched. Only watches with "
-                "--every daily or weekly are checked, with the network settings of that moment.")
+AUTO_WARNING = (
+    "Repeated requests tell the sources what is being watched. In ALL cases the watches with "
+    "--every daily or weekly are checked. The network mode that is active at that moment is used, not the "
+    "one of now: with a normal connection the sources see your IP address. It usually runs between midnight "
+    "and 3 am, or after the computer is next started.")
 _NEVER = frozenset({"evidence", "text_evidence"})   # name a file of this one run
 # warnings that do not mean that something is missing from the answer
 _COMPLETE = frozenset({"list_outdated", "list_unsupported"})
+NO_ANSWER = frozenset({"offline", "timeout", "rate_limited"})
 EMPTY = "empty_answer"      # a source that gave something before gives nothing at all, for the first time
 _NO_ID = "\t"               # joins the parts of a relation; entity ids never hold a tab
 
@@ -53,6 +61,7 @@ class Given:
     def __init__(self) -> None:
         self.items: dict[str, dict[str, dict[str, Any]]] = {}
         self.rejected: set[str] = set()     # a finding could not be stored: the answer has a hole
+        self.about: dict[str, int] = {}     # goes into the record of the run
 
     def entity(self, module: str, entity_id: str, attrs: Mapping[str, Any]) -> None:
         mine = self.items.setdefault(module, {})
@@ -175,17 +184,41 @@ def get(store: Store, watch_id: int) -> dict[str, Any]:
     return found[0]
 
 
+def sources(store: Store, registry: Mapping[str, type[Module]], entity_id: str) -> list[dict[str, Any]]:
+    """Every module that was ever run on the entity, and whether a watch repeats it by default: it does when
+    the module gave something in any run, is passive and asks a source whose answer can change."""
+    ent = store.get_entity(entity_id)
+    if ent is None:
+        raise LookupError(f"no entity {entity_id!r}")
+    found: set[str] = set()
+    last: dict[str, tuple[str, str]] = {}           # module -> (outcome, code) of the newest run
+    for run in store.runs():
+        for r in run["results"] if run["entity_id"] == entity_id else ():
+            last[r.get("module", "")] = str(r.get("outcome", "")), str(r.get("code", ""))
+            if r.get("outcome") == "found":
+                found.add(r["module"])
+    out = []
+    for name, (outcome, code) in last.items():
+        cls = registry.get(name)
+        if cls is None or ent["type"] not in cls.input_types:
+            continue
+        why = ("above_level" if cls.level != "passive"
+               else "cannot_change" if "*" in cls.volatile_attrs or ent["type"] in ("file", "image")
+               else "" if name in found
+               else "not_connected" if outcome == "failed" and code in NO_ANSWER
+               else "gave_nothing" if outcome == "nothing" else "not_checked")
+        out.append({"module": name, "resolves_target": cls.resolves_target, "chosen": not why, "why": why})
+    return sorted(out, key=lambda x: (not x["chosen"], x["module"]))
+
+
 def default_modules(store: Store, entity: Mapping[str, Any],
                     registry: Mapping[str, type[Module]]) -> list[str]:
-    """The passive modules that gave something the last time; without those that only build links."""
-    for run in reversed(store.runs()):
-        if run["entity_id"] != entity["id"]:
-            continue
-        gave = [r["module"] for r in run["results"] if r.get("outcome") == "found"]
-        names = [m for m in gave if m in registry and registry[m].level == "passive"
-                 and entity["type"] in registry[m].input_types and "*" not in registry[m].volatile_attrs]
-        if names:
-            return names
+    asked = sources(store, registry, entity["id"])
+    if names := [x["module"] for x in asked if x["chosen"]]:
+        return names
+    if any(x["why"] in ("cannot_change", "above_level") for x in asked):
+        raise ValueError("none of the results so far come from a source that can change later and that a "
+                         "watch may ask; name the modules, or run more of them first")
     raise ValueError("no source has given anything for this entity yet: run it first, or name the modules")
 
 
@@ -237,14 +270,71 @@ def remove(store: Store, watch_id: int, actor: str) -> bool:
     return True
 
 
+def role_of(attrs: Mapping[str, Any]) -> str:
+    """What a contact of a registration is: registrar, registrant, abuse ... (attribute of the relation)."""
+    role = attrs.get("role")
+    return role[:200] if isinstance(role, str) else ""
+
+
+def _tie(store: Store, entity_id: str, subject: str, module: str) -> tuple[str, str]:
+    """(kind, role) of the relation between the watched entity and what changed; the one the module gave
+    first. Relations are never deleted, so this also works for what is gone."""
+    rows = store._q("SELECT kind, attrs_json FROM relations WHERE (src = ?1 AND dst = ?2) OR (src = ?2 AND"
+                    " dst = ?1) ORDER BY source != ?3, ts DESC, id LIMIT 1", (entity_id, subject, module))
+    if not rows or entity_id == subject:
+        return "", ""
+    return rows[0]["kind"], role_of(json.loads(rows[0]["attrs_json"]))
+
+
+def gone(store: Store) -> dict[str, dict[str, Any]]:
+    """id of an entity or a relation -> {since, module, watch_id}: a watch saw it leave, and no source has
+    shown it since the beginning of that check."""
+    last: dict[str, sqlite3.Row] = {}
+    for r in store._q("SELECT c.subject, c.ts, c.module, c.watch_id, c.entity_id, c.run_id,"
+                      " COALESCE(r.started, c.ts) AS started FROM changes c"
+                      " LEFT JOIN runs r ON r.id = c.run_id WHERE c.kind = 'removed' ORDER BY c.id"):
+        last[r["subject"]] = r
+    out: dict[str, dict[str, Any]] = {}
+
+    def mark(id_: str, seen: float, r: sqlite3.Row | None) -> None:
+        if r is not None and seen < r["started"]:
+            out[id_] = {"since": r["ts"], "module": r["module"], "watch_id": r["watch_id"]}
+
+    if not last:
+        return out
+    for e in store._q("SELECT id, last_seen FROM entities"):
+        mark(e["id"], e["last_seen"], last.get(e["id"]))
+    for x in store._q("SELECT id, src, kind, dst, ts FROM relations"):
+        r = last.get(f"{x['src']} -{x['kind']}-> {x['dst']}")
+        if r is None:       # the relations of something that went with it have no change of their own
+            a, b = last.get(x["src"]), last.get(x["dst"])
+            if a is not None and b is not None:
+                r = a if (a["run_id"], a["module"]) == (b["run_id"], b["module"]) else None
+            elif a is not None:
+                r = a if x["dst"] == a["entity_id"] else None
+            elif b is not None:
+                r = b if x["src"] == b["entity_id"] else None
+        mark(x["id"], x["ts"], r)
+    return out
+
+
 def changes(store: Store, since: float = 0.0, watch_id: int | None = None,
             limit: int = 500) -> list[dict[str, Any]]:
+    """``role``: kind of the relation that ties the subject to the watched entity, "" when there is none (it
+    is the entity itself, or a relation). ``role_detail``: what a contact of a registration is."""
     rows = store._q("SELECT * FROM changes WHERE ts > ?1 AND (?2 IS NULL OR watch_id = ?2)"
-                    " ORDER BY id DESC LIMIT ?3", (since, watch_id, max(0, min(int(limit), 100_000))))
-    return [{"id": r["id"], "watch_id": r["watch_id"], "entity_id": r["entity_id"], "run_id": r["run_id"],
-             "ts": r["ts"], "module": r["module"], "kind": r["kind"], "subject": r["subject"],
-             "attr": r["attr"], "old": json.loads(r["old_json"]), "new": json.loads(r["new_json"])}
-            for r in rows]
+                    " ORDER BY id DESC LIMIT ?3", (since, watch_id, max(0, min(int(limit), 1_000_000))))
+    ties: dict[tuple[str, str, str], tuple[str, str]] = {}
+    out = []
+    for r in rows:
+        key = (r["entity_id"], r["subject"], r["module"])
+        if key not in ties:
+            ties[key] = _tie(store, *key)
+        out.append({"id": r["id"], "watch_id": r["watch_id"], "entity_id": r["entity_id"],
+                    "run_id": r["run_id"], "ts": r["ts"], "module": r["module"], "kind": r["kind"],
+                    "subject": r["subject"], "role": ties[key][0], "role_detail": ties[key][1],
+                    "attr": r["attr"], "old": json.loads(r["old_json"]), "new": json.loads(r["new_json"])})
+    return out
 
 
 def mark_seen(store: Store, up_to: int, watch_id: int | None = None) -> None:
@@ -261,7 +351,8 @@ def _reason(code: str, message: Any) -> dict[str, str]:
 async def check(case: Case, watch_id: int, *, actor: str,
                 run_id: str | None = None) -> AsyncIterator[RunEvent]:
     """A passive run of the watch. ``finished`` also carries ``changes`` (count), ``baseline`` (modules seen
-    for the first time) and ``not_checked``. A run that is stopped leaves the watch as it was."""
+    for the first time), ``not_checked`` and ``waiting`` (missing for the first time, see ``rotating``). A run
+    that is stopped leaves the watch as it was."""
     if actor not in HUMANS | {"system"}:
         raise PermissionError("only the investigator may run a watch")
     store = case.store
@@ -278,6 +369,7 @@ async def check(case: Case, watch_id: int, *, actor: str,
                  sources=d["sources"], tags=d["tags"], first_seen=d["first_seen"], last_seen=d["last_seen"],
                  trust=d["trust"])
     given, started = Given(), time.time()
+    given.about = {"watch_id": watch_id}
     done: dict[str, dict[str, Any]] = {}                # modules with a usable answer
     missed = {m: _reason("not_installed", "not part of this version") for m in watch["modules"]
               if m not in names}
@@ -302,6 +394,8 @@ async def check(case: Case, watch_id: int, *, actor: str,
                         "level": "warning", "code": "partial",
                         "message": f"{left} more changes are not listed (at most {MAX_CHANGES} per check)"})
                 ev.data.update(result)
+                given.about |= {"changes": result["changes"],
+                                "not_checked": len({x["module"] for x in result["not_checked"]})}
             yield ev
 
 
@@ -319,6 +413,8 @@ def _keep(store: Store, registry: Mapping[str, type[Module]], watch: Mapping[str
     """Compare and store in one transaction: another check of the same watch sees all of it or nothing."""
     found: list[tuple[str, Change]] = []
     baseline: list[str] = []
+    waiting: list[str] = []
+    more: list[dict[str, str]] = []         # said besides the reasons in ``missed``
     empty_before = {x["module"] for x in watch["not_checked"] if x["code"] == EMPTY}
     answers = {m: {k: flatten(v, registry[m].volatile_attrs) for k, v in given.items.get(m, {}).items()}
                for m in done}
@@ -333,6 +429,9 @@ def _keep(store: Store, registry: Mapping[str, type[Module]], watch: Mapping[str
                                 # answers is the older one is not known
                 missed[m] = _reason("overtaken", "another check of this watch ended in the meantime")
                 continue
+            if len(answers[m]) > MAX_ITEMS:
+                missed[m] = _reason("too_many_items", f"more than {MAX_ITEMS} entries, too many to compare")
+                continue
             part = _part(done[m])
             if m in given.rejected:
                 part = part or _reason("partial", "a part of the answer could not be stored")
@@ -344,25 +443,58 @@ def _keep(store: Store, registry: Mapping[str, type[Module]], watch: Mapping[str
                 missed[m] = _reason(EMPTY, "gave nothing at all this time; it counts as gone if the next "
                                            "answer is empty too")
                 continue
-            if _update(c, watch, m, answers[m], bool(part), registry[m].history, found):
+            first, forgotten = _update(c, watch, registry[m], answers[m], part=bool(part),
+                                       sure=m in empty_before and _nothing(answers[m], watch["entity_id"]),
+                                       found=found, waiting=waiting)
+            if first:
                 baseline.append(m)
-        kept = found[:MAX_CHANGES]
+            if forgotten:
+                more.append({"module": m, **_reason("too_many_items", (
+                    f"{forgotten} of the oldest known entries were forgotten to make room (at most "
+                    f"{MAX_ITEMS} are kept); they would count as new if they came back"))})
+        kept, left = _choose(found)
+        for m, n in left.items():
+            more.append({"module": m, **_reason("too_many_changes", (
+                f"{n.total()} more changes are not listed and will not be said again (at most {MAX_CHANGES} "
+                f"per check): {', '.join(f'{n[k]} {k}' for k in _FIRST if n[k])}"))})
         ts = time.time()
         c.executemany(
             "INSERT INTO changes(watch_id, entity_id, run_id, ts, module, kind, subject, attr, old_json,"
             " new_json) VALUES (?,?,?,?,?,?,?,?,?,?)",
             [(watch["id"], watch["entity_id"], run_id, ts, m, kind, _subject(item), attr[:SHOWN],
               _canon(old), _canon(new)) for m, (kind, item, attr, old, new) in kept])
-        not_checked = [{"module": m, **missed[m]} for m in watch["modules"] if m in missed]
+        dropped = max(0, c.execute("SELECT COUNT(*) FROM changes WHERE watch_id = ?",
+                                   (watch["id"],)).fetchone()[0] - MAX_KEPT)
+        if dropped:         # the oldest; what is gone stays longest, the marks of ``gone`` come from it
+            c.execute("DELETE FROM changes WHERE id IN (SELECT id FROM changes WHERE watch_id = ?"
+                      " ORDER BY kind = 'removed', id LIMIT ?)", (watch["id"], dropped))
+            more.append({"module": kept[0][0], **_reason("too_many_changes", (
+                f"the {dropped} oldest changes of this watch were dropped (at most {MAX_KEPT} are kept)"))})
+        not_checked = [{"module": m, **missed[m]} for m in watch["modules"] if m in missed] + more
         if now is not None and not overtaken:
             c.execute("UPDATE watches SET checks = checks + 1, last_run = ?, last_run_id = ?,"
                       " not_checked_json = ? WHERE id = ?",
                       (started, run_id, _canon(not_checked), watch["id"]))
         audit.append(c, actor, "watch.check", {
             "watch_id": watch["id"], "run_id": run_id, "changes": len(kept), "baseline": baseline,
-            "not_checked": [x["module"] for x in not_checked]})
-    return {"changes": len(kept), "baseline": baseline, "not_checked": not_checked,
+            "not_checked": sorted({x["module"] for x in not_checked}),
+            **({"left_out": len(found) - len(kept)} if len(found) > len(kept) else {}),
+            **({"old_changes_dropped": dropped} if dropped else {})})
+    return {"changes": len(kept), "baseline": baseline, "not_checked": not_checked, "waiting": waiting,
             "left_out": len(found) - len(kept)}
+
+
+_FIRST = {"removed": 0, "changed": 1, "added": 2}
+
+
+def _choose(found: list[tuple[str, Change]]) -> tuple[list[tuple[str, Change]], dict[str, Counter[str]]]:
+    """(what is kept, module -> kinds of what is not). A source can add as many names as it likes: they never
+    push out what is gone or different."""
+    order = sorted(range(len(found)), key=lambda i: (_FIRST[found[i][1][0]], i))
+    left: dict[str, Counter[str]] = {}
+    for i in order[MAX_CHANGES:]:
+        left.setdefault(found[i][0], Counter())[found[i][1][0]] += 1
+    return [found[i] for i in sorted(order[:MAX_CHANGES])], left
 
 
 def _nothing(items: Items, input_id: str) -> bool:
@@ -375,13 +507,25 @@ def _gave(c: sqlite3.Connection, watch: Mapping[str, Any], module: str) -> bool:
     return row is not None
 
 
-def _update(c: sqlite3.Connection, watch: Mapping[str, Any], module: str, new: Items, part: bool,
-            history: bool, found: list[tuple[str, Change]]) -> bool:
-    """Compare with the baseline and bring it up to date; True when this is the first one."""
+def _rotates(item: str, types: frozenset[str], input_id: str) -> bool:
+    ends = set(item.split(_NO_ID)[::2]) - {input_id}
+    return any(e.partition(":")[0] in types for e in ends)
+
+
+def _update(c: sqlite3.Connection, watch: Mapping[str, Any], cls: type[Module], new: Items, *, part: bool,
+            sure: bool, found: list[tuple[str, Change]], waiting: list[str]) -> tuple[bool, int]:
+    """Compare with the baseline and bring it up to date; (this is the first one, entries forgotten).
+    ``sure``: everything is gone for the second time in a row, nothing has to be waited for."""
+    module, history = cls.name, cls.history
     key = (watch["id"], module)
     state = c.execute("SELECT partial FROM watch_modules WHERE watch_id = ? AND module = ?", key).fetchone()
-    old: Items = {r[0]: json.loads(r[1]) for r in c.execute(
-        "SELECT item, attrs_json FROM watch_items WHERE watch_id = ? AND module = ?", key)}
+    old: Items = {}
+    missed: set[str] = set()
+    for item, attrs, n in c.execute("SELECT item, attrs_json, missed FROM watch_items WHERE watch_id = ? AND"
+                                    " module = ? ORDER BY rowid", key):
+        old[item] = json.loads(attrs)
+        if n:
+            missed.add(item)
     if state is None:
         c.execute("INSERT INTO watch_modules(watch_id, module, partial) VALUES (?,?,?)", (*key, int(part)))
         write = new
@@ -389,7 +533,7 @@ def _update(c: sqlite3.Connection, watch: Mapping[str, Any], module: str, new: I
         diff = compare(old, new, watch["entity_id"], history=history)
         if part:                    # new things only; what is known already stays as it is
             diff = [d for d in diff if d[0] == "added"]
-            write = {k: v for k, v in new.items() if k not in old}
+            write = {k: old.get(k, v) for k, v in new.items() if k not in old or k in missed}
         else:
             if state[0]:            # the first look was incomplete: what it lacked is not new
                 diff = [d for d in diff if d[0] != "added"]
@@ -397,14 +541,28 @@ def _update(c: sqlite3.Connection, watch: Mapping[str, Any], module: str, new: I
             if history:
                 new = {k: {**old.get(k, {}), **v} for k, v in new.items()}
             else:
+                away = [k for k in old if k not in new]
+                wait = set() if sure else {k for k in away if k not in missed
+                                           and _rotates(k, cls.rotating, watch["entity_id"])}
+                if wait:
+                    c.executemany("UPDATE watch_items SET missed = 1 WHERE watch_id = ? AND module = ? AND"
+                                  " item = ?", [(*key, k) for k in wait])
+                    waiting += [k for k in away if k in wait and _NO_ID not in k]
+                    diff = [d for d in diff if not (d[0] == "removed" and d[1] in wait)]
                 c.executemany("DELETE FROM watch_items WHERE watch_id = ? AND module = ? AND item = ?",
-                              [(*key, k) for k in old if k not in new])
-            write = {k: v for k, v in new.items() if k not in old or old[k] != v}
+                              [(*key, k) for k in away if k not in wait])
+            write = {k: v for k, v in new.items() if k not in old or old[k] != v or k in missed}
         found += [(module, d) for d in diff]
     c.executemany("INSERT INTO watch_items(watch_id, module, item, attrs_json) VALUES (?,?,?,?)"
-                  " ON CONFLICT(watch_id, module, item) DO UPDATE SET attrs_json = excluded.attrs_json",
-                  [(*key, k, _canon(v)) for k, v in write.items()])
-    return state is None
+                  " ON CONFLICT(watch_id, module, item) DO UPDATE SET attrs_json = excluded.attrs_json,"
+                  " missed = 0", [(*key, k, _canon(v)) for k, v in write.items()])
+    forget: list[str] = []
+    if history or part:             # these baselines only grow
+        spare = [k for k in old if k not in new]
+        forget = spare[:max(0, len(spare) + len(new) - MAX_ITEMS)]
+        c.executemany("DELETE FROM watch_items WHERE watch_id = ? AND module = ? AND item = ?",
+                      [(*key, k) for k in forget])
+    return state is None, len(forget)
 
 
 # --------------------------------------------------------------------------- the automatic check (E2)
@@ -433,6 +591,16 @@ def case_names(root: Path) -> list[str]:
     from .case import NAME_RE
     return sorted(p.name for p in root.iterdir()
                   if NAME_RE.fullmatch(p.name) and not p.is_symlink() and (p / "case.db").is_file())
+
+
+def auto_counts(root: Path) -> dict[str, int]:
+    """How many cases and watches the automatic check looks at. Cases that cannot be read are left out."""
+    from .case import Case
+    per_case = []
+    for name in case_names(root) if root.is_dir() else []:
+        with contextlib.suppress(Exception), Case.open(root, name) as case:
+            per_case.append(sum(EVERY[w["every"]] is not None for w in watches(case.store)))
+    return {"cases": sum(map(bool, per_case)), "watches": sum(per_case)}
 
 
 async def run_due(root: Path, names: list[str], *, on_event: Callable[[str, RunEvent], None],
@@ -500,3 +668,11 @@ def auto_set(enabled: bool) -> None:
         raise RuntimeError(f"the timer was not changed: {type(e).__name__}") from e
     if done.returncode:
         raise RuntimeError(f"the timer was not changed: {done.stderr.strip()[:300] or done.returncode}")
+
+
+def checks(store: Store) -> dict[str, dict[str, int]]:
+    """Which runs were checks of a watch, and what they came to (from the audit log)."""
+    rows = store._q("SELECT params_json FROM audit WHERE action = 'watch.check' ORDER BY seq DESC LIMIT 1000")
+    return {str(p.get("run_id")): {"changes": int(p.get("changes") or 0), "first": len(p.get("baseline") or []),
+                                   "missed": len(p.get("not_checked") or [])}
+            for p in (json.loads(r["params_json"]) for r in rows)}

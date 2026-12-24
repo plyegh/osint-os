@@ -39,7 +39,7 @@ _ENV_KEEP = ("HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE"
              "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
              "XDG_CACHE_HOME", "DBUS_SESSION_BUS_ADDRESS", "OSINT_CASES_DIR", "TZ")
 _CTRL = re.compile(r"[\x00-\x20\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]")
-_SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]")
+_SAFE_NAME = re.compile(r"[^\w.-]")        # letters of every script; never control or direction characters
 _CASE_PATH = re.compile(r"^/api/cases/([a-z0-9][a-z0-9._-]{0,63})/(?!exports/)")
 
 

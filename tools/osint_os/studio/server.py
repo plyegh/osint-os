@@ -16,6 +16,7 @@ import errno
 import hashlib
 import hmac
 import importlib
+import json
 import logging
 import os
 import re
@@ -71,6 +72,7 @@ MAX_BODY = 1 << 20
 MAX_UPLOAD = 512 << 20     # an added case file or a case archive; streamed to disk, never held in memory
 UPLOAD_PATH = re.compile(r"/api/cases/(?:import|[^/]{1,64}/files)")
 IMPORT_PREFIX = ".tmp-import-"
+UPLOAD_IDLE = 60.0         # seconds without a single byte: an upload that stalled is given up
 IMPORT_STALE = 6 * 3600.0  # seconds; an archive this old was left by a Studio that was killed
 UPLOAD_RESERVE = 256 << 20  # free space that must remain after an upload
 MAX_CASE_FILES = 2000
@@ -437,7 +439,14 @@ async def received_file(request: Request, root: Path,
     digest, size = hashlib.sha256(), 0
     try:
         with os.fdopen(fd, "wb") as fh:
-            async for chunk in request.stream():
+            pieces = request.stream()
+            while True:
+                try:
+                    chunk = await asyncio.wait_for(anext(pieces), UPLOAD_IDLE)
+                except StopAsyncIteration:
+                    break
+                except TimeoutError as e:
+                    raise CodedError(408, "the upload stalled", "cut_off") from e
                 size += len(chunk)
                 digest.update(chunk)
                 await asyncio.to_thread(fh.write, chunk)
@@ -572,11 +581,21 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
             runs = case.store.runs()
             return {**c, "title": s.get("title") or c["name"], "scope": s["scope"],
                     "allow_external_llm": s["allow_external_llm"], "runs": len(runs),
+                    "imported": s.get("imported"),
                     "updated": max([c["created"]] + [r["started"] for r in runs]),
                     "pending_approvals": len(case.approvals("pending"))}
 
     def _usable_cases() -> list[str]:
         return [c["name"] for c in api.list_cases()]
+
+    def _in_every_case(ask: Callable[[Case], Any]) -> list[Any]:
+        """The answers that are not empty; a case that cannot be read never hides the others."""
+        out = []
+        for name in _usable_cases():
+            with contextlib.suppress(CaseNotFound, CaseDamaged, sqlite3.DatabaseError):
+                with studio.case(name) as case:
+                    out.append(ask(case))
+        return [x for x in out if x]
 
     @app.get("/api/cases", dependencies=authed)
     def list_cases() -> list[dict[str, Any]]:
@@ -603,12 +622,18 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
             finally:
                 case.close()
 
-    def _import(archive: str) -> str:
+    def _imported_before(sha256: str) -> list[str]:
+        """Titles of the cases that came from this very file."""
+        return _in_every_case(lambda case: case.settings.get("title") or case.name if (
+            case.settings.get("imported") or {}).get("sha256") == sha256 else None)
+
+    def _import(archive: str, sha256: str) -> dict[str, Any]:
+        before = _imported_before(sha256)
         # its own folder name, or a generated one when a case has that already: the title tells them apart
         for name in (None, *generated_names()):
             try:
                 with api.import_case(Path(archive), name=name, actor=ACTOR) as case:
-                    return case.name
+                    return {"name": case.name, "imported": case.settings.get("imported"), "before": before}
             except FileExistsError:
                 continue
         raise FileExistsError("no free case name left for today")
@@ -618,14 +643,12 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
         """A case archive of ours as the raw body. It is hostile input: core.importer checks it."""
         from ..core.importer import ImportRefused
 
-        if studio.importing.locked():
-            raise CodedError(409, "another import is running", "busy")
-        async with studio.importing:
-            with _mapped_errors():
-                root = ensure_private_dir(api.cases_root())
-                async with received_file(request, root, IMPORT_PREFIX) as (tmp, _size, _sha):
+        with _mapped_errors():
+            root = ensure_private_dir(api.cases_root())
+            async with received_file(request, root, IMPORT_PREFIX) as (tmp, _size, sha256):
+                async with studio.importing:        # one at a time, but nobody waits for another's upload
                     try:
-                        return {"name": await asyncio.to_thread(_import, tmp)}
+                        return await asyncio.to_thread(_import, tmp, sha256)
                     except ImportRefused as e:
                         raise CodedError(422, str(e)[:300], str(e.code)[:40]) from e
                     except CaseDamaged:
@@ -659,7 +682,13 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
     @app.get("/api/cases/{name}/graph", dependencies=authed)
     def graph(name: str) -> dict[str, Any]:
         with _mapped_errors(), studio.case(name) as case:
-            return case.graph()
+            # what a contact of a registration is (registrar, registrant, ...) is in the relation itself
+            roles = {r["id"]: r["attrs"]["role"] for r in case.relations() if r["attrs"].get("role")}
+            graph = case.graph()
+            for e in graph["edges"]:
+                if e["data"]["id"] in roles:
+                    e["data"]["role"] = str(roles[e["data"]["id"]])[:200]
+            return graph
 
     @app.get("/api/cases/{name}/entities", dependencies=authed)
     def entities(name: str, type: str | None = Query(None, max_length=40),
@@ -804,7 +833,12 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
     @app.get("/api/cases/{name}/runs", dependencies=authed)
     def runs(name: str) -> dict[str, Any]:
         with _mapped_errors(), studio.case(name) as case:
-            return {"live": studio.runs.list(name), "history": case.store.runs()[-200:]}
+            history = case.store.runs()[-200:]
+            checks = case.watch_checks()
+            for run in history:
+                if run["id"] in checks:
+                    run["watch"] = checks[run["id"]]
+            return {"live": studio.runs.list(name), "history": history}
 
     def _run_state(name: str, run_id: str):  # type: ignore[no-untyped-def]
         if not RUN_RE.fullmatch(run_id):
@@ -847,7 +881,7 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
                     for p in sorted(root.iterdir()) if p.is_file() and not p.is_symlink()
                     and REPORT_RE.fullmatch(p.name)] if root.is_dir() else []
 
-    def _download(name: str, folder: str, filename: str) -> FileResponse:
+    def _download(name: str, folder: str, filename: str, save_as: str = "") -> FileResponse:
         if not REPORT_RE.fullmatch(filename):
             raise _err(400, "invalid file name")
         with _mapped_errors(), studio.case(name) as case:
@@ -855,7 +889,7 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
             path = case.path / folder / filename
             if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(root):
                 raise _err(404, "no such file")
-        return FileResponse(path, media_type="application/octet-stream", filename=filename,
+        return FileResponse(path, media_type="application/octet-stream", filename=save_as or filename,
                             content_disposition_type="attachment")
 
     @app.get("/api/cases/{name}/reports/{filename}", dependencies=authed)
@@ -863,6 +897,11 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
         return _download(name, "reports", filename)
 
     # -------------------------------------------------------------- exports (contract E3)
+    def _export_title(case: Case, filename: str) -> str:
+        """Name of the copy that is saved: the title of the case instead of the name of its folder."""
+        title = re.sub(r"[/\\]", "_", str(case.settings.get("title") or case.name))[:60]
+        return upload_name(title + ".x")[:-2].rstrip() + "-" + filename.removeprefix(f"{case.name}-")
+
     @app.post("/api/cases/{name}/exports", dependencies=authed, status_code=201)
     def export(name: str, body: ExportRequest) -> dict[str, Any]:
         with _mapped_errors(), studio.case(name) as case:
@@ -876,7 +915,7 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
             except RuntimeError as e:                     # no zstd on this computer
                 raise _err(503, str(e)[:300]) from e
             case.audit_event(ACTOR, "export.request", {"format": body.format, "file": path.name})
-            made: dict[str, Any] = {"name": path.name, "size": path.stat().st_size,
+            made: dict[str, Any] = {"name": _export_title(case, path.name), "size": path.stat().st_size,
                                     "url": f"/api/cases/{name}/exports/{path.name}"}
             if body.format == "archive":        # a backup that cannot be read back must not look like one
                 from ..core.importer import problem
@@ -887,13 +926,28 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
 
     @app.get("/api/cases/{name}/exports/{filename}", dependencies=authed)
     def export_download(name: str, filename: str) -> FileResponse:
-        return _download(name, "exports", filename)
+        if not REPORT_RE.fullmatch(filename):
+            raise _err(400, "invalid file name")
+        with _mapped_errors(), studio.case(name) as case:
+            title = _export_title(case, filename)
+        return _download(name, "exports", filename, title)
 
     # -------------------------------------------------------------- watches (contract E1, E2)
     @app.get("/api/cases/{name}/watches", dependencies=authed)
     def watches(name: str) -> list[dict[str, Any]]:
         with _mapped_errors(), studio.case(name) as case:
             return case.watches()
+
+    @app.get("/api/cases/{name}/watches/sources", dependencies=authed)
+    def watch_sources(name: str,
+                      entity_id: str = Query(min_length=1, max_length=4200)) -> list[dict[str, Any]]:
+        with _mapped_errors(), studio.case(name) as case:
+            return case.watch_sources(entity_id)
+
+    @app.get("/api/cases/{name}/gone", dependencies=authed)
+    def gone(name: str) -> dict[str, dict[str, Any]]:
+        with _mapped_errors(), studio.case(name) as case:
+            return case.gone()
 
     @app.post("/api/cases/{name}/watches", dependencies=authed, status_code=201)
     def add_watch(name: str, body: WatchCreate) -> dict[str, Any]:
@@ -923,10 +977,15 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
             case.mark_changes_seen(body.up_to)
         return Response(status_code=204)
 
+    def _scheduled() -> dict[str, int]:
+        """What the automatic check would look at: it covers every case, not only the open one."""
+        items = _in_every_case(lambda c: len({w["entity_id"] for w in c.watches() if w["every"] != "manual"}))
+        return {"cases": len(items), "items": sum(items)}
+
     def _auto(work: Callable[[Any], dict[str, Any]]) -> dict[str, Any]:
         from ..core import watch
         try:
-            return work(watch)
+            return {**work(watch), "scheduled": _scheduled()}
         except (RuntimeError, OSError) as e:
             raise CodedError(503, str(e)[:300] or "not available", "unavailable") from e
 

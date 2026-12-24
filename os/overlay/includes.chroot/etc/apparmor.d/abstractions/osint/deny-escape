@@ -10,6 +10,8 @@
   deny @{run}/user/*/systemd/private rw,
   deny /usr/bin/systemd-run x,
   deny dbus send bus=session path=/org/freedesktop/systemd1{,/**},
+  # environment (LD_PRELOAD ...) of everything the bus and the service manager start afterwards
+  deny dbus send bus=session member=UpdateActivationEnvironment,
   # XFCE terminal server and Thunar can start commands for D-Bus callers
   deny dbus send bus=session path=/org/xfce/Terminal5{,/**},
   deny dbus send bus=session path=/org/xfce/FileManager{,/**},
