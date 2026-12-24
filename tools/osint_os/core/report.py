@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import io
 import json
 import re
 from collections import defaultdict
@@ -150,6 +151,9 @@ def _status_words(f: dict[str, Any], lang: str) -> str:
 
 def report_data(case: Case, lang: str = "en") -> dict[str, Any]:
     ok, msg = case.verify_audit()
+    # before the entities: it reads them all, too, and both at once would take twice the memory
+    findings = [{**f, "text": describe(f, lang), "status_text": _status_words(f, lang)}
+                for f in case.findings() if f["status"] != "rejected"]
     entities = case.entities(limit=1_000_000)
     by_type: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for e in entities:
@@ -162,8 +166,7 @@ def report_data(case: Case, lang: str = "en") -> dict[str, Any]:
         "case": {"name": case.name, "title": s["title"], "description": s["description"],
                  "created": s["created"], "allow_external_llm": s["allow_external_llm"]},
         "scope": s["scope"],
-        "findings": [{**f, "text": describe(f, lang), "status_text": _status_words(f, lang)}
-                     for f in case.findings() if f["status"] != "rejected"],
+        "findings": findings,
         "notes": case.store.notes(),
         "counts": {"entities": len(entities), "relations": case.store.count("relations"),
                    "evidence": case.store.count("evidence"), "runs": case.store.count("runs"),
@@ -190,11 +193,12 @@ def render(case: Case, fmt: str, lang: str = "en") -> bytes:
     if fmt == "md":
         for f in data["findings"]:
             f["status_text"] = MdSafe(f["status_text"])
+    out = io.BytesIO()              # in pieces: the text as a whole would take several times the memory
     if fmt == "json":
-        out = bytearray()           # json.dumps keeps every piece until the end: several times the memory
         for piece in json.JSONEncoder(ensure_ascii=False, indent=2, sort_keys=True).iterencode(data):
-            out += piece.encode("utf-8")
-        return bytes(out + b"\n")
+            out.write(piece.encode("utf-8"))
+        out.write(b"\n")
+        return out.getvalue()
     ko, value = lang == "ko", md_code if fmt == "md" else str
 
     def fill(word: str, **kw: Any) -> str:
@@ -212,8 +216,10 @@ def render(case: Case, fmt: str, lang: str = "en") -> bytes:
 
     tpl = _env(fmt, lang).get_template(f"report.{fmt}.j2")
     words = {k: MdSafe(v[lang == "ko"]) if fmt == "md" else v[lang == "ko"] for k, v in WORDS.items()}
-    return tpl.render(**data, t=words, lang=lang, MdSafe=MdSafe, fill=fill, gone_text=gone_text,
-                      role_text=role_text, date=iso).encode("utf-8")
+    for piece in tpl.generate(**data, t=words, lang=lang, MdSafe=MdSafe, fill=fill, gone_text=gone_text,
+                              role_text=role_text, date=iso):
+        out.write(piece.encode("utf-8"))
+    return out.getvalue()
 
 
 def write_report(case: Case, fmt: str, out: Path | None, lang: str = "en") -> Path:

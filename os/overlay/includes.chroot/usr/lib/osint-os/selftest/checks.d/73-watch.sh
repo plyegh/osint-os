@@ -63,7 +63,9 @@ fi
 
 # Studio reaches the timer only through the helper (its profile closes the service manager).
 if [ "$session" -eq 1 ] && is_root && grep -qsx 'osint-studio (enforce)' /sys/kernel/security/apparmor/profiles; then
-	out="$(um /usr/bin/aa-exec -p osint-studio -- "$H" status 2>&1 | tail -n1)"
+	# through a shell: what aa-exec itself starts stays in the profile, only the next exec follows its rules (PUx)
+	# shellcheck disable=SC2016 # $1 expands in the probed shell
+	out="$(um /usr/bin/aa-exec -p osint-studio -- /bin/sh -c '"$1" status; exit' sh "$H" 2>&1 | tail -n1)"
 	case "$out" in
 		on|off) pass apparmor.probe.osint-studio.watch "Studio can read and set the automatic check" ;;
 		*) fail apparmor.probe.osint-studio.watch "from Studio's profile $H says: ${out:0:150}" ;;

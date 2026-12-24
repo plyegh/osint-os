@@ -60,8 +60,9 @@ describe('MapView', () => {
     expect([$('.map-list h2').textContent, $$('.map-mark').length]).toEqual(['1 of 301 places', 1]);      // the map follows the filter
     await click($('.map-row'));
     expect(onSelect).toHaveBeenCalledWith('geo:35.1,129.11000299');
+    await type($('#map-find'), '-33.8');         // the filter looks everywhere, not only at that spot
+    expect($('.map-list h2').textContent).toBe('1 of 301 places');
     await type($('#map-find'), '');
-    await click(button('Back to the full list'));
     expect($('.map-list h2').textContent).toBe('Places (301)');
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -130,12 +131,14 @@ describe('changes', () => {
       replies['GET /api/watch/auto'] = { enabled: false, available: true };
       const onSeen = vi.fn();
       const watches = { list: [{ id: 1, entity_id: 'domain:a.example', modules: ['infra.dns', 'infra.crtsh'], every: 'daily', last_run: 90, unseen: 4,
-        not_checked: [{ module: 'infra.crtsh', code: 'timeout', message: EVIL }, { module: 'infra.dns', code: 'empty_answer', message: EVIL }] }], reload: () => {} };
+        not_checked: [{ module: 'infra.crtsh', code: 'timeout', message: EVIL }, { module: 'infra.dns', code: 'empty_answer', message: EVIL },
+          { module: 'infra.dns', code: 'too_many_changes', message: EVIL }, { module: 'infra.dns', code: 'too_many_items', message: EVIL }, { module: 'infra.dns', code: 'changing_pool', message: EVIL }],
+        waiting: ['ip:5.6.7.8'] }], reload: () => {} };
       view = await mount(<ChangesView caseName="c" graph={{ nodes, edges: new Map() }} modules={[]} watches={watches} onRun={() => {}} onSelect={() => {}} onSeen={onSeen} />, lang);
       await tick();
       const s = STRINGS[lang];
       const text = view.host.textContent;
-      for (const w of [s['chg.added'], s['chg.removed'], s['chg.changed'], s['fact.registrar'], 'Old Ltd', EVIL, 'infra.crtsh', s['err.code.timeout'], s['watch.emptyAnswer'], s['watch.autoOff'], '1970-01-01'])
+      for (const w of [s['chg.added'], s['chg.removed'], s['chg.changed'], s['fact.registrar'], 'Old Ltd', EVIL, 'infra.crtsh', s['err.code.timeout'], s['watch.emptyAnswer'], s['watch.tooManyChanges'], s['watch.tooManyItems'], s['watch.changingPool'], s['watch.waiting'].replace('{names}', '5.6.7.8'), s['watch.autoOff'], '1970-01-01'])
         expect(text).toContain(w);
       expect($('img')).toBeNull();
       expect($$('.change')).toHaveLength(4);
@@ -170,8 +173,8 @@ describe('changes', () => {
     expect(watches.reload).toHaveBeenCalled();
   });
   it('keeps what the check says at its end', () => {
-    const r = reduceRun(newRun('c', 'r'), { kind: 'finished', data: { status: 'partial', changes: 2, baseline: [], not_checked: [{ module: 'm' }] } });
-    expect(r.watch).toEqual({ changes: 2, first: 0, missed: 1 });
+    const r = reduceRun(newRun('c', 'r'), { kind: 'finished', data: { status: 'partial', changes: 2, baseline: [], not_checked: [{ module: 'm' }, { module: 'm' }], waiting: ['ip:1.1.1.1'] } });
+    expect(r.watch).toEqual({ changes: 2, first: 0, missed: 1, waiting: 1 });
     expect(reduceRun(newRun('c', 'r'), { kind: 'finished', data: { status: 'ok' } }).watch).toBeUndefined();
   });
   it('are announced at the history entry of the menu', async () => {
@@ -184,8 +187,9 @@ describe('changes', () => {
 });
 
 describe('WatchDialog', () => {
-  const SOURCES = [{ module: 'infra.dns', resolves_target: true, chosen: true, why: '' }, { module: 'infra.rdap', resolves_target: false, chosen: true, why: '' },
-    { module: 'infra.crtsh', resolves_target: false, chosen: false, why: 'not_connected' }, { module: 'infra.http', resolves_target: true, chosen: false, why: 'above_level' }];
+  const SOURCES = [{ module: 'infra.dns', resolves_target: true, chosen: true, why: '' }, { module: 'infra.rdap', resolves_target: false, chosen: true, part: true, why: '' },
+    { module: 'infra.crtsh', resolves_target: false, chosen: false, why: 'not_connected' }, { module: 'infra.http', resolves_target: true, chosen: false, why: 'above_level' },
+    { module: 'new.module', resolves_target: false, chosen: false, why: 'not_installed' }];
   const dialog = async (sources, props = {}, lang = 'en') => {
     replies['GET /api/watch/auto'] = { enabled: false, available: true };
     replies['GET /api/cases/c/watches/sources'] = sources;
@@ -199,10 +203,11 @@ describe('WatchDialog', () => {
       const s = STRINGS[lang];
       expect(calls.some(([, u]) => u === '/api/cases/c/watches/sources?entity_id=domain%3Aa%2Fb')).toBe(true);
       expect([box('infra.dns').checked, box('infra.rdap').checked, box('infra.crtsh').checked, box('infra.http')]).toEqual([true, true, false, null]);
-      for (const w of ['infra.http', s['watch.why.above_level'], s['watch.why.not_connected'], s['watch.privacy'], s['watch.dns'], s['watch.first']]) expect(view.host.textContent).toContain(w);
+      for (const w of ['infra.http', s['watch.why.above_level'], 'new.module', s['watch.why.not_installed'], s['watch.why.not_connected'], s['watch.part'], s['watch.partNote'], s['watch.privacy'], s['watch.dns'], s['watch.first']]) expect(view.host.textContent).toContain(w);
       await click(box('infra.dns'));
       expect(view.host.textContent).not.toContain(s['watch.dns']);
       await click(box('infra.rdap'));
+      expect(view.host.textContent).not.toContain(s['watch.partNote']);
       expect(view.host.textContent).toContain(s['watch.pickOne']);
       await click(button(s['watch.start']));
       expect(calls.some(([m]) => m === 'POST')).toBe(false);
@@ -245,7 +250,8 @@ describe('what left its source', () => {
     replies['GET /api/cases/c/entities/domain%3Aa'] = { id: 'domain:a', type: 'domain', value: 'a', attrs: {}, relations: [
       { id: 'r1', src: 'domain:a', dst: 'ip:1.1.1.1', kind: 'resolves_to', attrs: {} }, { id: 'r2', src: 'domain:a', dst: 'organization:R', kind: 'registered_by', attrs: { role: 'registrar' } },
       { id: 'r3', src: 'domain:www.a', dst: 'domain:a', kind: 'subdomain_of', attrs: {} }] };
-    const watches = { list: [], gone: { ...gone, 'domain:a': gone['ip:1.1.1.1'] }, reload: () => {} };
+    // www.a is gone from another source, but this connection to it is current
+    const watches = { list: [], gone: { r1: gone['ip:1.1.1.1'], 'domain:www.a': gone['ip:1.1.1.1'], 'domain:a': gone['ip:1.1.1.1'] }, reload: () => {} };
     view = await mount(<Inspector caseName="c" entityId="domain:a" modules={[]} watches={watches} onSelect={() => {}} utc />, 'ko');
     await tick();
     expect($$('.gone-mark')).toHaveLength(2);

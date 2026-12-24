@@ -11,7 +11,7 @@ from collections.abc import AsyncIterator
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module
-from ._common import Lookups, find_dmarc, mk, parse_spf, rel, txt_join, warn
+from ._common import MAX_TXT, Lookups, find_dmarc, mk, parse_spf, rel, txt_join, warn
 
 # Small curated sample of well-known disposable/throw-away mail domains (heuristic only).
 DISPOSABLE = frozenset(
@@ -138,6 +138,11 @@ def _matches(dom: str, names: frozenset[str]) -> bool:
     return any(".".join(parts[i:]) in names for i in range(len(parts) - 1))
 
 
+def _both(*keys: str) -> tuple[str, ...]:
+    """The facts are stored with the address and with its domain."""
+    return tuple(f"{at}.{k}" for at in ("email_domain", "mail") for k in keys)
+
+
 class EmailDomain(Module):
     name = "person.email_domain"
     title = "E-mail domain posture"
@@ -155,6 +160,7 @@ class EmailDomain(Module):
     timeout = 30.0
     resolves_target = True
     catalog_refs = ()
+    volatile_attrs = _both("lookups_failed")
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
@@ -169,7 +175,8 @@ class EmailDomain(Module):
         look = Lookups(ctx)
         mx_hosts = []
         null_mx = False
-        mx_answer = await look(dom, "MX", 20)
+        mx_answer = await look(dom, "MX", 20, (
+            "mail_handled_by", *_both("mx", "null_mx", "implicit_mx_a", "accepts_mail")))
         for rd in mx_answer or []:
             p = rd.split()
             if len(p) != 2 or not p[0].isdigit():
@@ -185,16 +192,16 @@ class EmailDomain(Module):
             info["null_mx"] = null_mx
             implicit: list[str] | None = []
             if not mx_hosts and not null_mx:
-                implicit = await look(dom, "A")
+                implicit = await look(dom, "A", about=_both("implicit_mx_a", "accepts_mail"))
                 if implicit is not None:
                     info["implicit_mx_a"] = bool(implicit)
             if implicit is not None:
                 info["accepts_mail"] = bool(mx_hosts) or bool(implicit)
-        txts = await look(dom, "TXT")
+        txts = await look(dom, "TXT", MAX_TXT, _both("spf"))
         if txts is not None:
             spf = next((x for x in (parse_spf(txt_join(t)) for t in txts) if x), None)
             info["spf"] = {"present": spf is not None, "all": spf["all"] if spf else None}
-        dmarc, dmarc_at = await find_dmarc(look, dom)
+        dmarc, dmarc_at = await find_dmarc(look, dom, _both("dmarc"))
         if dmarc_at:
             info["dmarc"] = {"present": dmarc is not None, "policy": dmarc.get("p") if dmarc else None}
             if dmarc and dmarc_at != dom:
@@ -202,7 +209,8 @@ class EmailDomain(Module):
                                  "inherited_from": dmarc_at}
         if look.failed:
             info["lookups_failed"] = look.failed
-            yield warn(f"no answer for {', '.join(look.failed)}: the records may still exist", "partial")
+            yield warn(f"no answer for {', '.join(look.failed)}: the records may still exist", "partial",
+                       look.unknown())
 
         upd = mk("email", entity.value, n, email_domain=info, disposable=info["disposable"])
         d.attrs["mail"] = info

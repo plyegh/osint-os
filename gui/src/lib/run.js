@@ -56,7 +56,7 @@ function reduceTotals(run, ev) {
     case 'entity':      // what a run found: distinct items other than its own input
       return !d.id || d.id === run.entity?.id || run.found.includes(d.id) ? run : { ...run, found: [...run.found, d.id] };
     case 'finished':
-      return { ...run, status: d.status || run.status, ...(Number.isInteger(d.changes) ? { watch: { changes: d.changes, first: rows(d.baseline).length, missed: rows(d.not_checked).length } } : {}) };
+      return { ...run, status: d.status || run.status, ...(Number.isInteger(d.changes) ? { watch: { changes: d.changes, first: rows(d.baseline).length, missed: new Set(rows(d.not_checked).map((x) => x?.module)).size, waiting: rows(d.waiting).length } } : {}) };
     case 'run_error':
       return { ...run, status: 'error', message: String(d.message || '') };
     default:
@@ -69,7 +69,7 @@ export const errorCode = (code) => (CODES.includes(code) ? code : 'error');
 
 // stable codes of module messages (X4), with words in `note.<code>`
 const NOTES = ['list_missing', 'list_damaged', 'list_unsupported', 'list_outdated', 'not_seen_baltic', 'not_heard_adsb', 'no_result', 'name_only', 'private_not_sent',
-  'text_too_long', 'name_too_common', 'partial'];
+  'text_too_long', 'name_too_common', 'partial', 'more_matches'];
 export const knownNote = (code) => NOTES.includes(code);
 const LISTS_CHECK = 'person.sanctions';
 const NOT_ASKED = ['private_not_sent', 'text_too_long', 'name_too_common'];

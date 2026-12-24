@@ -157,7 +157,7 @@ export function MapView({ graph, selected, onSelect }) {
         <h2 aria-live="polite">{listed.length < all.length ? t('map.some', { n: listed.length, all: all.length }) : t('map.places', { n: all.length })}</h2>
         {only && <p className="small">{t('map.tooClose')}</p>}
         {only && <button type="button" className="btn secondary small" onClick={() => setOnly(null)}>{t('map.showAll')}</button>}
-        <input id="map-find" type="search" className="input" placeholder={t('map.filter')} aria-label={t('map.filter')} value={q} onChange={(e) => { setQ(e.target.value); setView(null); }} />
+        <input id="map-find" type="search" className="input" placeholder={t('map.filter')} aria-label={t('map.filter')} value={q} onChange={(e) => { setQ(e.target.value); setOnly(null); setView(null); }} />
         <ul className="plain" ref={listRef}>
           {listed.slice(0, SHOWN).map((p) => {
             const name = title(p);

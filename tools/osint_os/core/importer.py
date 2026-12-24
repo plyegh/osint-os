@@ -46,13 +46,15 @@ from .store import _JSON_LIMIT, Store, _dumps
 
 MAX_TOTAL = 16 << 30            # unpacked
 MAX_FILE = 2 << 30
-MAX_DB = 64 << 20
+# With these two limits a hostile case takes less than 1 GB when a report of it is made (measured with wide
+# characters, tiny elements and tiny rows); an honest one with 50,000 entities needs 100 MB and 3.7 million.
+MAX_DB = 144 << 20
 MAX_MANIFEST = 16 << 20
 MAX_FILES = 50_000
 MAX_ROWS = 500_000              # per table
 # Memory: "{}," is 3 bytes in the database and about 70 when it is read. Counted before anything is parsed.
 MAX_ELEMENTS = 100_000          # in one JSON value
-MAX_WEIGHT = 2_000_000          # elements of the whole case; a row counts as ROW_WEIGHT of them
+MAX_WEIGHT = 6_000_000          # elements of the whole case; a row counts as ROW_WEIGHT of them
 ROW_WEIGHT = 8
 PART_CHARS, PART_ROWS = 1 << 20, 2000      # shown at a time when the pages are tried
 MAX_SQL = 1 << 16               # our longest statement is far shorter
@@ -567,14 +569,16 @@ class _Rows:
                         _dumps(rows), _count(seen), _count(checks))
 
     def baselines(self) -> None:
-        for wid, module, partial in self.each("watch_modules", "watch_id, module, partial"):
-            self.insert("watch_modules", _count(wid), _text(module, 200), int(bool(_count(partial))))
+        for wid, module, holes, empty, returned in self.each(
+                "watch_modules", "watch_id, module, holes_json, empty, returned"):
+            self.insert("watch_modules", _count(wid), _text(module, 200), _dumps(_texts(holes)),
+                        int(bool(_count(empty))), _count(returned))
         for wid, module, item, attrs, missed in self.each(
                 "watch_items", "watch_id, module, item, attrs_json, missed"):
             if _text(item, 13_000).count("\t") not in (0, 2):      # an entity, or a relation in three parts
                 raise _Bad("broken baseline")
             self.insert("watch_items", _count(wid), _text(module, 200), item, _dumps(_json(attrs, dict)),
-                        int(bool(_count(missed))))
+                        min(_count(missed), 2))
 
     def changes(self) -> None:
         top = 0

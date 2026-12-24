@@ -117,6 +117,16 @@ def test_csv(case: Case, tmp_path: Path) -> None:
     assert rels[0]["source"] in by_id and rels[0]["target"] in by_id
 
 
+def test_changes_have_no_local_path_at_any_depth(case: Case, tmp_path: Path) -> None:
+    with case.store.tx() as c:
+        for n, attr in enumerate(("path", "info.path", "info.pathology")):
+            c.execute("INSERT INTO changes VALUES (?, 1, 'domain:a.org', 'r', 1, 'm', 'changed', 'domain:a.org', ?,"
+                      " '\"/home/me\"', '1')", (n + 1, attr))
+    with zipfile.ZipFile(case.export_data("csv", tmp_path)) as z:
+        text = z.read("changes.csv").decode()
+    assert "info.pathology" in text and text.count("/home/me") == 1
+
+
 def test_facts_are_columns_only_when_they_fit(case: Case, tmp_path: Path) -> None:
     c = case.store
     c.upsert_entity(Entity("domain", "a.org", attrs={

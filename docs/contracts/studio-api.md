@@ -38,7 +38,7 @@ GET  /api/cases/{name}/findings | PUT /api/cases/{name}/findings/{id} {status}  
 GET  /api/cases/{name}/runs                                 -> {live, history}; history rows carry
      results: [{module, code, outcome: found|nothing|not_checked|failed, notes: [{level, message, code}]}]
      (skipped modules too: not_checked with code not_installed|needs_key)
-     watch: {changes, first, missed} when the run was a check of a watch (`first`: sources seen for the first time)
+     watch: {changes, first, missed, waiting} when the run was a check of a watch (`first`: sources seen for the first time)
 GET  /api/cases/{name}/runs/{run_id}/events                 -> text/event-stream of RunEvent
 POST /api/cases/{name}/files?name=  (raw file body, <= 512 MiB) -> 201 {input, name, size, sha256, type, renamed}
      `renamed`: the name held an identity or payment number and was starred out
@@ -49,14 +49,18 @@ GET  /api/cases/{name}/graph | /entities?type=&q= | /entities/{id} | /evidence |
 GET  /api/cases/{name}/evidence/{sha256}                    -> download
 GET  /api/cases/{name}/thumbnails/{entity_id}               -> small picture re-encoded in the no-network sandbox
 POST /api/cases/{name}/report?lang=en|ko {format}           -> {path, url}
-GET    /api/cases/{name}/watches            -> [{id, entity_id, modules, every, created, last_run, last_run_id, unseen, not_checked}]
-GET    /api/cases/{name}/watches/sources?entity_id= -> [{module, resolves_target, chosen, why}]   (case.watch_sources, api.md)
-     Studio lists them all, the left out ones with the reason, and says that DNS lookups can be noticed when a chosen one has `resolves_target`
+GET    /api/cases/{name}/watches            -> [{id, entity_id, modules, every, created, last_run, last_run_id, unseen, not_checked, waiting}]
+GET    /api/cases/{name}/watches/sources?entity_id= -> [{module, resolves_target, chosen, part, why}]   (case.watch_sources, api.md)
+     Studio lists them all, the left out ones with the reason, and says that DNS lookups can be noticed when a chosen one has `resolves_target`,
+     and that changes can stay unseen when a chosen one has `part`
 GET    /api/cases/{name}/gone               -> {id of an entity or relation: {since, module, watch_id}}; marked in details, table and graph
-POST   /api/cases/{name}/watches {entity_id, modules?, every?: manual|daily|weekly} -> 201, the watch; the same entity and modules: sets `every`
+POST   /api/cases/{name}/watches {entity_id, modules?, every?: manual|daily|weekly} -> 201, the watch; the same entity and modules: sets `every`,
+     also when this version does not have one of the modules
 DELETE /api/cases/{name}/watches/{id}       -> 204 (its changes stay)
-POST   /api/cases/{name}/watches/{id}/run   -> 202 {run_id}; `finished` on the run stream also has changes, baseline, not_checked
-     not_checked: [{module, code, message}]; code of the module error or note, `overtaken`, or `empty_answer` (nothing at all for the first time)
+POST   /api/cases/{name}/watches/{id}/run   -> 202 {run_id}; `finished` on the run stream also has changes, baseline, not_checked, waiting
+     not_checked: [{module, code, message}]; code of the module error or note, `overtaken`, `empty_answer` (nothing at all for the first time),
+     `too_many_changes`, `too_many_items`, `changing_pool` (addresses in turns); a module can be there twice. Studio has words for each of them
+     waiting: ids that were missing for the first time; Studio must say so, or the user takes "no change" for the whole truth
 GET    /api/cases/{name}/changes?since=&limit= -> [{id, watch_id, entity_id, run_id, ts, module, kind, subject, role, attr, old, new}], newest first
 POST   /api/cases/{name}/changes/seen {up_to}  -> 204; `up_to` = id of the newest change that was shown. Reading alone marks nothing
 GET  /api/watch/auto | PUT /api/watch/auto {enabled} -> {enabled, available, scheduled: {cases, items}}; 503 {code: "unavailable"} when it cannot be set

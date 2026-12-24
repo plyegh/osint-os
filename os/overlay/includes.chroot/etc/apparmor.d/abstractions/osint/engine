@@ -18,6 +18,7 @@
   deny /usr/bin/sudo x,
   deny /var/lib/osint-ai/{,**} mrwlkx,
   deny @{HOME}/.mozilla/{,**} mrwlkx,
+  deny @{HOME}/.config/mozilla/{,**} mrwlkx,
 
   # ---- python, app venv, OSINT OS files (read/execute only) ----------------------------------
   /usr/bin/python3* ixr,

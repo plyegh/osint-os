@@ -64,8 +64,9 @@ def info(msg: str, code: str = "") -> LogEvent:
     return LogEvent(level="info", message=clip(msg, 500), code=code)
 
 
-def warn(msg: str, code: str = "") -> LogEvent:
-    return LogEvent(level="warning", message=clip(msg, 500), code=code)
+def warn(msg: str, code: str = "", about: tuple[str, ...] = ()) -> LogEvent:
+    """``about``: with the code ``partial``, the attributes or kinds of relations that are incomplete."""
+    return LogEvent(level="warning", message=clip(msg, 500), code=code, about=about)
 
 
 def public_net(value: str) -> ipaddress.IPv4Network | ipaddress.IPv6Network | None:
@@ -174,15 +175,16 @@ async def fetch_json(ctx: Context, url: str, *, what: str, **kw: Any) -> Fetched
     return f
 
 
-def as_list(v: Any, cap: int = MAX_LIST) -> list[Any]:
+def as_list(v: Any, cap: int = MAX_LIST, *about: str) -> list[Any]:
     """Return v as a bounded list (non-lists become [])."""
-    return first(v, cap) if isinstance(v, list) else []
+    return first(v, cap, *about) if isinstance(v, list) else []
 
 
-def first[T](items: Sequence[T], cap: int) -> list[T]:
+def first[T](items: Sequence[T], cap: int, *about: str) -> list[T]:
     """The first ``cap`` entries. Leaving some out makes the answer ``partial`` (core/cuts.py): use this and
-    ``as_list`` for everything that ends up in the case, never a bare slice."""
-    cuts.note(items, cap)
+    ``as_list`` for everything that ends up in the case, never a bare slice. ``about`` names the attributes or
+    kinds of relations that come from it: a watch goes on comparing the rest."""
+    cuts.note(items, cap, about)
     return list(items[:cap])
 
 
@@ -251,29 +253,45 @@ def tool_failed(tool: str, res: BinResult, detail: str = "") -> ModuleError:
 
 
 # ---------------------------------------------------------------- DNS lookups
+MAX_TXT = 5500          # an answer has at most 64 KB, and the shortest record takes 12 bytes of it
+
+
 class Lookups:
     """DNS queries of one module run that keep "no such record" apart from "could not ask".
 
-    Calling it returns the records, or None when the lookup failed; ``failed`` lists those."""
+    Calling it returns the records, or None when the lookup failed; ``failed`` lists those, and ``unknown()``
+    what they would have given (``about`` of each call)."""
 
     def __init__(self, ctx: Context) -> None:
         self._ctx = ctx
         self.failed: list[str] = []
+        self._about: list[tuple[str, ...]] = []
         self.answered = 0
+        self.records = 0
         self.error: ModuleError | None = None
 
-    async def __call__(self, name: str, rdtype: str, cap: int = 50) -> list[str] | None:
+    async def __call__(self, name: str, rdtype: str, cap: int = 50,
+                       about: tuple[str, ...] = ()) -> list[str] | None:
         if not self.answered and len(self.failed) >= 2:     # no resolver: do not wait for each time-out
-            self.failed.append(f"{rdtype} {name}")
+            self._fail(name, rdtype, about)
             return None
         try:
             out = await self._ctx.dns.resolve(name, rdtype)
         except ModuleError as e:
-            self.failed.append(f"{rdtype} {name}")
+            self._fail(name, rdtype, about)
             self.error = e
             return None
         self.answered += 1
-        return first(out, cap)
+        self.records += len(out)
+        return first(out, cap, *about)
+
+    def _fail(self, name: str, rdtype: str, about: tuple[str, ...]) -> None:
+        self.failed.append(f"{rdtype} {name}")
+        self._about.append(about)
+
+    def unknown(self) -> tuple[str, ...]:
+        """() when one of the lookups that failed did not say what it is for: then it can be anything."""
+        return tuple(sorted({x for a in self._about for x in a})) if all(self._about) else ()
 
     def check(self) -> None:
         """Raise when nothing at all could be looked up."""
@@ -281,14 +299,15 @@ class Lookups:
             raise self.error
 
 
-async def find_dmarc(look: Lookups, dom: str) -> tuple[dict[str, Any] | None, str | None]:
+async def find_dmarc(look: Lookups, dom: str, about: tuple[str, ...] = ()
+                     ) -> tuple[dict[str, Any] | None, str | None]:
     """(policy, domain that publishes it), walking up to the parent domains, which cover their
     sub-domains. (None, dom) = there is none; (None, None) = a lookup failed, so unknown."""
     labels = dom.split(".")
     start = max(1, len(labels) - 5)
     names = [dom] + [".".join(labels[i:]) for i in range(start, len(labels) - 1)]
     for name in names:
-        txts = await look(f"_dmarc.{name}", "TXT", 5)
+        txts = await look(f"_dmarc.{name}", "TXT", MAX_TXT, about)
         if txts is None:
             return None, None
         rec = next((d for d in (parse_dmarc(txt_join(t)) for t in txts) if d), None)

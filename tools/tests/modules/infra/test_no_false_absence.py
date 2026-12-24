@@ -212,3 +212,27 @@ async def test_url_tools_do_not_start_when_the_host_cannot_be_checked(module):
     ctx = FakeContext(module)
     ctx.dns.offline = True
     assert await _code(module, ctx, URL) == "offline" and not ctx.bin_calls
+
+
+async def test_partial_answers_name_what_is_unknown():
+    """A watch goes on comparing the rest (core/watch.py)."""
+    def about(r):
+        return [x.about for x in r.logs if x.code == "partial"]
+    ctx = FakeContext(DnsRecords)
+    ctx.dns.add("example.com", "A", ["93.184.215.14"])
+    ctx.dns.fail("example.com", "CAA")
+    ctx.dns.fail("example.com", "NS")
+    assert about(await run_module(DnsRecords, ctx, DOM)) == [("dns.caa", "name_server")]
+    ctx = FakeContext(EmailDomain)
+    ctx.dns.add("example.com", "MX", ["10 mx.example.com."])
+    ctx.dns.fail("_dmarc.example.com", "TXT")
+    assert about(await run_module(EmailDomain, ctx, MAIL)) == [("email_domain.dmarc", "mail.dmarc")]
+    ctx = FakeContext(ReverseDns)
+    ctx.dns.add("8.8.8.8.in-addr.arpa", "PTR", ["dns.google."])
+    ctx.dns.fail("dns.google", "A")
+    assert about(await run_module(ReverseDns, ctx, Entity("ip", "8.8.8.8"))) == [("fcrdns",)]
+
+
+async def test_dns_no_record_at_all_says_nothing_about_dmarc():
+    r = await run_module(DnsRecords, FakeContext(DnsRecords), DOM)
+    assert r.get("domain", "example.com").attrs["dns"] == {} and [x.code for x in r.logs] == ["no_result"]

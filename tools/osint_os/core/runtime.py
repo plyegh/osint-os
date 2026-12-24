@@ -268,7 +268,8 @@ class Runtime:
                         try:
                             async for finding in agen:
                                 count += 1
-                                said = said or getattr(finding, "code", "") == "partial"
+                                said = said or (getattr(finding, "code", "") == "partial"
+                                                and not getattr(finding, "about", ()))
                                 if count > self.config.max_findings_per_module:
                                     raise ModuleError("too many findings; stopped")
                                 sink("finding", name, finding)
@@ -291,7 +292,8 @@ class Runtime:
                         fail(str(silent)[:1000], silent.code)
                     else:
                         if cut and not said:
-                            sink("finding", name, LogEvent("info", f"{name}: {cuts.message(cut)}", "partial"))
+                            sink("finding", name, LogEvent("info", f"{name}: {cuts.message(cut)}", "partial",
+                                                           cuts.about(cut)))
                         sink("module_finished", name, {"findings": count,
                                                        "seconds": round(time.monotonic() - started, 3)})
         finally:
@@ -397,6 +399,8 @@ class Runtime:
             code = f.code if _CODE_RE.fullmatch(str(f.code)) else ""
             message = str(f.message)[:4000]
             self._note(module, level, message, code)
+            if self._given is not None:
+                self._given.note(module, level, message, code, f.about)
             return self._ev("log", run_id, module, {"level": level, "message": message,
                                                     **({"code": code} if code else {})})
         raise TypeError(f"unsupported finding type {type(f).__name__}")

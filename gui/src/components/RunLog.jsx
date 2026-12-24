@@ -22,7 +22,7 @@ function RunRow({ it, modules, utc, before }) {
   const odd = ['nothing_to_run', 'interrupted', 'cancelled', 'error'].includes(run.status);
   const bits = [live ? t('log.running') : duration(run, t),
     odd ? t(`log.status.${run.status}`) : '',
-    w && !odd && !live ? (w.changes ? t('log.changes', { n: w.changes }) : t(w.first ? 'log.first' : 'log.noChange')) : '',
+    w && !odd && !live ? (w.changes ? t('log.changes', { n: w.changes }) : t(w.first ? 'log.first' : w.waiting ? 'log.waiting' : 'log.noChange')) : '',
     st.entities && !odd && !w ? t('log.found', { n: st.entities }) : '',
     missed ? t('log.failed', { n: missed }) : ''].filter(Boolean);
   return (

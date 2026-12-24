@@ -144,6 +144,7 @@ class Wikidata(Module):
     timeout = 120.0
     catalog_refs = ()
     volatile_attrs = ("match",)
+    history = True          # the best matches of a search: one that falls out of them is not gone
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
@@ -176,7 +177,8 @@ class Wikidata(Module):
             yield facts.evidence
             details, evidence = as_dict(facts.data["entities"]), facts.evidence.sha256
             wanted = first(dedupe(i for q in hits for p in ITEMS
-                            for i in first(item_ids(as_dict(details.get(q)), p), MAX_VALUES)), 50)
+                            for i in item_ids(as_dict(details.get(q)), p)[:MAX_VALUES]), 50,
+                           *(f"wikidata.{key}" for key in ITEMS.values()))
             if wanted:
                 named = await _ask(ctx, "names", 2_000_000, action="wbgetentities", ids="|".join(wanted),
                                    props="labels", languages="|".join(langs))
@@ -210,11 +212,12 @@ class Wikidata(Module):
                 "description": _text(item, "descriptions", langs) or s(hit.get("description"), 300)}
             for prop, key in ITEMS.items():
                 data[key] = [_text(as_dict(labels.get(i)), "labels", langs) or i
-                             for i in first(item_ids(item, prop), MAX_VALUES)]
+                             for i in first(item_ids(item, prop), MAX_VALUES, f"wikidata.{key}")]
             for prop, key in DATES.items():
                 data[key] = next((d for d in map(date, values(item, prop)) if d), None)
             for prop, key in TEXTS.items():
-                data[key] = [x for x in (s(v, 200) for v in first(values(item, prop), MAX_VALUES)) if x]
+                data[key] = [x for x in (s(v, 200) for v in first(values(item, prop), MAX_VALUES,
+                                                                    f"wikidata.{key}")) if x]
             page = mk("url", f"https://www.wikidata.org/wiki/{qid}", n, evidence=evidence, title=label,
                       note=NOTE, match={"score": score, "matched_name": matched, "list": "Wikidata",
                                         "list_date": s(item.get("modified"), 40)},
@@ -224,7 +227,7 @@ class Wikidata(Module):
             shown += 1
             yield page
             yield rel(entity, page, "mentions", n, via="wikidata", candidate=True, score=score)
-            for site in first(values(item, WEBSITE), 2):
+            for site in first(values(item, WEBSITE), 2, "links_to"):
                 url = mk("url", site, n, evidence=evidence) if isinstance(site, str) else None
                 if url:
                     yield url
@@ -237,4 +240,4 @@ class Wikidata(Module):
         if more:
             least = "at least " if "search-continue" in found.data else ""
             yield info(f"wikidata: {least}{more} more items match this name and are not shown; add a word to "
-                       "the name, or search on wikidata.org", "partial")
+                       "the name, or search on wikidata.org", "more_matches")

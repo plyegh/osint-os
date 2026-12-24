@@ -323,11 +323,12 @@ export default function App() {
     const n = totals(done.map((x) => x.run));
     const checked = (!kind || kind === 'offline_partly') && all.status !== 'cancelled' && done[0].run.watch;
     if (checked) {                      // a repeated check: what counts is what is different
-      const { changes: c, first, missed } = checked;
-      const key = c ? 'watch.done' : missed >= all.modules_total ? '' : first ? 'watch.doneFirst' : missed ? 'watch.donePart' : 'watch.doneNone';
-      const say = [key && translate(prefs.lang, key, { n: c }), missed && translate(prefs.lang, 'watch.doneMissed', { n: missed })].filter(Boolean).join(' ');
+      const { changes: c, first, missed, waiting } = checked;
+      const key = c ? 'watch.done' : missed >= all.modules_total || waiting ? '' : first ? 'watch.doneFirst' : missed ? 'watch.donePart' : 'watch.doneNone';
+      const say = [key && translate(prefs.lang, key, { n: c }), missed && translate(prefs.lang, 'watch.doneMissed', { n: missed }),
+        waiting && translate(prefs.lang, 'watch.doneWaiting', { n: waiting })].filter(Boolean).join(' ');
       setAnnounce(say);
-      toast(say, missed ? 'warn' : c ? 'ok' : 'info', 'run');
+      toast(say, missed || waiting ? 'warn' : c ? 'ok' : 'info', 'run');
       return;
     }
     setEnded({ case: name, runs: done.map((x) => x.run) });

@@ -139,7 +139,7 @@ def _to_csv(case: Case, entities: Rows, relations: Rows) -> bytes:
             ["time", "watched", "kind", "item", "relation", "role", "attribute", "old", "new", "module"],
             ([_iso(c["ts"]), c["entity_id"], c["kind"], c["subject"], c["role"], c["role_detail"], c["attr"],
               *("" if v is None else v if isinstance(v, str) else _json(v) for v in (c["old"], c["new"])),
-              c["module"]] for c in changes if c["attr"] != "path"))}
+              c["module"]] for c in changes if c["attr"].rpartition(".")[2] != "path"))}
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for name, data in tables.items():

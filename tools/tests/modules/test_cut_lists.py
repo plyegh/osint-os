@@ -17,6 +17,7 @@ from osint_os.core.entities import Entity, LogEvent
 from osint_os.core.module import BinResult, HttpResponse
 from osint_os.modules import REGISTRY
 from osint_os.modules.infra import crtsh_cert
+from osint_os.modules.infra._common import MAX_TXT
 from osint_os.modules.person import sanctions
 from osint_os.modules.person.pgp import dearmor
 
@@ -131,7 +132,7 @@ OVER: dict[str, list[tuple[Entity, Callable[[FakeContext], None]]]] = {
                     (DOM, http([{"id": i, "name_value": "example.com"} for i in range(501)]))],
     "infra.crtsh_cert": [(Entity("certificate", f"sha256:{SHA}"), cert_names)],
     "infra.dns": [(DOM, dns(A=ips(51))), (DOM, dns(MX=[f"{i} mx{i}.example.com." for i in range(51)])),
-                  (DOM, dns(TXT=[f'"v{i}"' for i in range(51)]))],
+                  (DOM, dns(TXT=[f'"v{i}"' for i in range(MAX_TXT + 1)]))],
     "infra.gdelt_news": [(Entity("keyword", "acme"), http({"articles": [
         {"url": f"https://e.org/{i}", "title": str(i)} for i in range(26)]}))],
     "infra.gleif": [(Entity("organization", "Acme"), http({"data": [{"id": "x"}] * 11})),
@@ -178,7 +179,8 @@ OVER: dict[str, list[tuple[Entity, Callable[[FakeContext], None]]]] = {
             {"links": [{"url": f"https://{h}/"} for h in names(11)]})],
     "person.email_domain": [(Entity("email", "a@example.com"),
                              dns(MX=[f"{i} mx{i}.example.com." for i in range(21)])),
-                            (Entity("email", "a@example.com"), dns(TXT=[f'"v{i}"' for i in range(51)]))],
+                            (Entity("email", "a@example.com"),
+                             dns(TXT=[f'"v{i}"' for i in range(MAX_TXT + 1)]))],
     "person.gitxray": [gitxray(contributors=[{"name": f"u{i}", "results": {}} for i in range(501)]),
                        gitxray(results={"info": names(41)}), gitxray(anonymous_contributors=[{}] * 501),
                        gitxray(results={f"k{i}": ["x"] for i in range(101)})],
@@ -223,4 +225,5 @@ async def test_one_more_than_the_limit(name: str, n: int, monkeypatch: pytest.Mo
     setup(ctx)
     cut = cuts.begin()
     said = [f.code for f in [f async for f in REGISTRY[name]().run(ctx, entity)] if isinstance(f, LogEvent)]
-    assert cut or "partial" in said
+    # the best matches of a search are an answer of their own, as long as nothing is called gone
+    assert cut or "partial" in said or ("more_matches" in said and REGISTRY[name].history)

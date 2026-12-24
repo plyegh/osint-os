@@ -42,7 +42,7 @@ class ReverseDns(Module):
             confirmed: bool | None = None  # unknown: the forward lookup got no answer
             if answers is None:
                 yield warn(f"{d.value}: forward lookup failed, so the PTR name is not confirmed or refuted",
-                           "partial")
+                           "partial", ("fcrdns",))
             else:
                 confirmed = entity.value in {str(ipaddress.ip_address(x)) for x in answers if _is_ip(x)}
                 d.attrs["fcrdns"] = confirmed

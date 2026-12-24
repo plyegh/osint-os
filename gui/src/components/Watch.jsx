@@ -35,8 +35,8 @@ export function GoneMark({ gone, link, modules, utc }) {
 
 const names = (list, lang, modules) => list.map((m) => visible(moduleTitle(m, lang, modules))).join(', ');
 
-const WHY = ['not_connected', 'gave_nothing', 'not_checked', 'cannot_change', 'above_level'];
-const NEVER = ['cannot_change', 'above_level'];
+const WHY = ['not_connected', 'gave_nothing', 'not_checked', 'cannot_change', 'above_level', 'not_installed'];
+const NEVER = ['cannot_change', 'above_level', 'not_installed'];
 
 function Sources({ list, chosen, setChosen, modules }) {
   const { t, lang } = useT();
@@ -49,7 +49,7 @@ function Sources({ list, chosen, setChosen, modules }) {
       <legend>{t('watch.which')}</legend>
       {can.map((s) => (
         <label key={s.module} className="check"><input type="checkbox" value={s.module} checked={chosen.includes(s.module)}
-          onChange={() => toggle(s.module)} /> <span>{visible(moduleTitle(s.module, lang, modules))}{why(s)}</span></label>
+          onChange={() => toggle(s.module)} /> <span>{visible(moduleTitle(s.module, lang, modules))}{why(s)}{s.part && <span className="warn-text small"> · {t('watch.part')}</span>}</span></label>
       ))}
       {never.length > 0 && <div className="small missed"><span className="muted">{t('watch.leftOut')}</span>
         <ul>{never.map((s) => <li key={s.module}>{visible(moduleTitle(s.module, lang, modules))}{why(s)}</li>)}</ul></div>}
@@ -100,6 +100,7 @@ export function WatchDialog({ caseName, entityId, modules, busy: running, onClos
         {!sources && !error && <div className="skeleton line" />}
         {sources?.length > 0 && <Sources list={sources} chosen={chosen} setChosen={setChosen} modules={modules} />}
         {(sources || []).some((s) => s.resolves_target && chosen.includes(s.module)) && <p className="small warn-text" data-testid="dns-note">{t('watch.dns')}</p>}
+        {(sources || []).some((s) => s.part && chosen.includes(s.module)) && <p className="small warn-text" data-testid="part-note">{t('watch.partNote')}</p>}
         {none && <p className="banner warn" role="status">{t('watch.nothing')}</p>}
         {sources && !none && !chosen.length && <p className="warn-text small" role="status">{t('watch.pickOne')}</p>}
         <fieldset className="radio-list">
@@ -122,8 +123,8 @@ export function WatchDialog({ caseName, entityId, modules, busy: running, onClos
 
 /** Why a source could not be compared, in our words; '' when there are none. */
 function reason(code, t) {
-  if (code === 'overtaken') return t('watch.overtaken');
-  if (code === 'empty_answer') return t('watch.emptyAnswer');
+  const own = { overtaken: 'watch.overtaken', empty_answer: 'watch.emptyAnswer', too_many_changes: 'watch.tooManyChanges', too_many_items: 'watch.tooManyItems', changing_pool: 'watch.changingPool' }[code];
+  if (own) return t(own);
   if (knownNote(code)) return t(`note.${code}`);
   return code === 'not_checked' || !code ? '' : t(`err.code.${errorCode(code)}`);
 }
@@ -131,14 +132,16 @@ function reason(code, t) {
 function LastCheck({ w, modules, utc }) {
   const { t, lang } = useT();
   const missed = Array.isArray(w.not_checked) ? w.not_checked : [];
+  const waiting = Array.isArray(w.waiting) ? w.waiting : [];
   return (
     <>
       <span className="muted small wrap">{t('watch.sources', { n: w.modules.length, names: names(w.modules, lang, modules) })}</span>
       <span className="muted small">{w.last_run ? t('watch.last', { time: formatTs(w.last_run, utc) }) : t('watch.never')}</span>
       {missed.length > 0 && (
         <div className="missed small"><span className="warn-text">{t('watch.missed', { n: missed.length })}</span>
-          <ul>{missed.map((m) => { const why = reason(m.code, t); return <li key={m.module}>{visible(moduleTitle(m.module, lang, modules))}{why && <span className="muted"> · {why}</span>}</li>; })}</ul></div>
+          <ul>{missed.map((m, i) => { const why = reason(m.code, t); return <li key={`${m.module}-${i}`}>{visible(moduleTitle(m.module, lang, modules))}{why && <span className="muted"> · {why}</span>}</li>; })}</ul></div>
       )}
+      {waiting.length > 0 && <span className="small wrap">{t('watch.waiting', { names: waiting.slice(0, 5).map((id) => visible(splitId(id).value)).join(', ') + (waiting.length > 5 ? ` +${waiting.length - 5}` : '') })}</span>}
     </>
   );
 }

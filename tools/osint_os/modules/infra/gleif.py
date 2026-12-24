@@ -24,7 +24,7 @@ from urllib.parse import quote, quote_plus
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module
-from ._common import as_dict, as_list, fetch_json, info, mk, opt_int, rel, s, warn
+from ._common import as_dict, as_list, fetch_json, info, mk, opt_int, rel, s
 
 API = "https://api.gleif.org/api/v1/lei-records"
 _LEI = re.compile(r"[0-9A-Z]{18}[0-9]{2}")
@@ -71,6 +71,7 @@ class Gleif(Module):
     rate_per_host = 1.0
     timeout = 60.0
     catalog_refs = ()
+    history = True          # the best matches of a search: one that falls out of them is not gone
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
@@ -150,7 +151,8 @@ class Gleif(Module):
                 yield rel(entity, org, "mentions", n, via="gleif_fulltext", candidate=True, lei=lei)
             emitted += 1
         if isinstance(total, int) and not isinstance(total, bool) and total > len(records):
-            yield warn(f"gleif: {total} matching LEI records, showing the first {len(records)}", "partial")
+            yield info(f"gleif: {total} matching LEI records, showing the first {len(records)}",
+                       "more_matches")
         if not emitted:
             yield info("gleif: no usable LEI records in the answer")
 

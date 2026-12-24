@@ -183,7 +183,7 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
                   {rels.slice(0, 100).map((r) => {
                     const other = r.src === ent.id ? r.dst : r.src;
                     const [ty, ...rest] = other.split(':');
-                    return <li key={r.id}><EntityChip type={ty} value={rest.join(':')} onClick={() => onSelect(other)} /> <GoneMark gone={gone[r.id] || gone[other]} link={!!gone[r.id]} modules={modules} utc={utc} /></li>;
+                    return <li key={r.id}><EntityChip type={ty} value={rest.join(':')} onClick={() => onSelect(other)} /> <GoneMark gone={gone[r.id]} link modules={modules} utc={utc} /></li>;
                   })}
                 </ul></div>
             ))}</details>

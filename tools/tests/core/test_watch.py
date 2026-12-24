@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import random
 import sqlite3
 import subprocess
 import time
@@ -222,14 +223,26 @@ def test_history_modules_only_say_what_is_new(case) -> None:
     assert said(case) == [("added", "ip:3.3.3.3", "", None, None)]
 
 
+def test_the_best_matches_of_a_search_are_compared_although_there_are_more(case) -> None:
+    assert REGISTRY["person.wikidata"].history and REGISTRY["infra.gleif"].history
+    w, more = new(case, "test.hist"), LogEvent("info", "4 more items match", "more_matches")
+    a, b = ent("url:https://www.wikidata.org/wiki/Q1", born="1950"), ent("url:https://www.wikidata.org/wiki/Q2")
+    SAYS["test.hist"] = [a, b, more]
+    assert check(case, w)["baseline"] == ["test.hist"]
+    SAYS["test.hist"] = [ent("url:https://www.wikidata.org/wiki/Q1", born="1950", died="2026"),
+                         ent("url:https://www.wikidata.org/wiki/Q3"), more]
+    d = check(case, w)
+    assert (d["changes"], d["not_checked"]) == (2, []) and {x[0] for x in said(case)} == {"added", "changed"}
+
+
 # ------------------------------------------------------------------------------ nothing at all
 FULL = [ent("ip:1.1.1.1", a=1), rel(DOM, "resolves_to", "ip:1.1.1.1")]
 NOTHING = [LogEvent("info", "nothing", "no_result")]
 GONE = [("removed", "ip:1.1.1.1", "", None, None)]          # its relation is not said twice
 
 
-def step(case, w, says) -> tuple[int, list[str]]:
-    SAYS["test.src"] = says
+def step(case, w, says, module="test.src") -> tuple[int, list[str]]:
+    SAYS[module] = says
     d = check(case, w)
     assert case.watches()[0]["not_checked"] == d["not_checked"]
     return d["changes"], [x["code"] for x in d["not_checked"]]
@@ -255,15 +268,26 @@ def test_after_one_empty_answer_the_old_baseline_is_compared(case) -> None:
     assert step(case, w, [ent("ip:1.1.1.1", a=2)])[0] == 2      # another value, no relation any more
 
 
-@pytest.mark.parametrize("between", [FULL, [ModuleError("no answer", code="offline")],
+@pytest.mark.parametrize("between", [FULL,
                                      [ent("ip:1.1.1.1", a=1), LogEvent("warning", "only some", "partial")],
-                                     [LogEvent("warning", "only some", "partial")]])
+                                     [ent("ip:1.1.1.1", a=1), ModuleError("too slow", code="timeout")]])
 def test_something_between_two_empty_answers_starts_again(case, between) -> None:
     w = new(case)
     step(case, w, FULL)
     assert step(case, w, NOTHING) == (0, ["empty_answer"])
     assert step(case, w, between)[0] == 0
     assert step(case, w, NOTHING) == (0, ["empty_answer"]) and said(case) == []
+    assert step(case, w, NOTHING) == (1, []) and said(case) == GONE
+
+
+@pytest.mark.parametrize("between", [[ModuleError("no answer", code="offline")],
+                                     [LogEvent("warning", "only some", "partial")]])
+def test_a_check_that_failed_does_not_hide_a_removal(case, between) -> None:
+    w = new(case)
+    step(case, w, FULL)
+    assert step(case, w, NOTHING) == (0, ["empty_answer"])
+    for _ in range(2):
+        assert step(case, w, between)[0] == 0
     assert step(case, w, NOTHING) == (1, []) and said(case) == GONE
 
 
@@ -310,7 +334,168 @@ def test_an_address_of_a_pool_is_gone_when_it_is_missing_twice(case) -> None:
     assert look() == (0, []) and look() == (2, [])          # twice nothing at all: nothing is waited for
 
 
+def test_a_large_pool_becomes_quiet_and_says_why(case) -> None:
+    """12 addresses, 4 in each answer: this made changes in 29 of 30 checks."""
+    draw, w = random.Random(2), new(case, "test.pool")
+    pool = [f"9.9.9.{n}" for n in range(12)]
+    loud = []
+    for _ in range(60):
+        SAYS["test.pool"] = [f for ip in draw.sample(pool, 4)
+                             for f in (ent(f"ip:{ip}"), rel(DOM, "resolves_to", f"ip:{ip}"))]
+        d = check(case, w)
+        loud.append(d["changes"])
+    assert sum(map(bool, loud[:15])) < 15 and sum(loud[15:]) == 0
+    assert [x["code"] for x in d["not_checked"]] == ["changing_pool"]
+    assert d["waiting"] == case.watches()[0]["waiting"] == []
+    # an address that was never seen is said all the same, and so is the end of everything
+    assert step(case, w, [], "test.pool")[0] == 0
+    SAYS["test.pool"] = [ent("ip:6.6.6.6")]
+    assert check(case, w)["changes"] == 1
+    assert step(case, w, [], "test.pool")[0] == 0 and step(case, w, [], "test.pool")[0] == 13
+    assert step(case, w, [ent("ip:6.6.6.6")], "test.pool")[0] == 1
+
+
+def test_an_address_that_comes_back_once_is_no_pool(case) -> None:
+    w = new(case, "test.pool")
+    for ip, changes in (("1", 0), ("2", 1), ("2", 1), ("1", 1), ("1", 1)):      # there, elsewhere, and back
+        assert step(case, w, [ent(f"ip:1.1.1.{ip}")], "test.pool")[0] == changes
+    assert [x[:2] for x in said(case)] == [("added", "ip:1.1.1.2"), ("removed", "ip:1.1.1.1"),
+                                           ("added", "ip:1.1.1.1"), ("removed", "ip:1.1.1.2")]
+
+
+# ------------------------------------------------------------------------------ parts that are not known
+def part(*about: str) -> LogEvent:
+    return LogEvent("warning", "no answer for CAA", "partial", about)
+
+
+def test_only_what_is_incomplete_is_left_out(case) -> None:
+    w = new(case)
+    ns1, ns2 = ([ent(f"domain:ns{n}.org"), rel(DOM, "name_server", f"domain:ns{n}.org")] for n in (1, 2))
+    a1 = [ent("ip:1.1.1.1"), rel(DOM, "resolves_to", "ip:1.1.1.1")]
+    own = {"caa": "x", "txt": ["t"]}
+    assert step(case, w, [*ns1, *a1, ent(DOM, dns=own)]) == (0, [])
+    # no address and no CAA are known this time; the name server and the TXT record are
+    hole = part("resolves_to", "dns.caa")
+    assert step(case, w, [*ns2, ent(DOM, dns={"txt": ["u"]}), hole]) == (3, ["partial"])
+    assert said(case) == [("added", "domain:ns2.org", "", None, None),
+                          ("changed", DOM, "dns.txt", ["t"], ["u"]),
+                          ("removed", "domain:ns1.org", "", None, None)]
+    # what was kept is compared as soon as it is known again
+    assert step(case, w, [*ns2, ent(DOM, dns={"txt": ["u"], "caa": "y"})]) == (2, [])
+    assert {x[:3] for x in said(case)[3:]} == {("changed", DOM, "dns.caa"), ("removed", "ip:1.1.1.1", "")}
+
+
+def test_what_the_first_look_did_not_know_is_not_new(case) -> None:
+    w = new(case)
+    a = [ent(f"ip:{ip}") for ip in ("1.1.1.1", "9.9.9.9")]
+    tie = rel(DOM, "resolves_to", "ip:1.1.1.1")
+    assert step(case, w, [a[1], part("resolves_to", "dns.caa")]) == (0, ["partial"])
+    assert step(case, w, [a[1], part("dns.caa")]) == (0, ["partial"])
+    assert step(case, w, [*a, tie, ent(DOM, dns={"caa": "x"}), part("dns.caa")]) == (1, ["partial"])
+    assert step(case, w, [*a, tie, ent(DOM, dns={"caa": "x"})]) == (0, [])
+    assert step(case, w, [*a, tie, ent(DOM, dns={"caa": "y"})]) == (1, [])
+
+
+def test_an_entity_with_two_ties_stays_while_one_of_them_may_be_there(case) -> None:
+    w = new(case)
+    host, mx, ns = ent("domain:h.org"), rel(DOM, "mail_handled_by", "domain:h.org"), rel(
+        DOM, "name_server", "domain:h.org")
+    step(case, w, [host, mx, ns, ent("ip:1.1.1.1")])
+    assert step(case, w, [ent("ip:1.1.1.1"), part("mail_handled_by")]) == (1, ["partial"])
+    assert said(case) == [("removed", f"{DOM} -name_server-> domain:h.org", "", None, None)]
+
+
+def test_a_cut_list_with_a_name_and_one_without(case, monkeypatch) -> None:
+    from osint_os.modules.infra._common import first
+    tags, names = ["a", "b"], ("tags",)
+
+    async def run(self, ctx, entity):
+        yield Entity("domain", "example.com", attrs={"tags": first(tags, 2, *names), "org": org})
+        yield part("caa")               # its own word about something else does not hide the cut
+    monkeypatch.setattr(Src, "run", run)
+    w, org = new(case), "A"
+    check(case, w)
+    tags.insert(0, "0")
+    org = "B"
+    assert check(case, w)["changes"] == 1 and said(case) == [("changed", DOM, "org", "A", "B")]
+    names, org = (), "C"
+    assert check(case, w)["changes"] == 0
+
+
+# ---------------------------------------------------------------- the DNS module as it is (second review)
+def fake_dns(answers: dict) -> type[Module]:
+    class Fake(REGISTRY["infra.dns"]):              # type: ignore[misc]
+        async def run(self, ctx, entity):
+            class Resolver:
+                async def resolve(self, name, rdtype):
+                    out = answers.get(rdtype, []) if name == "example.com" else []
+                    if isinstance(out, Exception):
+                        raise out
+                    return out
+            ctx.dns = Resolver()
+            async for x in super().run(ctx, entity):
+                yield x
+    return Fake
+
+
+@pytest.mark.parametrize(("more", "codes"), [
+    ({"TXT": [f'"t{n}"' for n in range(55)]}, []),
+    ({"CAA": ModuleError("SERVFAIL", code="offline")}, ["partial"]),
+    ({"AAAA": ModuleError("no", code="offline"), "SOA": ModuleError("no", code="offline")}, ["partial"])])
+def test_dns_sees_a_new_name_server_beside_what_it_does_not_know(case, more, codes) -> None:
+    answers = {"A": ["93.184.215.14"], "NS": ["ns1.a.net."], **more}
+    case.registry = {**REG, "infra.dns": fake_dns(answers)}
+    w = new(case, "infra.dns")
+    assert [x["code"] for x in check(case, w)["not_checked"]] == codes
+    answers["NS"] = ["ns.evil.net."]
+    d = check(case, w)
+    assert [x["code"] for x in d["not_checked"]] == codes
+    assert [x[:2] for x in said(case)] == [("added", "domain:ns.evil.net"), ("removed", "domain:ns1.a.net")]
+    assert check(case, w)["changes"] == 0
+
+
+def test_dns_a_resolver_that_knows_nothing_once_changes_nothing(case) -> None:
+    full = {"A": ["93.184.215.14"], "NS": ["ns1.a.net."], "MX": ["10 mx.a.net."], "TXT": ['"v=spf1 -all"']}
+    answers = dict(full)
+    case.registry = {**REG, "infra.dns": fake_dns(answers)}
+    w = new(case, "infra.dns")
+    check(case, w)
+    answers.clear()
+    d = check(case, w)
+    assert (d["changes"], [x["code"] for x in d["not_checked"]]) == (0, ["empty_answer"])
+    assert case.gone() == {}
+    answers.update(full)
+    assert check(case, w)["changes"] == 0
+    answers.clear()
+    check(case, w)
+    assert check(case, w)["changes"] > 3
+
+
 # ------------------------------------------------------------------------------ what is gone, and what it was
+def test_a_name_server_that_another_domain_still_uses_is_not_gone(case) -> None:
+    other = Entity("domain", "example.org", trust="analyst")
+    ns, tie = ent("domain:ns1.shared.net"), rel(DOM, "name_server", "domain:ns1.shared.net")
+    SAYS["test.src"] = [ns, rel(other.id, "name_server", "domain:ns1.shared.net")]
+    asyncio.run(collect(case.run(other.value, modules=["test.src"], actor="cli")))
+    w = new(case)
+    step(case, w, [ns, tie, ent("ip:2.2.2.2")])
+    assert step(case, w, [ent("ip:2.2.2.2")])[0] == 1
+    ids = {r["src"]: r["id"] for r in case.relations()}
+    assert set(case.gone()) == {ids[DOM]}
+
+
+def test_typing_a_gone_item_in_again_does_not_clear_its_mark(case) -> None:
+    w = new(case)
+    step(case, w, [ent("domain:ns1.example.net"), ent("ip:2.2.2.2")])
+    step(case, w, [ent("ip:2.2.2.2")])
+    SAYS["test.src"] = NOTHING
+    asyncio.run(collect(case.run("ns1.example.net", modules=["test.src"], actor="cli")))
+    assert set(case.gone()) == {"domain:ns1.example.net"}
+    SAYS["test.src"] = [ent("domain:ns1.example.net", a=1)]
+    asyncio.run(collect(case.run("ns1.example.net", modules=["test.src"], actor="cli")))
+    assert case.gone() == {}
+
+
 def test_gone_until_a_source_shows_it_again(case) -> None:
     w = new(case)
     ns = [ent("domain:ns1.old"), rel(DOM, "name_server", "domain:ns1.old")]
@@ -363,6 +548,29 @@ def test_sources_come_from_every_run(case, monkeypatch) -> None:
     assert case.add_watch(DOM, actor="cli")["modules"] == ["test.src"]
     with pytest.raises(LookupError):
         case.watch_sources("domain:nope.example")
+
+
+def test_sources_of_a_case_from_elsewhere(case) -> None:
+    cut = [{}, {"level": "info", "code": "partial"}]
+    results = [{"outcome": "found"}, {"module": 5, "outcome": "found"},
+               {"module": "new.module", "outcome": "found"},
+               {"module": "test.src", "outcome": "found", "notes": cut}]
+    case.store.start_run("r", "cli", "x", DOM, "passive", [])
+    case.store.finish_run("r", "ok", {"results": results})
+    assert [(x["module"], x["why"], x["part"]) for x in case.watch_sources(DOM)] == [
+        ("test.src", "", True), ("new.module", "not_installed", False)]
+    assert case.add_watch(DOM, actor="cli")["modules"] == ["test.src"]
+
+
+def test_the_interval_of_a_watch_with_an_unknown_module_can_be_changed(case) -> None:
+    names = ["new.module", "test.src"]
+    with case.store.tx() as c:
+        c.execute("INSERT INTO watches(entity_id, modules_json, every, created) VALUES (?, ?, 'manual', 1)",
+                  (DOM, json.dumps(names)))
+    w = case.add_watch(DOM, modules=names, every="daily", actor="gui")
+    assert w["every"] == "daily" and len(case.watches()) == 1
+    with pytest.raises(LookupError):
+        case.add_watch(DOM, modules=["new.module"], every="daily", actor="gui")
 
 
 def test_no_source_that_can_change(case) -> None:

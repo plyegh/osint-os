@@ -6,22 +6,28 @@ from __future__ import annotations
 from collections.abc import Sized
 from contextvars import ContextVar
 
-_cuts: ContextVar[list[int] | None] = ContextVar("osint_cuts", default=None)
+Cut = tuple[int, tuple[str, ...]]       # the limit, what was cut (``LogEvent.about``)
+_cuts: ContextVar[list[Cut] | None] = ContextVar("osint_cuts", default=None)
 
 
-def begin() -> list[int]:
+def begin() -> list[Cut]:
     """Start counting for the module that runs in the current task; the list fills with the limits."""
-    mine: list[int] = []
+    mine: list[Cut] = []
     _cuts.set(mine)
     return mine
 
 
-def note(items: Sized, cap: int) -> None:
+def note(items: Sized, cap: int, about: tuple[str, ...] = ()) -> None:
     mine = _cuts.get()
     if mine is not None and len(items) > cap:
-        mine.append(cap)
+        mine.append((cap, about))
 
 
-def message(mine: list[int]) -> str:
-    shown = ", ".join(map(str, sorted(set(mine))[:5]))
+def about(mine: list[Cut]) -> tuple[str, ...]:
+    """Everything that was cut; () when one of them has no name."""
+    return tuple(sorted({n for _, names in mine for n in names})) if all(names for _, names in mine) else ()
+
+
+def message(mine: list[Cut]) -> str:
+    shown = ", ".join(map(str, sorted({cap for cap, _ in mine})[:5]))
     return f"a list in the answer was longer than what is kept ({shown}); the rest is in the evidence only"

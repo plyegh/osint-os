@@ -54,6 +54,14 @@ def merge_attrs(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _each(rows: list[sqlite3.Row]) -> Iterator[sqlite3.Row]:
+    """The rows in their order, each one freed when the next is asked for: a whole case would otherwise be in
+    memory twice, as text and as what is read from it."""
+    rows.reverse()
+    while rows:
+        yield rows.pop()
+
+
 def _entity_row(r: sqlite3.Row) -> dict[str, Any]:
     return {"id": r["id"], "type": r["type"], "value": r["value"],
             "attrs": json.loads(r["attrs_json"]), "sources": json.loads(r["sources_json"]),
@@ -145,7 +153,8 @@ class Store:
 
     def seed_entity(self, ent: Entity) -> dict[str, Any]:
         """Store the input of a run. Two files with the same name are two entities: when the name
-        is taken by other content, the value becomes ``name (sha256:<first 8 hex>)`` (contract C3)."""
+        is taken by other content, the value becomes ``name (sha256:<first 8 hex>)`` (contract C3).
+        Typing something in does not mean that a source shows it: ``last_seen`` of a known item stays."""
         with self.tx() as c:
             sha = ent.attrs.get("sha256")
             if ent.type in ("file", "image") and sha:
@@ -157,6 +166,10 @@ class Store:
                     if row is None or self._same_file(json.loads(row["attrs_json"]), ent.attrs,
                                                       row["last_seen"]):
                         break
+            else:
+                known = c.execute("SELECT last_seen FROM entities WHERE id = ?", (ent.id,)).fetchone()
+                if known is not None:
+                    ent.last_seen = known["last_seen"]
             return self._upsert_entity(c, ent)
 
     @staticmethod
@@ -212,7 +225,7 @@ class Store:
             args.append(f"%{esc}%")
         sql += " ORDER BY type, value LIMIT ?"
         args.append(max(0, min(int(limit), 1_000_000)))
-        return [_entity_row(r) for r in self._q(sql, tuple(args))]
+        return [_entity_row(r) for r in _each(self._q(sql, tuple(args)))]
 
     def count(self, table: str) -> int:
         if table not in {"entities", "relations", "evidence", "runs", "notes", "approvals", "audit",
@@ -243,7 +256,7 @@ class Store:
         else:
             rows = self._q("SELECT * FROM relations WHERE src = ? OR dst = ? ORDER BY ts, id",
                            (entity_id, entity_id))
-        return [_relation_row(r) for r in rows]
+        return [_relation_row(r) for r in _each(rows)]
 
     # ------------------------------------------------------------------ evidence
     def add_evidence(self, ev: Evidence) -> dict[str, Any]:
@@ -323,7 +336,7 @@ class Store:
                  "started": r["started"], "finished": r["finished"], "status": r["status"],
                  "stats": {k: v for k, v in stats.items() if k not in ("owner", "results")},
                  "results": stats.get("results", [])}       # one row per module that ended
-                for r in self._q("SELECT * FROM runs ORDER BY started")
+                for r in _each(self._q("SELECT * FROM runs ORDER BY started"))
                 for stats in (json.loads(r["stats_json"]),)]
 
     def failed_modules(self) -> dict[tuple[str, str], dict[str, Any]]:

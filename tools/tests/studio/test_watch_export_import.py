@@ -78,8 +78,8 @@ def test_watch_life(client, static_dir):  # noqa: F811
         assert check()["changes"] == 0                      # the baseline
         assert check()["changes"] == 2
         history = c.get(f"{BASE}/runs", headers=AUTH).json()["history"]
-        assert [h["watch"] for h in history] == [{"first": 1, "changes": 0, "missed": 0},
-                                                 {"first": 0, "changes": 2, "missed": 0}]
+        assert [h["watch"] for h in history] == [{"first": 1, "changes": 0, "missed": 0, "waiting": 0},
+                                                 {"first": 0, "changes": 2, "missed": 0, "waiting": 0}]
         got = c.get(f"{BASE}/changes", headers=AUTH).json()
         assert {(x["kind"], x["subject"]) for x in got} == {("added", "ip:93.184.215.16"),
                                                             ("removed", "ip:93.184.215.15")}

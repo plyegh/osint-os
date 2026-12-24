@@ -53,8 +53,8 @@ osint studio                                     # start the GUI
   is refused (exit 1), after the archive itself was checked; nothing is ever overwritten.
 * Notes that came with an archive have the author `imported:<author>` and are shown as the sender's. Evidence that is listed but has no
   file in the archive is counted (`missing_evidence`).
-* Limits of an import, against archives that fill the memory: database 64 MB, 500,000 rows per table, 100,000 elements in one JSON value,
-  2 million in the whole case (a row counts as 8). Refused with `too_large`. An export warns by the same limits.
+* Limits of an import, against archives that fill the memory: database 144 MB, 500,000 rows per table, 100,000 elements in one JSON value,
+  6 million in the whole case (a row counts as 8). A case with 50,000 entities needs about 100 MB and 4 million. Refused with `too_large`. An export warns by the same limits.
 
 ## Watches (0.6.0, E1 and E2)
 * `add`: an entity of the case and the modules to repeat (default: the passive ones that gave something in any run and whose answer can
@@ -62,7 +62,7 @@ osint studio                                     # start the GUI
   `passive`: a module above that is refused (exit 3). Adding the same entity with the same modules again only sets `--every`.
 * `run`: the first run is the baseline. `NOT CHECKED: <module>: <reason>` lines name what could not be compared (exit 4). A module
   that gave something before and now gives nothing at all is listed there once (`empty_answer`); only a second empty answer in a row counts as
-  `removed`. Addresses that DNS shows in turns count as `removed` when they are missing in two checks in a row; the first time they are listed
+  `removed`; a check that failed in between does not count. When only a part is unknown, the line says so and the rest is compared. Addresses that DNS shows in turns count as `removed` when they are missing in two checks in a row; the first time they are listed
   after `not shown this time`. Text output shows what is new only; `-v` shows everything the sources said. `run --due` says
   `nothing is due` on stderr.
 * `changes` lists `added`, `removed`, `changed`, newest first, with the relation to the watched entity in brackets (`name_server`,

@@ -41,6 +41,7 @@ profile osint-studio /usr/local/bin/osint-studio flags=(attach_disconnected) {
 
   # the browser's live profile (cookies, sessions) and the AI agent's home
   deny @{HOME}/.mozilla/{,**} mrwlkx,
+  deny @{HOME}/.config/mozilla/{,**} mrwlkx,
   deny @{HOME}/.cache/mozilla/{,**} mrwlkx,
   deny /var/lib/osint-ai/{,**} mrwlkx,
   # the input method sees every key: no settings or add-ons for it from here

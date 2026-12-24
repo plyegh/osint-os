@@ -99,7 +99,7 @@ def fill(c: Case) -> None:
     c.report("html")
     with s.tx() as t:
         t.execute("INSERT INTO watches VALUES (7,?,'[\"test.m\"]','daily',5,6,'run1','[]',1,3)", (dom.id,))
-        t.execute("INSERT INTO watch_modules VALUES (7,'test.m',1)")
+        t.execute("INSERT INTO watch_modules VALUES (7,'test.m','[\"dns.txt\"]',1,2)")
         t.execute("INSERT INTO watch_items VALUES (7,'test.m',?,'{\"a\": [1]}',0)", (dom.id,))
         t.execute("INSERT INTO watch_items VALUES (7,'test.m','a\tlinks_to\tb','{}',1)")
         t.execute("INSERT INTO changes VALUES (3,9,?,'run1',7,'test.m','changed',?,'a','1','[2]')",
@@ -273,6 +273,11 @@ def test_counting_an_open_string_is_linear() -> None:
     with pytest.raises(ImportRefused):
         importer._elements("," * 200_000 + '"' + '\\"' * 900_000, 100_000)
     assert time.monotonic() - start < 2
+
+
+def test_limits_have_room_for_an_honest_large_case() -> None:
+    """Measured with 50,000 entities and 69,000 relations as our modules write them: 99 MB and 3.7 million."""
+    assert importer.MAX_DB > 105 << 20 and importer.MAX_WEIGHT > 4_000_000
 
 
 def test_weight_of_the_whole_case(tmp_path: Path, good: Files, monkeypatch: pytest.MonkeyPatch) -> None:

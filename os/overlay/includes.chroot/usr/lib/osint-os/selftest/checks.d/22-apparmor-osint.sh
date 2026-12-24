@@ -197,6 +197,23 @@ else
 	for p in osint-studio osint-firefox osint-ai-agent osint-gatewayd osint-watch osint-fcitx5; do
 		grep -qx "$p (enforce)" "$pf" && probe "$p" /etc/os-release
 	done
+	# Cookies and sessions of the browser: ~/.mozilla, and ~/.config/mozilla for profiles made by Firefox 147 or newer.
+	for p in osint-studio osint-gatewayd osint-watch osint-fcitx5; do
+		grep -qx "$p (enforce)" "$pf" || continue
+		seen=() open=()
+		for d in "$home/.mozilla" "$home/.config/mozilla"; do
+			[ -d "$d" ] || continue
+			seen+=("${d#"$home"/}")
+			[ "$(rc_of "$p" /usr/bin/ls -A "$d/")" != 0 ] || open+=("${d#"$home"/}")
+		done
+		if [ "${#seen[@]}" -eq 0 ]; then
+			skip "apparmor.probe.$p.browser" "no Firefox profile yet"
+		elif [ "${#open[@]}" -eq 0 ]; then
+			pass "apparmor.probe.$p.browser" "cannot read ${seen[*]}"
+		else
+			fail "apparmor.probe.$p.browser" "can read ${open[*]}"
+		fi
+	done
 	# Nothing confined plants a unit or a D-Bus service that then runs outside the profile (0.6.0 review M1), nor
 	# renames the directories they are in. Changes nothing: a new empty file is deleted again, and the directories
 	# get the mode they have (the same right as a rename, which would log a denied "read" for an allow-list).
