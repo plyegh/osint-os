@@ -128,7 +128,8 @@ export function SourceCheck({ utc }) {
       {error && <p className="inline-error" role="alert">{t(error)}</p>}
       {!data && !error && <div className="skeleton block" />}
       {data && !run && (data.checked_at || cut) && <p className="summary">{cut ? `${t('sc.stopped', cut)}${cut.bad ? ` ${t('sc.summary.bad', { n: cut.bad })}.` : ''}`
-        : groups.offline ? t('sc.summary.offline') : groups.bad.length ? t('sc.summary.bad', { n: groups.bad.length }) : t('sc.summary.ok')}</p>}
+        : groups.offline ? t('sc.summary.offline') : groups.bad.length ? t('sc.summary.bad', { n: groups.bad.length })
+          : !groups.asked.length ? t('sc.summary.none') : groups.never.length ? t('sc.summary.some', { n: groups.asked.length }) : t('sc.summary.ok')}</p>}
       {groups.asked.length > 0 && <ul className="status-rows">{groups.asked.map(row)}</ul>}
       {groups.skipped.length > 0 && <details><summary>{t('sc.skipped', { n: groups.skipped.length })}</summary><ul className="status-rows">{groups.skipped.map(row)}</ul></details>}
       {groups.never.length > 0 && <details><summary>{t('sc.notYet', { n: groups.never.length })}</summary><ul className="status-rows">{groups.never.map(row)}</ul></details>}

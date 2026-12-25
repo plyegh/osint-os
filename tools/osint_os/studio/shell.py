@@ -306,8 +306,8 @@ def jit_env(environ: dict[str, str]) -> dict[str, str]:
     """Less machine code made from the page: JavaScriptCore without its last optimising compiler (FTL) and
     without WebAssembly (and so without its compilers BBQ and OMG); Studio uses no WebAssembly.
 
-    ``JSC_useJIT=0`` would switch all of them off, but then a graph of 300 items needs 40 s to be laid out and
-    1.5 s for each step of zooming (WebKitGTK 2.54.4, SECURITY.md). Values the user set are kept."""
+    ``JSC_useJIT=0`` switches all of them off. Studio works then, but two to three times slower (numbers in
+    SECURITY.md), so that is left to the user: values the user set are kept."""
     return {k: "0" for k in ("JSC_useFTLJIT", "JSC_useWasm") if k not in environ}
 
 
