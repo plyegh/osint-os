@@ -235,6 +235,7 @@ else
 	# with the profile: ~/cases is closed, /case is not
 	as_user touch -- "$A/files/t.txt" "$B/files/t.txt"
 	got="$(look "$home" atril "$A/files/t.txt")"
+	got="${got/ home\/.Xauthority/}"      # there while somebody is logged in: a window needs it
 	if [ "$got" = "case/${A##*/}/files/t.txt w:files" ]; then
 		pass openers.box_case "osint-viewer reads the case of its file and cannot change evidence"
 	else
