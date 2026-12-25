@@ -13,7 +13,7 @@ from typing import Any
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
-from ._common import fetch, is_subdomain, mk, opt_int, rel, s, warn
+from ._common import fetch, first, is_subdomain, mk, opt_int, rel, s, warn
 
 URL = "https://crt.sh/"
 
@@ -59,6 +59,8 @@ class CrtSh(Module):
     rate_per_host = 0.5
     timeout = 180.0
     catalog_refs = ()
+    volatile_attrs = ("ct_certificates",)
+    history = True
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
@@ -76,10 +78,12 @@ class CrtSh(Module):
         if f.resp.truncated or not complete:
             if not items and not f.resp.truncated:
                 raise ModuleError("crt.sh: response is not a JSON array (service overloaded?)")
-            yield warn(f"crt.sh: response too large or malformed; using the first {len(items)} entries")
+            yield warn(f"crt.sh: response too large or malformed; using the first {len(items)} entries",
+                       "partial")
 
         subs: dict[str, set[str]] = {}  # name -> cert ids
         certs: dict[str, dict[str, Any]] = {}
+        left_out: set[str] = set()
         for it in items:
             if not isinstance(it, dict):
                 continue
@@ -89,7 +93,7 @@ class CrtSh(Module):
             cid = str(cid)
             names: set[str] = set()
             raw = " ".join(x for x in (it.get("name_value"), it.get("common_name")) if isinstance(x, str))
-            for token in raw.split()[:1000]:
+            for token in first(raw.split(), 1000):
                 if "@" in token:
                     continue
                 wildcard = token.startswith("*.")
@@ -99,7 +103,9 @@ class CrtSh(Module):
                 names.add(d.value)
                 if len(subs) < max_subs or d.value in subs:
                     subs.setdefault(d.value, set()).add(cid)
-                if wildcard:
+                else:
+                    left_out.add(d.value)
+                if wildcard and d.value in subs:
                     subs.setdefault(d.value, set()).add("wildcard")
             if names and cid not in certs:
                 certs[cid] = {
@@ -108,9 +114,12 @@ class CrtSh(Module):
                     "not_after": s(it.get("not_after"), 40),
                     "serial": s(it.get("serial_number"), 100),
                     "logged_at": s(it.get("entry_timestamp"), 40),
-                    "names": sorted(names)[:100],
+                    "names": first(sorted(names), 100),
                 }
 
+        if left_out:
+            yield warn(f"crt.sh: {len(left_out)} more names not shown (setting modules.{n}.max_subdomains)",
+                       "partial")
         for sub in sorted(subs):
             wildcard = "wildcard" in subs[sub]
             d = mk(
@@ -138,4 +147,4 @@ class CrtSh(Module):
                 if d:
                     yield rel(ce, d, "issued_for", n)
         if len(certs) > max_certs:
-            yield warn(f"crt.sh: {len(certs)} certificates found, emitted the {max_certs} newest")
+            yield warn(f"crt.sh: {len(certs)} certificates found, emitted the {max_certs} newest", "partial")

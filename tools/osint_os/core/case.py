@@ -36,7 +36,9 @@ MAX_NOTE = 100_000
 
 def validate_name(name: str) -> str:
     if not isinstance(name, str) or not NAME_RE.fullmatch(name):
-        raise InvalidCaseName(f"invalid case name {name!r}: must match {NAME_RE.pattern}")
+        raise InvalidCaseName(f"invalid case name {name!r}: use up to 64 small letters a-z, digits, dot, - "
+                              "and _, beginning with a letter or digit; other scripts such as Korean go into "
+                              "the title (--title)")
     return name
 
 
@@ -298,7 +300,8 @@ class Case:
         return {"title": raw.get("title", ""), "description": raw.get("description", ""),
                 "scope": raw.get("scope", []),
                 "allow_external_llm": bool(raw.get("allow_external_llm", False)),
-                "created": raw.get("created", 0.0)}
+                "created": raw.get("created", 0.0),
+                "imported": raw.get("imported")}    # None | {at, sha256, missing_evidence}
 
     def update_settings(self, **kw: Any) -> None:
         actor = str(kw.pop("actor", "cli"))
@@ -369,8 +372,9 @@ class Case:
     def timeline(self) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []
         for r in self.store.runs():
+            again = {k: r["stats"][k] for k in ("watch_id", "changes", "not_checked") if k in r["stats"]}
             items.append({"ts": r["started"], "kind": "run", "run_id": r["id"], "actor": r["actor"],
-                          "input": r["input"], "status": r["status"], "level_max": r["level_max"]})
+                          "input": r["input"], "status": r["status"], "level_max": r["level_max"], **again})
         for a in self.store.audit_rows(limit=1_000_000):
             if a["action"].startswith("module."):
                 p = a["params"]
@@ -441,6 +445,57 @@ class Case:
             async for ev in gen:
                 yield ev
 
+    # ----------------------------------------------------------------- watches (core/watch.py)
+    def watches(self) -> list[dict[str, Any]]:
+        from . import watch
+        return watch.watches(self.store)
+
+    def add_watch(self, entity_id: str, *, modules: list[str] | None = None, every: str = "manual",
+                  actor: str) -> dict[str, Any]:
+        from . import watch
+        from .runtime import default_registry
+        registry = self.registry if self.registry is not None else default_registry()
+        return watch.add(self.store, registry, entity_id, modules, every, actor)
+
+    def watch_sources(self, entity_id: str) -> list[dict[str, Any]]:
+        """{module, resolves_target, chosen, why} for every module ever run on the entity; ``chosen`` is what
+        ``add_watch`` takes without ``modules``."""
+        from . import watch
+        from .runtime import default_registry
+        registry = self.registry if self.registry is not None else default_registry()
+        return watch.sources(self.store, registry, entity_id)
+
+    def gone(self) -> dict[str, dict[str, Any]]:
+        """id of an entity or relation -> {since, module, watch_id} for what is no longer shown."""
+        from . import watch
+        return watch.gone(self.store)
+
+    def watch_checks(self) -> dict[str, dict[str, int]]:
+        """run id -> {changes, first, missed} of the runs that were checks of a watch (the newest 1000)."""
+        from . import watch
+        return watch.checks(self.store)
+
+    def remove_watch(self, watch_id: int, *, actor: str) -> bool:
+        from . import watch
+        return watch.remove(self.store, watch_id, actor)
+
+    async def run_watch(self, watch_id: int, *, actor: str,
+                        run_id: str | None = None) -> AsyncIterator[RunEvent]:
+        from . import watch
+        async with contextlib.aclosing(watch.check(self, watch_id, actor=actor, run_id=run_id)) as gen:
+            async for ev in gen:
+                yield ev
+
+    def changes(self, *, since: float = 0.0, watch_id: int | None = None,
+                limit: int = 500) -> list[dict[str, Any]]:
+        from . import watch
+        return watch.changes(self.store, since, watch_id, limit)
+
+    def mark_changes_seen(self, up_to: int, *, watch_id: int | None = None) -> None:
+        """For the human front ends: ``up_to`` is the id of the newest change that was shown."""
+        from . import watch
+        watch.mark_seen(self.store, up_to, watch_id)
+
     # ----------------------------------------------------------------- outputs
     def report(self, fmt: str = "html", *, out: Path | None = None, lang: str = "en") -> Path:
         from .report import write_report
@@ -452,6 +507,13 @@ class Case:
         from .export import export_case
         path = export_case(self, out)
         self.store.audit_append("system", "case.export", {"path": str(path)})
+        return path
+
+    def export_data(self, fmt: str, out: Path) -> Path:
+        """The data in an open format: csv | graphml | stix | geojson."""
+        from .export_formats import export_data
+        path = export_data(self, fmt, out)
+        self.store.audit_append("system", "case.export", {"path": str(path), "format": fmt})
         return path
 
     # ----------------------------------------------------------------- approvals

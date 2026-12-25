@@ -18,6 +18,8 @@
 #
 # Transitions (exec rules below win over the inherited "allow all" exec):
 #  * sudo PUx  - sudo runs as it would from the desktop, so osint-net gets its own profile
+#  * watch-timer PUx - on|off|status of the daily check; Studio itself has no access to the service manager
+#    and cannot write where it reads units (deny-persistence); the helper checks again before "on"
 #  * open-url PUx - Studio's "open externally": the wrapper re-checks http(s) and execs Firefox under
 #    osint-firefox instead of this profile (which may read case data)
 # Everything else is inherited (ix): python, bwrap and the tools inside it, zenity, secret-tool.
@@ -35,9 +37,11 @@ profile osint-studio /usr/local/bin/osint-studio flags=(attach_disconnected) {
 
   /usr/bin/sudo PUx,
   /usr/lib/osint-os/open-url PUx,
+  /usr/lib/osint-os/watch-timer PUx,
 
   # the browser's live profile (cookies, sessions) and the AI agent's home
   deny @{HOME}/.mozilla/{,**} mrwlkx,
+  deny @{HOME}/.config/mozilla/{,**} mrwlkx,
   deny @{HOME}/.cache/mozilla/{,**} mrwlkx,
   deny /var/lib/osint-ai/{,**} mrwlkx,
   # the input method sees every key: no settings or add-ons for it from here

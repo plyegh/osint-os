@@ -12,9 +12,29 @@ from typing import Any
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module
-from ._common import Lookups, clip, find_dmarc, mailto_addrs, mk, parse_spf, rel, txt_join, warn
+from ._common import (
+    MAX_TXT,
+    Lookups,
+    clip,
+    find_dmarc,
+    info,
+    mailto_addrs,
+    mk,
+    parse_spf,
+    rel,
+    txt_join,
+    warn,
+)
 
 MAX_PER_TYPE = 50
+# what each lookup gives: it is unknown when there was no answer, and the rest can still be compared
+GIVES: dict[str, tuple[str, ...]] = {
+    "A": ("resolves_to",), "AAAA": ("resolves_to",), "NS": ("name_server",),
+    "MX": ("mail_handled_by", "uses_technology", "dns.null_mx"),
+    "SOA": ("has_email", "dns.soa"),
+    "TXT": ("links_to", "uses_technology", "dns.txt", "dns.spf", "dns.spf_error"),
+    "DMARC": ("has_email", "dns.dmarc"), "CAA": ("dns.caa",),
+}
 
 # TXT verification-token prefix -> technology/service name
 TXT_TOKENS: dict[str, str] = {
@@ -89,6 +109,8 @@ class DnsRecords(Module):
     timeout = 60.0
     resolves_target = True
     catalog_refs = ()
+    volatile_attrs = ("dns.soa.serial", "dns.lookups_failed")
+    rotating = frozenset({"ip"})
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
@@ -97,14 +119,14 @@ class DnsRecords(Module):
         look = Lookups(ctx)
 
         for rdtype in ("A", "AAAA"):
-            for rd in await look(dom, rdtype, MAX_PER_TYPE) or []:
+            for rd in await look(dom, rdtype, MAX_PER_TYPE, GIVES[rdtype]) or []:
                 ip = mk("ip", rd, n, version=4 if rdtype == "A" else 6)
                 if ip:
                     yield ip
                     yield rel(entity, ip, "resolves_to", n, rdtype=rdtype)
 
         mx_hosts: list[str] = []
-        for rd in await look(dom, "MX", MAX_PER_TYPE) or []:
+        for rd in await look(dom, "MX", MAX_PER_TYPE, GIVES["MX"]) or []:
             parts = rd.split()
             if len(parts) != 2 or not parts[0].isdigit():
                 continue
@@ -122,13 +144,13 @@ class DnsRecords(Module):
                 if h == suffix or h.endswith("." + suffix):
                     techs[prov] = f"mx:{h}"
 
-        for rd in await look(dom, "NS", MAX_PER_TYPE) or []:
+        for rd in await look(dom, "NS", MAX_PER_TYPE, GIVES["NS"]) or []:
             ns = mk("domain", rd.split()[0] if rd.split() else "", n)
             if ns:
                 yield ns
                 yield rel(entity, ns, "name_server", n)
 
-        soa = await look(dom, "SOA")
+        soa = await look(dom, "SOA", about=GIVES["SOA"])
         if soa:
             p = soa[0].split()
             if len(p) >= 7:
@@ -139,7 +161,7 @@ class DnsRecords(Module):
                     yield email
                     yield rel(entity, email, "has_email", n, via="soa")
 
-        txts = [txt_join(t) for t in await look(dom, "TXT", MAX_PER_TYPE) or []]
+        txts = [txt_join(t) for t in await look(dom, "TXT", MAX_TXT, GIVES["TXT"]) or []]
         if txts:
             attrs["txt"] = txts
         spf_records = [sp for sp in (parse_spf(t) for t in txts) if sp]
@@ -164,7 +186,8 @@ class DnsRecords(Module):
                 if low.startswith(prefix):
                     techs.setdefault(tech, "txt")
 
-        dmarc, dmarc_at = await find_dmarc(look, dom)
+        own = look.records
+        dmarc, dmarc_at = await find_dmarc(look, dom, GIVES["DMARC"])
         if dmarc:
             attrs["dmarc"] = dmarc if dmarc_at == dom else {**dmarc, "inherited_from": dmarc_at}
             for addr in mailto_addrs(list(dmarc.get("rua", [])) + list(dmarc.get("ruf", []))):
@@ -173,17 +196,20 @@ class DnsRecords(Module):
                     yield e
                     yield rel(entity, e, "has_email", n, via="dmarc")
 
-        elif dmarc_at:
-            attrs["dmarc"] = {"present": False}
-
-        caa = [clip(c, 300) for c in await look(dom, "CAA", MAX_PER_TYPE) or []]
+        caa = [clip(c, 300) for c in await look(dom, "CAA", MAX_PER_TYPE, GIVES["CAA"]) or []]
         if caa:
             attrs["caa"] = caa
+        if dmarc_at and not dmarc and (own or caa):
+            attrs["dmarc"] = {"present": False}     # a resolver that knows nothing of the name says nothing
+                                                    # about its policy
 
         look.check()
         if look.failed:
             attrs["lookups_failed"] = look.failed
-            yield warn(f"no answer for {', '.join(look.failed)}: the records may still exist", "partial")
+            yield warn(f"no answer for {', '.join(look.failed)}: the records may still exist", "partial",
+                       look.unknown())
+        elif not (own or caa or dmarc):
+            yield info("dns: no record of any kind", "no_result")
 
         for tech, via in sorted(techs.items()):
             t = mk("technology", tech, n, kind="service")

@@ -11,7 +11,7 @@ from collections.abc import AsyncIterator
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
-from ._common import as_dict, as_list, fetch_json, is_subdomain, mk, opt_int, rel, s
+from ._common import as_dict, as_list, fetch_json, info, is_subdomain, mk, opt_int, rel, s
 
 API = "https://urlscan.io/api/v1/search/"
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -31,6 +31,8 @@ class Urlscan(Module):
     rate_per_host = 0.5
     timeout = 60.0
     catalog_refs = ()
+    volatile_attrs = ("scanned_at", "urlscan_report")
+    history = True
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
@@ -62,7 +64,11 @@ class Urlscan(Module):
             seen.add(e.id)
             return e
 
-        for r in as_list(data.get("results"), size):
+        results = as_list(data.get("results"), size)
+        if data.get("has_more") is True or len(results) >= size:
+            yield info(f"urlscan: the newest {len(results)} scans, there may be more (modules.{n}.size)",
+                       "partial")
+        for r in results:
             r = as_dict(r)
             page, task = as_dict(r.get("page")), as_dict(r.get("task"))
             uid = s(r.get("_id"), 40) or s(task.get("uuid"), 40)

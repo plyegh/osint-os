@@ -13,7 +13,6 @@ from collections import OrderedDict
 from pathlib import Path
 
 from ..core.sandbox import run_sandboxed
-from ..modules.media.ocr import image_size
 
 EDGE = 320
 MAX_INPUT = 64 << 20
@@ -22,6 +21,11 @@ MAX_OUTPUT = 1 << 20
 CACHE = 64
 
 Key = tuple[str, int, int]
+
+
+def image_size(data: bytes) -> tuple[int, int] | None:
+    from ..modules.media.ocr import image_size as size  # loads every module: at first use only
+    return size(data)
 
 
 class NoThumbnail(LookupError):

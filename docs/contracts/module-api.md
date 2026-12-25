@@ -54,7 +54,7 @@ importing each category package's `MODULES` list).
 or an approval). `person.maigret` sets it too: a user name entered by the investigator is accepted.
 
 ## Notes and outcomes (0.5.0)
-`LogEvent(level, message, code="")`: `code` is a stable name the GUI can translate; use `info(msg, code)` / `warn(msg, code)`.
+`LogEvent(level, message, code="", about=())`: `about` see "Watches"; `code` is a stable name the GUI can translate; use `info(msg, code)` / `warn(msg, code)`.
 | Code | Meaning |
 |---|---|
 | `no_result`, `not_seen_baltic`, `not_heard_adsb` | asked, and the source knows nothing |
@@ -62,8 +62,38 @@ or an approval). `person.maigret` sets it too: a user name entered by the invest
 | `name_too_common` | too many entries match, none is shown |
 | `list_missing`, `list_damaged`, `list_unsupported` | a local list was not checked: no copy, unusable copy, or it never carries such values |
 | `list_outdated`, `partial`, `name_only` | checked with an old list; not everything is here; matched by the name only |
+| `more_matches` | a search has more hits; the best ones are the answer. Only for a module with `history = True` |
 
 The runtime adds `outcome` and `notes: [{level, message, code}]` (max 5 of 300 characters, warnings first choice) to
 `module_finished` and `module_error`. `outcome`: `failed`; `found` (another entity or a relation, or the input with new
 attributes and no code of the first three rows); `nothing`; `not_checked`. `Case.store.runs()` keeps them in `results`.
 Modules that take an `ip` or `netblock` check it with `public_net()` and yield `not_sent()` for private or reserved ones.
+
+## Watches (0.6.0)
+Two class attributes tell a watch (`core/watch.py`) how to compare two answers of a module:
+* `volatile_attrs: tuple[str, ...] = ()`: attributes that differ at every request or say nothing about the target (time of retrieval, position in a
+  ranking), as dotted paths (`"rdap.status"`; lists are looked into). `("*",)` = every attribute, for modules that only build links.
+  `evidence` and `text_evidence` are always left out.
+* `history: bool = False`: `True` for an archive or a part of a longer list. What is missing from a later answer is not gone, so the module
+  never produces `removed`. The best hits of a search are such a part (`person.wikidata`, `infra.gleif`): say that there are more with
+  `info(msg, "more_matches")`, and new hits and changed attributes are still compared.
+* `rotating: frozenset[str] = frozenset()`: entity types of which a source shows only some at a time. DNS gives a few addresses of a large
+  pool in turns, so `infra.dns` has `{"ip"}`. Such an entity (and its relations) is `removed` only when it is missing in **two complete checks
+  in a row**; a check that did not answer does not count. `finished` lists the first miss in `waiting`. When an address that was reported
+  as gone has come back in three checks, the source is taken for a changing pool: from then on only addresses that were never seen are
+  reported, and `not_checked` says `changing_pool`. Two empty answers in a row end that. What stays: a pool makes noise until the rule holds
+  (12 addresses, 4 shown: 6 checks when measured), and one with hundreds of addresses gives new ones for a long time.
+
+**Cut lists.** Whoever keeps only a part of a list must say so, or a watch reports the entry that fell out as `removed`. Cut with
+`as_list(value, cap)` or `first(items, cap)` of `_common.py`: they note it (`core/cuts.py`) and the runtime adds a `partial` note. With a plain
+slice, yield `info(msg, "partial")` yourself or declare the attribute in `volatile_attrs`. `tests/modules/test_cut_lists.py` holds one answer
+over the limit for every module that can be watched; a new module needs an entry there.
+
+**Incomplete answers.** End with an error, or say that something is missing (`warn(msg, "partial")` or any other warning): the baseline is kept.
+Name what is missing when you can, and the rest is still compared: `warn(msg, "partial", about)`, `first(items, cap, *about)`,
+`as_list(value, cap, *about)`, `Lookups(name, rdtype, cap, about)`. `about` holds attributes as dotted paths (`"dns.caa"`) and kinds of relations
+(`"name_server"`: these relations, and the entities that hang on nothing else). One part without a name makes the whole answer incomplete.
+`infra.dns`, `infra.ptr`, `infra.asn`, `person.email_domain` and `person.wikidata` do this; of the others a part is still not compared at all. A warning that does not mean a hole must be in `_COMPLETE` of `core/watch.py`.
+An answer without anything in it is believed only the second time in a row (`empty_answer`); a check that failed in between does not count.
+So never add a fact of your own ("no DMARC") to an answer in which no source said anything. Tell "asked, nothing known" (`no_result`)
+from "could not ask" (`ModuleError`) all the same.

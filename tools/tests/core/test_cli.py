@@ -208,3 +208,30 @@ def test_fast_commands_do_not_import_network_stack() -> None:
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, check=False)
     assert r.returncode == 0, r.stderr
     assert "osint-os " in r.stdout and r.stdout.strip().splitlines()[-1] == "HEAVY="
+
+
+def test_case_name_says_what_is_allowed(capsys) -> None:
+    rc, _, err = run(capsys, "case", "new", "한성 도메인")
+    assert rc == 1 and "small letters a-z, digits, dot, - and _" in err and "--title" in err
+
+
+def test_csv_is_named_as_the_zip_it_is(capsys, tmp_path: Path) -> None:
+    run(capsys, "case", "new", "z")
+    export = ("case", "export", "--format", "csv", "-o")
+    rc, out, err = run(capsys, *export, str(tmp_path / "out.csv"))
+    assert rc == 0 and out.strip() == str(tmp_path / "out.csv.zip") and "ZIP" in err
+    assert (tmp_path / "out.csv.zip").is_file() and not (tmp_path / "out.csv").exists()
+    rc, out, err = run(capsys, *export, str(tmp_path / "b.zip"))
+    assert rc == 0 and out.strip() == str(tmp_path / "b.zip") and err == ""
+    assert run(capsys, *export, str(tmp_path))[1].strip().endswith(".csv.zip")
+
+
+@pytest.mark.parametrize("command, words", [
+    ("watch", ["add ID", "changes [N]", "auto on|off|status",
+               "osint watch add domain:example.com --every daily"]),
+    ("case", ["verify", "import FILE", "osint case new", "file to write, or an existing folder"])])
+def test_help_says_what_the_actions_do(capsys, command: str, words: list[str]) -> None:
+    with pytest.raises(SystemExit):
+        cli.main([command, "--help"])
+    text = capsys.readouterr().out
+    assert all(w in text for w in words)

@@ -27,7 +27,7 @@ fi
 props=()
 while IFS= read -r l; do
 	# without "-": the check must not run unconfined when the profile is missing
-	[[ "$l" != AppArmorProfile=* ]] || l="AppArmorProfile=${l#AppArmorProfile=-}"
+	[[ "$l" != AppArmorProfile=-* ]] || l="AppArmorProfile=${l#AppArmorProfile=-}"
 	props+=(-p "$l")
 done < <(grep -E '^(AppArmorProfile|NoNewPrivileges|LockPersonality|MemoryDeny[A-Za-z]*|Restrict[A-Za-z]*|Protect[A-Za-z]*|Private[A-Za-z]*|SystemCall[A-Za-z]*|CapabilityBoundingSet|AmbientCapabilities|UMask|Limit[A-Z]*)=' "$UNIT")
 if [ "${#props[@]}" -lt 4 ]; then

@@ -14,10 +14,11 @@ from .core.case import cases_root as _cases_root
 from .core.detect import detect as _detect
 from .core.errors import CaseDamaged, CaseNotFound, InvalidCaseName, SensitiveInput
 from .core.module import RunEvent
-from .core.runtime import default_registry, missing_bins, unavailable_reason
+from .core.registry import default_registry, missing_bins, unavailable_reason
 
 __all__ = ["Case", "CaseDamaged", "CaseNotFound", "InvalidCaseName", "RunEvent", "SensitiveInput",
-           "cases_root", "create_case", "detect", "list_cases", "list_modules", "open_case", "suggest"]
+           "cases_root", "create_case", "detect", "import_case", "list_cases", "list_modules", "open_case",
+           "suggest"]
 
 log = logging.getLogger(__name__)
 
@@ -90,6 +91,14 @@ def create_case(name: str | None = None, *, title: str = "", description: str = 
                 scope: list[str] | None = None, allow_external_llm: bool = False) -> Case:
     return Case.create(cases_root(), name, title=title, description=description, scope=scope,
                        allow_external_llm=allow_external_llm)
+
+
+def import_case(path: str | pathlib.Path, *, name: str | None = None, actor: str) -> Case:
+    """A new case from an archive of ``Case.export``. Raises ``core.importer.ImportRefused`` (a
+    ValueError with ``code``) for a bad archive, FileExistsError when the name is taken."""
+    from .core.importer import import_case as take_over
+    root = cases_root()
+    return Case.open(root, take_over(root, pathlib.Path(path), name=name, actor=actor))
 
 
 def open_case(name: str) -> Case:

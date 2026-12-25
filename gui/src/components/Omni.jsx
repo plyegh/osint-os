@@ -228,7 +228,7 @@ function CatalogList({ items, onOpenExternal }) {
             <span className="catalog-name">{visible(c.name)}</span>
             <span className="muted"> · {visible(c.category)}</span>
             {(c.flags || []).includes('hidden-gem') && <span className="gem-badge">◆ {t('sugg.gem')}</span>}
-            {c.integration && <span className="int-badge">{t('sugg.integrated')}</span>}
+            {c.integration && !c.integration.planned && <span className="int-badge">{t('sugg.integrated')}</span>}
             <span className="catalog-desc muted">{visible(String(c.description || '').slice(0, 160))}</span>
             <button type="button" className="btn ghost" onClick={() => onOpenExternal(c.url)}>{t('common.open')}</button>
           </li>

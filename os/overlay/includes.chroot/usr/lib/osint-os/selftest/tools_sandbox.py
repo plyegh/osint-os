@@ -1,7 +1,7 @@
 """Start every program named in a module's requires_bins inside the engine sandbox.
 
-Read from stdin by checks.d/95-tools.sh with the application's Python, as the investigator user.
-Prints one self-test line (tools.<argument>.<program>) per program. The arguments are real ones where a plain --version would
+Read from stdin by checks.d/95-tools.sh and 73-watch.sh with the application's Python, as the investigator user.
+Prints one self-test line (tools.<first argument>.<program>) per program; further arguments select programs. The arguments are real ones where a plain --version would
 not load the tool's data files; nothing gets a network."""
 import asyncio
 import re
@@ -38,7 +38,9 @@ async def main():
             need.setdefault(name, []).append(module.name)
     if not need:
         line("FAIL", "modules", "no module with an external program found")
-    for name in sorted(need):
+    for name in sorted(set(sys.argv[2:]) - need.keys()):
+        line("FAIL", name, "no module uses it: choose another program for this check")
+    for name in sorted(need.keys() & set(sys.argv[2:]) if sys.argv[2:] else need):
         used = "used by " + ", ".join(sorted(need[name]))
         if find_binary(name) is None:
             line("FAIL", name, f"not installed, {used}")

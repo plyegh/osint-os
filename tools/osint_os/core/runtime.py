@@ -8,21 +8,26 @@ import re
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable, Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 
 from ..config import Config
+from . import cuts
 from .context import RunContext
 from .egress import LOCAL_SUFFIXES, EgressPolicy, is_public_ip, parse_ip_literal
 from .entities import LEVEL_ORDER, Entity, Evidence, InvalidEntity, Level, LogEvent, Relation
 from .evidence import EvidenceFiles
 from .module import EgressDenied, Module, ModuleError, RunEvent
 from .net import PolicyDnsResolver, PolicyHttpClient, SharedNet
-from .sandbox import SandboxLimits, find_binary
+from .registry import check_level, default_registry, entity_from_id, missing_bins, unavailable_reason
+from .sandbox import SandboxLimits
 from .scope import in_scope
 from .secrets_store import lookup_secret
 from .store import Store
+
+if TYPE_CHECKING:
+    from .watch import Given
 
 log = logging.getLogger(__name__)
 _DONE = "_done"
@@ -34,43 +39,6 @@ _CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,39}")
 NOT_CHECKED_CODES = frozenset({"list_missing", "list_damaged", "list_unsupported", "private_not_sent",
                                "text_too_long", "name_too_common"})
 NOTHING_CODES = frozenset({"no_result", "not_seen_baltic", "not_heard_adsb"})
-
-
-def default_registry() -> Mapping[str, type[Module]]:
-    from ..modules import REGISTRY
-    return REGISTRY
-
-
-def missing_bins(cls: type[Module]) -> list[str]:
-    """Binaries in ``Module.requires_bins`` that the sandbox's resolver cannot find."""
-    return [b for b in cls.requires_bins if find_binary(b) is None]
-
-
-def unavailable_reason(missing: list[str], no_keys: list[str] | None = None) -> str:
-    """User-facing reason a module cannot run ("" if it can)."""
-    parts = []
-    if missing:
-        parts.append(f"not installed: missing binary {', '.join(missing)}")
-    if no_keys:
-        parts.append(f"no API key: {', '.join(no_keys)} (set it with `osint keys set NAME`)")
-    return "; ".join(parts)
-
-
-def check_level(level_max: str) -> Level:
-    if level_max not in LEVEL_ORDER:
-        raise ValueError(f"unknown level {level_max!r} (passive|direct|active)")
-    return level_max  # type: ignore[return-value]
-
-
-def entity_from_id(entity_id: str) -> Entity | None:
-    type_, _, value = entity_id.partition(":")
-    if not value or value.startswith("sha256-"):
-        return None
-    try:
-        ent = Entity(type=type_, value=value)
-    except InvalidEntity:
-        return None
-    return ent if ent.id == entity_id else None
 
 
 def _internal_host(host: str) -> bool:
@@ -129,6 +97,7 @@ class Runtime:
         self._notes: dict[str, list[dict[str, str]]] = {}       # module -> what it said
         self._gave: dict[str, set[str]] = {}                    # module -> "input" and/or "more"
         self._results: list[dict[str, Any]] = []
+        self._given: Given | None = None
 
     # ----------------------------------------------------------------- selection
     def select(self, entity: Entity, modules: list[str] | None) -> list[type[Module]]:
@@ -153,7 +122,8 @@ class Runtime:
     # ----------------------------------------------------------------- run
     async def run(self, entity: Entity, *, input_text: str, modules: list[str] | None = None,
                   level_max: str = "passive", actor: str = "cli", run_id: str | None = None,
-                  seed: bool = True) -> AsyncIterator[RunEvent]:
+                  seed: bool = True, given: Given | None = None) -> AsyncIterator[RunEvent]:
+        """``given`` (watches only) is filled with what each module itself gave."""
         lvl = check_level(level_max)
         self._gate_active(entity, lvl)
         selected = self.select(entity, modules)
@@ -175,6 +145,7 @@ class Runtime:
         self._found = {entity.id}
         self._input = entity.id
         self._notes, self._gave, self._results = {}, {}, []
+        self._given = given
         status = "cancelled"
         queue: asyncio.Queue[tuple[str, str, Any]] = asyncio.Queue()
         shared = SharedNet(self.config, transport=self.transport)
@@ -244,7 +215,8 @@ class Runtime:
                 t.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             await shared.aclose()
-            self.store.finish_run(run_id, status, {**stats, "results": self._results})
+            about = given.about if given is not None else {}
+            self.store.finish_run(run_id, status, {**stats, **about, "results": self._results})
             self.store.audit_append(actor, "run.finish", {"run_id": run_id, "status": status, **stats},
                                     "ok" if status == "ok" else status)
 
@@ -287,6 +259,7 @@ class Runtime:
         try:
             async with sem:
                 sink("module_started", name, {"level": cls.level, "timeout": cls.timeout})
+                cut, said = cuts.begin(), False     # a list was cut; the module said so itself
                 if isinstance(ctx.http, PolicyHttpClient):   # retry waits must fit the budget
                     ctx.http.deadline = time.monotonic() + cls.timeout
                 try:
@@ -295,6 +268,8 @@ class Runtime:
                         try:
                             async for finding in agen:
                                 count += 1
+                                said = said or (getattr(finding, "code", "") == "partial"
+                                                and not getattr(finding, "about", ()))
                                 if count > self.config.max_findings_per_module:
                                     raise ModuleError("too many findings; stopped")
                                 sink("finding", name, finding)
@@ -316,6 +291,9 @@ class Runtime:
                     if silent is not None:      # it asked, nobody answered, and it did not say so
                         fail(str(silent)[:1000], silent.code)
                     else:
+                        if cut and not said:
+                            sink("finding", name, LogEvent("info", f"{name}: {cuts.message(cut)}", "partial",
+                                                           cuts.about(cut)))
                         sink("module_finished", name, {"findings": count,
                                                        "seconds": round(time.monotonic() - started, 3)})
         finally:
@@ -346,6 +324,8 @@ class Runtime:
             try:
                 return self._merge(run_id, module, data, stats)
             except (InvalidEntity, ValueError, TypeError) as e:
+                if self._given is not None:
+                    self._given.rejected.add(module)
                 return self._ev("log", run_id, module, {"level": "warning",
                                                         "message": f"rejected finding: {e}"[:1000]})
         return None
@@ -386,6 +366,8 @@ class Runtime:
             if module not in f.sources:
                 f.sources.append(module)
             row = self.store.upsert_entity(f)
+            if self._given is not None:
+                self._given.entity(module, row["id"], f.attrs)
             self._gave.setdefault(module, set()).add("input" if row["id"] == self._input else "more")
             self._found.add(row["id"])
             stats["entities"] = len(self._found) - 1    # without the input, each once
@@ -401,6 +383,8 @@ class Runtime:
             f.source = f.source or module
             stats["relations"] += 1
             self._gave.setdefault(module, set()).add("more")
+            if self._given is not None:
+                self._given.relation(module, f)
             return self._ev("relation", run_id, module, self.store.upsert_relation(f))
         if isinstance(f, Evidence):
             if not self.files.path_for(f.sha256).is_file():
@@ -415,6 +399,8 @@ class Runtime:
             code = f.code if _CODE_RE.fullmatch(str(f.code)) else ""
             message = str(f.message)[:4000]
             self._note(module, level, message, code)
+            if self._given is not None:
+                self._given.note(module, level, message, code, f.about)
             return self._ev("log", run_id, module, {"level": level, "message": message,
                                                     **({"code": code} if code else {})})
         raise TypeError(f"unsupported finding type {type(f).__name__}")

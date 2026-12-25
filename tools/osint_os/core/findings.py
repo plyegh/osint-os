@@ -115,8 +115,9 @@ def _contact_lists(type_: str, group: list[dict[str, Any]],
         if not isinstance(judged, list):
             yield key, group
             return
-        yield key, [e for e in group if e["id"] in judged]
-        group = [e for e in group if e["id"] not in judged]
+        known = frozenset(map(str, judged))
+        yield key, [e for e in group if e["id"] in known]
+        group = [e for e in group if e["id"] not in known]
 
 
 def findings(case: Case) -> list[dict[str, Any]]:

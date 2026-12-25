@@ -1,0 +1,57 @@
+# OSINT OS (role 3): one run of the watches that are due (docs/releases/0.6.0.md, E2). Started by
+# osint-watch.timer, which is off by default. Passive modules only (the engine refuses others), network mode
+# as everywhere (nftables, /run/osint-os/net-mode).
+[Unit]
+Description=OSINT OS check of watched entities
+ConditionUser=osint
+# Without a case there is nothing to check. Only cases in the standard place are visible in here.
+ConditionPathIsDirectory=%h/cases
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/osint watch run --due --all-cases
+# Error texts can name a case or an entity, and the journal can be read by others (group adm): nothing is
+# logged but the exit status. To see the messages, run the command in a terminal.
+StandardOutput=null
+StandardError=null
+TimeoutStartSec=2h
+TimeoutStopSec=30s
+# 4: the check is over, but a case could not be checked (damaged or in use). Not a crash: the next run tries it
+# again, and the self-test osint.watch_last tells it. SIGTERM: turned off or logged out during a check.
+SuccessExitStatus=4 SIGTERM
+Nice=15
+CPUWeight=idle
+IOSchedulingClass=idle
+MemoryMax=60%
+TasksMax=1024
+# Allow-list, /etc/apparmor.d/osint-watch. No "-": without the profile the check does not run.
+AppArmorProfile=osint-watch
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+SystemCallArchitectures=native
+SystemCallFilter=~@clock @cpu-emulation @module @obsolete @raw-io @reboot @swap
+SystemCallErrorNumber=EPERM
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# Read-only system. Of the home directory only the cases (writable) and the settings and data lists of
+# OSINT OS exist in here.
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+TemporaryFileSystem=%h:ro,mode=0700
+BindPaths=%h/cases
+BindReadOnlyPaths=-%h/.config/osint-os -%h/.local/share/osint-os
+# The service manager would start processes outside; its D-Bus name is closed by AppArmor.
+InaccessiblePaths=-%t/systemd
+# shared with Studio: the time of the last request to each host
+RuntimeDirectory=osint-os
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+# NOT set, because bubblewrap (the sandbox of the external programs) then fails: RestrictSUIDSGID (see
+# osint-gatewayd.service), RestrictNamespaces, and ProtectHostname, ProtectKernelTunables, ProtectKernelLogs
+# (they hide parts of /proc, which then cannot be mounted again in a user namespace).

@@ -1,11 +1,12 @@
-import cytoscape from 'cytoscape';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '../lib/i18n.js';
 import { moduleTitle } from '../lib/modules.js';
 import { formatTs, middle, visible } from '../lib/safe.js';
 import { cssVar, ENTITY_TYPES, entityColorVar, entityIconUri, MONO_TYPES, typeLabel } from '../lib/visual.js';
 import { EmptyState, EntityIcon, TrustBadge } from './common.jsx';
+import { GoneMark } from './Watch.jsx';
 
+let cytoscape = null;       // half of the program: loaded when a graph is first shown
 const LARGE = 1500;
 const KEY_LABELS = 12;      // best-connected items whose label stays readable when zoomed out
 const PADDING = 68;
@@ -38,13 +39,19 @@ function graphStyle() {
       'text-background-opacity': 0.8 } },
     { selector: 'node:selected', style: { 'outline-width': 3, 'outline-color': cssVar('--color-graph-node-selected-ring'),
       'outline-offset': 4 } },
+    { selector: 'node.gone', style: { 'border-width': 2, 'border-style': 'dashed', 'border-color': cssVar('--color-status-warning'), 'background-opacity': 0.45 } },
+    { selector: 'edge.gone', style: { 'line-style': 'dashed', 'line-dash-pattern': [5, 4], 'line-color': cssVar('--color-status-warning'), 'target-arrow-color': cssVar('--color-status-warning') } },
     { selector: '.faded', style: { opacity: 0.35 } },
     { selector: '.new', style: { 'outline-width': 2, 'outline-color': cssVar('--color-graph-node-new-pulse'), 'outline-offset': 2 } },
   ];
 }
 
-/** Relation kind in words; unknown kinds stay readable. */
-export function relationLabel(kind, t) {
+const CONTACTS = ['registrar', 'registrant', 'abuse', 'administrative', 'technical'];
+
+/** Relation kind in words; unknown kinds stay readable. `role`: what a contact of a registration is ("registrar,abuse"). */
+export function relationLabel(kind, t, role) {
+  const known = kind === 'registered_by' ? CONTACTS.filter((r) => String(role || '').split(',').includes(r)) : [];
+  if (known.length) return known.map((r) => t(`rel.registered_by.${r}`)).join(', ');
   const key = `rel.${kind}`;
   return t(key) === key ? visible(String(kind || '').replace(/_/g, ' ')) : t(key);
 }
@@ -69,12 +76,18 @@ function toElements(graph, t) {
     group: 'nodes', data: { id: d.id, type: d.type, trust: d.trust, value: d.value, short: middle(d.value, 28) },
   }));
   const edges = [...graph.edges.values()].filter((e) => graph.nodes.has(e.src) && graph.nodes.has(e.dst)).map((e) => ({
-    group: 'edges', data: { id: e.id, source: e.src, target: e.dst, kind: e.kind, human: relationLabel(e.kind, t) },
+    group: 'edges', data: { id: e.id, source: e.src, target: e.dst, kind: e.kind, role: e.role || '', human: relationLabel(e.kind, t, e.role) },
   }));
   return { nodes, edges };
 }
 
-export function GraphView({ graph, selected, onSelect, onOpenInspector, onPivot, reduceMotion, streaming, apiRef, positions }) {
+const LazyGraph = lazy(async () => {
+  cytoscape = (await import('cytoscape')).default;
+  return { default: GraphCanvas };
+});
+export const GraphView = (props) => <Suspense fallback={<div className="skeleton block" />}><LazyGraph {...props} /></Suspense>;
+
+function GraphCanvas({ graph, selected, onSelect, onOpenInspector, onPivot, reduceMotion, streaming, apiRef, positions, gone }) {
   const { t, lang } = useT();
   const host = useRef(null);
   const cyRef = useRef(null);
@@ -189,6 +202,13 @@ export function GraphView({ graph, selected, onSelect, onOpenInspector, onPivot,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [graph]);
 
+  // what a repeated check saw leave its source (GoneMark says so in words)
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    cy.batch(() => { cy.elements().removeClass('gone'); Object.keys(gone || {}).forEach((id) => cy.getElementById(id).addClass('gone')); });
+  }, [gone, graph]);
+
   // selection highlighting: neighbours 100 %, others 35 %
   useEffect(() => {
     const cy = cyRef.current;
@@ -210,7 +230,7 @@ export function GraphView({ graph, selected, onSelect, onOpenInspector, onPivot,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected, graph]);
   useEffect(() => {
-    cyRef.current?.edges().forEach((e) => { e.data('human', relationLabel(e.data('kind'), t)); });
+    cyRef.current?.edges().forEach((e) => { e.data('human', relationLabel(e.data('kind'), t, e.data('role'))); });
   }, [t]);
 
   function applyHidden(cy) {
@@ -326,13 +346,14 @@ export function GraphView({ graph, selected, onSelect, onOpenInspector, onPivot,
               );
             })}
           </ul>
+          {Object.keys(gone || {}).length > 0 && <p className="legend-gone">{t('gone.legend')}</p>}
         </details>
       )}
     </div>
   );
 }
 
-export function TableView({ graph, selected, onSelect, modules, utc }) {
+export function TableView({ graph, selected, onSelect, modules, utc, gone }) {
   const { t, lang } = useT();
   const [q, setQ] = useState('');
   const [sort, setSort] = useState(['type', 1]);
@@ -362,7 +383,8 @@ export function TableView({ graph, selected, onSelect, modules, utc }) {
               <tr key={n.id} className={selected === n.id ? 'selected' : ''} aria-selected={selected === n.id}>
                 <td><EntityIcon type={n.type} size={14} /> {typeLabel(n.type, lang)}</td>
                 <td><button type="button" className={`link-btn ${MONO_TYPES.has(n.type) ? 'mono' : ''}`}
-                  onClick={() => onSelect(n.id)}>{middle(n.value, 64)}</button></td>
+                  onClick={() => onSelect(n.id)}>{middle(n.value, 64)}</button>
+                  {gone?.[n.id] && <div><GoneMark gone={gone[n.id]} modules={modules} utc={utc} /></div>}</td>
                 <td className="muted opt">{(n.sources || []).filter((m) => m !== 'input').map((m) => moduleTitle(m, lang, modules)).join(', ')}</td>
                 <td><TrustBadge trust={n.trust} /></td>
                 <td className="muted nowrap opt">{formatTs(n.last_seen, utc)}</td>

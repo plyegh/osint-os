@@ -71,3 +71,30 @@ outdated, hits}], not_checked: [{list, reason: missing|damaged|unsupported}], le
 "No candidate" may only be said when `lists` is not empty, `candidates == 0` and `left_out == 0`.
 Findings: `list_missing` {input, lists[], reason}; `list_left_out` {input, count, candidates}; `sanctions_candidate` disappears when its list was checked again without it,
 unless it has a verdict.
+
+## 0.6.0 additions (docs/releases/0.6.0.md, E1..E4)
+```python
+case.watches() -> list[dict]        # {id, entity_id, modules, every, created, last_run, last_run_id, unseen, not_checked, waiting}
+    # waiting: ids (100 at most) that were missing for the first time in the last check: gone if the next one does not show them either
+case.add_watch(entity_id, *, modules=None, every="manual", actor) -> dict   # ValueError, LookupError, PermissionError
+case.remove_watch(watch_id, *, actor) -> bool
+case.run_watch(watch_id, *, actor, run_id=None) -> AsyncIterator[RunEvent]  # passive; ends with "finished" whose data has "changes": int
+case.changes(*, since=0.0, watch_id=None, limit=500) -> list[dict]
+    # {id, watch_id, entity_id, run_id, ts, module, kind: added|removed|changed, subject, attr, old, new}; newest first
+case.export_data(fmt, out: Path) -> Path      # csv | graphml | stix | geojson; case.export(out) stays the archive
+osint_os.api.import_case(path, *, name=None, actor) -> Case                  # core.importer.ImportRefused(ValueError) with .code
+osint_os.core.watch.auto_status() -> {"enabled": bool, "available": bool}; auto_set(enabled: bool)
+```
+
+After the first review of 0.6.0:
+```python
+case.watch_sources(entity_id) -> list[dict]  # {module, resolves_target, chosen: bool, part: bool, why: "" | not_connected | gave_nothing | not_checked | cannot_change | above_level | not_installed}
+    # part: its newest answer was not complete
+    # over all runs of the entity, not only the last one; "chosen" is the default selection of add_watch
+case.gone() -> dict[str, dict]     # entity id or relation id -> {since, module, watch_id}: a watch saw it leave and no source has shown it since
+    # an entity is there only when none of its relations is still current; typing it in again does not count as shown
+case.settings["imported"]          # None | {at, sha256, missing_evidence}
+change["role"], ["role_detail"]                     # str: kind of the relation that tied the subject to the watched entity ("" if none)
+Module.info()["resolves_target"]   # bool
+case.watch_checks() -> dict[str, dict]   # run id -> {changes, first, missed, waiting}
+```

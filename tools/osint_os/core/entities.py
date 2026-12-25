@@ -252,6 +252,7 @@ class LogEvent:
     level: Literal["debug", "info", "warning", "error"]
     message: str
     code: str = ""          # stable name of what it says, for translation (docs/contracts/module-api.md)
+    about: tuple[str, ...] = ()     # incomplete: attributes ("dns.txt"), kinds of relations; () = all
 
 
 Finding = Union[Entity, Relation, Evidence, LogEvent]

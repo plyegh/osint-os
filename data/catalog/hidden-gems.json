@@ -131,7 +131,7 @@
    "recommendation": "module",
    "integration": {
     "module": "media.overpass",
-    "planned": true
+    "planned": false
    },
    "scores": {
     "usefulness": 4,
@@ -169,10 +169,7 @@
     "repo requirements.txt pins requests==2.32.3 (CVE-2024-47081); PyPI metadata is unpinned, lock with hashes"
    ],
    "recommendation": "module",
-   "integration": {
-    "module": "infra.robots_history",
-    "planned": true
-   },
+   "integration": null,
    "scores": {
     "usefulness": 4,
     "maintenance": 2,
@@ -209,10 +206,7 @@
     "native module needs only mmh3 (C ext, wheels available) + engine httpx"
    ],
    "recommendation": "module",
-   "integration": {
-    "module": "infra.favicon_hash",
-    "planned": true
-   },
+   "integration": null,
    "scores": {
     "usefulness": 4,
     "maintenance": 2,
@@ -253,7 +247,7 @@
    "recommendation": "module",
    "integration": {
     "module": "media.exif",
-    "planned": true
+    "planned": false
    },
    "scores": {
     "usefulness": 4,
@@ -292,7 +286,7 @@
    "recommendation": "module",
    "integration": {
     "module": "person.gravatar",
-    "planned": true
+    "planned": false
    },
    "scores": {
     "usefulness": 4,
@@ -411,10 +405,7 @@
     "dynamic __import__ only for its own parser registry"
    ],
    "recommendation": "tool",
-   "integration": {
-    "tool": "hachoir",
-    "planned": true
-   },
+   "integration": null,
    "scores": {
     "usefulness": 3,
     "maintenance": 3,
@@ -447,10 +438,7 @@
     "otel indirect dep advisory (see OSV)"
    ],
    "recommendation": "tool",
-   "integration": {
-    "tool": "alterx",
-    "planned": true
-   },
+   "integration": null,
    "scores": {
     "usefulness": 3,
     "maintenance": 3,

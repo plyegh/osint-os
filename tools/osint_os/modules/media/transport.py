@@ -20,7 +20,7 @@ from typing import Any
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
-from ._common import _check_status, as_dict, as_list, fetch_json, info, loads, mk, rel, s, warn
+from ._common import _check_status, as_dict, as_list, fetch_json, first, info, loads, mk, rel, s, warn
 from .link_packs import imo_valid
 
 ADSB = "https://opendata.adsb.fi/api/v2/hex/"
@@ -92,6 +92,8 @@ class Aircraft(Module):
     rate_per_host = 1.0
     timeout = 60.0
     catalog_refs = ()
+    volatile_attrs = ("adsb.altitude_ft", "adsb.speed_kn", "adsb.track_deg", "altitude_ft", "time")
+    history = True
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
@@ -105,7 +107,7 @@ class Aircraft(Module):
         msg = s(data.get("msg"), 200)
         if not data["ac"] and msg and msg.lower() != "no error":
             raise ModuleError(f"adsb.fi: {msg}")
-        ac = next((a for a in map(as_dict, data["ac"][:100])
+        ac = next((a for a in map(as_dict, first(data["ac"], 100))
                    if str(a.get("hex")).lower() == entity.value), None)
         if data["ac"] and ac is None:
             raise ModuleError("adsb.fi: the answer is not about this aircraft")
@@ -183,6 +185,8 @@ class Vessel(Module):
     rate_per_host = 1.0
     timeout = 90.0
     catalog_refs = ()
+    volatile_attrs = ("ais.reported", "course_deg", "heading_deg", "speed_kn", "time")
+    history = True
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         if entity.value.startswith("imo:"):
@@ -220,7 +224,7 @@ class Vessel(Module):
                        "so this does not mean that the ship does not exist", "not_seen_baltic")
         if len(recs) > 1:
             yield warn(f"digitraffic: {len(recs)} ships report this IMO number; at most one can be right")
-        for rec in recs[:MAX_SHIPS]:
+        for rec in first(recs, MAX_SHIPS):
             mmsi = num(rec.get("mmsi"), 0, 999_999_999)
             ship = self._static(f"{mmsi:09d}", rec, got.evidence.sha256) if isinstance(mmsi, int) else None
             if ship is None:
@@ -254,7 +258,7 @@ class Vessel(Module):
         if got is None or not isinstance(data.get("features"), list):
             raise ModuleError("digitraffic: unexpected response")
         yield got.evidence
-        feats = [f for f in map(as_dict, data["features"][:100]) if f.get("mmsi") == mmsi]
+        feats = [f for f in map(as_dict, first(data["features"], 100)) if f.get("mmsi") == mmsi]
         if data["features"] and not feats:
             raise ModuleError("digitraffic: the answer is not about this ship")
         if not feats:

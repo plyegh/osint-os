@@ -51,6 +51,7 @@ def test_display_url_shows_punycode_and_escapes() -> None:
 @pytest.mark.parametrize(("name", "expected"), [
     ("report.html", "report.html"), ("../../.bashrc", "bashrc"), ("a/b/c.bin", "c.bin"),
     ("", "download.bin"), ("..", "download.bin"), ("x y;rm -rf ~.txt", "x_y_rm_-rf__.txt"),
+    ("한성 조사-1.csv.zip", "한성_조사-1.csv.zip"), ("a\u202egpj.exe", "a_gpj.exe"),
 ])
 def test_safe_filename(name: str, expected: str) -> None:
     assert shell.safe_filename(name) == expected
@@ -65,6 +66,15 @@ def test_download_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert shell.download_dir(f"{ORIGIN}/api/cases/acme/evidence/{'a' * 64}", home) == exports
     assert shell.download_dir(f"{ORIGIN}/api/cases/../evil/x", home) == home / "Downloads"
     assert shell.download_dir(f"{ORIGIN}/other", home) == home / "Downloads"
+    # an export already lies in that folder: saving it there again would hit the file itself
+    assert shell.download_dir(f"{ORIGIN}/api/cases/acme/exports/a.csv.zip", home) == home / "Downloads"
+
+
+@pytest.mark.parametrize("lang", ["en", "ko"])
+def test_open_dialog_shows_archives_for_the_import(lang: str) -> None:
+    many, one = shell.open_dialog(True, lang), shell.open_dialog(False, lang)
+    assert "zst" not in many[3] and one[3] == ("zst",)
+    assert all(a != b for a, b in zip(many, one, strict=True))
 
 
 def test_backend_env_is_scrubbed(monkeypatch: pytest.MonkeyPatch) -> None:

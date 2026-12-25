@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '../lib/i18n.js';
-import { externalUrl, middle, shortHash, visible } from '../lib/safe.js';
-import { cssVar, entityColorVar, entityIconUri, levelIconUri, MONO_TYPES, typeLabel } from '../lib/visual.js';
+import { externalUrl, formatDay, middle, shortHash, visible } from '../lib/safe.js';
+import { entityColorVar, entityIconUri, levelIconUri, MONO_TYPES, typeLabel } from '../lib/visual.js';
 
 /** Icon from an SVG data URI, tinted via CSS mask (style set through CSSOM — CSP-safe). */
 export function MaskIcon({ uri, size = 16, className = '' }) {
@@ -92,12 +92,15 @@ export function StateIcon({ state }) {
   return <span className={`state-icon state-${s}`} aria-hidden="true">{STATE_SHAPE[s]}</span>;
 }
 
-export function ActorBadge({ actor }) {
+/** `before`: from before the case was imported, so "you" may be somebody else. */
+export function ActorBadge({ actor, before: older }) {
   const { t } = useT();
-  const a = String(actor || '');
+  const came = String(actor || '').startsWith('imported:');         // the engine marks the author of a note that came with a file
+  const a = came ? String(actor).slice(9) : String(actor || '');
+  const before = older || came;
   const ai = a.startsWith('ai:') || a.startsWith('mcp:');
-  const label = a.startsWith('ai:') ? `AI · ${a.slice(3)}` : a.startsWith('mcp:') ? `MCP · ${a.slice(4)}` : a === 'gui' ? t('tl.you') : a;
-  return <span className={`actor-badge ${ai ? 'actor-ai' : 'actor-human'}`}>{visible(label)}</span>;
+  const label = a.startsWith('ai:') ? `AI · ${a.slice(3)}` : a.startsWith('mcp:') ? `MCP · ${a.slice(4)}` : a === 'gui' && !before ? t('tl.you') : a === 'system' ? t('tl.auto') : a;
+  return <span className={`actor-badge ${ai ? 'actor-ai' : 'actor-human'}`}>{visible(before ? `${label} · ${t('imported.before')}` : label)}</span>;
 }
 
 /** Modal dialog: traps focus, Esc = cancel, returns focus to the invoker. */
@@ -207,6 +210,16 @@ export function Switch({ checked, onChange, label, disabled, describedBy }) {
   );
 }
 
+/** Contract E4: what is older than the import came with the file. */
+export function ImportedNote({ imported, utc }) {
+  const { t } = useT();
+  if (!imported) return null;
+  const missing = Number(imported.missing_evidence) || 0;
+  return (
+    <p className={`banner ${missing ? 'warn' : 'info'} imported-note`}>{t('imported.note', { date: formatDay(imported.at, utc) })}{missing > 0 && ` ${t('imported.missing', { n: missing })}`}</p>
+  );
+}
+
 export function EmptyState({ title, hint, action, art }) {
   return (
     <div className="empty-state">
@@ -216,8 +229,4 @@ export function EmptyState({ title, hint, action, art }) {
       {action}
     </div>
   );
-}
-
-export function entityColor(type) {
-  return cssVar(entityColorVar(type));
 }

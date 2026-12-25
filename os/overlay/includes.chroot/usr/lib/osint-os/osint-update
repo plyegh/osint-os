@@ -302,7 +302,7 @@ if apt-get update -q -o APT::Update::Error-Mode=any; then
 	mapfile -t pending < <(apt-get -s -q full-upgrade | awk '/^Inst /{print $2}')
 	note "APT: ${#pending[@]} package(s) can be upgraded"
 	if [ "${#pending[@]}" -gt 0 ]; then
-		printf '%s\n' "${pending[@]}" | head -n 40 | sed 's/^/  /'
+		printf '  %s\n' "${pending[@]:0:40}"      # not "| head": with pipefail a long list ended the program here
 		[ "${#pending[@]}" -le 40 ] || echo "  ... ($(( ${#pending[@]} - 40 )) more)"
 	fi
 else

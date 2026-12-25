@@ -22,7 +22,7 @@ from typing import Any
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
 from ._common import _check_status as check_status
-from ._common import as_dict, as_list, info, loads, mk, not_sent, opt_int, public_net, rel, s
+from ._common import as_dict, as_list, first, info, loads, mk, not_sent, opt_int, public_net, rel, s
 
 API = "https://api.shodan.io/shodan/host/"
 MAX_SERVICES = 200
@@ -48,9 +48,7 @@ def _services(data: list[Any], cap: int) -> list[dict[str, Any]]:
             ),
         }
         out.append({k: v for k, v in svc.items() if v is not None})
-        if len(out) >= cap:
-            break
-    return out
+    return first(out, cap)
 
 
 class ShodanHost(Module):
@@ -71,6 +69,7 @@ class ShodanHost(Module):
     rate_per_host = 1.0
     timeout = 60.0
     catalog_refs = ()
+    volatile_attrs = ("shodan.last_update", "shodan.services.timestamp")
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
@@ -110,9 +109,8 @@ class ShodanHost(Module):
         services = _services(as_list(rec.get("data"), 1000), cap)
         ports = sorted({p for p in as_list(rec.get("ports"), 1000) if isinstance(p, int) and 0 < p < 65536})
         vulns = rec.get("vulns")
-        vuln_ids = sorted(
-            x for x in (s(v, 30) for v in (list(vulns)[:300] if isinstance(vulns, (list, dict)) else [])) if x
-        )
+        listed = first(list(vulns), 300) if isinstance(vulns, (list, dict)) else []
+        vuln_ids = sorted(x for x in (s(v, 30) for v in listed) if x)
         attrs = {
             "ports": ports or None,
             "org": s(rec.get("org"), 200),
@@ -134,7 +132,7 @@ class ShodanHost(Module):
             yield asn
             yield rel(main, asn, "belongs_to", n, via="shodan")
         names = {*(as_list(rec.get("hostnames"), 100)), *(as_list(rec.get("domains"), 100))}
-        for raw in sorted(x for x in names if isinstance(x, str))[:150]:
+        for raw in sorted(x for x in names if isinstance(x, str)):
             d = mk("domain", raw, n, evidence=ev)
             if d:
                 yield d
@@ -143,7 +141,7 @@ class ShodanHost(Module):
         for svc in services:
             if svc.get("product"):
                 techs.add((svc["product"], svc.get("version")))
-        for prod, ver in sorted(techs, key=lambda t: (t[0], t[1] or ""))[:100]:
+        for prod, ver in first(sorted(techs, key=lambda t: (t[0], t[1] or "")), 100):
             t = mk("technology", prod, n, evidence=ev)
             if t:
                 yield t

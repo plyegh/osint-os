@@ -11,7 +11,7 @@ import re
 from typing import Any
 
 from ...core.entities import Entity, InvalidEntity, normalize
-from ._common import clip, mk, strip_ansi
+from ._common import clip, first, mk, strip_ansi
 
 # "[+] GitHub: https://github.com/user" (maigret console format, no colour).
 # maigret 0.6.x prints "[++] Site: URL" for a claimed profile that also matched --keywords
@@ -33,7 +33,7 @@ def parse_found_lines(text: str, max_items: int = 3000) -> list[tuple[str, str]]
     """Extract (site, url) pairs from maigret console output."""
     out: list[tuple[str, str]] = []
     seen: set[str] = set()
-    for raw in text.splitlines()[:200_000]:
+    for raw in first(text.splitlines(), 200_000):
         m = _FOUND_RE.match(strip_ansi(raw).strip())
         if not m:
             continue
@@ -42,6 +42,4 @@ def parse_found_lines(text: str, max_items: int = 3000) -> list[tuple[str, str]]
             continue
         seen.add(url)
         out.append((m.group("site").strip(), url))
-        if len(out) >= max_items:
-            break
-    return out
+    return first(out, max_items)

@@ -19,7 +19,7 @@ from urllib.parse import quote
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
-from ._common import clip, fetch, mk, rel
+from ._common import clip, fetch, first, mk, rel
 
 API = "https://keys.openpgp.org/vks/v1/by-email/"
 ALGOS = {
@@ -78,8 +78,11 @@ def dearmor(text: str) -> bytes:
 
 def _packets(data: bytes):
     i, n, count = 0, len(data), 0
-    while i < n and count < MAX_PACKETS:
+    while i < n:
         count += 1
+        if count > MAX_PACKETS:
+            first(data, 0)          # says that something is left out
+            return
         b = data[i]
         if not b & 0x80:
             raise PgpParseError("invalid packet header")
@@ -133,12 +136,13 @@ def parse_key(data: bytes) -> PgpKey:
             ts = int.from_bytes(body[1:5], "big")
             key.created = datetime.fromtimestamp(ts, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
             key.algorithm = ALGOS.get(body[5], f"algo-{body[5]}")
-        elif tag == 13 and len(key.uids) < 50:
+        elif tag == 13:
             key.uids.append(clip(body.decode("utf-8", errors="replace"), 300))
         elif tag == 14:
             key.subkeys += 1
     if not key.fingerprint:
         raise PgpParseError("no primary key packet")
+    key.uids = first(key.uids, 50)
     return key
 
 

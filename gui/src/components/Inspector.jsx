@@ -6,9 +6,10 @@ import { useT } from '../lib/i18n.js';
 import { moduleTitle } from '../lib/modules.js';
 import { formatTs, hasInvisible, idnInfo, jsonText, visible } from '../lib/safe.js';
 import { MONO_TYPES, typeLabel } from '../lib/visual.js';
-import { CopyButton, EntityChip, EntityIcon, HashText, TrustBadge } from './common.jsx';
+import { ActorBadge, CopyButton, EntityChip, EntityIcon, HashText, TrustBadge } from './common.jsx';
 import { relationLabel } from './Graph.jsx';
 import { CountrySelect } from './Omni.jsx';
+import { GoneMark, WatchBox } from './Watch.jsx';
 
 const isUrlish = (v) => /^https?:\/\//i.test(String(v));
 
@@ -62,7 +63,7 @@ function warnings(ent, t) {
 /** Order (ux D2): value and who added it, actions, warnings, what was found, what to try next,
  *  fingerprints, evidence, connections, notes, raw values. */
 export function Inspector({ caseName, entityId, version, modules, onSelect, onPivot, onRun, busy, onOpenExternal, onShowEvidence,
-  phoneCountry, onPhoneCountry, utc }) {
+  phoneCountry, onPhoneCountry, watches, onWatch, onWatchRun, onShowChanges, utc }) {
   const { t, lang } = useT();
   const [ent, setEnt] = useState(null);
   const [state, setState] = useState('empty');
@@ -97,7 +98,11 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
   const evidence = [...new Map((ent.evidence || []).map((e) => [e.sha256, e])).values()];
   const notes = ent.notes || [];
   const relGroups = {};
-  for (const r of ent.relations || []) (relGroups[r.kind] ||= []).push(r);
+  for (const r of ent.relations || []) {
+    const label = relationLabel(r.kind, t, r.attrs?.role);
+    (relGroups[r.src === ent.id ? label : t('rel.toHere', { kind: label })] ||= []).push(r);
+  }
+  const gone = watches?.gone || {};
   const noCountry = ent.type === 'phone' && attrs.phone?.valid === false && !attrs.phone.e164;
   const addNote = async (e) => {
     e.preventDefault();
@@ -109,6 +114,7 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
       setReload((x) => x + 1);
     } catch { setNoteErr(true); }
   };
+  const watched = (watches?.list || []).filter((w) => w.entity_id === ent.id);
   const writeNote = () => { notesRef.current.open = true; noteRef.current?.focus(); };
 
   return (
@@ -122,12 +128,16 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
         <span className={MONO_TYPES.has(ent.type) ? 'mono wrap' : 'wrap'}>{visible(ent.value)}</span>
         <CopyButton value={ent.value} />
       </div>
+      {gone[ent.id] && <p className="gone-line"><GoneMark gone={gone[ent.id]} modules={modules} utc={utc} /></p>}
       {idn?.isIdn && <p className="muted small mono">{t('insp.idn', { ascii: idn.ascii })}</p>}
       <div className="row">
         <button type="button" className="btn primary small" onClick={() => onPivot(ent.id)} aria-keyshortcuts="P">{t('insp.pivot')}</button>
         <button type="button" className="btn secondary small" onClick={writeNote}>{t('insp.note')}</button>
+        {watches && !watched.length && !['file', 'image'].includes(ent.type) && <button type="button" className="btn secondary small" disabled={busy} onClick={() => onWatch(ent.id)}>{t('watch.add')}</button>}
         {isUrlish(ent.value) && <button type="button" className="btn secondary small" onClick={() => onOpenExternal(ent.value)}>{t('common.open')}</button>}
       </div>
+      {watched.map((w) => <WatchBox key={w.id} caseName={caseName} w={w} modules={modules} busy={busy} onRun={onWatchRun} reload={watches.reload}
+        onShowChanges={onShowChanges} utc={utc} />)}
       {warn.length > 0 && <div className="warn-chips">{warn.map((w) => <span key={w} className="warn-chip">{w}</span>)}</div>}
       {noCountry && <PhoneCountry ent={ent} phoneCountry={phoneCountry} onCountry={onPhoneCountry} onRun={onRun} busy={busy} />}
       {ent.type === 'image' && attrs.path && <Thumbnail src={path.thumbnail(caseName, ent.id)} name={visible(ent.value)} />}
@@ -167,13 +177,13 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
         )}
         {(ent.relations || []).length > 0 && (
           <details open><summary>{t('insp.relations', { n: ent.relations.length })}</summary>
-            {Object.entries(relGroups).map(([kind, rels]) => (
-              <div key={kind} className="rel-group"><span className="muted small">{relationLabel(kind, t)}</span>
+            {Object.entries(relGroups).map(([label, rels]) => (
+              <div key={label} className="rel-group"><span className="muted small">{label}</span>
                 <ul className="plain">
                   {rels.slice(0, 100).map((r) => {
                     const other = r.src === ent.id ? r.dst : r.src;
                     const [ty, ...rest] = other.split(':');
-                    return <li key={r.id}><EntityChip type={ty} value={rest.join(':')} onClick={() => onSelect(other)} /></li>;
+                    return <li key={r.id}><EntityChip type={ty} value={rest.join(':')} onClick={() => onSelect(other)} /> <GoneMark gone={gone[r.id]} link modules={modules} utc={utc} /></li>;
                   })}
                 </ul></div>
             ))}</details>
@@ -181,7 +191,7 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
         <details ref={notesRef} open={notes.length > 0}><summary>{t('insp.notes', { n: notes.length })}</summary>
           <ul className="plain">
             {notes.map((n) => (
-              <li key={n.id || n.ts} className="note"><span className="muted small">{formatTs(n.ts, utc)}</span><p className="wrap">{visible(n.text)}</p></li>
+              <li key={n.id || n.ts} className="note"><span className="muted small">{formatTs(n.ts, utc)}</span>{String(n.actor).startsWith('imported:') && <> <ActorBadge actor={n.actor} /></>}<p className="wrap">{visible(n.text)}</p></li>
             ))}
           </ul>
           <form onSubmit={addNote} className="note-form">

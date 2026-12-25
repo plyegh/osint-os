@@ -3303,7 +3303,7 @@
    ],
    "integration": {
     "module": "media.overpass",
-    "planned": true
+    "planned": false
    },
    "markers": [],
    "line": 531,
@@ -12754,8 +12754,8 @@
    },
    "flags": [],
    "integration": {
-    "module": "media.gallery_dl",
-    "planned": true
+    "module": "media.gallerydl",
+    "planned": false
    },
    "markers": [],
    "line": 1383,
@@ -13321,8 +13321,8 @@
    },
    "flags": [],
    "integration": {
-    "module": "media.gallery_dl",
-    "planned": true
+    "module": "media.gallerydl",
+    "planned": false
    },
    "markers": [],
    "line": 1413,
@@ -15393,10 +15393,7 @@
     "unavailable": true
    },
    "flags": [],
-   "integration": {
-    "tool": "amass",
-    "planned": true
-   },
+   "integration": null,
    "markers": [],
    "line": 1598,
    "packages": {
@@ -17723,10 +17720,7 @@
    "flags": [
     "hidden-gem"
    ],
-   "integration": {
-    "tool": "hachoir",
-    "planned": true
-   },
+   "integration": null,
    "markers": [],
    "line": 1733,
    "packages": {
@@ -18610,10 +18604,7 @@
    "flags": [
     "hidden-gem"
    ],
-   "integration": {
-    "module": "infra.robots_history",
-    "planned": true
-   },
+   "integration": null,
    "markers": [],
    "line": 1789,
    "packages": {
@@ -18741,10 +18732,7 @@
    "flags": [
     "hidden-gem"
    ],
-   "integration": {
-    "module": "infra.favicon_hash",
-    "planned": true
-   },
+   "integration": null,
    "markers": [],
    "line": 1800,
    "packages": {
@@ -19202,10 +19190,7 @@
     "fork": false
    },
    "flags": [],
-   "integration": {
-    "tool": "dnstwist",
-    "planned": true
-   },
+   "integration": null,
    "markers": [],
    "line": 1828,
    "packages": {
@@ -20766,10 +20751,7 @@
    "flags": [
     "hidden-gem"
    ],
-   "integration": {
-    "tool": "alterx",
-    "planned": true
-   },
+   "integration": null,
    "markers": [],
    "line": 1904,
    "packages": null
@@ -24077,7 +24059,7 @@
    ],
    "integration": {
     "module": "media.exif",
-    "planned": true
+    "planned": false
    },
    "markers": [],
    "line": 2223,
@@ -29227,8 +29209,8 @@
    },
    "flags": [],
    "integration": {
-    "tool": "waymore",
-    "planned": true
+    "module": "infra.waymore",
+    "planned": false
    },
    "markers": [],
    "line": 2619,
@@ -29343,10 +29325,7 @@
     "fork": false
    },
    "flags": [],
-   "integration": {
-    "tool": "getallurls",
-    "planned": true
-   },
+   "integration": null,
    "markers": [],
    "line": 2623,
    "packages": {
@@ -31383,7 +31362,7 @@
    ],
    "integration": {
     "module": "person.gravatar",
-    "planned": true
+    "planned": false
    },
    "markers": [],
    "line": 2788,
@@ -34255,10 +34234,7 @@
     "fork": false
    },
    "flags": [],
-   "integration": {
-    "tool": "pywhat",
-    "planned": true
-   },
+   "integration": null,
    "markers": [],
    "line": 2988,
    "packages": {
@@ -34911,10 +34887,7 @@
     "fork": false
    },
    "flags": [],
-   "integration": {
-    "tool": "pywhat",
-    "planned": true
-   },
+   "integration": null,
    "markers": [],
    "line": 3057,
    "packages": {
@@ -38757,10 +38730,7 @@
     "fork": false
    },
    "flags": [],
-   "integration": {
-    "tool": "bbot",
-    "planned": true
-   },
+   "integration": null,
    "markers": [],
    "line": 3391,
    "packages": {

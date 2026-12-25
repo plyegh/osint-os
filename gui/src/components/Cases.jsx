@@ -1,12 +1,21 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import logoRender from '../../../os/overlay/includes.chroot/usr/share/osint-os/branding/logo-render-512.png';
+import { importCase } from '../lib/api.js';
 import { useT } from '../lib/i18n.js';
-import { formatTs, MAX_TITLE, visible } from '../lib/safe.js';
-import { Dialog, EmptyState, Switch } from './common.jsx';
+import { formatDay, formatTs, MAX_TITLE, middle, visible } from '../lib/safe.js';
+import { CommandLine, Dialog, EmptyState, Switch } from './common.jsx';
 
 export const caseTitle = (c) => visible(c.title || c.name);
 
-function CaseCard({ c, onOpen, utc }) {
+/** The title; imported cases that share it with another one are told apart: "(imported 2)". */
+export function caseLabel(c, cases, t) {
+  const same = c.imported ? cases.filter((x) => !x.damaged && caseTitle(x) === caseTitle(c)) : [];
+  if (same.length < 2) return caseTitle(c);
+  const twins = same.filter((x) => x.imported).sort((a, b) => a.imported.at - b.imported.at || (a.name < b.name ? -1 : 1));
+  return `${caseTitle(c)} (${twins.length > 1 ? t('imported.tagN', { i: twins.findIndex((x) => x.name === c.name) + 1 }) : t('imported.tag')})`;
+}
+
+function CaseCard({ c, cases, onOpen, utc }) {
   const { t } = useT();
   if (c.damaged) {
     return (
@@ -18,9 +27,10 @@ function CaseCard({ c, onOpen, utc }) {
       </div>
     );
   }
+  const label = caseLabel(c, cases, t);
   return (
-    <button type="button" className="card case-card" onClick={() => onOpen(c.name)} aria-label={t('cases.open', { name: caseTitle(c) })}>
-      <span className="case-name">{caseTitle(c)}</span>
+    <button type="button" className="card case-card" onClick={() => onOpen(c.name)} aria-label={t('cases.open', { name: label })}>
+      <span className="case-name">{label}</span>
       <span className="case-desc">{visible(c.description) || ' '}</span>
       <span className="muted">{t('cases.entities', { n: c.entities })} · {t('cases.runs', { n: c.runs })}</span>
       {((c.scope || []).length > 0 || c.allow_external_llm) && (
@@ -28,14 +38,61 @@ function CaseCard({ c, onOpen, utc }) {
       )}
       {c.pending_approvals > 0 && <span className="warn-text">⚑ {t('cases.pending', { n: c.pending_approvals })}</span>}
       <span className="spacer" />
+      {c.imported && <span className="muted small">{t('imported.short', { date: formatDay(c.imported.at, utc) })}</span>}
       <span className="muted small">{t('cases.updated', { time: formatTs(c.updated, utc) })}</span>
     </button>
   );
 }
 
-export function CasesPage({ cases, error, loading, onOpen, onNew, onRetry, utc }) {
+// code of core/importer.py or studio/server.py -> our sentence `imp.err.<word>`
+const IMPORT_ERRORS = { not_an_archive: 'other_file', empty: 'other_file', damaged: 'damaged', cut_off: 'damaged', too_large: 'unpacked', upload_too_large: 'upload',
+  no_space: 'no_space', bad_name: 'altered', bad_member: 'altered', manifest: 'altered', schema: 'altered', hash: 'hash', bad_data: 'bad_data', audit: 'audit',
+  newer: 'newer' };
+
+/** Contract E4: a case from another computer, as our own archive. */
+function ImportCase({ onImported, st, setSt }) {
+  const { t } = useT();
+  const input = useRef(null);
+  const pick = async (file) => {
+    setSt({ busy: file.name });
+    try {
+      const made = await importCase(file);
+      setSt(null);
+      onImported(made);
+    } catch (e) {
+      const code = e.status === 413 ? 'upload_too_large' : e.code || '';
+      setSt({ file: file.name, code, word: IMPORT_ERRORS[code] || 'other', msg: e.message });
+    }
+  };
+  return (
+    <>
+      <button type="button" className="btn secondary" disabled={!!st?.busy} title={t('imp.hint')} onClick={() => input.current?.click()}>
+        {st?.busy && <span className="spinner" aria-hidden="true" />} {t('imp.button')}</button>
+      <input ref={input} type="file" accept=".zst" hidden tabIndex={-1} aria-hidden="true" data-testid="import-case"
+        onChange={(e) => { const [file] = e.target.files; e.target.value = ''; if (file) pick(file); }} />
+    </>
+  );
+}
+
+function ImportState({ st, onClose }) {
+  const { t } = useT();
+  if (!st) return null;
+  if (st.busy) return <p className="banner info" role="status">{t('imp.busy', { name: middle(st.busy, 60) })}</p>;
+  return (
+    <div className="banner danger import-error" role="alert">
+      <div><strong>{t('imp.failed', { name: middle(st.file, 60) })}</strong>
+        <p>{t(`imp.err.${st.word}`)} {t('imp.nothing')}</p>
+        {st.word === 'upload' && <CommandLine command="osint case import" />}
+        <details className="small"><summary>{t('log.raw')}</summary>{visible(st.msg)}{st.code && <span className="mono"> [{visible(st.code)}]</span>}</details></div>
+      <button type="button" className="btn ghost icon-btn" aria-label={t('common.close')} onClick={onClose}>×</button>
+    </div>
+  );
+}
+
+export function CasesPage({ cases, error, loading, onOpen, onNew, onImported, onRetry, utc }) {
   const { t } = useT();
   const [q, setQ] = useState('');
+  const [imp, setImp] = useState(null);
   const needle = q.trim().toLowerCase();
   const shown = cases.filter((c) => !needle || [c.title, c.name, c.description].join(' ').toLowerCase().includes(needle))
     .sort((a, b) => (b.updated || 0) - (a.updated || 0));
@@ -43,8 +100,11 @@ export function CasesPage({ cases, error, loading, onOpen, onNew, onRetry, utc }
     <div className="page page-narrow">
       <div className="page-head">
         <h1>{t('cases.title')}</h1>
+        <span className="spacer" />
+        <ImportCase onImported={onImported} st={imp} setSt={setImp} />
         <button type="button" className="btn primary" onClick={onNew}>+ {t('cases.new')}</button>
       </div>
+      <ImportState st={imp} onClose={() => setImp(null)} />
       {error ? (
         <div className="error-state"><p>{t('cases.error')}: {visible(error)}</p>
           <button type="button" className="btn secondary" onClick={onRetry}>{t('common.retry')}</button></div>
@@ -57,7 +117,7 @@ export function CasesPage({ cases, error, loading, onOpen, onNew, onRetry, utc }
         <>
           <input type="search" className="input search" placeholder={t('cases.search')} aria-label={t('cases.search')}
             value={q} onChange={(e) => setQ(e.target.value)} />
-          <ul className="card-grid">{shown.map((c) => <li key={c.name}><CaseCard c={c} onOpen={onOpen} utc={utc} /></li>)}</ul>
+          <ul className="card-grid">{shown.map((c) => <li key={c.name}><CaseCard c={c} cases={cases} onOpen={onOpen} utc={utc} /></li>)}</ul>
         </>
       )}
     </div>
@@ -116,7 +176,7 @@ export function NewCaseDialog({ initialTitle = '', pendingRun, onCreate, onClose
     <Dialog title={t('nc.title')} onClose={onClose}
       footer={<>
         <button type="button" className="btn secondary" onClick={onClose}>{t('common.cancel')}</button>
-        <button type="submit" form="new-case" className="btn primary" disabled={busy}>
+        <button type="submit" form="new-case" className="btn primary" aria-disabled={busy}>
           {pendingRun ? t('nc.createRun') : t('nc.create')}</button>
       </>}>
       <form id="new-case" onSubmit={submit} className="form">

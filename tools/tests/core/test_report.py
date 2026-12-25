@@ -84,3 +84,51 @@ def test_bad_format(case: Case) -> None:
 def test_default_location(case: Case) -> None:
     p = case.report("md")
     assert p.parent == case.path / "reports" and p.suffix == ".md"
+
+
+def _watched(case: Case) -> None:
+    """The keyword and its relation are gone; the case came from someone else."""
+    s = case.store
+    old = Entity("organization", "Old | <b>", last_seen=5.0)
+    dom = "domain:example.com"
+    s.upsert_entity(old)
+    s.upsert_relation(Relation(dom, old.id, "registered_by", "m", {"role": "registrar"}, 5.0))
+    with s.tx() as t:
+        t.execute("INSERT INTO changes(watch_id, entity_id, run_id, ts, module, kind, subject) VALUES"
+                  " (1,?,'r',86400,?,'removed',?)", (dom, "m|<i>", old.id))
+        t.execute("INSERT INTO runs(id, actor, input, entity_id, level_max, modules_json, started, status,"
+                  " stats_json) VALUES ('r','cli','example.com',?,'passive','[]',9,'ok',?)",
+                  (dom, '{"watch_id": 4, "changes": 0}'))
+    s.add_note(dom, "theirs", "imported:cli")
+    s.add_note(dom, "mine", "cli")
+    s.set_settings({"imported": {"at": 86400.0, "sha256": "a" * 64, "missing_evidence": 3}})
+
+
+@pytest.mark.parametrize("lang, gone, role, again, sender, missing", [
+    ("en", "no longer shown by m|<i> since the check of 1970-01-02", "registrar",
+     "repeated check (watch 4), changes: 0", "from the sender", "were not in the archive: 3"),
+    ("ko", "1970-01-02 00:00:00Z 확인부터 m|<i>에 나오지 않음", "등록 기관",
+     "다시 확인 (지켜보기 4번), 달라진 것 0개",
+     "보낸 쪽의 메모", "근거 파일: 3개")])
+def test_marks(case: Case, lang: str, gone: str, role: str, again: str, sender: str, missing: str) -> None:
+    import html
+    before = case.report("html", lang=lang).read_text()
+    assert "registrar" not in before and sender not in before
+    _watched(case)
+    page = case.report("html", lang=lang, out=case.path / "a.html").read_text()
+    assert "<i>" not in page
+    page = html.unescape(page)
+    assert page.count(gone) == 2 and f"registered_by ({role})" in page and again in page
+    assert page.count(sender) == 1 and missing in page
+    md = case.report("md", lang=lang, out=case.path / "a.md").read_text()
+    row = next(x for x in md.splitlines() if "Old" in x and "Z" in x and x.startswith("| ` Old"))
+    assert len(re.findall(r"(?<!\\)\|", row)) == 6 and "<i>" not in _outside_code_spans(md)
+    plain = md.replace("`", "").replace("\\|", "|").replace("  ", " ")
+    assert plain.count("m|<i>") >= 2 and role in plain and sender in plain and "3" in plain
+
+
+def test_json_marks(case: Case) -> None:
+    _watched(case)
+    data = json.loads(case.report("json").read_text())
+    assert data["gone"]["organization:Old | <b>"] == {"since": 86400.0, "module": "m|<i>", "watch_id": 1}
+    assert len(data["gone"]) == 2 and data["imported"]["missing_evidence"] == 3

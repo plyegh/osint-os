@@ -33,6 +33,18 @@ describe('OmniInput', () => {
     expect(onRun.mock.calls[0][0]).toMatchObject({ input: 'acme.example', type: 'domain', modules: ['infra.a'], level: 'passive' });
   });
 
+  it('says "Built in" only of what is in the OS', async () => {
+    cands = [{ type: 'domain', value: 'a.example' }];
+    const row = (id, integration) => ({ id, name: id, category: 'c', url: 'https://x.example/', flags: [], integration });
+    const rows = [row('Shipped', { module: 'infra.a', planned: false }), row('Later', { tool: 'y', planned: true }), row('Plain', null)];
+    globalThis.fetch = vi.fn(async (url) => json(String(url).includes('/api/detect') ? cands : rows));
+    await type(await open(), 'a.example');
+    await tick(260);
+    await tick();
+    const built = [...view.host.querySelectorAll('.catalog-row')].map((r) => [r.querySelector('.catalog-name').textContent, !!r.querySelector('.int-badge')]);
+    expect(built).toEqual([['Shipped', true], ['Later', false], ['Plain', false]]);
+  });
+
   it('Enter that ends a Hangul syllable does nothing', async () => {
     cands = [{ type: 'domain', value: 'a.example' }];
     const input = await open();

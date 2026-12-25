@@ -160,6 +160,7 @@ class _LinkPack(Module):
     hosts = ()
     timeout = 5.0
     catalog_refs = ()
+    volatile_attrs = ("*",)
     packs: tuple[str, ...] = ()
     attr: str = ""
 

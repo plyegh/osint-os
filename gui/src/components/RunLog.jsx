@@ -12,26 +12,29 @@ import { Notes, RawNote } from './RunResults.jsx';
 const MODULE_STATE = { finish: 'ok', error: 'attention', skip: 'skip' };
 const stateOf = (m) => (m.state === 'finish' && notesIncomplete(m.notes, m.outcome) ? 'attention' : m.state === 'finish' && m.outcome === 'nothing' ? 'skip' : MODULE_STATE[m.state] || 'unknown');
 
-function RunRow({ it, modules, utc }) {
+function RunRow({ it, modules, utc, before }) {
   const { t, lang } = useT();
   const { run } = it;
   const st = run.stats || {};
   const live = run.status === 'running';
+  const w = run.watch;                // a repeated check: what counts is what is different
+  const missed = w ? w.missed : st.errors;
   const odd = ['nothing_to_run', 'interrupted', 'cancelled', 'error'].includes(run.status);
   const bits = [live ? t('log.running') : duration(run, t),
     odd ? t(`log.status.${run.status}`) : '',
-    st.entities && !odd ? t('log.found', { n: st.entities }) : '',
-    st.errors ? t('log.failed', { n: st.errors }) : ''].filter(Boolean);
+    w && !odd && !live ? (w.changes ? t('log.changes', { n: w.changes }) : t(w.first ? 'log.first' : w.waiting ? 'log.waiting' : 'log.noChange')) : '',
+    st.entities && !odd && !w ? t('log.found', { n: st.entities }) : '',
+    missed ? t('log.failed', { n: missed }) : ''].filter(Boolean);
   return (
     <li className="run-row">
       <details>
         <summary>
           <span className="muted small nowrap">{formatTime(it.ts, utc)}</span>
-          <StateIcon state={live ? 'unknown' : odd || st.errors || it.modules.some((m) => stateOf(m) === 'attention') ? 'attention' : 'ok'} />
-          <span className="run-input">{middle(inputName(run.input), 70)}</span>
+          <StateIcon state={live ? 'unknown' : odd || missed || it.modules.some((m) => stateOf(m) === 'attention') ? 'attention' : 'ok'} />
+          <span className="run-input">{w ? t('log.again', { item: middle(String(run.entity_id || run.input).split(':').slice(1).join(':'), 60) }) : middle(inputName(run.input), 70)}</span>
           <span className="muted small">{bits.join(' · ')}</span>
           {run.level_max !== 'passive' && <LevelBadge level={run.level_max} />}
-          {!['gui', 'cli'].includes(run.actor) && <ActorBadge actor={run.actor} />}
+          {(before || !['gui', 'cli'].includes(run.actor)) && <ActorBadge actor={run.actor} before={before} />}
         </summary>
         <ul className="plain run-modules">
           {it.modules.length === 0 && <li className="muted small">{t('log.noChecks')}</li>}
@@ -51,8 +54,9 @@ function RunRow({ it, modules, utc }) {
 }
 
 /** One row per run, newest first, grouped by day; notes of the analyst in between. */
-export function RunHistory({ caseName, version, modules, utc, notes = false }) {
+export function RunHistory({ caseName, version, modules, utc, imported, notes = false }) {
   const { t } = useT();
+  const old = (it) => !!imported && it.ts < imported.at;
   const base = `/api/cases/${encodeURIComponent(caseName)}`;
   const runs = useLoad(`${base}/runs`, [version]);
   const tl = useLoad(`${base}/timeline`, [version]);
@@ -68,10 +72,10 @@ export function RunHistory({ caseName, version, modules, utc, notes = false }) {
       <h3 className="day">{d.day}</h3>
       <ol className="run-list">
         {d.items.map((it, i) => (it.kind === 'run'
-          ? <RunRow key={it.run.id} it={it} modules={modules} utc={utc} />
+          ? <RunRow key={it.run.id} it={it} modules={modules} utc={utc} before={old(it)} />
           : <li key={`n${it.ts}-${i}`} className="note-row"><span className="muted small nowrap">{formatTime(it.ts, utc)}</span>
             <span aria-hidden="true">✎</span><span>{t('tl.note', { item: middle(String(it.entity_id).split(':').slice(1).join(':'), 50) })}</span>
-            {!['gui', 'cli'].includes(it.actor) && <ActorBadge actor={it.actor} />}</li>))}
+            {(old(it) || !['gui', 'cli'].includes(it.actor)) && <ActorBadge actor={it.actor} before={old(it)} />}</li>))}
       </ol>
     </section>
   ));

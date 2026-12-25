@@ -1,6 +1,6 @@
 #!/bin/bash
 # AppArmor profiles for OSINT OS's own components (HARDENING #47, hook 0920):
-#   allow-list, enforce: osint-net, osint-lan-prefixes, osint-gatewayd
+#   allow-list, enforce: osint-net, osint-lan-prefixes, osint-gatewayd, osint-watch
 #   "allow all" + deny rules, enforce: osint-studio, osint-firefox, osint-ai-agent, osint-fcitx5
 # timeout: 600
 # Checks: each profile loaded in enforce mode; the upstream "firefox" profile (same attachment)
@@ -11,7 +11,7 @@
 # shellcheck source=SCRIPTDIR/../lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
-PROFILES=(osint-net osint-lan-prefixes osint-gatewayd osint-studio osint-firefox osint-ai-agent osint-fcitx5)
+PROFILES=(osint-net osint-lan-prefixes osint-gatewayd osint-watch osint-studio osint-firefox osint-ai-agent osint-fcitx5)
 U=osint
 UNIT=/usr/lib/systemd/user/osint-gatewayd.service
 
@@ -194,8 +194,61 @@ else
 			fail "apparmor.probe.$p" "${detail[*]}"
 		fi
 	}
-	for p in osint-studio osint-firefox osint-ai-agent osint-gatewayd osint-fcitx5; do
+	for p in osint-studio osint-firefox osint-ai-agent osint-gatewayd osint-watch osint-fcitx5; do
 		grep -qx "$p (enforce)" "$pf" && probe "$p" /etc/os-release
+	done
+	# Cookies and sessions of the browser: ~/.mozilla, and ~/.config/mozilla for profiles made by Firefox 147 or newer.
+	for p in osint-studio osint-gatewayd osint-watch osint-fcitx5; do
+		grep -qx "$p (enforce)" "$pf" || continue
+		seen=() open=()
+		for d in "$home/.mozilla" "$home/.config/mozilla"; do
+			[ -d "$d" ] || continue
+			seen+=("${d#"$home"/}")
+			[ "$(rc_of "$p" /usr/bin/ls -A "$d/")" != 0 ] || open+=("${d#"$home"/}")
+		done
+		if [ "${#seen[@]}" -eq 0 ]; then
+			skip "apparmor.probe.$p.browser" "no Firefox profile yet"
+		elif [ "${#open[@]}" -eq 0 ]; then
+			pass "apparmor.probe.$p.browser" "cannot read ${seen[*]}"
+		else
+			fail "apparmor.probe.$p.browser" "can read ${open[*]}"
+		fi
+	done
+	# Nothing confined plants a unit or a D-Bus service that then runs outside the profile (0.6.0 review M1), nor
+	# renames the directories they are in. Changes nothing: a new empty file is deleted again, and the directories
+	# get the mode they have (the same right as a rename, which would log a denied "read" for an allow-list).
+	# Prints what was possible; without a profile that must be everything.
+	plant() { # [aa-exec -p <profile> --]
+		timeout 20 "$@" /usr/bin/python3 -I -c '
+import os, stat, sys
+home, run = sys.argv[1:]
+def new(d):
+    p = d + "/.osint-probe"
+    os.close(os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+    os.unlink(p)
+tests = [(new, d) for d in (f"{run}/systemd", f"{run}/systemd/user", f"{run}/dbus-1/services", f"{home}/.config/systemd",
+                            f"{home}/.local/share/dbus-1") if os.path.isdir(d)]
+tests += [(lambda d: os.chmod(d, stat.S_IMODE(os.stat(d).st_mode)), f"{home}/{d}") for d in (".config", ".local", ".local/share")]
+can = []
+for test, d in tests:
+    try:
+        test(d)
+        can.append(d)
+    except PermissionError:
+        pass
+print(len(tests), len(can), *can)' "$home" "/run/user/${uid}" 2>&1 | tail -n 1
+	}
+	read -r all can _ < <(plant)
+	for p in osint-studio osint-firefox osint-gatewayd osint-watch osint-fcitx5; do
+		grep -qx "$p (enforce)" "$pf" || continue
+		out="$(plant "$AAX" -p "$p" --)"
+		if [ "$all" != "$can" ]; then
+			fail "apparmor.probe.$p.units" "the probe does not work: ${all} ${can}"
+		elif [ "$out" = "$all 0" ]; then
+			pass "apparmor.probe.$p.units" "start-up directories closed (${all} places)"
+		else
+			fail "apparmor.probe.$p.units" "can write or change: ${out:0:300}"
+		fi
 	done
 	# Firefox and the AI agent must not read case data (directory exists once a case was made)
 	if [ -d "$home/cases" ]; then
@@ -253,17 +306,18 @@ fi
 
 # ---- denials of the allow-list profiles ---------------------------------------------------------
 # These profiles list everything the helpers need, so a denial is a bug in the profile or an
-# attack; both are failures (a denied bind() kept Tor from starting in 0.2.0 and 0.3.0).
+# attack; both are failures (a denied bind() kept Tor from starting in 0.2.0 and 0.3.0). 73-watch.sh looks at
+# osint-watch once more after it started the programs of the daily check (apparmor.watch_denials).
 klog+="
 $(journalctl -k -b --no-pager -o cat 2>/dev/null | tail -n 4000 || true)"
 den="$(printf '%s\n' "$klog" | grep 'apparmor="DENIED"' \
-	| grep -E 'profile="osint-(net|lan-prefixes|gatewayd)' || true)"
+	| grep -E 'profile="osint-(net|lan-prefixes|gatewayd|watch)' || true)"
 if [ -z "$den" ]; then
-	pass apparmor.osint_denials "no AppArmor denials for osint-net/lan-prefixes/gatewayd this boot"
+	pass apparmor.osint_denials "no AppArmor denials for osint-net, osint-lan-prefixes, osint-gatewayd (AI gateway) and osint-watch (daily check) this boot"
 else
 	den="$(printf '%s\n' "$den" | sort -u)"
 	n="$(printf '%s\n' "$den" | wc -l)"
 	first="$(printf '%s\n' "$den" | head -n1 | grep -oE '(operation|profile|name|requested_mask)="[^"]*"' | tr '\n' ' ')"
-	fail apparmor.osint_denials "${n} denial(s) this boot, first: ${first}"
+	fail apparmor.osint_denials "${n} denial(s) this boot (osint-net, osint-lan-prefixes, osint-gatewayd or osint-watch), first: ${first}"
 fi
 exit 0

@@ -126,7 +126,8 @@ async def test_wikidata_says_how_many_more_there_are():
         ids = "|".join(x["id"] for x in found[:7])
         r = await run_module(Wikidata, wiki(e.value, answer, {"entities": {}}, ids=ids), e)
         assert len(r.rels("mentions")) == 5 and "name_only" in [x.code for x in r.logs]
-        more = [x.message for x in r.logs if x.code == "partial"]
+        more = [x.message for x in r.logs if x.code == "more_matches"]
+        assert "partial" not in [x.code for x in r.logs]
         assert len(more) == (words is not None) and (not words or words in more[0])
 
 

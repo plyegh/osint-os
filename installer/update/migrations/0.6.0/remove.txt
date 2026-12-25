@@ -1,0 +1,46 @@
+# Packages that leave with 0.6.0 (os/overlay/includes.chroot/usr/lib/osint-os/removed-packages.txt). See ../README.
+# Helpers with root rights: a Perl service on the system bus, and the set-uid starter of the X server.
+remove gnome-system-tools
+remove liboobs-1-5
+remove system-tools-backends
+remove xserver-xorg-legacy
+# Unused programs: migrate.sh (before-removal) takes them away where nothing speaks for a use.
+orphan colord
+orphan modemmanager
+orphan qt5ct
+orphan usb-modeswitch
+# Their libraries: difference between the 0.5.0 image and the 0.6.0 hooks, minus the names above
+orphan acl
+orphan colord-data
+orphan libcolorhug2
+orphan libgusb2a
+orphan libieee1284-3t64
+orphan libjim0.84
+orphan libmbim-glib4
+orphan libmbim-proxy
+orphan libmbim-utils
+orphan libqmi-glib5
+orphan libqmi-proxy
+orphan libqmi-utils
+orphan libqrtr-glib0
+orphan libqt5core5t64
+orphan libqt5dbus5t64
+orphan libqt5gui5t64
+orphan libqt5network5t64
+orphan libqt5qml5
+orphan libqt5qmlmodels5
+orphan libqt5quick5
+orphan libqt5svg5
+orphan libqt5waylandclient5
+orphan libqt5waylandcompositor5
+orphan libqt5widgets5t64
+orphan libsane-common
+orphan libsane1
+orphan libsnmp-base
+orphan libsnmp45
+orphan libwrap0
+orphan qt5-gtk-platformtheme
+orphan qttranslations5-l10n
+orphan qtwayland5
+orphan usb-modeswitch-data
+orphan usb.ids

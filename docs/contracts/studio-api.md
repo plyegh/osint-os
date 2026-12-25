@@ -26,6 +26,7 @@ GET  /api/health                       -> {"ok":true,"version":...}
 GET  /api/system                       -> hardening/net status summary (from `osint doctor --json`)
 GET  /api/cases | POST /api/cases {title?, name?, description, scope[]}   (title without a visible character -> 422, null = none)
 GET  /api/cases/{name}                 -> settings + counts
+     here and in the list `imported`: null | {at, sha256, missing_evidence}; Studio shows it, notes and verdicts older than `at` came with the file
 PATCH /api/cases/{name} {title?, description?, scope?, allow_external_llm?}
 GET  /api/detect?q=
 GET  /api/suggest?q=&category=&limit=
@@ -37,15 +38,42 @@ GET  /api/cases/{name}/findings | PUT /api/cases/{name}/findings/{id} {status}  
 GET  /api/cases/{name}/runs                                 -> {live, history}; history rows carry
      results: [{module, code, outcome: found|nothing|not_checked|failed, notes: [{level, message, code}]}]
      (skipped modules too: not_checked with code not_installed|needs_key)
+     watch: {changes, first, missed, waiting} when the run was a check of a watch (`first`: sources seen for the first time)
 GET  /api/cases/{name}/runs/{run_id}/events                 -> text/event-stream of RunEvent
 POST /api/cases/{name}/files?name=  (raw file body, <= 512 MiB) -> 201 {input, name, size, sha256, type, renamed}
      `renamed`: the name held an identity or payment number and was starred out
      copies a file of the investigator to <case>/files/ (0600, never overwrites); `input` goes to /runs
 POST /api/cases/{name}/pivot {entity_id, modules?, level_max} -> {run_id}
+     An edge of the graph has `role` when its relation has one (`registered_by`: registrar, registrant, abuse, ...)
 GET  /api/cases/{name}/graph | /entities?type=&q= | /entities/{id} | /evidence | /timeline | /audit
 GET  /api/cases/{name}/evidence/{sha256}                    -> download
 GET  /api/cases/{name}/thumbnails/{entity_id}               -> small picture re-encoded in the no-network sandbox
 POST /api/cases/{name}/report?lang=en|ko {format}           -> {path, url}
+GET    /api/cases/{name}/watches            -> [{id, entity_id, modules, every, created, last_run, last_run_id, unseen, not_checked, waiting}]
+GET    /api/cases/{name}/watches/sources?entity_id= -> [{module, resolves_target, chosen, part, why}]   (case.watch_sources, api.md)
+     Studio lists them all, the left out ones with the reason, and says that DNS lookups can be noticed when a chosen one has `resolves_target`,
+     and that changes can stay unseen when a chosen one has `part`
+GET    /api/cases/{name}/gone               -> {id of an entity or relation: {since, module, watch_id}}; marked in details, table and graph
+POST   /api/cases/{name}/watches {entity_id, modules?, every?: manual|daily|weekly} -> 201, the watch; the same entity and modules: sets `every`,
+     also when this version does not have one of the modules
+DELETE /api/cases/{name}/watches/{id}       -> 204 (its changes stay)
+POST   /api/cases/{name}/watches/{id}/run   -> 202 {run_id}; `finished` on the run stream also has changes, baseline, not_checked, waiting
+     not_checked: [{module, code, message}]; code of the module error or note, `overtaken`, `empty_answer` (nothing at all for the first time),
+     `too_many_changes`, `too_many_items`, `changing_pool` (addresses in turns); a module can be there twice. Studio has words for each of them
+     waiting: ids that were missing for the first time; Studio must say so, or the user takes "no change" for the whole truth
+GET    /api/cases/{name}/changes?since=&limit= -> [{id, watch_id, entity_id, run_id, ts, module, kind, subject, role, attr, old, new}], newest first
+POST   /api/cases/{name}/changes/seen {up_to}  -> 204; `up_to` = id of the newest change that was shown. Reading alone marks nothing
+GET  /api/watch/auto | PUT /api/watch/auto {enabled} -> {enabled, available, scheduled: {cases, items}}; 503 {code: "unavailable"} when it cannot be set
+     `scheduled`: items set to daily or weekly in all cases, which is what the automatic check covers
+POST /api/cases/{name}/exports {format: archive|csv|graphml|stix|geojson} -> 201 {name, url, size}; `name` is that of the saved copy: it has the title of the case
+     archive also: import_problem: null | {code, message}: it could not be imported again (codes as for the import, `upload_too_large` = only with
+     `osint case import`, `unchecked` = not known). Studio must show it
+GET  /api/cases/{name}/exports/{file}       -> download
+POST /api/cases/import (raw archive, <= 512 MiB) -> 201 {name, imported, before}; a taken name gives a generated one
+     `before`: titles of cases that came from the same file (SHA-256). Archives are checked one at a time, but an upload blocks nobody:
+     60 s without a byte ends it (408 cut_off, also for /files)
+     422 {detail, code}: not_an_archive damaged too_large bad_name bad_member manifest hash schema newer bad_data audit; 507 no_space; 413 too large
+GET  /api/prefs | PUT /api/prefs {lang: en|ko, theme: dark|light, reduceMotion, utc, ceilings}   (theme: default dark)
 GET  /api/approvals?case= | POST /api/approvals/{id}/approve | /deny
      `level` is the level that will run; a stored request whose `level` and `level_max` differ is refused (409)
 GET  /api/ai/providers | PUT /api/ai/providers/{p} {model, enabled} (keys via POST /api/ai/keys/{p} -> libsecret)

@@ -108,6 +108,12 @@ for u in apt-daily.timer apt-daily-upgrade.timer pcscd.socket pcscd.service nfs-
 	[ "$(readlink "/etc/systemd/system/$u")" = /dev/null ] || fail "$u not masked"
 done
 
+# The daily check of watched entities is the investigator's own choice (HARDENING #57).
+case "$(systemctl --global is-enabled osint-watch.timer 2>/dev/null || true)" in
+	disabled) ;;
+	*) fail "osint-watch.timer missing or enabled for every user" ;;
+esac
+
 # A reload of nftables.conf must re-apply tor-strict / the on-link sets (osint-net reapply).
 grep -qx 'ExecStartPost=/usr/lib/osint-os/osint-net reapply' /etc/systemd/system/nftables.service.d/osint-reapply.conf 2>/dev/null \
 	|| fail "nftables.service reapply drop-in missing"
@@ -143,9 +149,9 @@ for s in rsync saned exim4; do
 done
 
 # ---- packages (hook 0905) ----------------------------------------------------------------
-for p in openssh-server tnftp inetutils-telnet netcat-traditional nfs-common rpcbind avahi-daemon ipp-usb \
-	bluez pcscd usbmuxd parole haveged lynis exim4-base network-manager-l2tp network-manager-pptp \
-	strongswan-starter subfinder dnsx amass; do
+left="$(sed -nE 's/^(forbid|image) //p' /usr/lib/osint-os/removed-packages.txt)"
+[ -n "$left" ] || fail "removed-packages.txt missing or empty"
+for p in $left; do
 	if dpkg-query -W -f '${db:Status-Abbrev}' "$p" 2>/dev/null | grep -q '^ii'; then fail "package $p in the image"; fi
 done
 for p in fcitx5-hangul fcitx5-frontend-gtk3 network-manager-openvpn-gnome orca; do
@@ -157,6 +163,20 @@ done
 for f in /usr/sbin/mount.nfs /usr/bin/ntfs-3g; do
 	[ ! -u "$f" ] || fail "$f is still setuid"
 done
+[ ! -e /usr/lib/xorg/Xorg.wrap ] || fail "Xorg.wrap (set-uid root) in the image"
+
+# ---- home directory of a new user -----------------------------------------------------------------
+# Confined programs cannot make these themselves (abstractions/osint/deny-persistence).
+for d in /etc/skel/.config /etc/skel/.local/share; do
+	[ -d "$d" ] && [ ! -L "$d" ] || fail "$d missing"
+done
+
+# ---- languages and documentation (hook 0975) -------------------------------------------------
+[ -s /etc/dpkg/dpkg.cfg.d/osint-slim ] || fail "/etc/dpkg/dpkg.cfg.d/osint-slim missing"
+[ -e /usr/share/locale/ko/LC_MESSAGES/gtk30.mo ] && [ -d /usr/share/man/ko/man1 ] || fail "Korean texts missing"
+[ -e /usr/share/man/man1/bash.1.gz ] || fail "English man pages missing"
+[ "$(find /usr/share/doc -mindepth 2 -maxdepth 2 -name copyright | wc -l)" -gt 500 ] || fail "licence texts missing"
+[ ! -e /usr/share/locale/de ] || fail "unused languages in the image"
 
 # ---- no Kali links and pictures (hooks 0915, 0960, 0970) -------------------------------------
 if [ -e /usr/share/firefox-esr/distribution/distribution.ini ]; then fail "Kali/OffSec bookmarks in Firefox"; fi

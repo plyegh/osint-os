@@ -13,7 +13,9 @@ from collections.abc import AsyncIterator
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module
-from ._common import Lookups, clip, mk, not_sent, public_net, rel, txt_join, warn
+from ._common import Lookups, clip, first, mk, not_sent, public_net, rel, txt_join, warn
+
+NAMES = ("name", "country", "registry", "allocated")       # what the second lookup gives
 
 
 def origin_name(ip: str) -> str:
@@ -69,7 +71,7 @@ class CymruAsn(Module):
                     continue
                 yield nb
                 yield rel(entity, nb, "belongs_to", n)
-                for a in f[0].split()[:5]:
+                for a in first(f[0].split(), 5):
                     asn = mk("asn", a, n)
                     if asn:
                         yield asn
@@ -79,7 +81,7 @@ class CymruAsn(Module):
             asns.append(entity.value)
 
         for a in dict.fromkeys(asns):
-            for txt in await look(f"{a}.asn.cymru.com", "TXT", 1) or []:
+            for txt in await look(f"{a}.asn.cymru.com", "TXT", 1, NAMES) or []:
                 f = _fields(txt, 5)
                 if not f:
                     continue
@@ -97,4 +99,5 @@ class CymruAsn(Module):
                     yield asn
         look.check()
         if look.failed:
-            yield warn(f"no answer for {', '.join(look.failed)}; AS names may be missing", "partial")
+            yield warn(f"no answer for {', '.join(look.failed)}; AS names may be missing", "partial",
+                       look.unknown())

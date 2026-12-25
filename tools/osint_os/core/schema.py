@@ -58,6 +58,37 @@ MIGRATIONS: list[str] = [
     CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit
         BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
     """,
+    # v2 - watches (docs/releases/0.6.0.md, E1). ``changes`` has no foreign key: it is the record of
+    # what was seen and outlives its watch, whose id is never given out again (AUTOINCREMENT).
+    """
+    CREATE TABLE watches (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        entity_id TEXT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+        modules_json TEXT NOT NULL, every TEXT NOT NULL CHECK (every IN ('manual', 'daily', 'weekly')),
+        created REAL NOT NULL, last_run REAL, last_run_id TEXT,
+        not_checked_json TEXT NOT NULL DEFAULT '[]', seen INTEGER NOT NULL DEFAULT 0,
+        checks INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE watch_modules (
+        watch_id INTEGER NOT NULL REFERENCES watches(id) ON DELETE CASCADE, module TEXT NOT NULL,
+        holes_json TEXT NOT NULL DEFAULT '[]', empty INTEGER NOT NULL DEFAULT 0,
+        returned INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (watch_id, module)
+    );
+    CREATE TABLE watch_items (
+        watch_id INTEGER NOT NULL, module TEXT NOT NULL, item TEXT NOT NULL, attrs_json TEXT NOT NULL,
+        missed INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (watch_id, module, item),
+        FOREIGN KEY (watch_id, module) REFERENCES watch_modules(watch_id, module) ON DELETE CASCADE
+    );
+    CREATE TABLE changes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, watch_id INTEGER NOT NULL, entity_id TEXT NOT NULL,
+        run_id TEXT NOT NULL, ts REAL NOT NULL, module TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('added', 'removed', 'changed')), subject TEXT NOT NULL,
+        attr TEXT NOT NULL DEFAULT '', old_json TEXT NOT NULL DEFAULT 'null',
+        new_json TEXT NOT NULL DEFAULT 'null'
+    );
+    CREATE INDEX changes_watch ON changes(watch_id, id);
+    """,
 ]
 
 

@@ -28,7 +28,19 @@ from collections.abc import AsyncIterator
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, EgressDenied, Module, ModuleError
-from ._common import Lookups, is_subdomain, mk, opt, opt_int, rel, safe_arg, strip_ansi, tool_failed, warn
+from ._common import (
+    Lookups,
+    first,
+    is_subdomain,
+    mk,
+    opt,
+    opt_int,
+    rel,
+    safe_arg,
+    strip_ansi,
+    tool_failed,
+    warn,
+)
 
 # passive, key-less sources of theHarvester 4.11.1 that are not leak/breach databases
 SAFE_SOURCES: dict[str, str] = {  # source -> host it asks
@@ -52,7 +64,7 @@ def parse_output(text: str) -> dict[str, list[str]]:
     """Split theHarvester's console summary into sections."""
     sections: dict[str, list[str]] = {"ips": [], "emails": [], "hosts": []}
     current: str | None = None
-    for raw in text.splitlines()[:MAX_LINES]:
+    for raw in first(text.splitlines(), MAX_LINES):
         line = strip_ansi(raw).strip()
         if line.startswith(("[*]", "[!]")):
             low = line.lower()
@@ -66,7 +78,7 @@ def parse_output(text: str) -> dict[str, list[str]]:
             continue
         if not line or set(line) <= {"-"}:
             continue
-        if current and len(line) <= 600 and len(sections[current]) < 20_000:
+        if current and len(line) <= 600:
             sections[current].append(line)
     return sections
 
@@ -87,6 +99,7 @@ class TheHarvester(Module):
     requires_bins = ("theHarvester",)
     timeout = 600.0
     catalog_refs = ()
+    history = True
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
@@ -148,7 +161,7 @@ class TheHarvester(Module):
                 yield d
                 if d.value != dom:
                     yield rel(d, entity, "subdomain_of", n, via="theharvester")
-            for a in addrs.replace(";", ",").split(",")[:20]:
+            for a in first(addrs.replace(";", ",").split(","), 20):
                 ip = mk("ip", a.strip(), n, evidence=e)
                 if ip:
                     if once(ip):
