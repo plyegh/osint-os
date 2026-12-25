@@ -1,0 +1,22 @@
+# vim:syntax=apparmor
+# OSINT OS (role 3): tumblerd, which makes the small pictures for the file manager and ristretto, and the
+# thumbnail programs of packages. ENFORCE. Rules and reasons: abstractions/osint/opener. It parses files nobody
+# opened, and writes what it saw to ~/.cache/thumbnails, so it gets no case files at all and can save nowhere else.
+
+abi <abi/5.0>,
+
+include <tunables/global>
+
+profile osint-thumbnailer /usr/{lib/@{multiarch}/tumbler-1/tumblerd,bin/atril-thumbnailer,bin/glycin-thumbnailer} flags=(attach_disconnected) {
+  include <abstractions/osint/opener>
+  include <abstractions/osint/deny-casedata>
+
+  dbus bind bus=session name=org.freedesktop.thumbnails.*,
+  dbus send bus=session path=/org/freedesktop/thumbnails/**,
+
+  signal (send, receive) peer=osint-thumbnailer,
+  ptrace (read) peer=osint-thumbnailer,
+
+  # Site-specific additions and overrides.
+  include if exists <local/osint-thumbnailer>
+}

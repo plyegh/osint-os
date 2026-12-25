@@ -1,0 +1,5 @@
+# OSINT OS: mousepad opens text files; vim stays a command for the terminal.
+[Desktop Entry]
+Type=Application
+Name=vim
+Hidden=true

@@ -234,15 +234,17 @@ def test_report_has_findings_notes_and_print_rules(case) -> None:
     case.set_finding_status(by_kind(rows, "ai_generated")[0]["id"], "confirmed", "gui")
     case.add_note("file:case.pdf", "line one\n<b>line</b> two " + "x" * 900, "gui")
     html = case.report("html").read_text()
-    assert html.index("Key findings") < html.index("Analyst notes") < html.index("<h2>Entities")
+    assert html.index("Key findings") < html.index("Analyst notes") < html.index("Evidence</h2>")
     findings_part = html[html.index("Key findings"):html.index("Analyst notes")]
     assert "GPT-4o" in findings_part and "confirmed" in findings_part and "not verified" in findings_part
     assert "does not match its name" not in findings_part
     assert "line one\n&lt;b&gt;line&lt;/b&gt; two" in html and "x" * 900 in html
-    assert re.search(r"@media print\{.*?pre\{max-height:none;overflow:visible", html, re.DOTALL)
+    assert "max-height" not in html and "overflow:" not in html        # nothing is cut off on paper
+    assert re.search(r"@media print\{.*thead\{display:table-header-group\}tr[^{]*\{break-inside:avoid\}",
+                     html, re.DOTALL)
     assert "박서준 사건" in html and '<html lang="en">' in html
     md = case.report("md").read_text()
-    assert "## Key findings" in md and "x" * 900 in md and "<b>" not in re.sub(r"(`+) .*? \1", "", md)
+    assert "Key findings\n" in md and "x" * 900 in md and "<b>" not in re.sub(r"(`+) .*? \1", "", md)
     data = json.loads(case.report("json").read_text())
     assert data["findings"] and data["notes"][0]["text"].startswith("line one")
 
@@ -251,7 +253,7 @@ def test_report_in_korean(case) -> None:
     html = case.report("html", lang="ko").read_text()
     assert '<html lang="ko">' in html and "핵심 발견" in html and "조사자 메모" in html
     assert "Key findings" not in html
-    assert "## 핵심 발견" in case.report("md", lang="ko").read_text()
+    assert "핵심 발견\n" in case.report("md", lang="ko").read_text()
     with pytest.raises(ValueError):
         case.report("html", lang="xx")
 

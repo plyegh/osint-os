@@ -32,6 +32,7 @@ from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal
+from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi import Path as PathParam
@@ -40,11 +41,12 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
-from .. import __version__, api
+from .. import __version__, api, catalog
 from ..config import user_config_dir
-from ..core.case import Case, clean_options, clean_title, generated_names, local_file_entity
-from ..core.detect import mask_sensitive, sensitive_kind
-from ..core.entities import ENTITY_TYPES, LEVEL_ORDER, Entity, InvalidEntity
+from ..core import guides
+from ..core.case import Case, clean_options, clean_title, generated_names, local_file_entity, resolve_input
+from ..core.detect import INVISIBLE, mask_sensitive, sensitive_kind
+from ..core.entities import ENTITY_TYPES, LEVEL_ORDER, Entity, InvalidEntity, normalize
 from ..core.errors import CaseDamaged, CaseNotFound, InvalidCaseName
 from ..core.findings import findings, set_status
 from ..core.fsutil import ensure_private_dir, private_umask, write_private
@@ -64,6 +66,7 @@ APPROVAL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$")
 PROVIDER_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 SOURCE_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}$")   # same shape as core.secrets_store names
 RUN_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+GUIDE_RE = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 FINDING_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 ARM_DELAY = 1.5            # seconds: approve refused if the confirm nonce is younger (ux.md §6.2)
 NONCE_TTL = 900.0
@@ -81,6 +84,7 @@ EXPORT_SUFFIX = {"archive": "tar.zst", "csv": "csv.zip", "graphml": "graphml", "
 TARGET_KEYS = ("entity_id", "entity", "target", "input", "value", "text")
 
 Level = Literal["passive", "direct", "active"]
+ReportSection = Literal["summary", "findings", "unchecked", "notes", "changes", "evidence", "method"]
 WatchId = Annotated[int, PathParam(ge=1, le=2**53)]
 
 
@@ -165,8 +169,30 @@ class NoteRequest(_Model):
     text: str = Field(min_length=1, max_length=20_000)
 
 
+class EntityCreate(_Model):
+    type: str = Field(max_length=40)
+    value: str = Field(min_length=1, max_length=4096)
+    note: str = Field(default="", max_length=20_000)
+    source_url: str = Field(default="", max_length=4096)
+
+
+class GuideTick(_Model):
+    done: bool
+
+
+class ReportOptions(_Model):
+    """What the report holds (contract G3); a key that is left out keeps the value of the draft."""
+    title: str = Field(default="", max_length=120)
+    author: str = Field(default="", max_length=120)
+    summary: str = Field(default="", max_length=100_000)
+    sections: list[ReportSection] = Field(default_factory=list, max_length=7)
+    appendix: list[Literal["values", "log"]] = Field(default_factory=list, max_length=2)
+    mask: list[Literal["phones", "emails", "names"]] = Field(default_factory=list, max_length=3)
+
+
 class ReportRequest(_Model):
     format: Literal["html", "md", "json"] = "html"
+    options: ReportOptions | None = None
 
 
 class ApproveRequest(_Model):
@@ -393,6 +419,20 @@ def _ai(module: str) -> Any:
         raise _err(503, "AI layer not installed") from e
 
 
+def found_at(raw: str) -> str:
+    """The address an investigator found something at: http(s), a real host, no user name or password."""
+    url = raw.strip()
+    try:
+        u = urlsplit(url)
+        if u.username is not None or u.password is not None or "\\" in url \
+                or any(c.isspace() or not c.isprintable() for c in url) or url != url.translate(INVISIBLE):
+            raise ValueError("not a plain web address")
+        normalize("url", url)
+    except ValueError as e:                     # InvalidEntity too; its text repeats the input
+        raise CodedError(422, "not a plain http(s) address without a password", "bad_source_url") from e
+    return url
+
+
 def upload_name(raw: str) -> str:
     """Safe file name for an added file. Letters of any script stay (the investigator must
     recognise it); separators, control/format characters and leading dots or dashes do not."""
@@ -573,6 +613,25 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
                     for _, cls in sorted(registry.items())]
         return api.list_modules()
 
+    @app.get("/api/guides", dependencies=authed)
+    def list_guides(lang: Literal["en", "ko"] = "en") -> list[dict[str, Any]]:
+        return [guides.localized(g, lang) for g in guides.load()]
+
+    @app.get("/api/catalog", dependencies=authed)
+    def browse_catalog(q: str = Query("", max_length=catalog.MAX_QUERY),
+                       group: str | None = Query(None, max_length=20), free: bool = False,
+                       no_signup: bool = False, kind: str | None = Query(None, max_length=20),
+                       types: str = Query("", max_length=400), offset: int = Query(0, ge=0, le=100_000),
+                       limit: int = Query(60, ge=1, le=200)) -> dict[str, Any]:
+        wanted = [t for t in types.split(",") if t]
+        if group not in (None, *catalog.GROUPS) or kind not in (None, *catalog.KINDS) \
+                or not ENTITY_TYPES.issuperset(wanted):
+            raise _err(422, "unknown group, kind or type")
+        try:
+            return catalog.browse(q, group, free, no_signup, kind, wanted or None, offset, limit)
+        except (OSError, ValueError) as e:
+            raise _err(503, "the tool list cannot be read") from e
+
     # -------------------------------------------------------------- cases
     def _case_row(c: dict[str, Any]) -> dict[str, Any]:
         with studio.case(c["name"]) as case:
@@ -695,6 +754,45 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
                  limit: int = Query(1000, ge=1, le=10_000)) -> list[dict[str, Any]]:
         with _mapped_errors(), studio.case(name) as case:
             return case.entities(type=type, q=q, limit=limit)
+
+    @app.post("/api/cases/{name}/entities", dependencies=authed, status_code=201)
+    def add_entity(name: str, body: EntityCreate) -> dict[str, Any]:
+        """Something the investigator found elsewhere (G2). Nothing is looked up."""
+        if body.type not in ENTITY_TYPES:
+            raise _err(422, "unknown input type")
+        source = found_at(body.source_url) if body.source_url.strip() else ""
+        with _mapped_errors(), studio.case(name) as case:
+            try:
+                if body.type in ("file", "image"):          # a name alone has no content: /files
+                    raise InvalidEntity("a file has to be added")
+                ent = resolve_input(body.value, type=body.type, allow_local_files=True)
+            except InvalidEntity as e:
+                raise CodedError(422, "the value does not fit the chosen type", "bad_value",
+                                 type=body.type) from e
+            ent.trust = "analyst"
+            ent.sources = ["input"]
+            if source:
+                ent.attrs["source_url"] = source
+            case.store.seed_entity(ent)
+            case.audit_event(ACTOR, "entity.add", {"entity_id": ent.id,
+                                                    "source_url": mask_sensitive(source)[:1000]})
+            note = "\n".join(x for x in (body.note.strip(), source) if x)
+            if note:
+                case.add_note(ent.id, note, ACTOR)
+            return {"id": ent.id}
+
+    @app.get("/api/cases/{name}/guides", dependencies=authed)
+    def guide_ticks(name: str) -> dict[str, Any]:
+        with _mapped_errors(), studio.case(name) as case:
+            return guides.all_progress(case)
+
+    @app.put("/api/cases/{name}/guides/{guide}/{step}", dependencies=authed, status_code=204)
+    def tick_guide(name: str, guide: str, step: str, body: GuideTick) -> Response:
+        if not GUIDE_RE.fullmatch(guide) or not GUIDE_RE.fullmatch(step):
+            raise _err(400, "invalid guide or step")
+        with _mapped_errors(), studio.case(name) as case:
+            guides.set_step(case, guide, step, body.done, ACTOR)
+        return Response(status_code=204)
 
     @app.get("/api/cases/{name}/entities/{entity_id:path}", dependencies=authed)
     def entity(name: str, entity_id: str) -> dict[str, Any]:
@@ -863,14 +961,38 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
         return {"ok": True}
 
     # -------------------------------------------------------------- reports
+    @contextlib.contextmanager
+    def _report_options() -> Iterator[None]:
+        try:
+            yield
+        except ValueError as e:                 # its text may hold the summary
+            raise CodedError(422, "the report cannot be made with these settings", "bad_options") from e
+
     @app.post("/api/cases/{name}/report", dependencies=authed)
     def report(name: str, body: ReportRequest, lang: Literal["en", "ko"] = "en") -> dict[str, Any]:
         with _mapped_errors(), studio.case(name) as case:
-            path = case.report(body.format, lang=lang)
-            case.audit_event(ACTOR, "report.request", {"format": body.format, "file": path.name})
+            given = body.options.model_dump(exclude_unset=True) if body.options else {}
+            with _report_options():
+                options = case.report_draft() | given
+                path = case.report(body.format, lang=lang, options=options)
+            case.audit_event(ACTOR, "report.request", {"format": body.format, "file": path.name,
+                                                       "mask": options["mask"]})
             data = path.read_bytes()
             return {"path": str(path), "url": f"/api/cases/{name}/reports/{path.name}",
-                    "name": path.name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+                    "name": path.name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+                    "masked": options["mask"]}
+
+    @app.get("/api/cases/{name}/report/draft", dependencies=authed)
+    def report_draft(name: str) -> dict[str, Any]:
+        with _mapped_errors(), studio.case(name) as case:
+            return case.report_draft()
+
+    @app.put("/api/cases/{name}/report/draft", dependencies=authed, status_code=204)
+    def save_report_draft(name: str, body: ReportOptions) -> Response:
+        with _mapped_errors(), studio.case(name) as case:
+            with _report_options():
+                case.save_report_draft(body.model_dump(exclude_unset=True))
+        return Response(status_code=204)
 
     @app.get("/api/cases/{name}/reports", dependencies=authed)
     def reports(name: str) -> list[dict[str, Any]]:

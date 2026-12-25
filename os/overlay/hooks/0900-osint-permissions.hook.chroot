@@ -14,7 +14,8 @@ for f in /usr/lib/osint-os/osint-net /usr/lib/osint-os/firstboot /usr/lib/osint-
 	/usr/lib/osint-os/change-password /usr/lib/osint-os/set-initial-password \
 	/usr/lib/osint-os/lan-prefixes /usr/lib/osint-os/studio-autostart /usr/lib/osint-os/postinstall \
 	/usr/lib/osint-os/menu-action /usr/lib/osint-os/keep-config /usr/lib/osint-os/secwatch-notify /usr/lib/osint-os/secwatch-apt-update \
-	/usr/lib/osint-os/autoupdate /usr/lib/osint-os/open-url /usr/lib/osint-os/watch-timer \
+	/usr/lib/osint-os/autoupdate /usr/lib/osint-os/open-url /usr/lib/osint-os/open-file /usr/lib/osint-os/watch-timer \
+	/usr/local/bin/atril /usr/local/bin/engrampa /usr/local/bin/mousepad /usr/local/bin/ristretto \
 	/usr/lib/osint-os/selftest/run-all /etc/NetworkManager/dispatcher.d/90-osint-lan-prefixes \
 	/usr/lib/live/config/0031-kali-user-setup /usr/lib/live/config/9990-osint-hardening; do
 	chown root:root "$f"
@@ -23,7 +24,7 @@ done
 chmod 0755 /usr/lib/osint-os /usr/lib/osint-os/selftest /usr/lib/osint-os/selftest/checks.d \
 	/etc/systemd/system/apparmor.service.d /etc/systemd/system/nftables.service.d /etc/systemd/system/NetworkManager.service.d \
 	/etc/systemd/system/systemd-timesyncd.service.d /etc/xdg/fcitx5 /etc/xdg/menus \
-	/etc/NetworkManager/dispatcher.d
+	/etc/NetworkManager/dispatcher.d /usr/local/share/applications
 # polkit's /etc rules directory: Debian/Kali ship it 0750 root:polkitd (polkitd must be able to
 # read it); the rsync copy may have reset the group, which would make polkitd skip our rule.
 if getent group polkitd >/dev/null; then
@@ -33,7 +34,7 @@ else
 	chown root:root /etc/polkit-1/rules.d
 	chmod 0755 /etc/polkit-1/rules.d
 fi
-chmod 0644 /usr/lib/osint-os/selftest/lib.sh /usr/lib/osint-os/selftest/tools_sandbox.py /usr/lib/osint-os/selftest/hangul_typing.py \
+chmod 0644 /usr/lib/osint-os/selftest/lib.sh /usr/lib/osint-os/selftest/tools_sandbox.py /usr/lib/osint-os/selftest/hangul_typing.py /usr/lib/osint-os/selftest/opener_probe.py \
 	/usr/lib/osint-os/net-lib.sh /usr/lib/osint-os/removed-packages.txt /usr/lib/osint-os/apt-tor.conf /usr/lib/osint-os/selftest/checks.d/*.sh
 
 for f in /etc/nftables.conf /etc/sysctl.d/90-osint-hardening.conf /etc/modprobe.d/osint-blacklist.conf \
@@ -62,6 +63,9 @@ for f in /etc/nftables.conf /etc/sysctl.d/90-osint-hardening.conf /etc/modprobe.
 	/usr/share/applications/osint-cases.desktop /usr/share/applications/osint-security.desktop \
 	/usr/share/applications/osint-setup.desktop /usr/share/applications/osint-update.desktop \
 	/usr/lib/systemd/user/osint-watch.service /usr/lib/systemd/user/osint-watch.timer \
+	/usr/local/share/applications/mimeapps.list /usr/local/share/applications/gcr-viewer.desktop \
+	/usr/local/share/applications/vim.desktop /usr/local/share/applications/panel-desktop-handler.desktop \
+	/usr/local/share/applications/gnome-disk-image-mounter.desktop /usr/local/share/applications/gnome-disk-image-writer.desktop \
 	/etc/skel/.config/osint-os/ai-README.txt; do
 	chown root:root "$f"
 	chmod 0644 "$f"

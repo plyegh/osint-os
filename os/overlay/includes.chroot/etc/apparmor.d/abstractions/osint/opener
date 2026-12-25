@@ -1,0 +1,104 @@
+# vim:syntax=apparmor
+# OSINT OS (role 3): programs that open downloaded files (osint-viewer, osint-archive, osint-metadata,
+# osint-thumbnailer). Such a file is hostile input, so: no network, no keys, no browser profile, no other program
+# than the ones named in the profile, no code from places a user process can write to, nothing on the session bus
+# that could act for them. Reading is open except for what is closed below (an allow-list of what GTK reads
+# would break with every package update and gain little). Where they may save is in the profile.
+#
+# The other cases: AppArmor cannot say "only the case of the opened file". usr/lib/osint-os/open-file does that
+# with a mount namespace and then starts the program, which gets its profile as usual. Inside, no_new_privs is
+# set, so nothing here can change to another profile: the image decoders (glycin: bubblewrap) run in it too.
+
+  abi <abi/5.0>,
+
+  include <abstractions/osint/deny-credentials>
+  include <abstractions/osint/deny-persistence>
+  include <abstractions/osint/deny-escape>
+  deny /usr/bin/sudo x,
+  deny @{HOME}/.mozilla/{,**} mrwlkx,
+  deny @{HOME}/.config/mozilla/{,**} mrwlkx,
+  deny @{HOME}/.cache/mozilla/{,**} mrwlkx,
+  deny @{HOME}/{.config,.cache}/keepassxc/{,**} mrwlkx,
+  deny @{HOME}/**.kdbx mrwlkx,
+  # settings and state of the engine (~/cases: see above), its work directories, the AI agent
+  deny @{HOME}/{.config,.cache,.local/share,.local/state}/osint-os/{,**} mrwlkx,
+  deny /tmp/osint-sbx-*/{,**} mrwlkx,
+  deny /var/lib/osint-ai/{,**} mrwlkx,
+  deny /run/osint-gw/{,**} mrwlkx,
+  deny @{HOME}/{.config,.local/share}/fcitx5/{,**} wl,
+
+  # ---- network: none (netlink: bubblewrap sets up "lo", GLib asks for the interfaces) ---------
+  deny network inet,
+  deny network inet6,
+  network netlink raw,
+  unix,
+  deny /{,var/}run/dbus/system_bus_socket rw,
+
+  # ---- files ---------------------------------------------------------------------------------
+  / r,
+  /** r,
+  /usr/** mr,
+  /etc/ld.so.cache mr,
+  deny @{HOME}/** m,
+  deny /{,var/}tmp/** m,
+  deny /dev/shm/** m,
+  deny @{run}/user/** m,
+  /dev/{null,zero,full,random,urandom,tty} rw,
+  /dev/pts/{,*} rw,
+  /dev/dri/{,**} rw,
+  /dev/udmabuf rw,
+  owner /dev/shm/** rwk,
+  /memfd:** rw,
+  owner /{,var/}tmp/** rwkl,
+  /tmp/.{X11,ICE}-unix/* rw,
+  owner @{run}/user/@{uid}/bus rw,
+  owner @{run}/user/@{uid}/at-spi/{,*} rw,
+  # shared memory that says "settings changed"; the settings themselves can only be read
+  owner @{run}/user/@{uid}/dconf/{,user} rw,
+  owner @{HOME}/.cache/{,**} rwkl,
+  owner @{HOME}/.local/share/recently-used.xbel{,.*} rwkl,
+  owner @{HOME}/.local/share/Trash/{,**} rwkl,
+  owner @{HOME}/.goutputstream-* rw,
+  owner @{PROC}/@{pid}/{uid_map,gid_map,setgroups,oom_score_adj} rw,
+  owner @{PROC}/@{pid}/task/*/comm rw,
+  @{PROC}/sys/user/max_user_namespaces rw,
+
+  # ---- glycin: decodes pictures and icons in a bubblewrap sandbox of its own --------------------
+  /usr/bin/bwrap ix,
+  /usr/bin/{,gnu}true ix,
+  /usr/libexec/glycin-loaders/** ix,
+  userns,
+  mount,
+  remount,
+  umount,
+  pivot_root,
+  capability sys_admin,
+  capability sys_chroot,
+  capability setpcap,
+  capability net_admin,
+  capability setuid,
+  capability setgid,
+  capability dac_override,
+  capability dac_read_search,
+  capability sys_ptrace,
+  /{newroot,oldroot}/{,**} rwkl,
+  /{tmp-home,tmp-run}/{,**} rwkl,
+  /proc/ w,
+
+  # ---- session bus. Not here on purpose: changing settings (dconf, Xfconf: a keyboard shortcut is a command),
+  # the keyring, the file manager, "open this" of the portal, GVfs. Window sizes and the like are not remembered.
+  dbus send bus=session path=/org/freedesktop/DBus peer=(name=org.freedesktop.DBus),
+  dbus receive bus=session,
+  dbus bus=accessibility,
+  dbus send bus=session path=/org/a11y/bus,
+  dbus send bus=session path=/org/freedesktop/portal/{inputmethod,inputcontext}{,/**},
+  dbus send bus=session path=/org/freedesktop/portal/desktop interface=org.freedesktop.portal.Settings,
+  dbus send bus=session path=/org/freedesktop/portal/desktop interface=org.freedesktop.DBus.Properties member={Get,GetAll},
+  dbus send bus=session path=/org/xfce/Xfconf interface=org.xfce.Xfconf
+       member={GetProperty,GetAllProperties,PropertyExists,IsPropertyLocked,ListChannels},
+  dbus send bus=session path=/org/xfce/Xfconf interface=org.freedesktop.DBus.Properties member={Get,GetAll},
+
+  # sudo-less helpers of the desktop, the shell and the kernel may stop them
+  signal (receive) peer=unconfined,
+
+  include if exists <abstractions/osint/opener.d>

@@ -27,6 +27,14 @@ profile osint-firefox /{usr/lib/firefox{,-esr,-beta,-devedition,-nightly},opt/fi
   include <abstractions/osint/deny-persistence>
   include <abstractions/osint/deny-escape>
   deny /usr/bin/sudo x,
+
+  # A downloaded file opened from the browser: the viewers have a profile of their own (no network). The wrappers
+  # leave this one (PUx) because they build the viewer's mount namespace; they start nothing else.
+  /usr/local/bin/{atril,engrampa,mousepad,ristretto} PUx,
+  /usr/lib/osint-os/open-file PUx,
+  /usr/bin/{atril,atril-previewer,ristretto,mousepad,gcr-viewer,gcr-viewer-gtk4} Px -> osint-viewer,
+  /usr/bin/engrampa Px -> osint-archive,
+
   # the AI agent's home and the OSINT OS state directories (DAC already blocks most of it)
   deny /var/lib/osint-ai/{,**} mrwlkx,
   deny /run/osint-gw/{,**} mrwlkx,

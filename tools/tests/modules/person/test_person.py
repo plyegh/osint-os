@@ -234,6 +234,11 @@ async def test_username_wrapper_refuses_option_like_values():
 
 
 # ------------------------------------------------------------------ email_domain
+@pytest.fixture(autouse=True)
+def _no_pause(monkeypatch):
+    monkeypatch.setattr(EmailDomain, "PAUSE", 0.0)
+
+
 async def test_email_domain():
     ctx = FakeContext(EmailDomain)
     ctx.dns.add("example.com", "MX", ["20 alt.example.com.", "10 mx.example.com.", "bogus"])
@@ -257,4 +262,35 @@ async def test_email_domain_disposable_and_null_mx():
     info = r.get("domain", "nomail.example").attrs["mail"]
     assert info["null_mx"] is True and info["accepts_mail"] is False
     r = await run_module(EmailDomain, FakeContext(EmailDomain), Entity("email", "x@gmail.com"))
-    assert r.get("domain", "gmail.com").attrs["mail"]["freemail"] is True
+    assert r.get("email", "x@gmail.com").attrs["email_domain"] == {"disposable": False, "freemail": True}
+
+
+async def test_email_domain_believes_nothing_only_after_asking_again():
+    ctx = FakeContext(EmailDomain)
+    r = await run_module(EmailDomain, ctx, Entity("email", "a@example.com"))
+    assert [x.code for x in r.logs] == ["no_result"] and ctx.dns.calls.count(("example.com", "MX")) == 2
+    assert not r.relations and [e.type for e in r.entities] == ["email"]     # no fact that nobody stated
+
+    ctx, asked = FakeContext(EmailDomain), []                       # the first round is empty, the second not
+
+    async def resolve(name, rdtype):
+        asked.append((name, rdtype))
+        return ["10 mx.example.com."] if asked.count(("example.com", "MX")) == 2 and rdtype == "MX" else []
+    ctx.dns.resolve = resolve
+    r = await run_module(EmailDomain, ctx, Entity("email", "a@example.com"))
+    info = r.get("domain", "example.com").attrs["mail"]
+    assert info["mx"] == ["mx.example.com"] and info["dmarc"]["present"] is False and not r.logs
+
+
+async def test_email_domain_tells_nothing_from_not_known():
+    ctx = FakeContext(EmailDomain)
+    ctx.dns.fail("example.com", "TXT")          # the others: empty
+    r = await run_module(EmailDomain, ctx, Entity("email", "a@example.com"))
+    assert [x.code for x in r.logs] == ["partial"]
+    info = r.get("email", "a@example.com").attrs["email_domain"]
+    assert info == {"disposable": False, "freemail": False, "lookups_failed": ["TXT example.com"]}
+    ctx = FakeContext(EmailDomain)              # somebody knows the domain: what is empty is really absent
+    ctx.dns.add("example.com", "TXT", ['"v=spf1 -all"'])
+    r = await run_module(EmailDomain, ctx, Entity("email", "a@example.com"))
+    assert r.get("domain", "example.com").attrs["mail"]["accepts_mail"] is False
+    assert ctx.dns.calls.count(("example.com", "MX")) == 1

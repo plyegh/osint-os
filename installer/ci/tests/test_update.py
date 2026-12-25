@@ -1,8 +1,12 @@
-"""Update bundle: the migration of the current release still fits the build hooks."""
+"""Update bundle: the migration of the current release still fits the build hooks, and which changes of the
+external tools an installed system can take without a new ISO."""
 import gzip
 import hashlib
+import json
 import re
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -13,9 +17,10 @@ MIG = REPO / "installer/update/migrations" / VERSION
 INPUTS = ["os/overlay/hooks", "os/build.sh", "os/live-build-config.lock",
           "os/overlay/includes.installer", "os/kali-config"]
 
-pytestmark = pytest.mark.skipif(not MIG.is_dir(), reason=f"{VERSION} has no migration")
+needs_migration = pytest.mark.skipif(not MIG.is_dir(), reason=f"{VERSION} has no migration")
 
 
+@needs_migration
 def test_migration_was_reviewed_for_these_build_inputs():
     """Same value as in installer/build-update.sh. Fails when a hook changes after migrate.sh was written."""
     tree = subprocess.run(["git", "-C", str(REPO), "ls-tree", "-r", "HEAD", "--", *INPUTS],
@@ -23,6 +28,7 @@ def test_migration_was_reviewed_for_these_build_inputs():
     assert (MIG / "reviewed").read_text().strip() == hashlib.sha256(tree).hexdigest()
 
 
+@needs_migration
 def test_removed_packages_are_in_a_migration():
     """The one list that hook 0905, the final assert and the self-test read.
 
@@ -99,3 +105,58 @@ def test_no_early_exit_at_the_end_of_a_pipe():
             early = re.finditer(r"[^|\n]\|\s*(?:\w+ )?[ezf]?grep\s+(?:-\w+\s+)*-\w*q.*", joined)
             bad += [f"{f.relative_to(REPO)}: {m[0]}" for m in early]
     assert not bad
+
+
+# ------------------------------------------------------------------------------ external tools
+def only_removals(old: Path, new: Path) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, "-I", str(REPO / "installer/update/only-removals.py"), str(old),
+                           str(new)], capture_output=True, text=True, check=False)
+
+
+@pytest.fixture
+def pair(tmp_path) -> tuple[Path, Path]:
+    for n in ("old", "new"):
+        (tmp_path / n).mkdir()
+        shutil.copy(REPO / "installer/tools.lock.json", tmp_path / n)
+        shutil.copytree(REPO / "installer/locks", tmp_path / n / "locks")
+    return tmp_path / "old", tmp_path / "new"
+
+
+def without(lock: str, name: str) -> str:
+    return re.sub(rf"(?m)^{name}==.*\n(?:    .*\n)+", "", lock)
+
+
+def test_a_tool_lock_may_only_lose_packages(pair):
+    old, new = pair
+    lock = new / "locks/maigret.txt"
+    assert only_removals(old, new).stdout.strip() == ""
+    text = lock.read_text()
+    lock.write_text(without(text, "tzdata"))
+    assert lock.read_text() != text
+    r = only_removals(old, new)
+    assert (r.returncode, r.stdout.strip()) == (0, "maigret")
+    r = only_removals(new, old)                                 # the other way round: something to download
+    assert r.returncode == 1 and "tzdata" in r.stderr
+    lock.write_text(re.sub(r"(?m)^yarl==\S+", "yarl==99.0", text))
+    assert only_removals(old, new).returncode == 1
+    first = re.search(r"sha256:([0-9a-f]{64})", text)[1]
+    lock.write_text(text.replace(first, "0" * 64, 1))           # same version, another file
+    assert only_removals(old, new).returncode == 1
+
+
+@pytest.mark.parametrize(("field", "value", "allowed"), [
+    ("omitted", ["x"], True), ("version", "9.9", False), ("entrypoints", ["sh"], False),
+    ("shim", "x.py", False)])
+def test_an_entry_may_not_install_something_else(pair, field, value, allowed):
+    old, new = pair
+    data = json.loads((new / "tools.lock.json").read_text())
+    data["tools"][0][field] = value
+    (new / "tools.lock.json").write_text(json.dumps(data))
+    assert (only_removals(old, new).returncode == 0) is allowed
+
+
+def test_maigret_comes_without_a_web_server_and_report_packages():
+    pins = set(re.findall(r"(?m)^([a-z0-9._-]+)==", (REPO / "installer/locks/maigret.txt").read_text()))
+    assert "maigret" in pins
+    assert not pins & {"flask", "werkzeug", "asgiref", "uvicorn", "pyvis", "networkx", "reportlab", "pillow",
+                       "xhtml2pdf", "ipython", "jsonpickle", "lxml", "html5lib", "soupsieve"}

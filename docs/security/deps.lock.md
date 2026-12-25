@@ -52,78 +52,49 @@ Hash source for every Python row: `--hash=sha256:` in the lock file, enforced by
 | typing-inspection | 0.4.5 | 1 | `7f16c411e7930dc7…` | MIT | clean (OSV 2026-12-09) |
 | uvicorn | 0.56.0 | 1 | `060a22a20146effd…` | BSD-3-Clause | clean (OSV 2026-12-09) |
 
-## maigret 0.6.7 closure (`installer/locks/maigret.txt`, preinstalled tool): 68 packages
+## maigret 0.6.7 closure (`installer/locks/maigret.txt`, preinstalled tool): 35 packages
+
+68 until 0.6.0. Left out on purpose since 0.7.0 (`installer/requirements/maigret.excludes.txt`, `omitted` in `tools.lock.json`), because no search
+reaches them: flask, networkx, pyvis, reportlab, html5lib, lxml, platformdirs, beautifulsoup4, soupsieve, and the 24 packages that only these
+needed, pillow and ipython among them. No version changed. `maigret --web`, `--graph` and `--pdf` do not work.
 
 | Package | Version | #h | First sha256 | Licence | Advisory status |
 |---|---|---|---|---|---|
-| about-time | 4.2.1 | 1 | `6a538862d33ce67d…` | MIT License | clean (OSV 2026-12-09) |
-| aiodns | 4.0.4 | 1 | `c24dd605bac70a16…` | MIT | clean (OSV 2026-12-09) |
-| aiohappyeyeballs | 2.7.1 | 1 | `065665c041c42a59…` | Python Software Foundation License | clean (OSV 2026-12-09) |
-| aiohttp | 3.14.5 | 1 | `0133c3c3b54a0bf1…` | Apache-2.0 AND MIT | clean (OSV 2026-12-09) |
-| aiohttp-socks | 0.12.0 | 1 | `3caf9f5a41646111…` | Apache-2.0 | clean (OSV 2026-12-09) |
-| aiosignal | 1.4.0 | 1 | `053243f8b92b9905…` | Apache Software License | clean (OSV 2026-12-09) |
-| alive-progress | 3.3.0 | 1 | `457dd2428b48dacd…` | MIT License | clean (OSV 2026-12-09) |
-| asgiref | 3.13.0 | 1 | `034cc8cbf72d0055…` | BSD-3-Clause | clean (OSV 2026-12-09) |
-| asttokens | 3.0.2 | 1 | `3ecdbd8f2cc195f5…` | Apache 2.0 | clean (OSV 2026-12-09) |
-| attrs | 26.1.0 | 1 | `c647aa4a12dfbad9…` | MIT | clean (OSV 2026-12-09) |
-| beautifulsoup4 | 4.15.0 | 1 | `288e3ca7d54b06f2…` | MIT License | clean (OSV 2026-12-09) |
-| blinker | 1.9.0 | 1 | `b4ce2265a7abece4…` | MIT License | clean (OSV 2026-12-09) |
-| certifi | 2026.11.20 | 1 | `7422df25243767b9…` | Mozilla Public License 2.0 (MPL 2.0) | clean (OSV 2026-12-09) |
-| cffi | 2.1.1 | 1 | `046bfc24911b3785…` | MIT-0 | clean (OSV 2026-12-09) |
-| charset-normalizer | 3.5.3 | 1 | `00edb7682962c596…` | MIT | clean (OSV 2026-12-09) |
-| click | 8.5.1 | 1 | `8bb5376d20069503…` | BSD-3-Clause | clean (OSV 2026-12-09) |
-| colorama | 0.4.6 | 1 | `08695f5cb7ed6e05…` | BSD License | clean (OSV 2026-12-09) |
-| curl-cffi | 0.17.1 | 1 | `05b60084bf2bec62…` | MIT | clean (OSV 2026-12-09) |
-| executing | 2.3.0 | 1 | `15919cb5d667e5cb…` | MIT License | clean (OSV 2026-12-09) |
-| flask | 3.1.3 | 1 | `0ef0e52b8a9cd932…` | BSD-3-Clause | clean (OSV 2026-12-09) |
-| frozenlist | 1.8.0 | 1 | `0325024fe97f94c4…` | Apache-2.0 | clean (OSV 2026-12-09) |
-| graphemeu | 0.7.2 | 1 | `1444520f6899fd30…` | Copyright (c) 2017 The Python Packaging  | clean (OSV 2026-12-09) |
-| html5lib | 1.1 | 1 | `0d78f8fde1c230e9…` | MIT License | clean (OSV 2026-12-09) |
-| idna | 3.21 | 1 | `13c8b14853c5c336…` | BSD-3-Clause | clean (OSV 2026-12-09) |
-| ipython | 9.19.1 | 1 | `06158707d8bb83f0…` | BSD-3-Clause | clean (OSV 2026-12-09) |
-| ipython-pygments-lexers | 1.2.0 | 1 | `6e3bff09c54a4f39…` | BSD-3-Clause | clean (OSV 2026-12-09) |
-| itsdangerous | 2.2.0 | 1 | `c6242fc49e35958c…` | BSD License | clean (OSV 2026-12-09) |
-| jedi | 0.20.2 | 1 | `51e9459f2384f89b…` | MIT License | clean (OSV 2026-12-09) |
-| jinja2 | 3.1.6 | 1 | `0137fb05990d35f1…` | BSD License | clean (OSV 2026-12-09) |
-| jsonpickle | 4.1.4 | 1 | `8adf24cca611809b…` | BSD-3-Clause | clean (OSV 2026-12-09) |
-| lxml | 6.2.1 | 1 | `0089840a7c503e21…` | BSD-3-Clause | clean (OSV 2026-12-09) |
-| maigret | 0.6.7 | 1 | `70ab6801f401b5de…` | MIT License | clean (OSV 2026-12-09) |
-| markupsafe | 3.0.4 | 1 | `007e1ffd9bf65bb6…` | BSD-3-Clause | clean (OSV 2026-12-09) |
-| matplotlib-inline | 0.2.2 | 1 | `3c821cf1c209f59f…` | BSD-3-Clause | clean (OSV 2026-12-09) |
-| multidict | 7.2.1 | 1 | `02009b402129a73e…` | Apache-2.0 | clean (OSV 2026-12-09) |
-| networkx | 2.8.8 | 1 | `230d388117af870f…` | BSD License | clean (OSV 2026-12-09) |
-| parso | 0.8.8 | 1 | `240c5454e1bd2bcd…` | MIT License | clean (OSV 2026-12-09) |
-| pexpect | 4.9.0 | 1 | `7236d1e080e4936b…` | ISC License (ISCL) | clean (OSV 2026-12-09) |
-| pillow | 13.0.0 | 1 | `02464da86f561f41…` | MIT-CMU | GHSA-rr9w-vmjp-9cg9 (Moderate, published 2026-12-22, no fixed release); exception until 2027-01-22, see [exceptions.md](exceptions.md) |
-| platformdirs | 4.14.10 | 1 | `07e98f10d92bf06a…` | MIT | clean (OSV 2026-12-09) |
-| prompt-toolkit | 3.0.53 | 1 | `01c0891d7f9237d5…` | BSD License | clean (OSV 2026-12-09) |
-| propcache | 0.5.4 | 1 | `004e685b315646c4…` | Apache-2.0 | clean (OSV 2026-12-09) |
-| psutil | 7.2.2 | 1 | `0746f5f8d406af34…` | BSD-3-Clause | clean (OSV 2026-12-09) |
-| ptyprocess | 0.7.0 | 1 | `4b41f3967fce3af5…` | ISC License (ISCL) | clean (OSV 2026-12-09) |
-| pure-eval | 0.2.4 | 1 | `260c2774686e651b…` | MIT License | clean (OSV 2026-12-09) |
-| pycares | 5.2.1 | 1 | `00d87ab92f8f19fc…` | MIT | clean (OSV 2026-12-09) |
-| pycountry | 26.2.16 | 1 | `115c4baf7cceaa30…` | LGPL-2.1-only | clean (OSV 2026-12-09) |
-| pycparser | 3.12 | 1 | `a076f3f489b39b43…` | BSD-3-Clause | clean (OSV 2026-12-09) |
-| pygments | 2.21.0 | 1 | `2363c69b61c4a97c…` | BSD-2-Clause | clean (OSV 2026-12-09) |
-| pysocks | 1.7.1 | 1 | `08e69f092cc6dbe9…` | BSD | clean (OSV 2026-12-09) |
-| python-dateutil | 3.0.0 | 1 | `3c79630202e4152c…` | Apache Software License; BSD License | clean (OSV 2026-12-09) |
-| python-socks | 3.2.2 | 1 | `307cca18f0b464cd…` | Apache-2.0 | clean (OSV 2026-12-09) |
-| pyvis | 0.3.2 | 1 | `5720c4ca8161dc5d…` | BSD | clean (OSV 2026-12-09) |
-| reportlab | 5.1.3 | 1 | `1e2f6879aa1c62c3…` | BSD License | clean (OSV 2026-12-09) |
-| requests | 2.34.2 | 1 | `2a0d60c172f83ac6…` | Apache Software License | clean (OSV 2026-12-09) |
-| six | 1.17.0 | 1 | `4721f391ed90541f…` | MIT License | clean (OSV 2026-12-09) |
-| socid-extractor | 0.1.2 | 1 | `584836cf6e04ada3…` | MIT | clean (OSV 2026-12-09) |
-| soupsieve | 4.1.4 | 1 | `03bbb16915c1e13a…` | MIT | clean (OSV 2026-12-09) |
-| stack-data | 0.6.3 | 1 | `836a778de4fec4dc…` | MIT License | clean (OSV 2026-12-09) |
-| traitlets | 5.16.1 | 1 | `ed900c2b631aa3a1…` | BSD License | clean (OSV 2026-12-09) |
-| typing-extensions | 4.16.0 | 1 | `481caa481374e813…` | PSF-2.0 | clean (OSV 2026-12-09) |
-| tzdata | 2026.6 | 1 | `0a10eec6e13ef16b…` | Apache-2.0 | clean (OSV 2026-12-09) |
-| urllib3 | 2.8.0 | 1 | `0cf3cae568d36aa9…` | MIT | clean (OSV 2026-12-09) |
-| wcwidth | 0.9.6 | 1 | `0b5a38cef327b072…` | MIT License | clean (OSV 2026-12-09) |
-| webencodings | 0.6.1 | 1 | `565f9ad031c702da…` | BSD License | clean (OSV 2026-12-09) |
-| werkzeug | 3.1.9 | 1 | `55ca7c70a75689be…` | BSD-3-Clause | clean (OSV 2026-12-09) |
-| xmind | 1.2.0 | 1 | `3dddc2db2cc404ad…` | MIT License | clean (OSV 2026-12-09) |
-| yarl | 1.25.1 | 1 | `0136d640dfa9b052…` | Apache-2.0 | clean (OSV 2026-12-09) |
+| about-time | 4.2.1 | 1 | `6a538862d33ce67d…` | MIT License | clean (OSV, KEV 2026-12-25) |
+| aiodns | 4.0.4 | 1 | `c24dd605bac70a16…` | MIT | clean (OSV, KEV 2026-12-25) |
+| aiohappyeyeballs | 2.7.1 | 1 | `065665c041c42a59…` | Python Software Foundation License | clean (OSV, KEV 2026-12-25) |
+| aiohttp | 3.14.5 | 1 | `0133c3c3b54a0bf1…` | Apache-2.0 AND MIT | clean (OSV, KEV 2026-12-25) |
+| aiohttp-socks | 0.12.0 | 1 | `3caf9f5a41646111…` | Apache-2.0 | clean (OSV, KEV 2026-12-25) |
+| aiosignal | 1.4.0 | 1 | `053243f8b92b9905…` | Apache Software License | clean (OSV, KEV 2026-12-25) |
+| alive-progress | 3.3.0 | 1 | `457dd2428b48dacd…` | MIT License | clean (OSV, KEV 2026-12-25) |
+| attrs | 26.1.0 | 1 | `c647aa4a12dfbad9…` | MIT | clean (OSV, KEV 2026-12-25) |
+| certifi | 2026.11.20 | 1 | `7422df25243767b9…` | Mozilla Public License 2.0 (MPL 2.0) | clean (OSV, KEV 2026-12-25) |
+| cffi | 2.1.1 | 1 | `046bfc24911b3785…` | MIT-0 | clean (OSV, KEV 2026-12-25) |
+| charset-normalizer | 3.5.3 | 1 | `00edb7682962c596…` | MIT | clean (OSV, KEV 2026-12-25) |
+| colorama | 0.4.6 | 1 | `08695f5cb7ed6e05…` | BSD License | clean (OSV, KEV 2026-12-25) |
+| curl-cffi | 0.17.1 | 1 | `05b60084bf2bec62…` | MIT | clean (OSV, KEV 2026-12-25) |
+| frozenlist | 1.8.0 | 1 | `0325024fe97f94c4…` | Apache-2.0 | clean (OSV, KEV 2026-12-25) |
+| graphemeu | 0.7.2 | 1 | `1444520f6899fd30…` | Copyright (c) 2017 The Python Packaging  | clean (OSV, KEV 2026-12-25) |
+| idna | 3.21 | 1 | `13c8b14853c5c336…` | BSD-3-Clause | clean (OSV, KEV 2026-12-25) |
+| jinja2 | 3.1.6 | 1 | `0137fb05990d35f1…` | BSD License | clean (OSV, KEV 2026-12-25) |
+| maigret | 0.6.7 | 1 | `70ab6801f401b5de…` | MIT License | clean (OSV, KEV 2026-12-25) |
+| markupsafe | 3.0.4 | 1 | `007e1ffd9bf65bb6…` | BSD-3-Clause | clean (OSV, KEV 2026-12-25) |
+| multidict | 7.2.1 | 1 | `02009b402129a73e…` | Apache-2.0 | clean (OSV, KEV 2026-12-25) |
+| propcache | 0.5.4 | 1 | `004e685b315646c4…` | Apache-2.0 | clean (OSV, KEV 2026-12-25) |
+| pycares | 5.2.1 | 1 | `00d87ab92f8f19fc…` | MIT | clean (OSV, KEV 2026-12-25) |
+| pycountry | 26.2.16 | 1 | `115c4baf7cceaa30…` | LGPL-2.1-only | clean (OSV, KEV 2026-12-25) |
+| pycparser | 3.12 | 1 | `a076f3f489b39b43…` | BSD-3-Clause | clean (OSV, KEV 2026-12-25) |
+| pysocks | 1.7.1 | 1 | `08e69f092cc6dbe9…` | BSD | clean (OSV, KEV 2026-12-25) |
+| python-dateutil | 3.0.0 | 1 | `3c79630202e4152c…` | Apache Software License; BSD License | clean (OSV, KEV 2026-12-25) |
+| python-socks | 3.2.2 | 1 | `307cca18f0b464cd…` | Apache-2.0 | clean (OSV, KEV 2026-12-25) |
+| requests | 2.34.2 | 1 | `2a0d60c172f83ac6…` | Apache Software License | clean (OSV, KEV 2026-12-25) |
+| six | 1.17.0 | 1 | `4721f391ed90541f…` | MIT License | clean (OSV, KEV 2026-12-25) |
+| socid-extractor | 0.1.2 | 1 | `584836cf6e04ada3…` | MIT | clean (OSV, KEV 2026-12-25) |
+| typing-extensions | 4.16.0 | 1 | `481caa481374e813…` | PSF-2.0 | clean (OSV, KEV 2026-12-25) |
+| tzdata | 2026.6 | 1 | `0a10eec6e13ef16b…` | Apache-2.0 | clean (OSV, KEV 2026-12-25) |
+| urllib3 | 2.8.0 | 1 | `0cf3cae568d36aa9…` | MIT | clean (OSV, KEV 2026-12-25) |
+| xmind | 1.2.0 | 1 | `3dddc2db2cc404ad…` | MIT License | clean (OSV, KEV 2026-12-25) |
+| yarl | 1.25.1 | 1 | `0136d640dfa9b052…` | Apache-2.0 | clean (OSV, KEV 2026-12-25) |
 
 ## opensquat 2.3.1 closure (on-demand, `installer/locks/opensquat.txt`): 13 packages
 
@@ -258,7 +229,7 @@ Hash source for every Python row: `--hash=sha256:` in the lock file, enforced by
 
 | Tool | Kind | Version | Status | Preinstalled | Pin | Licence | Advisory status |
 |---|---|---|---|---|---|---|---|
-| maigret | python | 0.6.7 | available | True | wheel sha256 `70ab6801f401b5de…` + lock | MIT | clean (OSV 2026-12-09) |
+| maigret | python | 0.6.7 | available | True | wheel sha256 `70ab6801f401b5de…` + lock | MIT | clean (OSV, KEV 2026-12-25) |
 | opensquat | python | 2.3.1 | available | False | wheel sha256 `24254491d869919c…` + lock | GPL-3.0 | clean (OSV 2026-12-09) |
 | carbon14 | python | 1.0.0 | available | False | wheel sha256 `e38d25d3aeb5a53e…` + lock | GPL-3.0 | clean (OSV 2026-12-09) |
 | metadetective | python | 2.0.6 | available | False | wheel sha256 `aa7efb077d26df06…` + lock | AGPL-3.0 | clean (OSV 2026-12-09) |

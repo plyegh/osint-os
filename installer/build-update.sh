@@ -4,8 +4,8 @@
 #   installer/build-update.sh <from-commit> <out-dir>
 #
 # <from-commit> is the commit of the release being updated. The bundle is only possible when the
-# hash-locked Python libraries and the external tool pins did not change since then;
-# those need a new ISO. Changed build hooks, a changed kernel command line or removed packages need a
+# hash-locked Python libraries of the app did not change since then, and the locks of the external tools
+# only lost packages (apply.sh uninstalls them, without a network); more needs a new ISO. Changed build hooks, a changed kernel command line or removed packages need a
 # reviewed migration: installer/update/migrations/<version>/ (README there). A release that only
 # changes the app and overlay files (a hotfix) needs none, and no network on the installed system.
 # Built from `git archive HEAD`: commit first. The result, osint-os-update-<version>.tar.gz, is
@@ -29,9 +29,9 @@ SOURCE_DATE_EPOCH="$(git -C "$REPO" log -1 --format=%ct "$HEAD")"
 export SOURCE_DATE_EPOCH
 [ -z "$(git -C "$REPO" status --porcelain --untracked-files=no)" ] || die "commit your changes first"
 
-same=(installer/locks installer/tools.lock.json installer/shims data/catalog/NOTICE.md)
+same=(installer/locks/osint-os.txt installer/locks/ai-clis installer/shims data/catalog/NOTICE.md)
 git -C "$REPO" diff --quiet "$FROM" "$HEAD" -- "${same[@]}" \
-	|| die "libraries, tool pins or the catalog licence note changed since $FROM: this release needs a new ISO"
+	|| die "libraries, tool shims or the catalog licence note changed since $FROM: this release needs a new ISO"
 OVERLAY=os/overlay/includes.chroot
 version="$(git -C "$REPO" show "$HEAD:VERSION")" from_version="$(git -C "$REPO" show "$FROM:VERSION")"
 [ "$version" != "$from_version" ] || die "VERSION is still $version"
@@ -61,8 +61,11 @@ fi
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-mkdir -p "$WORK/tree" "$OUT"
+mkdir -p "$WORK/tree" "$WORK/from" "$OUT"
 git -C "$REPO" archive "$HEAD" | tar -x -C "$WORK/tree"
+git -C "$REPO" archive "$FROM" installer | tar -x -C "$WORK/from"
+smaller="$(python3 -I "$WORK/tree/installer/update/only-removals.py" "$WORK/from/installer" "$WORK/tree/installer")" \
+	|| die "the external tools changed since $FROM: this release needs a new ISO"
 name="osint-os-update-$version" B="$WORK/osint-os-update-$version"
 mkdir -p "$B/rootfs"
 
@@ -85,10 +88,13 @@ gone="$(comm -23 <(comm -23 <(pkgs "$FROM") <(pkgs "$HEAD")) <(sed -n 's/^remove
 
 # changed system files: "<mode, or delete> <sha256 of the previous version or -> <path>"
 : > "$B/rootfs.list"
-CATALOG=data/catalog/catalog.json   # the one file outside the overlay that the image has as it is
+# the files outside the overlay that the image has as they are
+declare -A outside=([data/catalog/catalog.json]=usr/share/osint-os/catalog/catalog.json
+	[installer/tools.lock.json]=etc/osint-os/tools.lock.json)
+for t in $smaller; do outside[installer/locks/$t.txt]=usr/share/osint-os/locks/$t.txt; done
 while IFS= read -r -d '' path; do
 	rel="${path#"$OVERLAY"/}"
-	[ "$path" != "$CATALOG" ] || rel=usr/share/osint-os/catalog/catalog.json
+	rel="${outside[$path]:-$rel}"
 	[[ "$rel" =~ ^(etc|usr)/[A-Za-z0-9._/@+-]+$ ]] || die "unexpected overlay path: $rel"
 	if ! git -C "$REPO" cat-file -e "$HEAD:$path" 2>/dev/null; then
 		printf 'delete %s %s\n' "$(git -C "$REPO" show "$FROM:$path" | sha256sum | cut -d' ' -f1)" "$rel" >> "$B/rootfs.list"
@@ -107,7 +113,7 @@ while IFS= read -r -d '' path; do
 	fi
 	install -D -m "$mode" "$WORK/tree/$path" "$B/rootfs/$rel"
 	printf '%s %s %s\n' "$mode" "$old" "$rel" >> "$B/rootfs.list"
-done < <(git -C "$REPO" diff -z --name-only --no-renames "$FROM" "$HEAD" -- "$OVERLAY" "$CATALOG")
+done < <(git -C "$REPO" diff -z --name-only --no-renames "$FROM" "$HEAD" -- "$OVERLAY" "${!outside[@]}")
 
 {
 	echo "version=$version"

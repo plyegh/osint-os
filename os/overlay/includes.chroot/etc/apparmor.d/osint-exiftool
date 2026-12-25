@@ -1,0 +1,31 @@
+# vim:syntax=apparmor
+# OSINT OS (role 3): exiftool started by hand. ENFORCE, "allow all" + deny rules. exiftool 13.55 has
+# CVE-2026-151084 (Perl code from the metadata of a file); Kali has no fixed version yet. The engine and Metadata
+# Cleaner run it inside their own profile. In a terminal ("osint run ...") the engine's bubblewrap starts it
+# with this profile; it needs nothing that is denied here.
+
+abi <abi/5.0>,
+
+include <tunables/global>
+
+profile osint-exiftool /usr/bin/exiftool flags=(attach_disconnected) {
+  allow all,
+
+  deny network inet,
+  deny network inet6,
+
+  include <abstractions/osint/deny-credentials>
+  include <abstractions/osint/deny-persistence>
+  include <abstractions/osint/deny-escape>
+  deny /usr/bin/sudo x,
+  deny @{HOME}/.mozilla/{,**} mrwlkx,
+  deny @{HOME}/.config/mozilla/{,**} mrwlkx,
+  deny /var/lib/osint-ai/{,**} mrwlkx,
+  # no desktop: not the screen, not the session bus
+  deny /tmp/.X11-unix/* w,
+  deny unix (connect) type=stream peer=(addr="@/tmp/.X11-unix/X[0-9]*"),
+  deny @{run}/user/*/bus rw,
+
+  # Site-specific additions and overrides.
+  include if exists <local/osint-exiftool>
+}

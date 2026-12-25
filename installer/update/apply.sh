@@ -6,8 +6,9 @@
 #
 # Changes, in this order:
 #   1. new packages (packages.txt) from the configured, signed Kali archive
-#   2. system files (rootfs.list), the osint_os wheel, and the release's own steps
-#      (migrate.sh; see installer/update/migrations/README)
+#   2. system files (rootfs.list), the osint_os wheel, the release's own steps
+#      (migrate.sh; see installer/update/migrations/README), and out of the external tools the Python
+#      packages that their new hash lock no longer has
 #   3. packages that the release dropped: only names in the reviewed remove.txt, simulated first
 # Never touched: ~/cases, settings, API keys, network mode, disk encryption, user accounts.
 # Files under /etc that the owner of the machine changed are kept and reported.
@@ -28,9 +29,11 @@ export PATH LC_ALL=C DEBIAN_FRONTEND=noninteractive PIP_CONFIG_FILE=/dev/null \
 unset PYTHONPATH PYTHONHOME PYTHONSTARTUP PIP_INDEX_URL PIP_EXTRA_INDEX_URL PIP_FIND_LINKS || true
 
 readonly VENV=/opt/osint-os/venv
+readonly TOOLS=/opt/osint-os/tools
 readonly SHARE=/usr/share/osint-os
 readonly INSTALL_TOOL=/usr/lib/osint-os/install-tool
 readonly NET_LIB=/usr/lib/osint-os/net-lib.sh
+readonly MANIFESTS=/var/lib/osint-os/manifests
 readonly BACKUP=/var/lib/osint-os/update-backup
 readonly SUDOERS_SUMS=/usr/lib/osint-os/selftest/sudoers.sha256
 
@@ -81,6 +84,22 @@ migrate() { if [ -f "${2:-.}/migrate.sh" ]; then bash "${2:-.}/migrate.sh" "$1";
 installed() { [ "$(dpkg-query -W -f '${db:Status-Abbrev}' "$1" 2>/dev/null)" = "ii " ]; }
 present() { local p; for p in "$@"; do ! installed "$p" || printf '%s\n' "$p"; done; }
 APT=(apt-get -q -o DPkg::Lock::Timeout=300)
+# unlocked <tool> <lock>: installed Python packages that the lock does not have. Fails when one that it has
+# is missing or has another version.
+unlocked() {
+	"$TOOLS/$1/bin/python" -I - "$2" <<'PY'
+import re, sys
+from importlib.metadata import distributions
+def canon(name):
+    return re.sub(r"[-_.]+", "-", name).lower()
+with open(sys.argv[1], encoding="utf-8") as f:
+    want = {canon(m[1]): m[2] for m in re.finditer(r"(?m)^([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s;\\]+)", f.read())}
+have = {canon(d.metadata["Name"]): d.version for d in distributions()}
+if not want or any(have.get(n) != v for n, v in want.items()):
+    sys.exit("installed packages and lock do not fit")
+print("\n".join(sorted(have.keys() - want.keys())))
+PY
+}
 
 # restore: put back what $BACKUP describes. Used on errors and after a power cut.
 restore() {
@@ -88,6 +107,12 @@ restore() {
 	old="$(cat "$BACKUP/version")"
 	rm -rf -- "$VENV"
 	cp -a -- "$BACKUP/venv" "$VENV"
+	for f in "$BACKUP"/tools/*/; do
+		[ -d "$f" ] || continue
+		f="$(basename "$f")"
+		rm -rf -- "${TOOLS:?}/$f"
+		cp -a -- "$BACKUP/tools/$f" "$TOOLS/$f"
+	done
 	while IFS= read -r f; do
 		rm -f -- "/$f"
 		if [ -e "$BACKUP/files/$f" ] || [ -L "$BACKUP/files/$f" ]; then
@@ -183,6 +208,14 @@ fi
 cmp -s osint-os.lock "$SHARE/locks/osint-os.txt" \
 	|| die "the installed libraries differ from the ones $new was built for; use the new ISO"
 "$INSTALL_TOOL" --verify >/dev/null || die "the installed app was modified (see: osint tools verify); not updating"
+# external tools with a smaller lock: "smaller[tool]" = what goes
+declare -A smaller=()
+while read -r _ _ path; do
+	[[ "$path" =~ ^usr/share/osint-os/locks/([a-z0-9][a-z0-9._-]*)\.txt$ ]] && [ -d "$TOOLS/${BASH_REMATCH[1]}" ] || continue
+	t="${BASH_REMATCH[1]}"
+	names="$(unlocked "$t" "rootfs/$path")" || die "$t is not the one that $new was built for; use the new ISO"
+	[ -z "$names" ] || smaller[$t]="$names"
+done < rootfs.list
 [ "$(df --output=avail -k /opt | tail -n 1)" -gt 1048576 ] || die "less than 1 GB free on the system disk"
 
 # /etc belongs to the owner of the machine: a file there is only replaced while it is still the
@@ -217,6 +250,7 @@ migrate check || die "nothing was changed"
 echo "OSINT OS $cur can be updated to $new"
 list "packages to install from Kali:" "${missing[@]}"
 list "packages to remove (no longer part of OSINT OS):" "${going[@]}"
+for t in "${!smaller[@]}"; do list "Python packages that $t does not need, to remove:" "${smaller[$t]//$'\n'/ }"; done
 list "you changed these files; they stay, the new version is put next to them as *.dpkg-dist:" "${kept[@]}"
 list "you changed these files; $new no longer has them, they stay:" "${kept_removed[@]}"
 if [ "$CHECK" -eq 1 ]; then exit 0; fi
@@ -231,7 +265,8 @@ dpkg_names > "$BACKUP/packages"
 	[ "${#kept[@]}" -eq 0 ] || printf '%s.dpkg-dist\n' "${kept[@]#/}"
 	migrate files
 	printf '%s\n' "${SHARE#/}/BUILDINFO" "${SUDOERS_SUMS#/}" \
-		var/lib/osint-os/manifests/osint-os-venv.sha256 var/lib/osint-os/manifests/osint-os-venv.sha256.links
+		"${MANIFESTS#/}"/osint-os-venv.sha256{,.links}
+	for t in "${!smaller[@]}"; do printf '%s\n' "${MANIFESTS#/}/tool-$t.sha256"{,.links}; done
 } | sort -u > "$BACKUP/list"
 while IFS= read -r f; do
 	[[ "$f" =~ ^(etc|usr|var/lib/osint-os)/[A-Za-z0-9._/@+-]+$ && "$f" != *..* ]] || die "bad path in the bundle: $f"
@@ -239,6 +274,10 @@ while IFS= read -r f; do
 	[ ! -e "/$f" ] && [ ! -L "/$f" ] || (cd / && cp -a --parents -- "$f" "$BACKUP/files/")
 done < "$BACKUP/list"
 cp -a -- "$VENV" "$BACKUP/venv"
+for t in "${!smaller[@]}"; do
+	mkdir -p "$BACKUP/tools"
+	cp -a -- "$TOOLS/$t" "$BACKUP/tools/$t"
+done
 sync -f "$BACKUP"
 : > "$BACKUP/complete"
 sync -f "$BACKUP"
@@ -297,6 +336,15 @@ migrate apply
 chown -R root:root "$VENV"
 chmod -R u+rwX,go+rX,go-w "$VENV"
 env -u SUDO_UID "$INSTALL_TOOL" --seal-app
+for t in "${!smaller[@]}"; do
+	mapfile -t names <<<"${smaller[$t]}"
+	"$VENV/bin/python" -I -m pip --python "$TOOLS/$t/bin/python" uninstall -q -y "${names[@]}"
+	[ -z "$(unlocked "$t" "$SHARE/locks/$t.txt")" ]
+	HOME="$BACKUP" "/usr/local/bin/$t" --help >/dev/null
+	# the same two lists as write_manifest in install-tool
+	(cd "$TOOLS/$t" && find . -type f -print0 | sort -z | xargs -0r sha256sum --) > "$MANIFESTS/tool-$t.sha256"
+	(cd "$TOOLS/$t" && find . -type l -printf '%p -> %l\n' | sort) > "$MANIFESTS/tool-$t.sha256.links"
+done
 
 # ---- 5. verify --------------------------------------------------------------------------------
 [ "$(/usr/local/bin/osint --version)" = "osint-os $new" ]

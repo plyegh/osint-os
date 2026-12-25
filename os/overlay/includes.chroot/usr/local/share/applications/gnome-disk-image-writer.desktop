@@ -1,0 +1,5 @@
+# OSINT OS: a double click on a downloaded disk image must not offer to overwrite a disk. The Disks program can still do it.
+[Desktop Entry]
+Type=Application
+Name=gnome-disk-image-writer
+Hidden=true

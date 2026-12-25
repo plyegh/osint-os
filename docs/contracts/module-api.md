@@ -80,9 +80,10 @@ Two class attributes tell a watch (`core/watch.py`) how to compare two answers o
 * `rotating: frozenset[str] = frozenset()`: entity types of which a source shows only some at a time. DNS gives a few addresses of a large
   pool in turns, so `infra.dns` has `{"ip"}`. Such an entity (and its relations) is `removed` only when it is missing in **two complete checks
   in a row**; a check that did not answer does not count. `finished` lists the first miss in `waiting`. When an address that was reported
-  as gone has come back in three checks, the source is taken for a changing pool: from then on only addresses that were never seen are
-  reported, and `not_checked` says `changing_pool`. Two empty answers in a row end that. What stays: a pool makes noise until the rule holds
-  (12 addresses, 4 shown: 6 checks when measured), and one with hundreds of addresses gives new ones for a long time.
+  as gone has come back in three checks, or three checks in a row bring addresses never seen while others are away, the source is taken for a
+  changing pool: from then on only an address in another network (another /16, or /32 with IPv6) is reported, and `not_checked` says
+  `changing_pool`. Two empty answers in a row end that. What stays: about 4 checks with noise until the rule holds, longer for a pool that is
+  spread over many networks.
 
 **Cut lists.** Whoever keeps only a part of a list must say so, or a watch reports the entry that fell out as `removed`. Cut with
 `as_list(value, cap)` or `first(items, cap)` of `_common.py`: they note it (`core/cuts.py`) and the runtime adds a `partial` note. With a plain

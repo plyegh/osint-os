@@ -295,9 +295,9 @@ def test_pages_are_tried_in_parts(tmp_path: Path, good: Files, monkeypatch: pyte
     monkeypatch.setattr(importer, "PART_ROWS", 2)
     seen: list[dict[str, Any]] = []
 
-    def look(case: Case, fmt: str, real: Any = report.render) -> bytes:
+    def look(case: Case, fmt: str, real: Any = report.render, **kw: Any) -> bytes:
         seen.append(json.loads(real(case, "json")))
-        return real(case, fmt)
+        return real(case, fmt, **kw)
     monkeypatch.setattr(report, "render", look)
     api.import_case(pack(tmp_path / "a", good), actor="cli").close()
     shown = [[e["id"] for es in d["entities_by_type"].values() for e in es] for d in seen]
@@ -789,3 +789,16 @@ def test_memory_of_the_worst_case_that_is_accepted(tmp_path: Path, good: Files, 
                           env={**os.environ, "OSINT_CASES_DIR": str(tmp_path / "cases")})
     assert done.returncode == 0, done.stderr[-2000:]
     assert (tmp_path / "cases" / "big" / "case.db").is_file()
+
+
+def test_draft_of_the_report_and_guide_ticks_stay_with_the_sender(tmp_path: Path) -> None:
+    from osint_os.core import report_options
+    with api.create_case("mine", title="t") as c:
+        c.save_report_draft({"author": "Sender", "summary": "their words", "mask": ["names"]})
+        c.store.set_settings({"guides": {"photo-place": {"keep": {"done": True, "ts": 1.0}}}})
+        archive = c.export(tmp_path / "a.tar.zst")
+    with api.import_case(archive, name="theirs", actor="cli") as c:
+        assert not {"report", "guides"} & c.store.settings().keys()
+        assert c.report_draft() == report_options.default()
+        last = c.audit()[-1]["params"]["not_taken_over"]
+        assert {"report draft", "guide ticks"} <= set(last)

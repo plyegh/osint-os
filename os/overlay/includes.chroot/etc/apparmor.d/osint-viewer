@@ -1,0 +1,36 @@
+# vim:syntax=apparmor
+# OSINT OS (role 3): viewers for downloaded files: atril (PDF, PostScript, DjVu, XPS), ristretto (pictures),
+# mousepad (text), gcr-viewer (certificates). ENFORCE. Rules and reasons: abstractions/osint/opener.
+# Links in a document do not open: that would start the browser, and tell its author that it was read.
+# No WebKit: atril's EPUB reader does not work (an EPUB opens in the archive manager).
+
+abi <abi/5.0>,
+
+include <tunables/global>
+
+profile osint-viewer /usr/bin/{atril,atril-previewer,ristretto,mousepad,gcr-viewer,gcr-viewer-gtk4} flags=(attach_disconnected) {
+  include <abstractions/osint/opener>
+
+  # "Open" of a second document starts the program again
+  /usr/bin/{atril,ristretto,mousepad} ix,
+
+  # "Save as": what the user sees as a folder, nothing hidden
+  owner @{HOME}/[^.]** rwkl,
+  owner /{media,mnt}/** rwkl,
+  owner @{run}/media/** rwkl,
+  owner @{HOME}/.config/{atril,ristretto,Mousepad,enchant}/{,**} rwkl,
+  owner @{HOME}/.local/share/{ristretto,Mousepad}/{,**} rwkl,
+
+  # tells other atril windows which documents are open
+  dbus send bus=session path=/org/mate/atril/**,
+  dbus bind bus=session name=org.mate.atril.*,
+  dbus bind bus=session name=org.xfce.mousepad,
+  # small pictures in ristretto: osint-thumbnailer, which cannot read cases
+  dbus send bus=session path=/org/freedesktop/thumbnails/**,
+
+  signal (send, receive) peer=osint-viewer,
+  ptrace (read) peer=osint-viewer,
+
+  # Site-specific additions and overrides.
+  include if exists <local/osint-viewer>
+}

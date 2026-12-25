@@ -88,10 +88,14 @@ export const OmniInput = forwardRef(function OmniInput({ modules, modulesError, 
   }, [type, open]);
 
   const list = useMemo(() => modulesForType(modules, type), [modules, type]);
-  const usual = useMemo(() => defaultChecked(list.filter((m) => LEVEL_ORDER[m.level] <= LEVEL_ORDER[ceiling])), [list, ceiling]);
+  const usual = useMemo(() => {
+    const allowed = list.filter((m) => LEVEL_ORDER[m.level] <= LEVEL_ORDER[ceiling]);
+    const asked = list.some((m) => picked?.modules?.includes(m.name));       // a tool or a guide named its checks
+    return asked ? new Set(allowed.filter((m) => m.available && picked.modules.includes(m.name)).map((m) => m.name)) : defaultChecked(allowed);
+  }, [list, ceiling, picked?.modules]);
   const checked = chosen.list === list ? chosen.set : usual;
   const setChecked = (set) => setChosen({ list, set });
-  useEffect(() => { setAuthorised(false); setChosen({ list: null, set: null }); }, [list, ceiling]);
+  useEffect(() => { setAuthorised(false); setChosen({ list: null, set: null }); }, [list, ceiling, picked?.modules]);
   const plan = runPlan(list, checked);
   const phone = type === 'phone' && needsCountry(query);
 
@@ -111,11 +115,11 @@ export const OmniInput = forwardRef(function OmniInput({ modules, modulesError, 
       inputRef.current?.focus();
       if (chooseType) setMenu(true); else setOpen(true);
     },
-    /** A start tile: set the type and show an example. Text that was not used yet stays. */
-    choose: (types) => {
+    /** A start tile: set the type and show an example. Text that was not used yet stays. `modules`: only these checks. */
+    choose: (types, mods) => {
       const keep = !!query && ran.current !== query;
       if (!keep) setText('');
-      setPicked(types.length ? { type: types[0], types, for: keep ? query : null, preset: true } : null);
+      setPicked(types.length ? { type: types[0], types, modules: mods, for: keep ? query : null, preset: true } : null);
       setMenu(false);
       setOpen(keep);
       inputRef.current?.focus();

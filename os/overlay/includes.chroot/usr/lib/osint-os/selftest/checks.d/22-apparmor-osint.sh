@@ -1,7 +1,9 @@
 #!/bin/bash
 # AppArmor profiles for OSINT OS's own components (HARDENING #47, hook 0920):
 #   allow-list, enforce: osint-net, osint-lan-prefixes, osint-gatewayd, osint-watch
-#   "allow all" + deny rules, enforce: osint-studio, osint-firefox, osint-ai-agent, osint-fcitx5
+#   "allow all" + deny rules, enforce: osint-studio, osint-firefox, osint-ai-agent, osint-fcitx5,
+#     osint-tool, osint-exiftool
+#   programs that open downloaded files (more in 74-openers.sh): osint-viewer, osint-archive, osint-metadata, osint-thumbnailer
 # timeout: 600
 # Checks: each profile loaded in enforce mode; the upstream "firefox" profile (same attachment)
 # not loaded; running processes carry the intended label; aa-exec probes show the deny rules
@@ -11,7 +13,8 @@
 # shellcheck source=SCRIPTDIR/../lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
-PROFILES=(osint-net osint-lan-prefixes osint-gatewayd osint-watch osint-studio osint-firefox osint-ai-agent osint-fcitx5)
+PROFILES=(osint-net osint-lan-prefixes osint-gatewayd osint-watch osint-studio osint-firefox osint-ai-agent osint-fcitx5
+	osint-tool osint-exiftool osint-viewer osint-archive osint-metadata osint-thumbnailer)
 U=osint
 UNIT=/usr/lib/systemd/user/osint-gatewayd.service
 
@@ -159,6 +162,20 @@ mapfile -t ff < <(pids_exe /usr/lib/firefox-esr/firefox-esr)
 check_running apparmor.firefox osint-firefox "Firefox ESR" "${ff[@]}"
 mapfile -t ai < <(pgrep -u osint-ai 2>/dev/null || true)
 check_running apparmor.ai_agent osint-ai-agent "AI agent (user osint-ai)" "${ai[@]}"
+
+# The agent is started in a PID namespace of its own (ai/launch): the investigator's command lines name persons.
+box="$(sed -n 's#^exec \(/usr/bin/bwrap .*\) -- /usr/bin/env .*#\1#p' /usr/lib/osint-os/ai/launch 2>/dev/null)"
+if [ -z "$box" ] || ! getent passwd osint-ai >/dev/null; then
+	fail osint.ai_private_pids "/usr/lib/osint-os/ai/launch does not use a PID namespace, or user osint-ai is missing"
+else
+	# shellcheck disable=SC2086 # our own fixed words
+	seen="$(cd / && timeout 20 runuser -u osint-ai -- /usr/bin/aa-exec -p osint-ai-agent -- $box -- /usr/bin/ps -e -o user= 2>&1 | sort -u | tr '\n' ' ')"
+	if [ "$seen" = "osint-ai " ]; then
+		pass osint.ai_private_pids "AI agents see only their own processes"
+	else
+		fail osint.ai_private_pids "an AI agent sees processes of: ${seen:0:200}"
+	fi
+fi
 
 # ---- aa-exec probes -------------------------------------------------------------------------
 AAX=/usr/bin/aa-exec

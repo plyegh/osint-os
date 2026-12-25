@@ -142,6 +142,41 @@ def test_backend_refuses_bad_token() -> None:
         shell.spawn_backend("tooshort", python=sys.executable)
 
 
+@pytest.mark.parametrize(("uri", "place"), [
+    (f"{ORIGIN}/#/investigate?case=acme&view=graph&item=person%3A%ED%95%9C",
+     "#/investigate?case=acme&view=graph&item=person%3A%ED%95%9C"),
+    (f"{ORIGIN}/#/settings/network", "#/settings/network"),
+    (f"{ORIGIN}/", ""), (f"{ORIGIN}/auth#abc", ""), (f"{ORIGIN}/auth#/abc", ""),
+    ("about:blank", ""), ("", ""),
+    ("http://127.0.0.1:43210/#/cases", ""), ("https://evil.com/#/cases", ""),
+    (f"{ORIGIN}@evil.com/#/cases", ""), (f"{ORIGIN}/api/cases/x#/cases", ""), (f"{ORIGIN}/#cases", ""),
+    (f"{ORIGIN}/#/a b", ""), (f"{ORIGIN}/#/<script>", ""), (f"{ORIGIN}/#/a#b", ""), (f"{ORIGIN}/#/a\n", ""),
+    (f"{ORIGIN}/#/\u202e", ""), (f"{ORIGIN}/#/" + "a" * 9000, ""),
+])
+def test_only_the_place_of_our_own_page_is_kept(uri: str, place: str) -> None:
+    assert shell.kept_place(uri, ORIGIN) == place
+
+
+def test_third_crash_in_two_minutes_ends_the_attempts() -> None:
+    times, again = shell.after_crash([], 1000.0)
+    assert (times, again) == ([1000.0], True)
+    times, again = shell.after_crash(times, 1060.0)
+    assert again
+    assert shell.after_crash(times, 1119.9) == ([1000.0, 1060.0, 1119.9], False)
+    assert shell.after_crash(times, 1120.0) == ([1060.0, 1120.0], True)        # the first is two minutes old
+    assert set(shell.CRASH_TEXT["en"]) == set(shell.CRASH_TEXT["ko"])
+
+
+def test_fewer_compilers_unless_the_user_says_so() -> None:
+    assert shell.jit_env({}) == {"JSC_useFTLJIT": "0", "JSC_useWasm": "0"}
+    assert shell.jit_env({"JSC_useFTLJIT": "1"}) == {"JSC_useWasm": "0"}
+
+
+def test_the_page_needs_no_webassembly() -> None:
+    scripts = list((Path(shell.__file__).parent / "static" / "assets").glob("*.js"))
+    assert scripts and not [p.name for p in scripts if b"WebAssembly" in p.read_bytes()]
+
+
 def test_software_rendering_by_default():
     from osint_os.studio.shell import software_rendering_env
 

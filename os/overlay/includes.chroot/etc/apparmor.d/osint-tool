@@ -1,0 +1,22 @@
+# vim:syntax=apparmor
+# OSINT OS (role 3): the external programs that Studio's engine starts (yt-dlp, theHarvester, ...). ENFORCE.
+# They run in bubblewrap, but those with network share the host's network namespace, where the X server also
+# listens on an abstract socket: a taken-over program could type into the user's windows (audit 0.3.0, F5).
+# No program of its own attaches here. osint-studio stacks it (its own rules AND these) when the engine executes
+# prlimit, the last step before the program; inside bubblewrap (no_new_privs) only a stricter mix is possible.
+
+abi <abi/5.0>,
+
+include <tunables/global>
+
+profile osint-tool flags=(attach_disconnected) {
+  allow all,
+
+  deny /tmp/.X11-unix/* w,
+  deny unix (connect) type=stream peer=(addr="@/tmp/.X11-unix/X[0-9]*"),
+  deny unix (connect) type=stream peer=(addr="@/tmp/.ICE-unix/*"),
+  deny @{run}/user/*/bus rw,
+
+  # Site-specific additions and overrides.
+  include if exists <local/osint-tool>
+}

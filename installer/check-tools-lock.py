@@ -3,7 +3,8 @@
 
 Checks: schema, tool-name syntax (same regex as the CLI and install-tool), no "latest",
 available python tools have a lock file that pins exactly ``<name>==<version>`` with hashes,
-``wheel_sha256`` is one of the pinned hashes, every lock line is hash-pinned, shims exist.
+``wheel_sha256`` is one of the pinned hashes, every lock line is hash-pinned, shims exist, ``omitted`` is what
+the resolver leaves out.
 """
 from __future__ import annotations
 
@@ -117,6 +118,12 @@ def main() -> int:
             errors.append(f"{name}: lock pins {pins.get(key, ('-',))[0]}, tools.lock says {t.get('version')}")
         elif t.get("wheel_sha256") not in pins[key][1]:
             errors.append(f"{name}: wheel_sha256 is not among the pinned hashes")
+        # packages left out on purpose: the resolver and install-tool must be told the same names
+        left_out = ROOT / "installer" / "requirements" / f"{name}.excludes.txt"
+        excluded = {x.strip() for x in left_out.read_text(encoding="utf-8").splitlines()
+                    if x.strip() and not x.startswith("#")} if left_out.is_file() else set()
+        if set(t.get("omitted", [])) != excluded:
+            errors.append(f"{name}: 'omitted' and installer/requirements/{name}.excludes.txt differ")
         shim = t.get("shim")
         if shim and not (ROOT / shim).is_file():
             errors.append(f"{name}: shim {shim} missing")

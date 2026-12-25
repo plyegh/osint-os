@@ -5,7 +5,7 @@ import App from '../src/App.jsx';
 import { FindingsView } from '../src/components/Findings.jsx';
 import { Inspector } from '../src/components/Inspector.jsx';
 import { OmniInput } from '../src/components/Omni.jsx';
-import { ReportsPage } from '../src/components/Pages.jsx';
+import { ReportsPage } from '../src/components/Report.jsx';
 import { RunLogView } from '../src/components/RunLog.jsx';
 import { RunResults } from '../src/components/RunResults.jsx';
 import { SourcesSection } from '../src/components/Settings.jsx';

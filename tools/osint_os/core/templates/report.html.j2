@@ -5,89 +5,233 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ t.report }} — {{ case.title or case.name }}</title>
+<title>{{ report.title }}</title>
 <style>
-body{font:14px/1.45 system-ui,-apple-system,"Segoe UI","Noto Sans","Noto Sans CJK KR",sans-serif;margin:2rem auto;max-width:1100px;padding:0 1rem;color:#1b1f24;background:#fff}
-h1,h2,h3{line-height:1.2}h2{border-bottom:1px solid #d0d7de;padding-bottom:.3rem;margin-top:2rem}
-table{border-collapse:collapse;width:100%;margin:.5rem 0 1rem;table-layout:fixed}
-th,td{border:1px solid #d0d7de;padding:.3rem .5rem;text-align:left;vertical-align:top;word-break:break-word;overflow-wrap:anywhere}
-th{background:#f6f8fa}code,pre{font:12px/1.4 ui-monospace,Menlo,Consolas,monospace}
-pre{white-space:pre-wrap;word-break:break-word;margin:0;max-height:16rem;overflow:auto}
+:root{color-scheme:light}
+body{font:16px/1.6 "Noto Sans","Noto Sans CJK KR","Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;margin:0 auto;max-width:820px;padding:48px 24px 64px;color:#1b1f24;background:#fff;overflow-wrap:anywhere}
+:lang(ko){word-break:keep-all}
+header{border-bottom:3px solid #1f3a5f;padding-bottom:20px;margin-bottom:28px}
+.kind{color:#1f3a5f;font-weight:600;margin:0 0 6px}
+h1{font-size:30px;line-height:1.25;margin:0 0 14px}
+h2{font-size:21px;line-height:1.3;margin:44px 0 12px;color:#1f3a5f}
+h3{font-size:17px;line-height:1.35;margin:26px 0 8px}
+p{margin:0 0 12px}
+.by{display:flex;flex-wrap:wrap;gap:4px 28px;margin:0}
+.by div{display:flex;gap:8px}.by dt{color:#57606a}.by dd{margin:0;font-weight:600}
+.small{font-size:14px;color:#57606a}
+.hidden{border-left:4px solid #9a6700;background:#fff8e5;padding:10px 14px;margin:0 0 14px}
+.text{white-space:pre-wrap}
+table{border-collapse:collapse;width:100%;margin:8px 0 18px;table-layout:fixed;font-size:14.5px;line-height:1.5}
+th,td{padding:8px 10px 8px 0;text-align:left;vertical-align:top;border-bottom:1px solid #d8dee4}
+thead th{color:#57606a;font-weight:600;font-size:13px;border-bottom:1.5px solid #1f3a5f}
+tbody th{font-weight:600}
+code{font:12.5px/1.5 "Noto Sans Mono","Noto Sans Mono CJK KR",ui-monospace,Menlo,Consolas,monospace;word-break:break-all}
+.sha{display:block;font-size:11.5px;color:#57606a}
+.tag{font-size:13px;color:#57606a}
+.check .tag:first-child{color:#8a4600;font-weight:600}
+.yes td:first-child{border-left:4px solid #1a7f37;padding-left:12px}
+.no td:first-child{border-left:4px solid #d0d7de;padding-left:12px}
+.no .check td:first-child{border-left-color:#d4861f}
 .ok{color:#116329;font-weight:600}.bad{color:#a40e26;font-weight:600}
-.note{background:#fff8c5;border:1px solid #d4a72c;padding:.5rem .75rem;border-radius:4px}
-.muted{color:#57606a}.gone{color:#a40e26;font-size:.9em}.check td:first-child{font-weight:600}
-@page{margin:16mm 14mm}
+.gone{color:#a40e26;font-size:13px}
+.note{border-left:4px solid #d0d7de;padding:2px 0 2px 14px;margin:0 0 18px}
+.note p{margin:0}
+.facts{margin:0;font-size:13px;line-height:1.45}.facts div{margin:0 0 2px}.facts dt{display:inline;color:#57606a}.facts dt::after{content:": "}.facts dd{display:inline;margin:0}
+.appendix{border-top:3px solid #1f3a5f;margin-top:56px}
+.appendix table{font-size:13px}
+@page{size:A4;margin:18mm 17mm 20mm;@bottom-right{content:counter(page) " / " counter(pages);font:9pt sans-serif;color:#57606a}}
 @media print{
-body{margin:0;max-width:none;padding:0;font-size:10.5pt}
-pre{max-height:none;overflow:visible;font-size:8pt}
-h2,h3{break-after:avoid}tr{break-inside:avoid}.long tr{break-inside:auto}thead{display:table-header-group}
-.note,th{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{margin:0;max-width:none;padding:0;font-size:10.5pt;line-height:1.55}
+h1{font-size:21pt}h2{font-size:14.5pt;margin-top:9mm}h3{font-size:11.5pt}
+table{font-size:9.5pt}thead th{font-size:8.5pt}.small,.tag{font-size:9pt}
+code,.appendix table,.facts{font-size:8pt}.sha{font-size:7.5pt}
+h2,h3{break-after:avoid}h2+p,h3+p{break-after:avoid}
+thead{display:table-header-group}tr,.note,.hidden{break-inside:avoid}
+.appendix{break-before:page;margin-top:0}
+p,.text{orphans:3;widows:3}
+.hidden{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
 </style>
 </head>
 <body>
-<h1>{{ case.title or t.report }}</h1>
-<p class="muted">{% if case.title %}{{ t.report }} — {% endif %}{{ case.name }} · {{ generated.at }}</p>
-<p class="note">{{ t.untrusted }}</p>
+{% macro inputs(items) %}{{ items[:max_inputs]|join(", ") }}{% if items|length > max_inputs %} {{ fill("more", n=items|length - max_inputs) }}{% endif %}{% endmacro %}
+{% macro finding(f, open) %}<tr{% if open and f.severity == "check" %} class="check"{% endif %}><td>{{ f.text }}</td><td>{% if open %}<span class="tag">{{ t.to_check if f.severity == "check" else t.info }}</span><br>{% endif %}<span class="tag">{{ f.status_text }}</span></td><td>{{ cited(f.evidence) }}</td></tr>
+{% endmacro %}
+{% macro findings_table(rows, open) %}<table class="{{ "no" if open else "yes" }}">
+<thead><tr><th>{{ t.finding }}</th><th style="width:19%">{{ t.status }}</th><th style="width:15%">{{ t.evidence }}</th></tr></thead>
+<tbody>
+{% for f in rows %}{{ finding(f, open) }}{% endfor %}
+</tbody></table>
+{% endmacro %}
+<header>
+{% if report.title != t.report %}<p class="kind">{{ t.report }}</p>{% endif %}
 
-<h2>{{ t.findings }}</h2>
-{% if findings %}<p class="muted">{{ t.findings_note }}</p>
-<table>
-<thead><tr><th style="width:12%">{{ t.kind }}</th><th>{{ t.finding }}</th><th style="width:12%">{{ t.status }}</th><th style="width:22%">{{ t.evidence }}</th></tr></thead>
-{% for f in findings %}<tr{% if f.severity == "check" %} class="check"{% endif %}><td>{{ t.to_check if f.severity == "check" else t.info }}</td><td>{{ f.text }}</td><td>{{ f.status_text }}</td><td>{% for e in f.evidence %}<code>{{ e[:16] }}</code> {% endfor %}</td></tr>
-{% endfor %}</table>{% else %}<p class="muted">{{ t.no_findings }}</p>{% endif %}
+<h1>{{ report.title }}</h1>
+<dl class="by">
+{% if report.author %}<div><dt>{{ t.author }}</dt><dd>{{ report.author }}</dd></div>{% endif %}
 
-<h2>{{ t.notes }}</h2>
-{% if notes %}<table class="long">
-<thead><tr><th style="width:16%">{{ t.time }}</th><th style="width:28%">{{ t.about }}</th><th>{{ t.note }}</th></tr></thead>
-{% for n in notes %}<tr><td>{{ n.ts|iso }}</td><td><code>{{ n.entity_id }}</code>{% if n.actor.startswith("imported:") %}<br><span class="muted">{{ t.from_sender }}</span>{% endif %}</td><td style="white-space:pre-wrap">{{ n.text }}</td></tr>
-{% endfor %}</table>{% else %}<p class="muted">{{ t.no_notes }}</p>{% endif %}
+<div><dt>{{ t.date }}</dt><dd>{{ report.date }}</dd></div>
+<div><dt>{{ t.case }}</dt><dd>{{ case.name }}</dd></div>
+</dl>
+</header>
+{% if report.mask %}
+<p class="hidden">{{ masked }} {{ t.masked_limits }}</p>
+{% endif %}
+<p class="small">{{ t.untrusted }}</p>
+{% if imported %}
+<p class="small"><strong>{{ t.imported }}.</strong> {{ fill("imported_note", date=imported.at|iso) }}{% if imported.missing_evidence %} {{ fill("missing_evidence", n=imported.missing_evidence) }}{% endif %}</p>
+{% endif %}
+{% for part in report.sections %}
 
-<h2>{{ t.summary }}</h2>
-<table>
-<tr><th style="width:14rem">{{ t.name }}</th><td>{{ case.name }}</td></tr>
-{% if case.title %}<tr><th>{{ t.title }}</th><td>{{ case.title }}</td></tr>
-{% endif %}{% if imported %}<tr><th>{{ t.imported }}</th><td>{{ fill("imported_note", date=date(imported.at)) }}{% if imported.missing_evidence %} {{ fill("missing_evidence", n=imported.missing_evidence) }}{% endif %}</td></tr>
-{% endif %}<tr><th>{{ t.description }}</th><td>{{ case.description }}</td></tr>
-<tr><th>{{ t.created }}</th><td>{{ case.created|iso }}</td></tr>
-<tr><th>{{ t.llm }}</th><td>{{ t.yes if case.allow_external_llm else t.no }}</td></tr>
-<tr><th>{{ t.counts }}</th><td>{{ counts.entities }} / {{ counts.relations }} / {{ counts.evidence }} / {{ counts.runs }}</td></tr>
-<tr><th>{{ t.audit }}</th><td class="{{ 'ok' if audit.ok else 'bad' }}">{{ t.verified if audit.ok else t.broken }} — {{ audit.message }}</td></tr>
-</table>
+<section id="{{ part }}">
+<h2>{{ loop.index }}. {{ t[part] }}</h2>
+{% if part == "summary" %}
+{% if report.summary.strip() %}<div class="text">{{ report.summary.strip() }}</div>{% else %}<p class="small">{{ t.no_summary }}</p>{% endif %}
 
-<h2>{{ t.scope }}</h2>
-{% if scope %}<ul>{% for s in scope %}<li><code>{{ s }}</code></li>{% endfor %}</ul>{% else %}<p class="muted">{{ t.no_scope }}</p>{% endif %}
-
-<h2>{{ t.entities }}</h2>
-{% for type, items in entities_by_type.items() %}
-<h3>{{ type }} ({{ items|length }})</h3>
-<table class="long">
-<thead><tr><th style="width:28%">{{ t.value }}</th><th style="width:10%">{{ t.trust }}</th><th style="width:18%">{{ t.sources }}</th><th style="width:14%">{{ t.last_seen }}</th><th>{{ t.attributes }}</th></tr></thead>
-{% for e in items %}
-<tr><td><code>{{ e.value }}</code>{% if e.id in gone %}<br><span class="gone">{{ gone_text(e.id) }}</span>{% endif %}</td><td>{{ e.trust }}</td><td>{{ e.sources|join(", ") }}</td><td>{{ e.last_seen|iso }}</td><td>{% if e.attrs %}<pre>{{ e.attrs|tojson_pretty|truncate_str(4000) }}</pre>{% endif %}</td></tr>
+{% if case.description.strip() %}
+<h3>{{ t.about_case }}</h3>
+<div class="text">{{ case.description.strip() }}</div>
+{% endif %}
+{% elif part == "findings" %}
+{% if confirmed %}
+<h3>{{ t.confirmed_part }}</h3>
+{{ findings_table(confirmed, false) }}
+{% elif opened %}
+<p>{{ t.none_confirmed }}</p>
+{% endif %}
+{% if opened %}
+<h3>{{ t.open_part }}</h3>
+<p class="small">{{ t.open_note }}</p>
+{{ findings_table(opened, true) }}
+{% endif %}
+{% if not confirmed and not opened %}
+<p class="small">{{ t.no_findings }}</p>
+{% endif %}
+{% elif part == "unchecked" %}
+{% if gaps or unchecked %}
+<p class="small">{{ t.unchecked_note }}</p>
+{% if gaps %}
+<ul>
+{% for f in gaps %}<li>{{ f.text }}</li>
 {% endfor %}
-</table>
-{% else %}<p class="muted">{{ t.no_entities }}</p>{% endfor %}
+</ul>
+{% endif %}
+{% if unchecked %}
+<table>
+<thead><tr><th style="width:32%">{{ t.check_name }}</th><th style="width:32%">{{ t.reason }}</th><th>{{ t.inputs }}</th></tr></thead>
+<tbody>
+{% for u in unchecked %}<tr><td>{{ title(u.module) if u.module else "–" }}</td><td>{{ why(u) }}{% if u.message %}{{ ": " if why(u) }}{{ u.message|short }}{% endif %}</td><td>{{ inputs(u.inputs) }}</td></tr>
+{% endfor %}
+</tbody></table>
+{% endif %}
+{% else %}
+<p>{{ t.no_unchecked }}</p>
+{% endif %}
+{% elif part == "notes" %}
+{% for n in notes %}
+<div class="note"><p class="small">{{ n.ts|when }} UTC · {{ n.entity_id|thing }}{% if n.actor.startswith("imported:") %} · {{ t.from_sender }}{% endif %}</p>
+<div class="text">{{ n.text }}</div></div>
+{% else %}
+<p class="small">{{ t.no_notes }}</p>
+{% endfor %}
+{% elif part == "changes" %}
+{% if changes %}
+<p class="small">{{ t.changes_note }}{% if counts.changes > changes|length %} {{ fill("changes_cut", n=changes|length, all=counts.changes) }}{% endif %}</p>
+<table>
+<thead><tr><th style="width:18%">{{ t.time }}</th><th style="width:27%">{{ t.about }}</th><th>{{ t.change }}</th></tr></thead>
+<tbody>
+{% for c in changes %}<tr><td>{{ c.ts|when }}</td><td>{{ c.entity_id|thing }}</td><td>{% if c.kind == "changed" %}{{ c.subject|thing ~ " · " if c.subject != c.entity_id }}{{ c.attr }}: {{ c.old|short }} → {{ c.new|short }}{% else %}{{ t[c.kind] }}: {{ c.subject|thing }}{% if c.role_detail %} ({{ role_text(c.role_detail) }}){% endif %}{% endif %}<br><span class="tag">{{ title(c.module) }}</span></td></tr>
+{% endfor %}
+</tbody></table>
+{% else %}
+<p class="small">{{ t.no_changes if watched else t.not_watched }}</p>
+{% endif %}
+{% elif part == "evidence" %}
+{% if evidence %}
+<p class="small">{{ t.evidence_note }}</p>
+<table>
+<thead><tr><th style="width:9%">{{ t.number }}</th><th>{{ t.file }}</th><th style="width:34%">{{ t.source }}</th><th style="width:17%">{{ t.retrieved }}</th></tr></thead>
+<tbody>
+{% for ev in evidence %}<tr><th>{{ ev.number }}</th><td>{{ about(ev.entity_ids)|thing or "–" }}<br><span class="tag">{{ ev.content_type }} · {{ ev.size|size }}</span><code class="sha">SHA-256 {{ ev.sha256 }}</code></td><td>{{ title(ev.module) }}{% if ev.url %}<br><code>{{ ev.url|short(500) }}</code>{% endif %}</td><td>{{ ev.retrieved_at|when }}</td></tr>
+{% endfor %}
+</tbody></table>
+{% else %}
+<p class="small">{{ t.no_evidence }}</p>
+{% endif %}
+{% if files %}
+<h3>{{ t.files }}</h3>
+<table>
+<thead><tr><th>{{ t.file }}</th><th style="width:14%">{{ t.size }}</th><th style="width:17%">{{ t.first_seen }}</th></tr></thead>
+<tbody>
+{% for f in files %}<tr><td>{{ f.name }}<code class="sha">SHA-256 {{ f.sha256 }}</code></td><td>{{ f.size|size if f.size else "–" }}</td><td>{{ f.first_seen|when }}</td></tr>
+{% endfor %}
+</tbody></table>
+{% endif %}
+{% elif part == "method" %}
+<table>
+<tbody>
+<tr><th style="width:30%">{{ t.runs }}</th><td>{{ method.runs }}</td></tr>
+{% if method.first %}<tr><th>{{ t.period }}</th><td>{{ method.first|when }} – {{ method.last|when }}</td></tr>
+<tr><th>{{ t.network }}</th><td>{% for k, n in method.network.items() %}{{ ", " if not loop.first }}{{ fill("net_" ~ k, n=n) }}{% endfor %}</td></tr>{% endif %}
 
-<h2>{{ t.relations }}</h2>
-{% if relations %}<table>
-<thead><tr><th>{{ t.source }}</th><th style="width:14%">{{ t.kind }}</th><th>{{ t.target }}</th><th style="width:16%">{{ t.module }}</th></tr></thead>
-{% for r in relations %}<tr><td><code>{{ r.src }}</code></td><td>{{ r.kind }}{% if role_text(r) %} ({{ role_text(r) }}){% endif %}</td><td><code>{{ r.dst }}</code>{% if r.id in gone %}<br><span class="gone">{{ gone_text(r.id) }}</span>{% endif %}</td><td>{{ r.source }}</td></tr>
-{% endfor %}</table>{% else %}<p class="muted">{{ t.no_relations }}</p>{% endif %}
+<tr><th>{{ t.scope }}</th><td>{{ scope|join(", ") if scope else t.no_scope }}</td></tr>
+<tr><th>{{ t.llm }}</th><td>{{ t.llm_yes if case.allow_external_llm else t.llm_no }}</td></tr>
+<tr><th>{{ t.engine }}</th><td>{{ generated.engine }}</td></tr>
+<tr><th>{{ t.audit }}</th><td class="{{ 'ok' if audit.ok else 'bad' }}">{% if audit.ok %}{{ fill("audit_ok", n=audit.entries) }}{% else %}{{ t.audit_bad }}: {{ audit.message }}{% endif %}</td></tr>
+</tbody></table>
+{% if method.modules %}
+<table>
+<thead><tr><th>{{ t.check_name }}</th><th style="width:44%">{{ t.level }}</th><th style="width:12%">{{ t.times }}</th></tr></thead>
+<tbody>
+{% for m in method.modules %}<tr><td>{{ title(m.module) }}<br><span class="tag">{{ m.module }}</span></td><td>{{ t["level_" ~ m.level] }}</td><td>{{ m.runs }}</td></tr>
+{% endfor %}
+</tbody></table>
+{% else %}
+<p class="small">{{ t.no_modules }}</p>
+{% endif %}
+{% endif %}
+</section>
+{% endfor %}
+{% for part in report.appendix %}
 
-<h2>{{ t.evidence }}</h2>
-{% if evidence %}<table>
-<thead><tr><th style="width:36%">SHA-256</th><th>URL</th><th style="width:12%">{{ t.type }}</th><th style="width:8%">{{ t.size }}</th><th style="width:14%">{{ t.retrieved }}</th></tr></thead>
-{% for ev in evidence %}<tr><td><code>{{ ev.sha256 }}</code></td><td><code>{{ ev.url|truncate_str }}</code></td><td>{{ ev.content_type }}</td><td>{{ ev.size }}</td><td>{{ ev.retrieved_at|iso }}</td></tr>
-{% endfor %}</table>{% else %}<p class="muted">{{ t.no_evidence }}</p>{% endif %}
-
-<h2>{{ t.timeline }}</h2>
-{% if timeline %}<table>
-<thead><tr><th style="width:14%">{{ t.time }}</th><th style="width:14%">{{ t.event }}</th><th>{{ t.details }}</th></tr></thead>
-{% for x in timeline %}<tr><td>{{ x.ts|iso }}</td><td>{{ x.kind }}</td><td><code>{{ x|details|truncate_str(600) }}</code></td></tr>
-{% endfor %}</table>{% else %}<p class="muted">{{ t.no_timeline }}</p>{% endif %}
-
-<h2>{{ t.generation }}</h2>
-<p class="muted">{{ t.generated }} {{ generated.at }} · {{ generated.engine }}. {{ generated.note }}</p>
+<section class="appendix" id="{{ part }}">
+<h2>{{ t[part] }}</h2>
+{% if part == "values" %}
+{% for type, items in entities_by_type.items() %}
+<h3>{{ type_name(type) }} ({{ items|length }})</h3>
+<table>
+<thead><tr><th style="width:27%">{{ t.value }}</th><th style="width:18%">{{ t.sources }}</th><th style="width:12%">{{ t.last_seen }}</th><th>{{ t.attributes }}</th></tr></thead>
+<tbody>
+{% for e in items %}<tr><td>{{ e.value }}{% if e.id in gone %}<br><span class="gone">{{ gone_text(e.id) }}</span>{% endif %}</td><td>{{ e.sources|join(", ") }}<br><span class="tag">{{ t.analyst if e.trust == "analyst" else t.untrusted_by }}</span></td><td>{{ e.last_seen|when }}</td><td><dl class="facts">{% for k, v in facts(e.attrs) %}{% if k %}<div><dt>{{ k }}</dt><dd>{{ v }}</dd></div>{% else %}<div class="tag">{{ t.cut }}</div>{% endif %}{% endfor %}</dl></td></tr>
+{% endfor %}
+</tbody></table>
+{% else %}
+<p class="small">{{ t.no_entities }}</p>
+{% endfor %}
+<h3>{{ t.relations }}</h3>
+{% if relations %}
+<table>
+<thead><tr><th>{{ t.from }}</th><th style="width:19%">{{ t.kind }}</th><th>{{ t.to }}</th><th style="width:19%">{{ t.source }}</th></tr></thead>
+<tbody>
+{% for r in relations %}<tr><td>{{ r.src|thing }}</td><td>{{ r.kind|replace("_", " ") }}{% if role_of(r.attrs) %} ({{ role_text(role_of(r.attrs)) }}){% endif %}</td><td>{{ r.dst|thing }}{% if r.id in gone %}<br><span class="gone">{{ gone_text(r.id) }}</span>{% endif %}</td><td>{{ r.source }}</td></tr>
+{% endfor %}
+</tbody></table>
+{% else %}
+<p class="small">{{ t.no_relations }}</p>
+{% endif %}
+{% else %}
+{% if timeline %}
+<table>
+<thead><tr><th style="width:17%">{{ t.time }}</th><th style="width:18%">{{ t.event }}</th><th>{{ t.details }}</th></tr></thead>
+<tbody>
+{% for x in timeline %}<tr><td>{{ x.ts|when }}</td><td>{{ x.kind }}</td><td><code>{{ x|details|short(600) }}</code></td></tr>
+{% endfor %}
+</tbody></table>
+{% else %}
+<p class="small">{{ t.no_timeline }}</p>
+{% endif %}
+{% endif %}
+</section>
+{% endfor %}
 </body>
 </html>

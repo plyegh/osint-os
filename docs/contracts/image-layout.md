@@ -6,6 +6,8 @@
 | `/opt/osint-os/tools/<name>/` | external Python tools, one venv each, hash-locked | ⑨ |
 | `/usr/local/bin/osint`, `osint-mcp` | thin wrappers into the venv | ⑨ |
 | `/usr/local/bin/osint-studio` | GUI shell (system python3 + gi) | ⑫ |
+| `/usr/local/bin/{atril,engrampa,mousepad,ristretto}` | start the program of that name through `open-file` (only the opened file's case is visible; HARDENING #60) | ③ |
+| `/usr/local/share/applications` | our order of default openers; hides openers we do not confine | ③ |
 | `/usr/share/osint-os/catalog/catalog.json` | parsed cipher387 catalog (GPL-3.0, attribution) | ④ |
 | `/usr/share/osint-os/branding/` | logo, wallpapers, icons | ⑭ |
 | `/usr/share/osint-os/LICENSES/` | third-party licences, SBOM | ⑨ |

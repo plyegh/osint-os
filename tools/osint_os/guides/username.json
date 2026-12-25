@@ -1,0 +1,130 @@
+{
+  "id": "username",
+  "title": {
+    "en": "Who uses this user name?",
+    "ko": "이 사용자 이름은 누가 쓸까요?"
+  },
+  "about": {
+    "en": "Find public accounts with a user name and work out which of them really belong together.",
+    "ko": "같은 사용자 이름을 쓰는 공개 계정을 찾고, 그중 어떤 계정이 정말 같은 사람의 것인지 가려내요."
+  },
+  "warning": {
+    "en": "Danger first: if someone is at risk, call the police, 112 in Korea, elsewhere your local emergency number. Do not contact the person or pretend to be someone else, and use public information only.",
+    "ko": "안전이 먼저예요. 누군가 위험하면 경찰에 신고하세요. 한국은 112, 다른 나라는 현지 긴급 전화번호예요. 당사자에게 연락하거나 다른 사람인 척하지 말고, 공개된 정보만 쓰세요."
+  },
+  "start_types": [
+    "username",
+    "account"
+  ],
+  "steps": [
+    {
+      "id": "reason",
+      "title": {
+        "en": "Danger first, then your question",
+        "ko": "안전부터 확인하고 질문 정하기"
+      },
+      "help": {
+        "en": "If someone is threatened or in danger, stop and call the police: 112 in Korea, elsewhere your local emergency number. Otherwise write down what you want to know and why, and stop when it is answered. The less you collect about a person, the better.",
+        "ko": "누군가 협박을 받거나 위험하다면 조사를 멈추고 경찰에 신고하세요. 한국은 112, 다른 나라는 현지 긴급 전화번호예요. 그렇지 않다면 무엇을 왜 알고 싶은지 적고, 답을 얻으면 거기서 멈추세요. 개인에 대한 정보는 적게 모을수록 좋아요."
+      },
+      "action": {
+        "kind": "note"
+      }
+    },
+    {
+      "id": "exact",
+      "title": {
+        "en": "Note the exact spelling",
+        "ko": "정확한 철자 확인하기"
+      },
+      "help": {
+        "en": "Copy the name from the profile address, not from the display name. Letters such as l, I and 1 look alike, and a dot or an underscore makes a different account. Rare names are useful; common ones like alex1 belong to many people.",
+        "ko": "화면에 보이는 별명이 아니라 프로필 주소에 있는 이름을 그대로 옮기세요. l, I, 1은 비슷해 보이고, 점이나 밑줄 하나만 달라도 다른 계정이에요. 드문 이름은 쓸모가 있지만 alex1처럼 흔한 이름은 여러 사람이 써요."
+      },
+      "action": {
+        "kind": "note"
+      }
+    },
+    {
+      "id": "search",
+      "title": {
+        "en": "Search public profiles",
+        "ko": "공개 프로필 찾기"
+      },
+      "help": {
+        "en": "Maigret asks many sites for a profile page with this name. Some sites answer yes for every name and others block the question, so a hit is not yet an account and no hit is not a no. Never try to log in or reset a password.",
+        "ko": "Maigret이 여러 사이트에 이 이름의 프로필 페이지가 있는지 확인해요. 어떤 이름을 넣어도 있다고 답하는 사이트도 있고, 확인을 막는 사이트도 있어요. 그래서 나왔다고 해서 꼭 있는 계정은 아니고, 안 나왔다고 해서 없는 것도 아니에요. 로그인이나 비밀번호 찾기는 절대 시도하지 마세요."
+      },
+      "action": {
+        "kind": "run",
+        "type": "username",
+        "modules": [
+          "person.maigret"
+        ]
+      }
+    },
+    {
+      "id": "profiles",
+      "title": {
+        "en": "Read the profiles that give details",
+        "ko": "내용이 있는 프로필 읽기"
+      },
+      "help": {
+        "en": "GitHub and Bluesky show what the owner wrote: name, place, links. Anybody can write anything there. A Bluesky look-up needs the full handle with its dot, such as alice.bsky.social.",
+        "ko": "GitHub과 Bluesky에서는 계정 주인이 직접 적은 이름, 지역, 링크를 볼 수 있어요. 다만 누구나 아무 내용이나 적을 수 있어요. Bluesky는 alice.bsky.social처럼 점이 들어간 전체 이름을 넣어야 찾을 수 있어요."
+      },
+      "action": {
+        "kind": "run",
+        "type": "username",
+        "modules": [
+          "person.github",
+          "person.bluesky"
+        ]
+      }
+    },
+    {
+      "id": "same-owner",
+      "title": {
+        "en": "Check whether accounts belong together",
+        "ko": "같은 사람의 계정인지 따져 보기"
+      },
+      "help": {
+        "en": "The same name is not proof. Strong: two accounts link to each other, or both link to the same own website. Weak: the same picture, town or hobby, because pictures get copied. Also write down what speaks against it, such as different languages or ages.",
+        "ko": "이름이 같다는 것만으로는 증거가 안 돼요. 두 계정이 서로를 링크하거나 둘 다 같은 개인 홈페이지를 링크하면 강한 근거예요. 같은 사진, 지역, 취미는 약한 근거예요. 사진은 누구나 가져다 쓸 수 있거든요. 쓰는 언어나 나이가 다른 것처럼 맞지 않는 점도 함께 적으세요."
+      },
+      "action": {
+        "kind": "findings"
+      }
+    },
+    {
+      "id": "other-sites",
+      "title": {
+        "en": "Look where the search does not reach",
+        "ko": "검색이 닿지 않는 곳 보기"
+      },
+      "help": {
+        "en": "The tools page has search pages for single networks. Look at public pages only, without following, liking or writing. Some networks show visitors to the owner when you are signed in.",
+        "ko": "도구 페이지에 서비스별 검색 사이트가 있어요. 공개된 페이지만 보고 팔로우, 좋아요, 댓글은 하지 마세요. 로그인한 상태로 보면 방문 기록이 주인에게 보이는 서비스도 있어요."
+      },
+      "action": {
+        "kind": "tools",
+        "group": "people",
+        "q": "nickname"
+      }
+    },
+    {
+      "id": "conclude",
+      "title": {
+        "en": "Write down what is sure",
+        "ko": "확실한 것만 정리하기"
+      },
+      "help": {
+        "en": "Sort the accounts into the same owner, perhaps, and different or not known, each with the reason. Leave out strangers that only share the name, and do not publish the result.",
+        "ko": "계정을 같은 사람, 같은 사람일 수도 있음, 다른 사람이거나 알 수 없음으로 나누고 이유를 적으세요. 이름만 같은 남의 계정은 보고서에서 빼고, 결과를 인터넷에 올리지 마세요."
+      },
+      "action": {
+        "kind": "report"
+      }
+    }
+  ]
+}

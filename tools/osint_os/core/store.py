@@ -227,6 +227,13 @@ class Store:
         args.append(max(0, min(int(limit), 1_000_000)))
         return [_entity_row(r) for r in _each(self._q(sql, tuple(args)))]
 
+    def known_values(self, types: tuple[str, ...]) -> list[tuple[str, str]]:
+        """(type, value) of the entities of these types, the oldest first."""
+        marks = ",".join("?" * len(types))
+        return [(r[0], r[1]) for r in self._q(
+            f"SELECT type, value FROM entities WHERE type IN ({marks}) ORDER BY first_seen, id",  # nosec B608
+            types)]
+
     def count(self, table: str) -> int:
         if table not in {"entities", "relations", "evidence", "runs", "notes", "approvals", "audit",
                          "watches", "changes"}:
@@ -274,19 +281,24 @@ class Store:
         rows = self._q("SELECT * FROM evidence WHERE sha256 = ?", (sha256,))
         return self._evidence_row(rows[0]) if rows else None
 
-    def _evidence_row(self, r: sqlite3.Row) -> dict[str, Any]:
-        links = [x[0] for x in self._q("SELECT entity_id FROM evidence_links WHERE sha256 = ?"
-                                       " ORDER BY entity_id", (r["sha256"],))]
+    def _evidence_row(self, r: sqlite3.Row, links: list[str] | None = None) -> dict[str, Any]:
+        if links is None:
+            links = [x[0] for x in self._q("SELECT entity_id FROM evidence_links WHERE sha256 = ?"
+                                           " ORDER BY entity_id", (r["sha256"],))]
         return {"sha256": r["sha256"], "module": r["module"], "url": r["url"],
                 "content_type": r["content_type"], "size": r["size"],
                 "retrieved_at": r["retrieved_at"], "entity_ids": links, "note": r["note"]}
 
     def evidence(self, entity_id: str | None = None) -> list[dict[str, Any]]:
         if entity_id is None:
-            rows = self._q("SELECT * FROM evidence ORDER BY retrieved_at, sha256")
-        else:
-            rows = self._q("SELECT e.* FROM evidence e JOIN evidence_links l USING (sha256)"
-                           " WHERE l.entity_id = ? ORDER BY e.retrieved_at", (entity_id,))
+            links: dict[str, list[str]] = {}
+            for sha, eid in self._q("SELECT sha256, entity_id FROM evidence_links"
+                                    " ORDER BY sha256, entity_id"):
+                links.setdefault(sha, []).append(eid)
+            return [self._evidence_row(r, links.get(r["sha256"], []))
+                    for r in self._q("SELECT * FROM evidence ORDER BY retrieved_at, sha256")]
+        rows = self._q("SELECT e.* FROM evidence e JOIN evidence_links l USING (sha256)"
+                       " WHERE l.entity_id = ? ORDER BY e.retrieved_at", (entity_id,))
         return [self._evidence_row(r) for r in rows]
 
     # ------------------------------------------------------------------ runs / notes
@@ -338,6 +350,12 @@ class Store:
                  "results": stats.get("results", [])}       # one row per module that ended
                 for r in _each(self._q("SELECT * FROM runs ORDER BY started"))
                 for stats in (json.loads(r["stats_json"]),)]
+
+    def run_networks(self) -> list[str]:
+        """How each run reached the network (direct | tor | proxy), as far as it is known (since 0.7.0)."""
+        nets = (json.loads(r[0]).get("net") for r in self._q(
+            "SELECT params_json FROM audit WHERE action = 'run.start'"))
+        return [n for n in nets if n in ("direct", "tor", "proxy")]
 
     def failed_modules(self) -> dict[tuple[str, str], dict[str, Any]]:
         """(entity id, module) -> the error of its last run, unless a later run succeeded."""

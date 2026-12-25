@@ -1,10 +1,10 @@
 #!/bin/bash
 # Every external program a module needs starts inside the engine's own sandbox (0.3.0 shipped
 # theHarvester in a sandbox where it could never start). Offline: no program gets the network.
-# Two runs: tools.sandbox.* as Studio and the command line start them, tools.gateway.* in the
+# Three runs: tools.sandbox.* as the command line starts them, tools.studio.* under Studio's profile, tools.gateway.* in the
 # surroundings of the AI gateway (its AppArmor profile and the settings of its unit), where a stricter
 # setting broke bubblewrap before.
-# timeout: 2400
+# timeout: 3000
 # shellcheck source=SCRIPTDIR/../lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
@@ -21,6 +21,11 @@ home="$(getent passwd osint | cut -d: -f6)"
 if ! timeout 1150 runuser -u osint -- env -i HOME="$home" PATH=/usr/bin:/bin LANG=C.UTF-8 \
 	"$PY" -I - sandbox <"$SCRIPT"; then
 	fail tools.sandbox "the check itself failed"
+fi
+# Studio: its profile, with osint-tool stacked on it for the programs (needs bubblewrap's no_new_privs to be tested)
+if grep -qsx 'osint-studio (enforce)' /sys/kernel/security/apparmor/profiles && ! timeout 600 runuser -u osint -- \
+	env -i HOME="$home" PATH=/usr/bin:/bin LANG=C.UTF-8 /usr/bin/aa-exec -p osint-studio -- "$PY" -I - studio exiftool ffmpeg yt-dlp <"$SCRIPT"; then
+	fail tools.studio "the check itself failed"
 fi
 
 # The unit's own lines, so that a setting added there later is tested too.

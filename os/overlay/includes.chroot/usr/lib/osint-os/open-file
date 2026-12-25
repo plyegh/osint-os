@@ -1,0 +1,68 @@
+#!/bin/bash -p
+# open-file PROGRAM [arguments] - OSINT OS (role 3): start a viewer for downloaded files so that it sees only the
+# case its file belongs to. /usr/local/bin/{atril,engrampa,mousepad,ristretto} (found before /usr/bin) and the
+# menu entry of the certificate viewer call it.
+#
+# Two layers. AppArmor (osint-viewer, osint-archive) attaches to the program itself, however it is started: no
+# network, no keys, no browser profile. AppArmor cannot say "only the case of this file", so this script adds a
+# mount namespace: ~/cases is empty and read-only in there, except for the cases of the files on the command
+# line. In those the evidence, the database and the reports can be read but not changed; files/ and exports/ can.
+# Fails closed: without the namespace the program does not start.
+# -p: Firefox may start this outside its profile, so nothing in the environment may choose code (BASH_ENV).
+set -euo pipefail
+PATH=/usr/bin:/bin
+export PATH
+ko=0
+case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in ko*) ko=1 ;; esac
+
+[ "$#" -ge 1 ] || { echo "usage: open-file atril|engrampa|gcr-viewer|mousepad|ristretto [arguments]" >&2; exit 64; }
+prog="$1"; shift
+case "$prog" in
+	atril|engrampa|gcr-viewer|ristretto) cmd=("/usr/bin/$prog") ;;
+	# one process for all files would see only the case of the first one
+	mousepad) cmd=(/usr/bin/mousepad --disable-server) ;;
+	*) echo "open-file: unknown program" >&2; exit 64 ;;
+esac
+
+# a fresh environment for the dialog: it is not confined
+failed() {
+	local text="The file viewer cannot start safely, so the file was not opened."
+	[ "$ko" -eq 0 ] || text="파일을 안전하게 열 수 없어서 열지 않았어요."
+	echo "open-file: $text ($1)" >&2
+	[ -z "${DISPLAY:-}" ] || env -i PATH="$PATH" HOME="$HOME" DISPLAY="$DISPLAY" XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}" \
+		LANG="${LANG:-C.UTF-8}" /usr/bin/zenity --error --no-markup --title="OSINT OS" --text="$text" 2>/dev/null || true
+	exit 1
+}
+
+# GVfs would write the names of opened files to ~/.local/share/gvfs-metadata, and can mount network folders
+box=(/usr/bin/bwrap --dev-bind / / --unshare-user --unshare-pid --unshare-net --proc /proc
+	--setenv GIO_USE_VFS local --setenv GIO_USE_VOLUME_MONITOR unix)
+if root="$(realpath -e -- "$HOME/cases" 2>/dev/null)" && [ -d "$root" ]; then
+	note="Open files of a case from its folder"
+	[ "$ko" -eq 0 ] || note="사건 파일은 사건 폴더에서 열어 주세요"
+	box+=(--tmpfs "$root")
+	declare -A shown=()
+	for a in "$@"; do
+		case "$a" in
+			file://*)
+				a="${a#file://}"; a="/${a#*/}"; a="${a//\\/\\\\}"
+				printf -v a '%b' "${a//%/\\x}" ;;
+			--*=*) a="${a#*=}" ;;
+			-*) continue ;;
+		esac
+		p="$(realpath -m -- "$a" 2>/dev/null)" || continue
+		case "$p" in "$root"/*) ;; *) continue ;; esac
+		c="${p#"$root"/}"; c="${c%%/*}"
+		if [ ! -d "$root/$c" ] || [ -L "$root/$c" ] || [ -n "${shown[$c]:-}" ]; then continue; fi
+		shown[$c]=1
+		box+=(--ro-bind "$root/$c" "$root/$c")
+		for d in files exports; do
+			if [ -d "$root/$c/$d" ] && [ ! -L "$root/$c/$d" ]; then box+=(--bind "$root/$c/$d" "$root/$c/$d"); fi
+		done
+	done
+	[ "${#shown[@]}" -gt 0 ] || box+=(--dir "$root/$note")
+	box+=(--remount-ro "$root")
+fi
+
+why="$("${box[@]}" -- /usr/bin/true 2>&1)" || failed "${why:0:300}"
+exec "${box[@]}" -- "${cmd[@]}" "$@"

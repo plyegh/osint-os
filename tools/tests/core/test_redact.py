@@ -1,0 +1,220 @@
+"""Hiding phones, e-mail addresses and names: every form of a known value goes, ordinary words stay."""
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+import unicodedata
+from urllib.parse import quote
+
+import pytest
+
+from osint_os.core.redact import Redactor
+
+ALL = ("phones", "emails", "names")
+
+
+def hide(text: str, *known: tuple[str, str], mask=ALL, lang: str = "en") -> str:
+    return Redactor(known, mask, lang).text(text)
+
+
+@pytest.mark.parametrize("text", [
+    "+821012345678", "010-1234-5678", "01012345678", "010 1234 5678", "010.1234.5678", "(010) 1234-5678",
+    "+82 10-1234-5678", "+82-(0)10-1234-5678", "0082 10 1234 5678", "82-10-1234-5678", "tel:+82-10-1234-5678",
+    "%2B82%2010-1234-5678", "%252B821012345678", "０１０－１２３４－５６７８", "010\u200b1234\u200b5678",
+    "010 - 1234 - 5678",
+    "0 1 0 1 2 3 4 5 6 7 8", "010_1234_5678", "010/1234/5678", "&#48;10-1234-5678", "٠١٠-١٢٣٤-٥٦٧٨",
+    "010\\n1234\\n5678", "+82\u00a010\u20111234\u20115678"])
+@pytest.mark.parametrize("known", ["+821012345678", "01012345678", "821012345678"])
+def test_one_phone_number_in_all_its_forms(text: str, known: str) -> None:
+    for around in ("{}", "call {} now", "전화{}번", "https://wa.me/{}?text=hi", "photo_{}.jpg", "[{}]"):
+        assert hide(around.format(text), ("phone", known)) in (
+            around.format("[phone 1]"), around.format("tel:[phone 1]")), (around, text)
+
+
+@pytest.mark.parametrize("known, text", [
+    ("+12025550143", "(202) 555-0143"), ("+12025550143", "1-202-555-0143"), ("2025550143", "+1 202.555.0143"),
+    ("+442079460958", "020 7946 0958"), ("02079460958", "+44 (0)20 7946 0958"), ("+390612345678",
+                                                            "06 1234 5678"),
+    ("+201001234567", "201001234567"), ("+4930123456", "030/123456")])
+def test_numbers_of_other_countries(known: str, text: str) -> None:
+    assert hide(f"x {text}, y", ("phone", known)) == "x [phone 1], y"
+
+
+def test_phones_nobody_has_added() -> None:
+    for text in ("010-9876-5432", "+44 20 7946 0958", "(202) 555-0143", "202-555-0143", "02-123-4567",
+                 "https://wa.me/821098765432", "031) 123-4567", "Tel. 030 1234567", "휴대폰: 1588-12345"):
+        assert "[phone 1]" in hide(text) and not any(c.isdecimal() for c in hide(text).replace("[phone 1]",
+                                                            "")), text
+    assert Redactor([], ALL).tree({"phone": "030 1234567", "n": 1}) == {"phone": "[phone 1]", "n": 1}
+    assert Redactor([], ALL).tree({"label": "연락처", "value": "1588 1234", "group": "contact"})[
+        "value"] == "[phone 1]"
+    # a number in one form, the same number in another one
+    got = hide("010-9876-5432 = +82 10 9876 5432 = wa.me/821098765432")
+    assert got == "[phone 1] = [phone 1] = wa.me/[phone 1]"
+
+
+@pytest.mark.parametrize("text", [
+    "2026-12-25 01:16:33Z", "1766625393", "1766625393.123", "192.168.10.12", "8.8.8.0/24", "123-45-67890",
+    "37.566535,126.977969", "+37.566535,-126.977969", "CVE-2024-12345678", "HTTP/1.1 200 1234 5678",
+    "2024-12-25 2024-12-26", "20241225101112", "v10.0.19045.3803", "1,234,567,890", "AS15169",
+    "MMSI 440123456",
+    "3f2504e0-4f89-11d3-9a0c-0305e82c3301", hashlib.sha256(b"1").hexdigest(),
+    "0x52908400098527886E0F7030069857D2E4169EE7",
+    "size 010 KB, 1234 files", "ISBN 978-89-01-12345-6", "1920x1080", "2026-12-25T10:16:33+09:00",
+    "GTM-K1012345", "+1952-03-11T00:00:00Z"])
+def test_other_numbers_stay(text: str) -> None:
+    assert hide(text, ("phone", "+821012345678"), ("phone", "12345"), ("username", "24"), ("username",
+                                                            "ab12")) == text
+
+
+def test_known_number_inside_a_longer_one_stays() -> None:
+    sha = "ab" + "01012345678" + "c" * 51
+    for text in (f"99{'01012345678'}", "010123456789", sha):
+        assert hide(text, ("phone", "+821012345678")) == text
+
+
+@pytest.mark.parametrize("text", [
+    "john.doe@example.com", "John.Doe@Example.COM", "john.doe%40example.com", "john%2Edoe%2540example.com",
+    "john.doe&#64;example.com", "john.doe&#x40;example.com", "john.doe\\u0040example.com",
+    "john.doe @ example.com",
+    "john.doe (at) example (dot) com", "john.doe[at]example[.]com", "john.doe at example dot com",
+    "ｊｏｈｎ.doe＠example.com", "john.\u200bdoe@example.com", "john.doe | example.com",
+    "john.doe&commat;example.com"])
+def test_one_address_in_all_its_forms(text: str) -> None:
+    for around in ("{}", "to <{}>, please", "https://x.test/?q={}&n=1", "mailto:{}", "메일은 {}입니다",
+                   "'{}'"):
+        assert hide(around.format(text), ("email", "john.doe@example.com")) == around.format("[e-mail 1]")
+
+
+def test_addresses_nobody_has_added_and_hashes() -> None:
+    assert hide("a.b+c@mail.example.co.kr, X@Y.org") == "[e-mail 1], [e-mail 2]"
+    assert hide("ann (at) example (dot) org, ann@example.org") == "[e-mail 1], [e-mail 1]"
+    known = ("email", "john.doe@example.com")
+    for algo in ("md5", "sha1", "sha256"):
+        h = hashlib.new(algo, b"john.doe@example.com").hexdigest()
+        assert hide(f"https://gravatar.com/avatar/{h}?s=80",
+                    known) == "https://gravatar.com/avatar/[e-mail 1]?s=80"
+        assert hide(h.upper(), known) == "[e-mail 1]"
+    for text in ("john.doe.example.com", "example.com", "react@18.2.0", "meet @ example", "@example",
+                 "a @ b"):
+        assert hide(text, known) == text
+
+
+@pytest.mark.parametrize("text", [
+    "김민수", "김민수씨가", "실종자김민수", "김 민수", "김 민 수", "김-민-수", quote("김민수"),
+    quote(quote("김민수")),
+    unicodedata.normalize("NFD", "김민수"), quote(unicodedata.normalize("NFD", "김민수")),
+    quote("김민수", encoding="cp949"),
+    "\\uae40\\ubbfc\\uc218", "&#44608;민수", "김\u200b민수", "민수 김", "김민수_사진.jpg",
+    "KakaoTalk_김민수(1).png"])
+def test_korean_name(text: str) -> None:
+    left = "김민수김 민 수" + unicodedata.normalize("NFD", "김민수")
+    for around in ("{}", "어제 {} 봤다", "https://x.test/{}/a"):
+        got = hide(around.format(text), ("person", "김민수"), lang="ko")
+        assert got.count("[이름 1]") == 1 and not set(got) & set(left) - {" ", "이", "름"}, got
+        assert "%" not in got and "\\" not in got
+
+
+@pytest.mark.parametrize("name, text", [
+    ("이상", "3개 이상한 일, 그 이상이면"), ("지수", "주가지수, 지수함수"), ("한국", "한국어 한국인"),
+    ("김구", "김구라"),
+    ("Ann Lee", "Annlee said an needle"), ("Marian", "Maria N. and marians"), ("Doe", "does doe-eyed"[:4]),
+    ("Theresa", "there sat, the resa"), ("Mark", "mark the place, a benchmark, marketing"),
+    ("May", "it may rain"),
+    ("John Smith (CEO)", "the CEO"), ("홍길동 (대표)", "대표 번호"), ("Dr. Who Ever", "Dr. No")])
+def test_words_that_only_look_like_the_name_stay(name: str, text: str) -> None:
+    got = hide(text, ("person", name))
+    if name == "이상":            # the word itself cannot be told from the name
+        assert got == "3개 이상한 일, 그 이상이면"
+    elif name == "Ann Lee":
+        assert got.endswith("said an needle")
+    else:
+        assert got == text
+
+
+@pytest.mark.parametrize("text", [
+    "John Smith", "JOHN SMITH", "john.smith", "Smith, John", "Smith John", "john_smith_cv.pdf", "JohnSmith",
+    "photosofjohnsmith2024", "John%20Smith", "John+Smith", "J o h n S m i t h", "Jöhn Smith", "John\nSmith"])
+def test_latin_name(text: str) -> None:
+    got = hide(text, ("person", "Mr. John Smith"))
+    assert "[name 1]" in got and "smith" not in got.lower() and "john" not in got.lower(), got
+
+
+def test_names_in_other_scripts_and_parts() -> None:
+    known = ("person", "김민수 (Kim Min-su)")
+    assert hide("김민수, KIM MINSU, min-su_kim.jpg", known) == "[name 1], [name 1], [name 1].jpg"
+    assert hide("José GARCÍA; jose garcia", ("person", "José García")) == "[name 1]; [name 1]"
+    assert hide("我是王伟。", ("person", "王伟")) == "我是[name 1]。"
+    assert hide("Иван Петров, Петров Иван", ("person", "Иван Петров")) == "[name 1], [name 1]"
+    assert hide("John Allen Smith / John Smith", ("person", "John Allen Smith")) == "[name 1] / [name 1]"
+    assert hide("Mark was here, MARK, mark it", ("person", "Mark")) == "[name 1] was here, [name 1], mark it"
+
+
+def test_usernames() -> None:
+    k = ("username", "john_doe")
+    assert hide("https://x.com/john_doe/status/1 @John_Doe john%5Fdoe xjohn_doe2", k).count("[name 1]") == 4
+    assert hide("John Doe, johndoe", k) == "John Doe, johndoe"
+    m = ("username", "news")
+    assert hide("the news of today, news.example.com/news", m) == "the news of today, news.example.com/news"
+    assert hide("@news and username:news, https://x.com/news?a=1", m) == (
+        "@[name 1] and username:[name 1], https://x.com/[name 1]?a=1")
+    assert hide("news", m) == "[name 1]"
+    a = ("username", "a")
+    assert hide("a house, https://t.me/a", a) == "a house, https://t.me/[name 1]"
+    assert hide("benchmarker bench", ("username", "bench")) == "benchmarker [name 1]"
+    assert hide("_x9_ is _x9_", ("username", "_x9_")) == "[name 1] is [name 1]"
+    assert hide("___", ("username", "___")) == "[name 1]"
+
+
+def test_a_cut_text_does_not_show_the_beginning() -> None:
+    assert hide("it was john.do…", ("email", "john.doe@example.com")) == "it was [e-mail 1]…"
+    assert hide("김민…", ("person", "김민수")) == "[name 1]…"
+    assert hide("call 010-1234-5…", ("phone", "+821012345678")).endswith("[phone 1]…")
+    assert "john" not in hide("x" * 486 + " john.doe@exam…", ("email", "john.doe@example.com"))
+
+
+def test_overlaps_and_numbers_of_the_words() -> None:
+    known = [("person", "John Doe"), ("person", "Doe Smith"), ("username", "john.doe"),
+             ("email", "john.doe@example.com")]
+    assert hide("John Doe Smith", *known) == "[name 1]"
+    r = Redactor(known, ["names"])
+    assert r.text("john.doe@example.com") == "[name 1]@example.com"
+    r = Redactor(known, ["emails"])
+    assert r.text("John Doe <john.doe@example.com>") == "John Doe <[e-mail 1]>"
+    assert Redactor(known, []).text("John Doe") == "John Doe"
+    assert hide("a@b.kr c@d.kr a@b.kr", lang="ko") == "[이메일 1] [이메일 2] [이메일 1]"
+
+
+def test_nested_data() -> None:
+    r = Redactor([("phone", "+821012345678"), ("person", "김민수"), ("username", "type")], ALL)
+    data = {"type": "person", "id": "person:김민수", "status": "open", "module": "person.phone",
+            "attrs": {"김민수": 1, "010-1234-5678": 2, "82 10 1234 5678": 3, "number": 821012345678,
+                      "seen": [1766625393, True, None, 1.5, ("김민수",)]}}
+    got = r.tree(data)
+    assert got == {"type": "person", "id": "person:[name 1]", "status": "open", "module": "person.phone",
+                   "attrs": {"[name 1]": 1, "[phone 1]": 2, "[phone 1] (2)": 3, "number": "[phone 1]",
+                             "seen": [1766625393, True, None, 1.5, ("[name 1]",)]}}
+    assert r.tree({"module": "person.김민수", "kind": "module.김민수"}) == {
+        "module": "person.[name 1]", "kind": "module.[name 1]"}
+
+
+def test_every_text_survives_and_hostile_ones_are_fast() -> None:
+    names = [("username", "a" * n + "b") for n in range(1, 64)] + [("person", "a " * n + "c")
+                                                            for n in range(1, 60)]
+    r = Redactor([*names, ("phone", "+821012345678"), ("email", "x@y.kr"), ("person", "()"), ("person",
+                                                            "\u0301")], ALL)
+    begin = time.monotonic()
+    for text in ("a" * 100_000, "@" * 100_000, "a@" * 50_000, "0-" * 50_000, "%" * 100_000, "%41" * 30_000,
+                 "&amp;" * 20_000,
+                 "\\" * 100_000, "[at" * 30_000, "(" * 100_000, " " * 100_000, "010-" * 25_000, "\ud800",
+                 "\0", "&#0;", "&#1114112;",
+                 "&#99999999999;", "\\ud83d", "%F0%9F", "İıßŉ", "ᄀ" * 1000, "\u0301" * 1000):
+        r.text(text)
+    assert time.monotonic() - begin < 20
+    many = [("person", f"Person Number{i}") for i in range(20_000)]
+    begin = time.monotonic()
+    r = Redactor(many, ALL)
+    assert r.text("x Person Number19999 y") == "x [name 1] y"
+    assert time.monotonic() - begin < 10
+    json.dumps(r.tree({"a": ["\ud800"]}))

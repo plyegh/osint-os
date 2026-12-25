@@ -13,6 +13,11 @@
   deny @{HOME}/.local/share/applications/{,**} wl,
   deny @{HOME}/.local/share/{systemd,dbus-1}/{,**} wl,
   deny @{HOME}/{.config,.local/share}/user-tmpfiles.d/{,**} wl,
+  # desktop settings that name commands or modules: shortcuts and panel buttons, the terminal, GTK modules,
+  # which program opens a file
+  deny @{HOME}/.config/{xfce4,qterminal.org,menus,gtk-3.0,gtk-4.0}/{,**} wl,
+  deny @{HOME}/.config/mimeapps.list* wl,
+  deny @{HOME}/.gtkrc-2.0* wl,
 
   # The same in the runtime directory. The service manager reads units there BEFORE /usr/lib/systemd/user.
   # Nothing confined writes here: systemctl (as the user, or in the unconfined watch-timer) does.

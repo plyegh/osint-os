@@ -183,6 +183,23 @@ if [ -e /usr/share/firefox-esr/distribution/distribution.ini ]; then fail "Kali/
 cmp -s /etc/skel/.face /usr/share/osint-os/branding/avatar.png || fail "/etc/skel/.face is not the OSINT OS picture"
 [ -e /usr/share/kali-menu/etc/xdg/menus/xfce-applications.menu.kali-dist ] || fail "kali-menu would overwrite the menu"
 
+# ---- programs that open downloaded files (HARDENING #60): each path in the profiles still exists -----------
+for f in /usr/bin/atril /usr/bin/ristretto /usr/bin/mousepad /usr/bin/engrampa /usr/bin/gcr-viewer /usr/bin/metadata-cleaner \
+	/usr/bin/mat2 /usr/bin/exiftool /usr/lib/*/tumbler-1/tumblerd; do
+	[ -x "$f" ] || fail "$f missing: its AppArmor profile would confine nothing"
+done
+# A package that brings another program for files needs a profile, or an entry in /usr/local/share/applications that hides it.
+for f in $(grep -lE '^MimeType=.' /usr/share/applications/*.desktop); do
+	b="$(basename "$f" .desktop)"
+	if grep -qsx 'Hidden=true' "/usr/local/share/applications/$b.desktop"; then continue; fi
+	case "$b" in
+		atril|engrampa|gcr-viewer|org.xfce.mousepad|org.xfce.ristretto) ;;     # confined
+		firefox-esr) ;;                                                       # osint-firefox: no cases
+		org.keepassxc.KeePassXC|org.xfce.Catfish|thunar) ;;                   # password file; folders
+		*) fail "$f opens files: confine or hide it (HARDENING #60)" ;;
+	esac
+done
+
 # ---- config files ------------------------------------------------------------------------
 python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' /etc/firefox-esr/policies/policies.json \
 	|| fail "Firefox policies.json is not valid JSON"

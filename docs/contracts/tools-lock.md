@@ -24,6 +24,10 @@ signature and are listed only in `os/kali-config/variant-osint/package-lists/`.
   ]
 }
 ```
+Optional for `python`: `overrides` (package names whose upper version cap is deliberately exceeded for a security fix) and `omitted`
+(packages the tool asks for that nothing we run imports; left out of the lock with uv `--excludes`, list in
+`installer/requirements/<name>.excludes.txt`). `install-tool` accepts exactly these gaps in `pip check`, nothing else.
+
 Rules: no `latest`, no unpinned VCS refs, no `curl | sh`. A tool with an open Critical/High
 advisory that has a fix is not shippable (docs/guidelines.md §7.5).
 

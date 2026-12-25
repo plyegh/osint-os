@@ -1,0 +1,139 @@
+{
+  "id": "missing-person",
+  "title": {
+    "en": "Someone is missing",
+    "ko": "사람을 찾고 있어요"
+  },
+  "about": {
+    "en": "Put the last known facts in order and look at public traces, so that the police get something they can use.",
+    "ko": "마지막으로 확인된 사실을 정리하고 공개된 흔적을 살펴, 경찰이 바로 쓸 수 있는 자료를 만들어요."
+  },
+  "warning": {
+    "en": "Danger first: call the police now, 112 in Korea, elsewhere your local emergency number. Do not contact the person or people around them through this guide, and use public information only.",
+    "ko": "안전이 먼저예요. 지금 바로 경찰에 신고하세요. 한국은 112, 다른 나라는 현지 긴급 전화번호예요. 이 안내를 따라 하면서 당사자나 주변 사람에게 연락하지 말고, 공개된 정보만 쓰세요."
+  },
+  "start_types": [
+    "person",
+    "image",
+    "file",
+    "username"
+  ],
+  "steps": [
+    {
+      "id": "police",
+      "title": {
+        "en": "Report it to the police now",
+        "ko": "지금 바로 경찰에 신고하기"
+      },
+      "help": {
+        "en": "In Korea call 112, elsewhere your local emergency number. Do not wait for a day to pass. The police can ask for phone positions and camera recordings; you cannot, and public traces do not replace them.",
+        "ko": "한국에서는 112, 다른 나라에서는 현지 긴급 전화번호로 신고하세요. 하루가 지날 때까지 기다리지 마세요. 휴대전화 위치나 CCTV는 경찰이 확인할 수 있는 자료이고, 인터넷에 공개된 흔적이 이를 대신할 수는 없어요."
+      }
+    },
+    {
+      "id": "last-seen",
+      "title": {
+        "en": "Write down the last sure facts",
+        "ko": "마지막으로 확실한 사실 적기"
+      },
+      "help": {
+        "en": "Who saw the person last, where, at what time, and with what clothes, phone and bag. Keep what someone saw apart from what someone thinks, and write down who told you.",
+        "ko": "마지막으로 본 사람, 장소, 시각, 옷차림, 휴대전화, 가방을 적으세요. 직접 본 것과 짐작한 것을 나누고, 누구에게 들은 이야기인지도 함께 적으세요."
+      },
+      "action": {
+        "kind": "note"
+      }
+    },
+    {
+      "id": "files",
+      "title": {
+        "en": "Add photos and documents",
+        "ko": "사진과 문서 넣기"
+      },
+      "help": {
+        "en": "Add recent photos, messages and tickets that the family gave you freely, best as original files. Do not open accounts, mail or devices of the person; tell the police that they exist.",
+        "ko": "가족이 직접 건네준 최근 사진, 메시지, 승차권 등을 넣으세요. 원본 파일이면 더 좋아요. 그 사람의 계정, 메일, 기기에는 들어가지 말고, 그런 것이 있다는 사실만 경찰에 알려 주세요."
+      },
+      "action": {
+        "kind": "add_file"
+      }
+    },
+    {
+      "id": "findings",
+      "title": {
+        "en": "Check what the files say",
+        "ko": "파일에서 나온 정보 확인하기"
+      },
+      "help": {
+        "en": "Go through positions, dates, text in pictures and marks of AI-made pictures. The date of a file can be the date it was copied, and text read from a picture can be misread: compare each one with the original before you confirm it.",
+        "ko": "위치, 날짜, 사진 속 글자, AI로 만든 사진이라는 표시를 하나씩 확인하세요. 파일 날짜는 복사한 날짜일 수 있고, 사진에서 읽은 글자는 틀릴 수 있어요. 원본과 비교한 다음에 확인으로 표시하세요."
+      },
+      "action": {
+        "kind": "findings"
+      }
+    },
+    {
+      "id": "places",
+      "title": {
+        "en": "Look at the places on the map",
+        "ko": "장소를 지도에서 보기"
+      },
+      "help": {
+        "en": "Enter the last known position to see stations, stops and places nearby. This shows where someone could have gone, not where they went.",
+        "ko": "마지막으로 확인된 위치를 넣어 주변의 역, 정류장, 건물을 살펴보세요. 갈 수 있었던 곳을 보여 줄 뿐, 실제로 간 곳을 알려 주지는 않아요."
+      },
+      "action": {
+        "kind": "run",
+        "type": "geo",
+        "modules": [
+          "media.overpass",
+          "media.geo_links",
+          "media.korea_links"
+        ]
+      }
+    },
+    {
+      "id": "public-traces",
+      "title": {
+        "en": "Look at public accounts only",
+        "ko": "공개된 계정만 살펴보기"
+      },
+      "help": {
+        "en": "Use a user name that the family knows for sure. An account with the same name can belong to a stranger, and a new post can be scheduled or written by someone else. Do not send messages or friend requests.",
+        "ko": "가족이 확실히 아는 사용자 이름으로만 찾으세요. 이름이 같아도 다른 사람의 계정일 수 있고, 새 글도 예약 글이거나 다른 사람이 쓴 것일 수 있어요. 메시지나 친구 신청은 보내지 마세요."
+      },
+      "action": {
+        "kind": "run",
+        "type": "username"
+      }
+    },
+    {
+      "id": "timeline",
+      "title": {
+        "en": "Put everything in order of time",
+        "ko": "시간 순서대로 정리하기"
+      },
+      "help": {
+        "en": "Write one line for each fact: time, place, source, and sure or not sure. Gaps matter: say plainly for which hours nothing is known. Two sources that repeat the same post count as one.",
+        "ko": "사실 하나에 한 줄씩 시각, 장소, 출처, 확실한지를 적으세요. 비어 있는 시간대도 중요하니 아무것도 모르는 시간은 모른다고 적으세요. 같은 글을 옮긴 두 곳은 출처 하나로 세세요."
+      },
+      "action": {
+        "kind": "note"
+      }
+    },
+    {
+      "id": "hand-over",
+      "title": {
+        "en": "Give the report to the police",
+        "ko": "경찰에 자료 전달하기"
+      },
+      "help": {
+        "en": "Hand over the report with its sources and take new leads to the police too; do not go there or contact people yourself. An adult may have left by choice: give a place you found to the police only, not to the family or the public.",
+        "ko": "출처를 담은 보고서를 경찰에 전달하고, 새로 알게 된 것도 경찰에 알리세요. 직접 찾아가거나 관련된 사람에게 연락하지 마세요. 성인이 스스로 떠난 경우일 수도 있으니, 알아낸 위치는 가족이나 인터넷이 아니라 경찰에만 알려 주세요."
+      },
+      "action": {
+        "kind": "report"
+      }
+    }
+  ]
+}

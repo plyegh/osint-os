@@ -16,7 +16,9 @@ osint watch add <entity-id> [-m mod1,mod2] [--every manual|daily|weekly] | list 
 osint watch run [<n>] [-v] | run --due [--all-cases] | changes [<n>] [--since 7d|12h|2026-12-24] [--limit N]
 osint watch auto on|off|status
 osint graph [--format json|dot]
-osint report [--format html|md|json] [-o FILE]
+osint report [--format html|md|json] [--lang en|ko] [-o FILE] [--title T] [--author A] [--summary TEXT | --summary-file FILE]
+             [--section summary,findings,unchecked,notes,changes,evidence,method] [--appendix values,log|none]
+             [--mask phones,emails,names|none]
 osint approvals list | approve <id> | deny <id>   # approve/deny open a GUI confirmation dialog
 osint tools list | install <name> | verify       # external tools from /etc/osint-os/tools.lock.json (⑨)
 osint net status | tor on|off | lan allow|deny   # (③) needs sudo; prints firewall/Tor state
@@ -74,5 +76,13 @@ osint studio                                     # start the GUI
   out is said as `NOT CHECKED` and in the audit log.
 * `show`, `entities`, the report and the exports mark what is gone: `no longer shown by <module> since the check of <date>`. The mark
   goes away when any source shows it again.
+
+## Report (0.7.0, G3)
+* `--section`, `--appendix`, `--mask` take a comma separated list and may be repeated; `none` empties the list. What is not given comes from
+  the draft saved in Studio, `--mask` included; what is given holds for this one file and is not saved. `--summary-file -` reads stdin (UTF-8).
+  An unknown name gives exit 1.
+* The order is fixed. The parts are numbered as they appear. JSON holds everything whatever `--section` and `--appendix` say; `--mask` counts there, too.
+* With `--mask` stderr says what was hidden and that pictures and evidence files are not changed. The file is then called
+  `report-<time>` instead of after the case.
 
 A run stopped by a signal exits with 128 + the signal number.

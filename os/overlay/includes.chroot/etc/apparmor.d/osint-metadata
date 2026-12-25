@@ -1,0 +1,30 @@
+# vim:syntax=apparmor
+# OSINT OS (role 3): Metadata Cleaner and mat2, with the programs they run on the file (exiftool, ffmpeg). ENFORCE.
+# Rules and reasons: abstractions/osint/opener. exiftool 13.55 has CVE-2026-151084 (code from the metadata of a
+# picture when tags are copied, which is what "clean" does). The user picks the files in its window, so it is
+# not limited to one case.
+
+abi <abi/5.0>,
+
+include <tunables/global>
+
+profile osint-metadata /usr/bin/{metadata-cleaner,mat2} flags=(attach_disconnected) {
+  include <abstractions/osint/opener>
+
+  /usr/bin/{metadata-cleaner,mat2} r,
+  /usr/bin/python3* ix,
+  /usr/bin/{exiftool,perl,ffmpeg} ix,
+
+  owner @{HOME}/[^.]** rwkl,
+  owner /{media,mnt}/** rwkl,
+  owner @{run}/media/** rwkl,
+
+  dbus bind bus=session name=io.gitlab.metadatacleaner.metadatacleaner,
+  dbus send bus=session path=/io/gitlab/metadatacleaner/**,
+
+  signal (send, receive) peer=osint-metadata,
+  ptrace (read) peer=osint-metadata,
+
+  # Site-specific additions and overrides.
+  include if exists <local/osint-metadata>
+}

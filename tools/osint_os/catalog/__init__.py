@@ -5,6 +5,7 @@ Public API (docs/contracts/catalog.md)::
     load(path=None) -> dict
     search(q, *, limit=20) -> list[dict]
     suggest_for_types(types, *, limit=15, category=None) -> list[dict]
+    browse(q="", group=None, free=False, no_signup=False, kind=None, types=None, offset=0, limit=60) -> dict
     stats() -> dict
 
 Policy (guidelines §6): items flagged ``leak-db``, ``face-recognition`` or ``credentials`` are
@@ -19,10 +20,13 @@ import json
 import math
 import re
 import threading
+import unicodedata
 from datetime import UTC, datetime
 from pathlib import Path
 
-__all__ = ["DEFAULT_PATH", "RESTRICTED_FLAGS", "load", "search", "stats", "suggest_for_types"]
+from .groups import FILLERS, GROUPS, group_of, words_for
+
+__all__ = ["DEFAULT_PATH", "GROUPS", "KINDS", "RESTRICTED_FLAGS", "browse", "load", "search", "stats", "suggest_for_types"]
 
 DEFAULT_PATH = Path("/usr/share/osint-os/catalog/catalog.json")
 REPO_PATH = Path(__file__).resolve().parents[3] / "data" / "catalog" / "catalog.json"
@@ -34,6 +38,16 @@ MAX_LIMIT = 500
 
 #: never suggested (policy §6): breach/leak lookups, face recognition, credential use.
 RESTRICTED_FLAGS = frozenset({"leak-db", "face-recognition", "credentials"})
+# Same policy, for items whose text upstream does not give them away: leaked data (also by e-mail or company), other
+# people's bot tokens, password guessing, and probing whether somebody has an account.
+RESTRICTED_IDS = frozenset({
+    "435-627-630-indexed-items-from-that-facebook-dump-of-recent", "related-list", "findemail", "chismodon",
+    "semid-osint-framework", "telegram-bot-dumper", "gomapenum", "psudohash", "compressedcrack", "holehe",
+})
+KINDS = ("web", "github", "extension", "bot", "other")
+#: what the tools page gets of an item
+BROWSE_KEYS = ("id", "name", "url", "description", "category", "subcategory", "kind", "input_types", "flags",
+               "github", "integration")
 
 _lock = threading.Lock()
 _cache: dict[str, tuple[float, dict]] = {}
@@ -86,7 +100,7 @@ def _items(catalog: dict | None) -> list[dict]:
 
 
 def is_restricted(item: dict) -> bool:
-    return bool(RESTRICTED_FLAGS.intersection(item.get("flags") or ()))
+    return item.get("id") in RESTRICTED_IDS or bool(RESTRICTED_FLAGS.intersection(item.get("flags") or ()))
 
 
 def _clamp(limit: int) -> int:
@@ -179,39 +193,104 @@ def _best(scored: list[tuple[float, str, dict]], limit: int) -> list[dict]:
 _TOKEN_RE = re.compile(r"[\w.+#/-]+", re.UNICODE)
 
 
+def _tokens(q: str) -> list[str]:
+    return [t.lower() for t in _TOKEN_RE.findall(unicodedata.normalize("NFC", str(q)[:MAX_QUERY]))][:20]
+
+
+def _word_score(word: str | re.Pattern[str], name: str, section: str, desc: str) -> float:
+    """How well one word of the question fits; 0: not at all. A pattern is a set of synonyms."""
+    if isinstance(word, str):
+        def has(text: str) -> bool:
+            return word in text
+    else:
+        def has(text: str) -> bool:
+            return word.search(text) is not None
+    return 6 if word == name else 4 if has(name) else 2 if has(section) else 1 if has(desc) else 0
+
+
+def _text_score(it: dict, words: list[str | re.Pattern[str]]) -> float | None:
+    """None when one of the words is nowhere in the item."""
+    name = it.get("name", "").lower()
+    desc = it.get("description", "").lower()
+    types = " ".join(it.get("input_types") or ())
+    section = f"{it.get('category', '')} {it.get('subcategory') or ''}\n{types}".lower()
+    scores = [_word_score(w, name, section, desc) for w in words]
+    return sum(scores) if all(scores) else None
+
+
 def search(q: str, *, limit: int = 20, include_restricted: bool = False,
            catalog: dict | None = None) -> list[dict]:
     """Case-insensitive keyword search over name, description, category and subcategory.
 
     All query tokens must match. Restricted items are excluded unless ``include_restricted``."""
-    tokens = [t.lower() for t in _TOKEN_RE.findall(str(q)[:MAX_QUERY])][:20]
+    tokens = _tokens(q)
     if not tokens:
         return []
     scored = []
     for it in _items(catalog):
         if not include_restricted and is_restricted(it):
             continue
-        name = it.get("name", "").lower()
-        desc = it.get("description", "").lower()
-        section = f"{it.get('category', '')} {it.get('subcategory') or ''}".lower()
-        types = " ".join(it.get("input_types") or ())
-        score = 0.0
-        for tok in tokens:
-            if tok == name:
-                score += 6
-            elif tok in name:
-                score += 4
-            elif tok in section or tok in types:
-                score += 2
-            elif tok in desc:
-                score += 1
-            else:
-                break
-        else:
+        score = _text_score(it, tokens)
+        if score is not None:
             if "dead" in (it.get("flags") or ()):
                 score -= 3
             scored.append((score + _rank_bonus(it), it["id"], it))
     return _best(scored, limit)
+
+
+def _question(q: str) -> list[str | re.Pattern[str]]:
+    """The words of ``q``; a Korean task word becomes a pattern of the English ones."""
+    out: list[str | re.Pattern[str]] = []
+    tokens = _tokens(q)
+    for tok in [t for t in tokens if t not in FILLERS] or tokens:
+        known = words_for(tok)
+        english = [rf"\b{re.escape(w)}" + (r"s?\b" if len(w) < 5 else "") for w in known]
+        out.append(re.compile("|".join([*english, re.escape(tok)])) if known else tok)
+    return out
+
+
+def browse(q: str = "", group: str | None = None, free: bool = False, no_signup: bool = False,
+           kind: str | None = None, types: list[str] | None = None, offset: int = 0, limit: int = 60,
+           *, catalog: dict | None = None) -> dict:
+    """The tools page: ``{total, items, groups}``. ``groups`` counts all ten, without the filter ``group``.
+
+    Restricted and dead items are never in it, nor what ``groups.py`` leaves out. ``free`` and ``no_signup`` drop
+    what the source list marks as paid or needing an account; it does not mark all of them."""
+    if group is not None and group not in GROUPS:
+        raise ValueError("unknown group")
+    if kind is not None and kind not in KINDS:
+        raise ValueError("unknown kind")
+    words = _question(q)
+    unwanted = {"dead"} | ({"paid"} if free else set()) | ({"registration"} if no_signup else set())
+    wanted = set(types or ())
+    found: list[tuple[float, str, str, dict]] = []
+    for it in _items(catalog):
+        url = str(it.get("url") or "")
+        home = group_of(it["category"], it["subcategory"], url)
+        if (home is None or is_restricted(it) or unwanted.intersection(it["flags"])
+                or kind and it.get("kind") != kind or wanted and not wanted.intersection(it["input_types"])
+                or not url.lower().startswith(("https://", "http://"))):
+            continue
+        score = _text_score(it, words)
+        if score is not None:                   # opens in a browser, without a terminal: first
+            easy = (1 if words else 3) if it.get("kind") == "web" else 0
+            found.append((score + _rank_bonus(it) + easy, it["id"], home, it))
+    found.sort(key=lambda f: (-f[0], f[1]))
+    seen: set[tuple[str, str]] = set()          # upstream lists some links under several headings
+    counts = dict.fromkeys(GROUPS, 0)
+    rows: list[dict] = []
+    for _, _, home, it in found:
+        link = it["url"].rstrip("/")
+        if (home, link) not in seen:
+            seen.add((home, link))
+            counts[home] += 1
+        if group in (None, home) and ("", link) not in seen:
+            seen.add(("", link))
+            rows.append(it)
+    start = max(0, int(offset))
+    page = rows[start:start + _clamp(limit)]
+    return {"total": len(rows), "items": [copy.deepcopy({k: it.get(k) for k in BROWSE_KEYS}) for it in page],
+            "groups": counts}
 
 
 def stats(catalog: dict | None = None) -> dict:

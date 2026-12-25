@@ -7,6 +7,8 @@
 # * environment rebuilt from scratch: HOME=/var/lib/osint-ai, fixed PATH, no DISPLAY, no
 #   keyring/DBus, no proxy variables, no API keys
 # * the CLI's MCP server (osint-mcp) talks to the investigator's osint-gatewayd socket
+# * own PID namespace: the agent does not see the investigator's processes, whose command lines name the
+#   persons looked up. Fails closed: without the namespace it does not start
 # * the native binary is exec'd directly (npm postinstall scripts are never run)
 set -eu
 
@@ -51,7 +53,7 @@ esac
 umask 077
 mkdir -p "$AI_HOME/work"
 cd "$AI_HOME/work"
-exec /usr/bin/env -i \
+exec /usr/bin/bwrap --dev-bind / / --unshare-user --unshare-pid --proc /proc --die-with-parent -- /usr/bin/env -i \
 	HOME="$AI_HOME" USER=osint-ai LOGNAME=osint-ai SHELL=/bin/bash \
 	PATH="$path" TERM="$term" LANG=C.UTF-8 \
 	OSINT_GATEWAY_SOCK="/run/osint-gw/$uid/gateway.sock" OSINT_MCP_CLIENT="$name" \

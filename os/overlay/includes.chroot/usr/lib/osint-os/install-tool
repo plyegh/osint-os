@@ -445,13 +445,17 @@ install_python() { # <name> <dest> [offline-wheel-dir]
 		--require-hashes --only-binary :all: --no-deps --no-compile "${src[@]}" -r "$lock" \
 		|| die "$name: pip install failed (offline, hash mismatch or missing wheel)"
 	# pip check, except for dependency caps deliberately overridden for security reasons
-	# (tools.lock.json "overrides", e.g. maigret's soupsieve<3.0)
-	local ov chk
+	# (tools.lock.json "overrides"), and packages left out because nothing we run needs them ("omitted")
+	local ov om chk
 	ov="$(lock_field "$name" overrides)"
+	om="$(lock_field "$name" omitted)"
 	chk="$("$APP_VENV/bin/python" -I -m pip --python "$dest/bin/python" check 2>&1 || true)"
 	chk="$(printf '%s\n' "$chk" | grep -v '^No broken requirements found' || true)"
 	if [ -n "$ov" ]; then
 		chk="$(printf '%s\n' "$chk" | grep -vE "has requirement ($(paste -sd'|' <<<"$ov"))[<>=!~,0-9a-zA-Z.]*, but you have " || true)"
+	fi
+	if [ -n "$om" ]; then
+		chk="$(printf '%s\n' "$chk" | grep -vE " requires ($(paste -sd'|' <<<"$om")), which is not installed\.$" || true)"
 	fi
 	[ -z "$chk" ] || { printf '%s\n' "$chk" >&2; die "$name: pip check failed"; }
 	"$dest/bin/python" -I -m compileall -q -f --invalidation-mode checked-hash "$dest/lib" >/dev/null
