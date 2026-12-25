@@ -29,7 +29,7 @@ The list with the same groups is `usr/lib/osint-os/removed-packages.txt`; hook `
 | lightdm-gtk-greeter-settings (forbid) | 1.0 | A settings window that runs as root |
 | gvfs-backends, gvfs-fuse | 1.7 | Network folders, phones and cameras in the file manager; brings Samba, NFS, MTP, PTP parsers (about 37 MB) |
 | ppp, mobile-broadband-provider-info | 1.6 | Dial-up and PPPoE; `pppd` runs as root |
-| cron, cron-daemon-common, liblockfile-bin | 0.3 | A root daemon without a job (timers do all of them); set-gid `crontab` and `dotlockfile` |
+| cron, cron-daemon-common, liblockfile-bin, liblockfile1 | 0.3 | A root daemon without a job (timers do all of them); set-gid `crontab` and `dotlockfile` |
 | plocate | 0.6 | Set-gid; leaves out `/home`, so it finds nothing of the user |
 | gstreamer1.0-libav, ffplay | 1.0 | Second way into the codecs; Studio shows video with the other GStreamer plugins, tools use `ffmpeg` |
 | command-not-found, apt-file, apt-listchanges, reportbug | 1.3 | Hooks that parse or download at every apt run; mail to Debian |

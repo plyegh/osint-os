@@ -24,6 +24,7 @@ unused plocate
 unused cron
 unused cron-daemon-common
 unused liblockfile-bin
+unused liblockfile1
 unused ffplay
 unused gstreamer1.0-libav
 unused tor-geoipdb

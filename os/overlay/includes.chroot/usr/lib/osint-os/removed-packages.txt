@@ -97,6 +97,7 @@ image cron
 image cron-daemon-common
 image plocate
 image liblockfile-bin
+image liblockfile1
 # download hooks and reports of Debian that every "apt update" or upgrade would start
 image command-not-found
 image apt-file
