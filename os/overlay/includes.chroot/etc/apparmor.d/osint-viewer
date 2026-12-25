@@ -14,6 +14,10 @@ profile osint-viewer /usr/bin/{atril,atril-previewer,ristretto,mousepad,gcr-view
   # "Open" of a second document starts the program again
   /usr/bin/{atril,ristretto,mousepad} ix,
 
+  # cases only through open-file, which shows one as /case/<name>
+  include <abstractions/osint/deny-casedata>
+  owner /case/** rwkl,
+
   # "Save as": what the user sees as a folder, nothing hidden
   owner @{HOME}/[^.]** rwkl,
   owner /{media,mnt}/** rwkl,

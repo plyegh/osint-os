@@ -78,7 +78,7 @@ export default function App() {
   const [showKeys, setShowKeys] = useState(false);
   const [announce, setAnnounce] = useState('');
   const [evidenceFocus, setEvidenceFocus] = useState(loc.route === 'evidence' ? loc.item : null);
-  const [guide, setGuide] = useState(null);          // {id, title}: the guide whose step led away from the guides page
+  const [guide, setGuide] = useState(null);          // {id, title, step}: the guide whose step led away from the guides page
   const [toolWord, setToolWord] = useState('');      // what a guide searches for on the tools page
 
   const omniRef = useRef(null);
@@ -529,13 +529,13 @@ export default function App() {
   useEffect(() => { if (pageBody.current) pageBody.current.scrollTop = 0; }, [route, loc.sub]);
 
   /** The place a step of a guide points to. Nothing starts there by itself. */
-  const guideAction = (g, action) => {
+  const guideAction = (g, action, step) => {
     if (action.kind === 'add_file') fileRef.current?.click();
     else if (action.kind === 'run') omniRef.current?.choose([action.type], action.modules);
     else if (action.kind === 'tools') { setToolWord(action.q || ''); go('tools', action.group); }
     else if (action.kind === 'findings') { setView('findings'); setTiles(false); go('investigate'); }
     else if (action.kind === 'report') go('reports');
-    setGuide({ id: g.id, title: g.title });
+    setGuide({ id: g.id, title: g.title, step });
   };
   const changed = () => { loadGraph(caseName, false); setDataVersion((v) => v + 1); };
 
@@ -560,6 +560,7 @@ export default function App() {
         <TopBar cases={cases} caseName={caseName} onCase={openCase} onNewCase={() => setNewCase({ title: '' })}
           omni={<OmniInput ref={omniRef} modules={modules} modulesError={modulesError} reloadModules={loadModules}
             ceiling={ceiling} onRun={onOmniRun} onOpenExternal={setExtUrl}
+            hasCase={!!caseName} onCaseSettings={() => { go('settings', 'case'); setTimeout(() => document.querySelector('input[name="ceiling"]:checked')?.focus(), 100); }} onNewCase={() => setNewCase({ title: '', stay: true })}
             phoneCountry={prefs.phoneCountry} onPhoneCountry={(c) => setPrefs({ phoneCountry: c })} />}
           addFiles={<AddFilesButton pickRef={fileRef} onFiles={(files) => addFiles(files)} busy={adding} disabled={live} />}
           netMode={netMode} status={status} pending={pendingCount} onApprovals={focusQueue}
@@ -588,7 +589,7 @@ export default function App() {
           {route === 'start' && prefsRead && <StartScreen onGuide={(id) => go('guides', id)} onChoose={(types) => omniRef.current?.choose(types)}
             onPickFile={() => fileRef.current?.click()} busy={adding}
             saves={!caseName ? t('start.savesNew') : caseInfo ? t('start.saves', { title: middle(caseTitleNow, 60) }) : ''} />}
-          {route === 'guides' && <GuidesPage id={loc.sub} caseName={caseName} caseTitle={caseTitleNow} nodes={graph.nodes} selected={selected}
+          {route === 'guides' && <GuidesPage id={loc.sub} backTo={guide?.id === loc.sub ? guide.step : null} caseName={caseName} caseTitle={caseTitleNow} nodes={graph.nodes} selected={selected}
             onOpen={(id) => go('guides', id)} onAction={guideAction} onNoted={changed} toast={toast}
             onNewCase={(title) => setNewCase({ title: suggestTitle(title), stay: true })} />}
           {route === 'tools' && <ToolsPage group={loc.sub} onGroup={(sub) => setLoc((l) => ({ ...l, sub }))} word={toolWord} onWord={setToolWord}
@@ -627,6 +628,7 @@ export default function App() {
             tab={loc.sub} setTab={(tab) => go('timeline', tab)} graph={graph} watches={watches} busy={live} onRun={(w) => runWatch(caseName, w)} onSeen={watches.reload}
             onSelect={(id) => { selectEntity(id); go('investigate'); }} onSettings={() => go('settings', 'watch')} />}
           {route === 'reports' && <ReportsPage key={caseName} caseName={caseName} caseTitle={caseTitleNow} findings={findings.list}
+            onKept={(saved) => toast(t(saved ? 'rep.draft.saved' : 'rep.draft.kept'), saved ? 'ok' : 'error', 'draft')}
             onFindings={() => { setView('findings'); setTiles(false); go('investigate'); }} imported={caseInfo?.imported} hasPlaces={hasPlaces} utc={prefs.utc} />}
           {route === 'settings' && <SettingsPage section={loc.sub} setSection={(s) => go('settings', s)} system={system}
             systemError={systemError} refreshSystem={loadSystem} caseInfo={caseInfo}

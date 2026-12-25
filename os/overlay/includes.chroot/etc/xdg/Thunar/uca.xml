@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- OSINT OS (role 3): extra entries of the file manager's context menu. Kali's list also has "Open as Root" (every
+     program started from that window would run as root on downloaded files) and "Print file(s)" (its program is not
+     in the image). Kept through upgrades by usr/lib/osint-os/keep-config; checked by selftest 85-desktop.sh. -->
+<actions>
+  <action>
+    <icon>utilities-terminal-symbolic</icon>
+    <name>Open Terminal Here</name>
+    <name xml:lang="ko">여기서 터미널 열기</name>
+    <unique-id>1-1</unique-id>
+    <command>exo-open --working-directory %f --launch TerminalEmulator</command>
+    <description>Open a terminal in this folder</description>
+    <description xml:lang="ko">이 폴더에서 터미널을 열어요</description>
+    <patterns>*</patterns>
+    <startup-notify/>
+    <directories/>
+  </action>
+</actions>

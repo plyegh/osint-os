@@ -141,6 +141,9 @@ What it does:
 * puts the old version back if a step fails, also after a power cut (run the same command again; libraries
   that Kali upgraded together with a new package stay upgraded). Old packages are removed last, when the
   new version is complete and verified; if only that fails, run the command again;
+* if the old version cannot be put back completely (for example, the disk is full), it says so and keeps its backup:
+  free some space and run the same command again. Keep the downloaded bundle until the update is finished;
+* stops when Kali would change the Python version together with a new package: then use the new ISO;
 * refuses live sessions (use the new ISO), other versions, and older versions.
 
 Download: nothing for 0.4.0 to 0.5.0 and the versions after it, about 35 MB for 0.3.0 to 0.4.0 (23 MB package lists, 12 MB packages; 0.2.0 to 0.3.0 needed

@@ -1,6 +1,9 @@
 """0.7.0 routes: guides (G1), tools page and what was found there (G2), report options (G3)."""
 from __future__ import annotations
 
+import errno
+import sqlite3
+
 import pytest
 
 from osint_os import api
@@ -63,7 +66,8 @@ def test_ticks_of_a_guide(client, one_guide):  # noqa: F811
 # ----------------------------------------------------------------------------- tools page
 def test_catalog(client):  # noqa: F811
     got = client.get("/api/catalog", params={"q": "번호판", "limit": 2}, headers=AUTH).json()
-    assert set(got) == {"total", "items", "groups"} and len(got["items"]) <= 2 <= got["total"]
+    assert set(got) == {"total", "items", "groups", "types", "ignored", "none"}
+    assert len(got["items"]) <= 2 <= got["total"]
     assert set(got["items"][0]) == {"id", "name", "url", "description", "category", "subcategory", "kind",
                                     "input_types", "flags", "github", "integration"}
     assert len(got["groups"]) == 10
@@ -175,3 +179,16 @@ def test_bad_report_options_never_echo(client, monkeypatch):  # noqa: F811
     monkeypatch.setattr(Case, "report", refuse)
     r = client.post(f"{BASE}/report", headers=AUTH, json={"format": "html"})
     assert r.status_code == 422 and r.json()["code"] == "bad_options" and SECRET not in r.text
+
+
+@pytest.mark.parametrize("error", ["disk", "database"])
+def test_a_full_disk_is_not_called_a_damaged_case(client, monkeypatch, error):  # noqa: F811
+    make_case(client)
+    full = sqlite3.OperationalError("database or disk is full")
+    full.sqlite_errorcode = sqlite3.SQLITE_FULL
+
+    def refuse(self, *a, **kw):
+        raise full if error == "database" else OSError(errno.ENOSPC, "No space left", SECRET)
+    monkeypatch.setattr(Case, "save_report_draft", refuse)
+    r = client.put(f"{BASE}/report/draft", headers=AUTH, json={"title": "T"})
+    assert r.status_code == 507 and r.json()["code"] == "no_space" and SECRET not in r.text

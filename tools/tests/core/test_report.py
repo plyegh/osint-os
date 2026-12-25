@@ -195,7 +195,7 @@ def test_order_and_numbers(case: Case) -> None:
     marks = ["Me</dd>", "1. Summary and conclusion", "My conclusion", "2. Key findings", "Confirmed by",
              "does not match its name", "Not confirmed</h3>", "made by AI", "3. What could not",
              "4. Analyst notes",
-             "5. What changed", "6. Evidence", "Files examined", "7. Method", "through Tor (1)"]
+             "5. What changed", "6. Evidence", "Files examined", "7. Method", "no network used (1)"]
     at = [page.index(m) for m in marks]
     assert at == sorted(at)
     assert re.search(r"made by AI.*?<td>(E\d)</td>", page, re.DOTALL)
@@ -315,7 +315,7 @@ def test_nothing_hidden_is_left_in_the_file(private: Case, fmt: str, lang: str) 
     assert hashlib.md5(b"kim.minsu@example.com").hexdigest() not in text
     ids = [r["id"] for r in private.relations()] + [f["id"] for f in private.findings()]
     assert not [i for i in ids if i in raw]             # hashes of the values: a guess could be checked
-    assert "minsu" not in path.name
+    assert "minsu" not in path.name and ("(가림)" if lang == "ko" else "(hidden)") in raw.replace("\\", "")
     label = "[이름 1]" if lang == "ko" else "[name 1]"
     assert label in raw.replace("\\", "") and "ab" * 32 in raw and "Author" in raw
     if fmt == "json":
@@ -342,8 +342,77 @@ def test_only_what_was_asked_for_is_hidden(private: Case) -> None:
 
 
 def test_hiding_changes_no_other_word(case: Case) -> None:
-    """A case without such items: the report is the same with and without."""
+    """A case without such items: the report is the same with and without, but for the name of its folder."""
     def lines(mask: list[str]) -> list[str]:
-        body = render(case, "html", options={"appendix": ["values", "log"], "mask": mask}).decode()
-        return [x for x in body.splitlines() if 'class="hidden"' not in x]
+        options = {"title": "T", "appendix": ["values", "log"], "mask": mask}
+        body = render(case, "html", options=options).decode()
+        return [x for x in body.splitlines() if 'class="hidden"' not in x and "<dt>Case</dt>" not in x]
     assert lines([]) == lines(["phones", "emails", "names"])
+
+
+def test_people_first_nothing_twice(case: Case) -> None:
+    s = case.store
+    s.upsert_entity(Entity("file", "form.pdf", trust="analyst", attrs={
+        "dates": ["2024-05-01", "2023-01-02"], "fields": {
+            "날짜": "2024-05-01", "연락처": "010-1234-5678", "이메일": "kim@example.org",
+            "이름": "한가람"}}))
+    for e in (Entity("phone", "+821012345678", sources=["m"]),
+              Entity("email", "kim@example.org", sources=["m"]),
+              Entity("email", "other@example.org", sources=["m"])):
+        s.upsert_entity(e)
+    for f in case.findings():
+        if f["kind"] == "document_field":
+            case.set_finding_status(f["id"], "confirmed", "cli")
+    page = case.report("html", lang="ko").read_text()
+    sure, rest = page[page.index("조사자가 확인한 것"):].split("확인되지 않은 것", 1)
+    others = ("2024-05-01", "010-1234-5678", "kim@example.org")
+    assert sure.index("한가람") < min(map(sure.index, others))
+    rest = rest[:rest.index("3. ")]
+    assert "전화번호 1개" not in rest and "날짜 2024-05-01" not in rest and "날짜 2023-01-02" in rest
+    assert "이메일 2개" in rest                 # one of them is nowhere else
+    kinds = [f["kind"] for f in json.loads(case.report("json").read_text())["findings"]]
+    assert kinds.count("contacts") == 2 and kinds.count("date") == 2       # JSON has them all
+
+
+def test_network_words(case: Case) -> None:
+    def run(name: str, module: str, outcome: str = "found") -> None:
+        case.store.start_run(name, "cli", "example.com", "domain:example.com", "passive", [module])
+        case.store.audit_append("cli", "run.start", {"run_id": name, "net": "direct"})
+        case.store.finish_run(name, "ok", {"results": [{"module": module, "outcome": outcome, "code": "",
+                                                        "notes": []}]})
+    run("r1", "media.exif")
+    assert "네트워크를 쓰지 않음(1회)" in case.report("html", lang="ko").read_text()
+    run("r2", "infra.dns")
+    run("r3", "infra.shodan_host", "not_checked")
+    run("r4", "no.such_module")
+    assert json.loads(case.report("json").read_text())["method"]["network"] == {"direct": 2, "none": 2}
+
+
+@pytest.mark.parametrize("mask, there, not_there", [
+    (["names"], ["케이스에 인물이나 사용자명, 계정으로 추가한 이름",
+                "성 없이 적은 이름",
+                "가리지 않기로 한 것: 전화번호, 이메일 주소."],
+     ["흔하지 않은 형식"]),
+    (["phones", "emails"], ["흔하지 않은 형식", "가리지 않기로 한 것: 이름."], ["성 없이 적은 이름"]),
+    (["phones", "emails", "names"], ["성 없이 적은 이름", "흔하지 않은 형식"], ["가리지 않기로 한 것"])])
+def test_first_page_says_what_is_covered(case: Case, mask, there, not_there) -> None:
+    for fmt in ("html", "md"):
+        first = case.report(fmt, lang="ko", options={"mask": mask}).read_text().split("1. 요약")[0]
+        assert all(x in first for x in ("사진과 근거 파일은 가리지 않았습니다", *there))
+        assert not any(x in first for x in not_there)
+
+
+def test_time_is_up_means_no_file(private: Case, monkeypatch, tmp_path: Path, capsys) -> None:
+    from osint_os.core import redact, report
+    for seconds in (0.0, -1.0):
+        monkeypatch.setattr(report, "MASK_SECONDS", seconds)
+        for fmt in ("html", "md", "json"):
+            with pytest.raises(redact.MaskTimeout, match="no file was written") as e:
+                private.report(fmt, out=tmp_path / f"r.{fmt}")
+            assert e.value.code == "mask_timeout"
+            with pytest.raises(redact.MaskTimeout):
+                private.report(fmt)
+    assert not list(tmp_path.glob("r.*")) and not list((private.path / "reports").iterdir())
+    assert all(a["action"] != "report.generate" for a in private.audit())
+    monkeypatch.setattr(report, "MASK_SECONDS", 300.0)
+    assert private.report("md").exists()

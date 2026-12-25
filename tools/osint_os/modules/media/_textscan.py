@@ -10,12 +10,14 @@ A wrong hit costs the analyst more than a missed one, so the loose patterns are 
 * positions: a decimal pair with a comma and at least 4 decimals each, not inside a longer list of
   numbers, or degrees with N/S and E/W;
 * Bitcoin and Ethereum addresses: the checksum must hold (an all-lower-case 0x address has none);
+* dates: only days that exist, as written, never with a guessed year; no version numbers;
 * Korean national phone numbers: written with separators, or in a text that contains Hangul;
   returned in the form +82….
 """
 
 from __future__ import annotations
 
+import datetime as dt
 import ipaddress
 import re
 from collections.abc import Iterator
@@ -34,7 +36,10 @@ _EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-
 _URL = re.compile(r"\bhttps?://[^\s<>\"'\\^`{|}]{3,2000}", re.IGNORECASE)
 _PHONE = re.compile(r"(?<![\w+])\+\d[\d ()-]{6,20}\d(?!\w)")
 _HANDLE = re.compile(r"(?<![\w@./])@([A-Za-z0-9_](?:[A-Za-z0-9_.]{1,28})[A-Za-z0-9_])(?![\w@])")
-_FIELD = re.compile(r"^[ \t]{0,40}([^\W\d_][^:\n]{1,39}):[ \t]{1,40}(\S[^\n]{0,299})$", re.MULTILINE)
+# A space after the colon, or Hangul before it (성명:한가람), or a full-width colon outside of a time.
+_FIELD = re.compile(r"^[ \t]{0,40}([^\W\d_][^:：\n]{1,39})(?:[:：][ \t\u3000]{1,40}"
+                    r"|(?<=[가-힣)]):(?!//)|(?<!\d)：)(\S[^\n]{0,299})$", re.MULTILINE)
+_SPACED_LABEL = re.compile(r"[가-힣](?: [가-힣])+")      # 성 명
 _IPV4 = re.compile(r"(?<![\w.:-])(\d{1,3}(?:\.\d{1,3}){3})(?![A-Za-z0-9_-]|\.\d|/\d)")
 _VERSION = re.compile(r"(?:\bv|version|release|build|firmware|\bver\.?|버전)[ :.]{0,3}$", re.IGNORECASE)
 _IPV6 = re.compile(r"(?<![\w:.])([23][0-9A-Fa-f]{3}:[0-9A-Fa-f:]{2,34})(?![A-Za-z0-9_:/])")
@@ -66,9 +71,31 @@ _HANGUL = re.compile(r"[가-힣]")
 _MONTHS = (r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|"
            r"Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)")
 _DATE = re.compile(
-    r"(?<![\d/.-])(?:\d{1,2}[/.-]\d{1,2}[/.-]\d{4}|\d{4}-\d{2}-\d{2}"
-    rf"|\d{{1,2}}(?:st|nd|rd|th)? {_MONTHS} \d{{4}}|{_MONTHS} \d{{1,2}},? \d{{4}})(?![\d/-])",
+    r"(?<![A-Za-z0-9_/.,-])(?:"
+    r"(?P<d1>\d{1,2})(?P<s1>[/.-])(?P<m1>\d{1,2})(?P=s1)(?P<y1>\d{4})"
+    r"|(?P<y2>\d{4})(?:(?P<s2>[/.-])(?P<m2>\d{1,2})(?P=s2)|\. (?P<m3>\d{1,2})\. )(?P<d2>\d{1,2})"
+    r"|(?:(?P<y4>\d{4}|\d{2}) ?년 {0,2})?(?P<m4>\d{1,2}) ?월 {0,2}(?P<d4>\d{1,2}) ?일(?![간차])"
+    rf"|\d{{1,2}}(?:st|nd|rd|th)? {_MONTHS} \d{{4}}|{_MONTHS} \d{{1,2}},? \d{{4}})(?![\d/-]|\.\d|,\d)",
     re.IGNORECASE)
+
+
+def _is_day(m: re.Match[str]) -> bool:
+    """Whether the numbers can be a day at all; a date without a year may also be 29 February."""
+    g = m.groupdict()
+    month, day = g["m1"] or g["m2"] or g["m3"] or g["m4"], g["d1"] or g["d2"] or g["d4"]
+    if not month:                                   # written with the name of the month
+        return True
+    year = g["y1"] or g["y2"] or g["y4"] or ""
+    if len(year) == 4 and not 1800 <= int(year) <= 2100:
+        return False
+    y, a, b = int(year) if len(year) == 4 else 2000, int(month), int(day)
+    for mm, dd in ((a, b), (b, a)) if g["y1"] else ((a, b),):       # 12/31/2006 and 31/12/2006
+        try:
+            dt.date(y, mm, dd)
+        except ValueError:
+            continue
+        return True
+    return False
 
 
 def fields(text: str) -> dict[str, str]:
@@ -76,6 +103,8 @@ def fields(text: str) -> dict[str, str]:
     out: dict[str, str] = {}
     for m in _FIELD.finditer(text[:MAX_SCAN]):
         label = " ".join(m.group(1).split())
+        if _SPACED_LABEL.fullmatch(label):
+            label = label.replace(" ", "")
         if len(label.split()) > 5 or "//" in label:     # a sentence, not a label
             continue
         out.setdefault(clip(label, 40), clip(m.group(2).strip(), 300))
@@ -85,7 +114,10 @@ def fields(text: str) -> dict[str, str]:
 
 
 def dates(text: str) -> list[str]:
-    return dedupe(m.group(0) for m in _DATE.finditer(text[:MAX_SCAN]))[:MAX_DATES]
+    """Dates as they are written: a missing year stays missing."""
+    text = text[:MAX_SCAN]
+    return dedupe(m[0] for m in _DATE.finditer(text)
+                  if _is_day(m) and not _VERSION.search(text[max(0, m.start() - 20):m.start()]))[:MAX_DATES]
 
 
 def _trim_url(url: str) -> str:

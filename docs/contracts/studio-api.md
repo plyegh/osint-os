@@ -69,7 +69,7 @@ GET  /api/guides?lang=en|ko                                 -> [{id, title, abou
      {kind: tools, group, q?} {kind: findings} {kind: note} {kind: report}. An action only opens the place, filled in; it starts nothing
 GET  /api/cases/{name}/guides                               -> {<guide>: {<step>: {done, ts}}}; a guide without a tick may be missing
 PUT  /api/cases/{name}/guides/{guide}/{step} {done}         -> 204; 404 for an unknown guide or step
-GET  /api/catalog?q=&group=&free=&no_signup=&kind=&types=&offset=0&limit=60 (<= 200) -> {total, items, groups}
+GET  /api/catalog?q=&group=&free=&no_signup=&kind=&types=&offset=0&limit=60 (<= 200) -> {total, items, groups, types, ignored, none}   (`none`: why nothing is shown: policy|no_tool; catalog.md)
      items: [{id, name, url, description, category, subcategory, kind, input_types, flags, github, integration}], untrusted text of others.
      `flags` can hold paid, registration, hidden-gem. `integration.module`: Studio has it built in; `url` opens only through the question for Firefox
      groups: {id: count} for all ten, in the order to show, counted with every other filter but without `group`:

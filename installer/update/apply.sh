@@ -13,14 +13,17 @@
 # Never touched: ~/cases, settings, API keys, network mode, disk encryption, user accounts.
 # Files under /etc that the owner of the machine changed are kept and reported.
 #
-# Fails closed: anything unexpected stops it before the first change. An error in 1 or 2, or a
-# power cut, puts the previous version back. Step 3 starts when the new version is complete and
+# Fails closed: anything unexpected stops it before the first change. An error or a signal in 1 or 2 puts the
+# previous version back; after a power cut the next run does. The way back is an EXIT trap, never an ERR trap
+# with "set -E": that also runs inside $(...), and the main script then goes on without its backup. The
+# backup stays until everything is back and on the disk. installer/ci/tests/test_update.py breaks every
+# command here in turn. Step 3 starts when the new version is complete and
 # verified; if it fails, running the bundle again finishes it. Libraries that apt had to upgrade
 # for a new package stay upgraded. It does not upgrade anything else (that is `osint update`).
 #
 # Trust: MANIFEST.sha256 only proves that the bundle is complete. The bundle is NOT signed yet; the
 # published SHA-256 is the only check. A signature belongs in that command, before unpacking.
-set -Eeuo pipefail
+set -euo pipefail
 shopt -s inherit_errexit
 umask 022
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -101,41 +104,93 @@ print("\n".join(sorted(have.keys() - want.keys())))
 PY
 }
 
-# restore: put back what $BACKUP describes. Used on errors and after a power cut.
+# check_requirements <tool>: "pip check" as in install-tool: broken are only requirements that tools.lock.json does
+# not accept as "omitted" or "overrides".
+check_requirements() {
+	local out rc=0 json=rootfs/etc/osint-os/tools.lock.json
+	[ -f "$json" ] || json=/etc/osint-os/tools.lock.json
+	out="$("$VENV/bin/python" -I -m pip --python "$TOOLS/$1/bin/python" check 2>&1)" || rc=$?
+	[ "$rc" -ne 0 ] || return 0
+	"$VENV/bin/python" -I - "$json" "$1" "$out" <<'PY'
+import json, re, sys
+path, name, out = sys.argv[1:]
+with open(path, encoding="utf-8") as f:
+    (tool,) = [t for t in json.load(f)["tools"] if t["name"] == name]
+def names(field):
+    return "|".join(map(re.escape, tool.get(field, []))) or "(?!)"
+fine = re.compile(rf".* has requirement ({names('overrides')})[<>=!~,0-9a-zA-Z.]*, but you have .*"
+                  rf"|.* requires ({names('omitted')}), which is not installed\.")
+bad = [line for line in out.splitlines() if not fine.fullmatch(line)]
+if bad or not out:
+    sys.exit(f"{name}: pip check failed\n" + "\n".join(bad))
+PY
+}
+
+readonly SIGNALS=(INT TERM HUP QUIT PIPE)
+# put_back <saved directory> <place>: the place is never empty for longer than two renames, unless the disk is full
+put_back() {
+	if [ ! -d "$1" ]; then [ -d "$2" ]; return; fi      # moved by an earlier try, see below
+	rm -rf -- "$2.restore"
+	if ! cp -a -- "$1" "$2.restore"; then
+		rm -rf -- "$2.restore" "$2"
+		# a disk that is full: moving needs no space
+		if [ "$(stat -c %d "$1")" = "$(stat -c %d "$(dirname "$2")")" ]; then mv -T -- "$1" "$2"; return; fi
+		cp -a -- "$1" "$2.restore" || return 1
+	fi
+	rm -rf -- "$2.replaced"
+	[ ! -e "$2" ] || mv -T -- "$2" "$2.replaced"
+	# rather the other version than none; the backup is still there
+	mv -T -- "$2.restore" "$2" || { mv -T -- "$2.replaced" "$2"; return 1; }
+	rm -rf -- "$2.replaced"
+}
+# drop_backup: after "complete" is gone, so that what a power cut leaves of the rest is never taken for a backup
+drop_backup() { sync -f "$BACKUP" && rm -rf -- "$BACKUP" || echo "note: could not delete $BACKUP" >&2; }
+
+# restore: put back what $BACKUP describes. Used on errors and after a power cut. Every step can be repeated;
+# the backup stays until all of them worked.
 restore() {
-	local f old new_pkgs=() plan
-	old="$(cat "$BACKUP/version")"
-	rm -rf -- "$VENV"
-	cp -a -- "$BACKUP/venv" "$VENV"
+	local f old names bad=0 new_pkgs=() plan
+	if [ ! -e "$BACKUP/complete" ] || [ ! -s "$BACKUP/version" ] || [ ! -s "$BACKUP/list" ] || [ ! -s "$BACKUP/packages" ] \
+			|| { [ ! -d "$BACKUP/venv" ] && [ ! -d "$VENV" ]; }; then
+		echo "osint-os-update: no complete backup in $BACKUP; nothing was touched" >&2
+		return 1
+	fi
+	old="$(cat "$BACKUP/version")" || bad=1
+	put_back "$BACKUP/venv" "$VENV" || bad=1
 	for f in "$BACKUP"/tools/*/; do
 		[ -d "$f" ] || continue
-		f="$(basename "$f")"
-		rm -rf -- "${TOOLS:?}/$f"
-		cp -a -- "$BACKUP/tools/$f" "$TOOLS/$f"
+		f="$(basename "$f")" && [ -n "$f" ] || { bad=1; continue; }
+		put_back "$BACKUP/tools/$f" "$TOOLS/$f" || bad=1
 	done
 	while IFS= read -r f; do
-		rm -f -- "/$f"
 		if [ -e "$BACKUP/files/$f" ] || [ -L "$BACKUP/files/$f" ]; then
-			mkdir -p -- "$(dirname "/$f")"
-			cp -a -- "$BACKUP/files/$f" "/$f"
+			mkdir -p -- "$(dirname "/$f")" && rm -f -- "/$f.osint-restore" \
+				&& cp -a -- "$BACKUP/files/$f" "/$f.osint-restore" && mv -fT -- "/$f.osint-restore" "/$f" || bad=1
+		else
+			rm -f -- "/$f" || bad=1
 		fi
 	done < "$BACKUP/list"
 	migrate undo "$BACKUP" || echo "osint-os-update: warning: the undo step reported an error" >&2
 	systemctl daemon-reload 2>/dev/null
+	dpkg --configure -a >/dev/null 2>&1
 	# packages that were not there before
-	mapfile -t new_pkgs < <(comm -13 "$BACKUP/packages" <(dpkg_names))
-	if [ "${#new_pkgs[@]}" -gt 0 ]; then
-		dpkg --configure -a >/dev/null 2>&1
+	names="$(dpkg_names)" && names="$(comm -13 "$BACKUP/packages" - <<<"$names")" || bad=1
+	if [ "$bad" -eq 0 ] && [ -n "$names" ]; then
+		mapfile -t new_pkgs <<<"$names"
 		plan="$(planned "${new_pkgs[@]}")"
-		if [ -z "$(comm -13 <(printf '%s\n' "${new_pkgs[@]}" | sort) <(printf '%s\n' "$plan" | grep .))" ]; then
+		if [ -n "$plan" ] && [ -z "$(comm -13 <(printf '%s\n' "${new_pkgs[@]}" | sort) <(printf '%s\n' "$plan"))" ]; then
 			"${APT[@]}" -y purge "${new_pkgs[@]}" >/dev/null || echo "osint-os-update: these new packages stay installed: ${new_pkgs[*]}" >&2
+		else
+			echo "osint-os-update: these new packages stay installed: ${new_pkgs[*]}" >&2
 		fi
 	fi
-	if [ "$(version)" = "$old" ] && "$INSTALL_TOOL" --verify >/dev/null; then
-		rm -rf -- "$BACKUP"
+	if [ "$bad" -eq 0 ] && [ "$(version)" = "$old" ] && "$INSTALL_TOOL" --verify >/dev/null \
+			&& sync -f /opt /usr /etc "$BACKUP" && rm -f -- "$BACKUP/complete"; then
+		drop_backup
 		echo "osint-os-update: $old is back and intact" >&2
 	else
-		echo "osint-os-update: could not restore $old completely; backup: $BACKUP" >&2
+		echo "osint-os-update: could not restore $old completely. Run the same command again: it tries that first
+(is the disk full? then free some space before). Keep this backup: $BACKUP" >&2
 		return 1
 	fi
 }
@@ -146,8 +201,9 @@ planned() { "${APT[@]}" -s --allow-remove-essential purge "$@" | sed -nE 's/^(Pu
 if [ -e "$BACKUP/complete" ]; then
 	[ "$CHECK" -eq 0 ] || die "an earlier update was interrupted; run this without --check to put the previous version back first"
 	say "an earlier update was interrupted: putting the previous version back first"
-	set +e; restore; rc=$?; set -e
-	[ "$rc" -eq 0 ] || exit 1
+	trap '' "${SIGNALS[@]}"
+	restore || exit 1
+	trap - "${SIGNALS[@]}"
 fi
 rm -rf -- "$BACKUP"
 
@@ -216,16 +272,18 @@ while read -r _ _ path; do
 	names="$(unlocked "$t" "rootfs/$path")" || die "$t is not the one that $new was built for; use the new ISO"
 	[ -z "$names" ] || smaller[$t]="$names"
 done < rootfs.list
-[ "$(df --output=avail -k /opt | tail -n 1)" -gt 1048576 ] || die "less than 1 GB free on the system disk"
+[ "$(df --output=avail -k /opt /var/lib | tail -n +2 | sort -n | sed -n 1p)" -gt 1048576 ] || die "less than 1 GB free on the system disk"
 
 # /etc belongs to the owner of the machine: a file there is only replaced while it is still the
 # shipped one (our previous version, or the unchanged file of a Kali package).
 conffiles="$(dpkg-query -W -f '${Conffiles}\n')"
 pristine() { # <path> <sha256 of our previous version or ->
 	[[ "$1" == etc/* ]] && [ -e "/$1" ] || return 0
-	[ "$(sha256sum "/$1" | cut -d' ' -f1)" != "$2" ] || return 0
+	sum="$(sha256sum "/$1")" || die "cannot read /$1"      # not "changed by the owner"
+	[ "${sum%% *}" != "$2" ] || return 0
 	[ "$2" = - ] || return 1
-	! cmp -s "/usr/share/kali-menu/$1" "/$1" || return 0      # kali-menu copies its templates to /etc
+	# kali-menu and kali-themes copy their templates to /etc
+	if cmp -s "/usr/share/kali-menu/$1" "/$1" || cmp -s "/usr/share/kali-themes/$1" "/$1"; then return 0; fi
 	grep -qxF " /$1 $(md5sum "/$1" | cut -d' ' -f1)" <<<"$conffiles"
 }
 kept=() kept_removed=()
@@ -256,6 +314,7 @@ list "you changed these files; $new no longer has them, they stay:" "${kept_remo
 if [ "$CHECK" -eq 1 ]; then exit 0; fi
 
 # ---- 2. backup --------------------------------------------------------------------------------
+trap 'rm -rf -- "$BACKUP"; echo "osint-os-update: no backup (disk full?), so nothing was changed" >&2' EXIT
 install -d -m 0700 "$BACKUP" "$BACKUP/files"
 printf '%s\n' "$cur" > "$BACKUP/version"
 dpkg_names > "$BACKUP/packages"
@@ -278,19 +337,20 @@ for t in "${!smaller[@]}"; do
 	mkdir -p "$BACKUP/tools"
 	cp -a -- "$TOOLS/$t" "$BACKUP/tools/$t"
 done
-sync -f "$BACKUP"
-: > "$BACKUP/complete"
-sync -f "$BACKUP"
 
 rollback() {
-	trap - ERR
-	trap '' INT TERM HUP
+	[ "$BASHPID" = "$$" ] || exit 1      # never in a subshell
+	trap '' "${SIGNALS[@]}"
+	trap - EXIT
 	set +e
 	echo "osint-os-update: FAILED, putting $cur back" >&2
 	restore
 	exit 1
 }
-trap rollback ERR INT TERM HUP
+sync -f "$BACKUP"
+: > "$BACKUP/complete"
+trap rollback EXIT "${SIGNALS[@]}"
+sync -f "$BACKUP"
 
 # ---- 3. new packages (signed by the Kali archive key, checked by apt) ---------------------------
 if [ "${#missing[@]}" -gt 0 ]; then
@@ -299,13 +359,20 @@ if [ "${#missing[@]}" -gt 0 ]; then
 	"${APT[@]}" -o APT::Update::Error-Mode=any -o APT::Get::List-Cleanup=false \
 		-o Acquire::IndexTargets::deb::Contents-deb::DefaultEnabled=false update \
 		|| { echo "osint-os-update: the Kali package lists could not be refreshed (offline?)" >&2; false; }
+	# the venvs belong to one Python version; if apt changed it, neither the new nor the old app would start
+	plan="$("${APT[@]}" -s install --no-install-recommends --no-remove "${missing[@]}")"
+	pythons="$(sed -nE 's/^Inst python3-minimal \[([0-9]+\.[0-9]+)[^]]*\] \(([0-9]+\.[0-9]+).*/\1 \2/p' <<<"$plan")"
+	[ -z "$pythons" ] || [ "${pythons% *}" = "${pythons#* }" ] \
+		|| { echo "osint-os-update: Kali would change Python $pythons with these packages; use the new ISO" >&2; false; }
 	"${APT[@]}" -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
 		install -y --no-install-recommends --no-remove "${missing[@]}"
 fi
 
 # ---- 4. app and system files ------------------------------------------------------------------
 say "installing OSINT OS $new"
-printf 'osint-os==%s --hash=sha256:%s\n' "$new" "$(sha256sum "$wheel" | cut -d' ' -f1)" > "$BACKUP/app.req"
+# from here on no $(...) inside another command: only "name=$(...)" passes a failure on
+sum="$(sha256sum "$wheel" | cut -d' ' -f1)"
+printf 'osint-os==%s --hash=sha256:%s\n' "$new" "$sum" > "$BACKUP/app.req"
 find "$VENV"/lib/python3*/site-packages/osint_os -type d -name __pycache__ -prune -exec rm -rf {} +
 "$VENV/bin/python" -I -m pip install -q --no-index --find-links . --require-hashes --only-binary :all: \
 	--no-deps --no-compile -r "$BACKUP/app.req"
@@ -339,19 +406,28 @@ env -u SUDO_UID "$INSTALL_TOOL" --seal-app
 for t in "${!smaller[@]}"; do
 	mapfile -t names <<<"${smaller[$t]}"
 	"$VENV/bin/python" -I -m pip --python "$TOOLS/$t/bin/python" uninstall -q -y "${names[@]}"
-	[ -z "$(unlocked "$t" "$SHARE/locks/$t.txt")" ]
-	HOME="$BACKUP" "/usr/local/bin/$t" --help >/dev/null
+	left="$(unlocked "$t" "$SHARE/locks/$t.txt")"
+	[ -z "$left" ]
+	check_requirements "$t"
+	# it starts, as nobody: the tool is third-party code
+	(cd / && setsid -w setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --inh-caps=-all \
+		--bounding-set=-all env -i HOME=/nonexistent PATH=/usr/bin:/bin LC_ALL=C.UTF-8 \
+		timeout 120 "/usr/local/bin/$t" --help) >/dev/null
 	# the same two lists as write_manifest in install-tool
 	(cd "$TOOLS/$t" && find . -type f -print0 | sort -z | xargs -0r sha256sum --) > "$MANIFESTS/tool-$t.sha256"
 	(cd "$TOOLS/$t" && find . -type l -printf '%p -> %l\n' | sort) > "$MANIFESTS/tool-$t.sha256.links"
 done
 
 # ---- 5. verify --------------------------------------------------------------------------------
-[ "$(/usr/local/bin/osint --version)" = "osint-os $new" ]
+now="$(/usr/local/bin/osint --version)"
+[ "$now" = "osint-os $new" ]
 "$INSTALL_TOOL" --verify >/dev/null
-trap - ERR INT TERM HUP
-rm -f -- "$BACKUP/complete"
-rm -rf -- "$BACKUP"
+sync -f /opt /usr /etc "$BACKUP"
+trap '' "${SIGNALS[@]}"
+rm -f -- "$BACKUP/complete"      # the point of no return
+trap - EXIT
+drop_backup
+trap - "${SIGNALS[@]}"
 
 # ---- 6. what does not need a way back -------------------------------------------------------------
 removed=1

@@ -9,7 +9,7 @@ from urllib.parse import quote
 
 import pytest
 
-from osint_os.core.redact import Redactor
+from osint_os.core.redact import MaskTimeout, Redactor
 
 ALL = ("phones", "emails", "names")
 
@@ -118,7 +118,7 @@ def test_korean_name(text: str) -> None:
 
 @pytest.mark.parametrize("name, text", [
     ("이상", "3개 이상한 일, 그 이상이면"), ("지수", "주가지수, 지수함수"), ("한국", "한국어 한국인"),
-    ("김구", "김구라"),
+    ("이용", "이용하다가 이용자"),
     ("Ann Lee", "Annlee said an needle"), ("Marian", "Maria N. and marians"), ("Doe", "does doe-eyed"[:4]),
     ("Theresa", "there sat, the resa"), ("Mark", "mark the place, a benchmark, marketing"),
     ("May", "it may rain"),
@@ -218,3 +218,58 @@ def test_every_text_survives_and_hostile_ones_are_fast() -> None:
     assert r.text("x Person Number19999 y") == "x [name 1] y"
     assert time.monotonic() - begin < 10
     json.dumps(r.tree({"a": ["\ud800"]}))
+
+
+def test_one_subject_in_several_fields() -> None:
+    r = Redactor([("person", "John Doe"), ("person", "김민수"), ("phone", "+821012345678"),
+                  ("email", "john.d@example.com")], ALL)
+    assert r.tree({"last_name": "Doe", "id": 7, "first_name": "John"}) == {
+        "last_name": "[name 1]", "id": 7, "first_name": "[name 1]"}
+    assert r.tree([["John", "Doe"], ["010", "1234", "5678"], ("김", "민수")]) == [
+        ["[name 1]", "[name 1]"], ["[phone 1]"] * 3, ("[name 2]", "[name 2]")]
+    assert r.tree({"local_part": "john.d", "host": "example.com"}) == {
+        "local_part": "[e-mail 1]", "host": "[e-mail 1]"}
+    assert r.tree({"givenName": "John", "x": "John"}) == {"givenName": "[name 1]", "x": "John"}
+    assert r.tree(["02", "987", "6543"]) == ["[phone 2]"] * 3        # nobody has added it
+    assert r.tree(["10", "20", "30"]) == ["10", "20", "30"]
+
+
+@pytest.mark.parametrize("key", ["phone_number", "contact_phone", "phoneNumber", "mobilePhone", "tel-no",
+                                 "전화번호", "homePhones"])
+def test_fields_for_phone_numbers(key: str) -> None:
+    for value in ("2125551234", 2125551234, "212 555 1234"):
+        assert Redactor([], ALL).tree({key: value}) == {key: "[phone 1]"}
+    for other in ("telegram_id", "telemetry", "cellar", "id"):
+        assert Redactor([], ALL).tree({other: "2125551234"}) == {other: "2125551234"}
+
+
+@pytest.mark.parametrize("value, texts", [
+    ("github:hiddenhandle99", [
+        "github:hiddenhandle99", "https://github.com/hiddenhandle99", "@HiddenHandle99", "hiddenhandle99씨"]),
+    ("https://github.com/hiddenhandle99", ["https://github.com/hiddenhandle99/repo", "hiddenhandle99"]),
+    ("https://www.reddit.com/user/hiddenhandle99/", ["u/hiddenhandle99"]),
+    ("https://x.test/profile.php?id=hiddenhandle99", ["hiddenhandle99"]),
+    ("https://hiddenhandle99.tumblr.com/", ["https://hiddenhandle99.tumblr.com/post/1"]),
+    ("https://x.com/news", ["https://x.com/news", "username: news", "login news", "@news"]),
+    ("github:mark", ["github:mark", "username: mark", "https://github.com/mark"])])
+def test_accounts(value: str, texts: list[str]) -> None:
+    r = Redactor([("account", value)], ALL)
+    for text in texts:
+        got = r.text(text)
+        assert "[name 1]" in got and "hidden" not in got.lower() and not got.endswith(("news", "mark")), got
+    assert r.text("good news, mark it, a repo on github") == "good news, mark it, a repo on github"
+
+
+def test_so_many_names_that_nobody_can_tell_are_hidden_fast() -> None:
+    """200 seconds before: every length of the same letter, and a long text of it."""
+    r = Redactor([("person", "a" * n) for n in range(1, 400)], ["names"])
+    begin = time.monotonic()
+    assert "a" not in r.text("a" * 20_000).replace("name", "")
+    r.text("a " * 10_000)
+    assert time.monotonic() - begin < 20
+    with pytest.raises(MaskTimeout, match="no file"):
+        Redactor([("person", "a")], ALL, seconds=-1)
+    late = Redactor([("person", "John Doe")], ALL)
+    late._until = 0
+    with pytest.raises(MaskTimeout):
+        late.tree({"a": ["x"]})

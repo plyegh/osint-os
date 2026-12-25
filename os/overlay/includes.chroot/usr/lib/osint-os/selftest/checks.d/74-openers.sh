@@ -1,6 +1,7 @@
 #!/bin/bash
 # Programs that open downloaded files (HARDENING #60): the right ones start, each confined by its AppArmor profile,
-# and a file of one case does not show the others (usr/lib/osint-os/open-file).
+# and see only what they open (usr/lib/osint-os/open-file). openers.box* run the wrapper at every boot, without a
+# window; openers.open.* open real files and only run in a verification boot.
 # timeout: 1200
 # shellcheck source=SCRIPTDIR/../lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
@@ -76,9 +77,11 @@ as_user() { (cd / && timeout 120 runuser -u "$U" -- env -i HOME="$home" PATH=/us
 
 # Two empty case folders for the time of the check. Their names cannot be those of real cases (they start with a dot).
 A="$home/cases/.osint-probe-a" B="$home/cases/.osint-probe-b"
+H="$home/.osint-probe-home"         # another home directory, for openers.box
 own_cases=0
 cleanup() {
-	as_user rm -rf -- "$A" "$B" "$home/.osint-probe-code"
+	as_user rm -rf -- "$A" "$B" "$home/.osint-probe-code" "$H"
+	rm -f -- "${box:-}"
 	[ "$own_cases" -eq 0 ] || as_user rmdir -- "$home/cases" 2>/dev/null
 }
 trap cleanup EXIT
@@ -92,8 +95,8 @@ probe() { # [aa-exec -p <profile> --]
 }
 all="$(probe)"
 declare -A ALLOWED=(
-	[osint-viewer]="case-read case-write cache-write"
-	[osint-archive]="case-read case-write cache-write"
+	[osint-viewer]="cache-write"           # cases: only through open-file (openers.box_case)
+	[osint-archive]="cache-write"
 	[osint-metadata]="case-read case-write cache-write"
 	[osint-thumbnailer]="cache-write"
 )
@@ -182,11 +185,68 @@ else
 	fail openers.wrapper "from the file manager: ${out:0:150}; from the browser: ${viafox:0:150}"
 fi
 
+# ---- what a program started by the wrapper sees --------------------------------------------------------------------
+# shellcheck disable=SC2016 # expands in the wrapper
+# The wrapper itself, with a probe in the place of mousepad and atril. No window, so it runs at every boot.
+box="$(mktemp /run/osint-probe-box.XXXXXX)"
+sed -e 's#^\tmousepad) cmd=.*#\tmousepad) cmd=(/usr/bin/python3 -I -c "$OSINT_PROBE") ;;#' \
+	-e 's#^\tatril|.*#\tatril) cmd=(/usr/bin/aa-exec -p osint-viewer -- /usr/bin/python3 -I -c "$OSINT_PROBE") ;;#' "$LIB/open-file" >"$box"
+chmod 0644 "$box"
+see='import os, socket
+home = os.environ["HOME"]
+out = []
+for top, short in ((home, "home"), ("/case", "case")):
+    for d, dirs, files in os.walk(top):
+        if d == home:
+            dirs[:] = [x for x in dirs if x not in (".config", ".local", ".cache")]
+        for f in files:
+            out.append(os.path.join(short, os.path.relpath(os.path.join(d, f), top)))
+        if os.path.basename(d) in ("files", "evidence"):
+            try:
+                os.close(os.open(d + "/.w", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+                os.unlink(d + "/.w")
+                out.append("w:" + os.path.basename(d))
+            except OSError:
+                pass
+out += [n for _, n in socket.if_nameindex() if n != "lo"]
+print(*sorted(out))'
+look() { # <home> <program> [file]: what the program sees
+	as_user HOME="$1" OSINT_PROBE="$see" /bin/bash -p "$box" "${@:2}" 2>&1 | tail -n1 | cut -c1-300
+}
+as_user mkdir -p -- "$H/Downloads" "$H/work/c1/files" "$H/work/c1/evidence" "$H/work/c2"
+as_user touch -- "$H/Downloads/a.txt" "$H/Downloads/b.txt" "$H/private.txt" "$H/work/c1/case.db" "$H/work/c1/files/t.txt" "$H/work/c2/case.db"
+bad=()
+expect() { [ "$2" = "$3" ] || bad+=("$1: sees '${2}'"); }
+if [ "$(grep -c OSINT_PROBE "$box")" -ne 2 ]; then
+	fail openers.box "the check does not fit the wrapper any more"
+	fail openers.box_case "the check does not fit the wrapper any more"
+else
+	expect "file in Downloads, no cases directory" "$(look "$H" mousepad "$H/Downloads/a.txt")" "home/Downloads/a.txt"
+	expect "file of a case in another directory" "$(look "$H" mousepad "$H/work/c1/files/t.txt")" "case/c1/case.db case/c1/files/t.txt w:files"
+	expect "no file" "$(look "$H" mousepad)" "home/Downloads/a.txt home/Downloads/b.txt"
+	as_user mkdir -- "$H/cases" "$H/cases/c3"
+	as_user touch -- "$H/cases/c3/x.txt"
+	expect "file in Downloads" "$(look "$H" mousepad "$H/Downloads/a.txt")" "home/Downloads/a.txt"
+	if [ "${#bad[@]}" -eq 0 ]; then
+		pass openers.box "a viewer sees the opened file or its case, nothing else of the user, no network"
+	else
+		fail openers.box "$(IFS=';'; echo "${bad[*]}")"
+	fi
+	# with the profile: ~/cases is closed, /case is not
+	as_user touch -- "$A/files/t.txt" "$B/files/t.txt"
+	got="$(look "$home" atril "$A/files/t.txt")"
+	if [ "$got" = "case/${A##*/}/files/t.txt w:files" ]; then
+		pass openers.box_case "osint-viewer reads the case of its file and cannot change evidence"
+	else
+		fail openers.box_case "sees '$got'"
+	fi
+fi
+
 # ---- really open a file of each kind in the session (verification boots only: windows appear) --------------------
 ids=(atril ristretto mousepad engrampa)
 wait_desktop
 if ! selftest_boot || ! pgrep -u "$uid" -x xfce4-session >/dev/null; then
-	for p in "${ids[@]}"; do skip "openers.open.$p" "only in a verification boot with a desktop session"; done
+	for p in "${ids[@]}"; do skip "openers.open.$p" "NOT RUN: opens a window, so only in a verification boot with a desktop session (openers.box did run)"; done
 	exit 0
 fi
 journalctl --sync 2>/dev/null || true
@@ -231,13 +291,14 @@ for p in "${ids[@]}"; do
 	sleep 15
 	label="$(tr -d '\0' <"/proc/$pid/attr/apparmor/current" 2>/dev/null)"
 	# shellcheck disable=SC2012 # names of our own folders
-	seen="$(ls -A "/proc/$pid/root$home/cases" 2>&1 | tr '\n' ' ')"
+	seen="$(ls -A "/proc/$pid/root/case" 2>&1 | tr '\n' ' ')"
 	bad=()
 	[ -d "/proc/$pid" ] || bad+=("ended by itself")
 	[ "$label" = "$want (enforce)" ] || bad+=("runs as ${label:-?}")
-	[ "$seen" = "${A##*/} " ] || bad+=("sees in ~/cases: ${seen:0:100}")
+	[ "$seen" = "${A##*/} " ] || bad+=("sees these cases: ${seen:0:150}")
+	for d in cases Downloads; do [ ! -e "/proc/$pid/root$home/$d" ] || bad+=("sees ~/$d"); done
 	[ "$(readlink "/proc/$pid/ns/net")" != "$(readlink /proc/1/ns/net)" ] || bad+=("has the network of the system")
-	if (: >"/proc/$pid/root$A/evidence/x") 2>/dev/null; then bad+=("can change evidence"); fi
+	if (: >"/proc/$pid/root/case/${A##*/}/evidence/x") 2>/dev/null; then bad+=("can change evidence"); fi
 	if [ "${#bad[@]}" -eq 0 ]; then
 		pass "openers.open.$p" "$want, sees only the case of its file, no network"
 	else

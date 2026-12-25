@@ -17,6 +17,8 @@
     No AI tool can confirm or reject a finding.
   * Run summaries carry `notes: [{module, level, code, message}]` (max 30, `notes_left_out` counts the rest): every
     warning and every coded note, so that "not checked" is never read as "nothing found".
+  * `report` never uses the draft of the investigator (0.7.0): no title, author or summary from it, all sections, no appendix, and
+    `mask` always `phones, emails, names`. The answer has `path`, `bytes`, `hidden` and `note`, never the text of the report.
   * `request_active` never runs anything: it creates a pending approval (stored in the case)
     and returns its id. A human approves via Studio or `osint approvals approve <id>`,
     which pops a **zenity/GTK dialog on the desktop** (cannot be answered from a pipe).

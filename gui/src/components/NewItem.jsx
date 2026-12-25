@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, path } from '../lib/api.js';
 import { useT } from '../lib/i18n.js';
-import { hintKey } from '../lib/input.js';
+import { asType, hintKey } from '../lib/input.js';
 import { visible } from '../lib/safe.js';
 import '../lib/strings-pages.js';
 import { typeLabel } from '../lib/visual.js';
@@ -36,7 +36,7 @@ export function useNewItem(likely = []) {
 /** POST of the item; throws an Error whose message is a sentence for the screen. */
 export async function saveNewItem(caseName, { type, text }, { note, url }, t) {
   try {
-    await api.post(path.entities(caseName), { type, value: text, ...(note?.trim() ? { note: note.trim() } : {}), ...(url?.trim() ? { source_url: url.trim() } : {}) });
+    await api.post(path.entities(caseName), { type, value: asType(type, text), ...(note?.trim() ? { note: note.trim() } : {}), ...(url?.trim() ? { source_url: url.trim() } : {}) });
   } catch (x) {
     throw new Error(x.code === 'bad_value' ? t(hintKey(type)) : x.code === 'bad_source_url' ? t('found.sourceBad') : t('found.failed', { msg: visible(x.message) }));
   }

@@ -22,6 +22,7 @@ import hashlib
 import io
 import json
 import re
+import time
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator, Mapping
 from pathlib import Path
@@ -30,9 +31,10 @@ from typing import TYPE_CHECKING, Any
 import jinja2
 
 from .. import __version__
+from .entities import ENTITY_TYPES
 from .findings import SUBJECT_VERDICTS, describe
 from .fsutil import write_private
-from .report_options import APPENDICES, SECTIONS, merged
+from .report_options import APPENDICES, MASKS, SECTIONS, merged
 from .watch import role_of
 
 if TYPE_CHECKING:
@@ -44,11 +46,13 @@ _CTRL_RE = re.compile("[" + re.escape("".join(map(chr, [*range(0x20), 0x7F, 0x20
 _MAX_CELL = 500
 _MAX_FACTS = 4000               # characters of the attributes of one item in appendix A
 MAX_CHANGES = 500               # shown; all of them are in the JSON report
+MASK_SECONDS = 300.0            # hiding takes longer: no report
 MAX_INPUTS = 5                  # named in one line of "could not be checked"
 # Findings that say what was not looked at: they are section 3, not 2.
 GAPS = frozenset({"module_failed", "list_missing", "list_left_out"})
 # A run was made for nothing here, but a finding (or a later run) says so better.
 _SAID_BY_A_FINDING = frozenset({"list_missing", "list_damaged", "list_unsupported", "name_too_common"})
+_GENERATED = re.compile(r"case-[0-9]{8}-[0-9]+")
 _PART = frozenset({"partial", "incomplete"})
 
 
@@ -119,13 +123,23 @@ WORDS: dict[str, tuple[str, str]] = {
                "{example}; the same number means the same one.",
                "이 보고서는 일부를 가렸습니다: {what}. 가린 자리에는 {example}처럼 번호를 적었고, "
                "같은 번호는 같은 대상입니다."),
-    "masked_limits": ("Pictures and evidence files are not changed. Nicknames and names in another script "
-                      "may "
-                      "still be there.",
-                      "사진과 근거 파일은 가리지 않았습니다. 별명이나 다른 문자로 적은 이름은 남아 있을 수 "
-                      "있습니다."),
+    "masked_limits": ("Pictures and evidence files are not changed. Read the whole report before you pass it "
+                      "on.",
+                      "사진과 근거 파일은 가리지 않았습니다. 넘기기 전에 전체를 꼭 읽어 보십시오."),
+    "limits_names": ("There may still be: names of people who are not in the case, a given name alone, "
+                     "nicknames, names in another script, and names that are also ordinary words.",
+                     "케이스에 인물로 추가하지 않은 사람의 이름, 성 없이 적은 이름, 별명, "
+                     "다른 문자로 적은 이름, 흔한 낱말과 같은 이름은 남아 있을 수 있습니다."),
+    "limits_phones": ("Phone numbers that are not in the case may still be there when they are written in an "
+                      "unusual way.",
+                      "케이스에 없는 전화번호는 흔하지 않은 형식으로 적혀 있으면 남아 있을 수 있습니다."),
+    "not_masked": ("Not hidden, as chosen: {what}.", "가리지 않기로 한 것: {what}."),
     "mask_phones": ("phone numbers", "전화번호"), "mask_emails": ("e-mail addresses", "이메일 주소"),
-    "mask_names": ("names of people and accounts", "사람 이름과 사용자명"),
+    "mask_names": ("names added to the case as a person, username or account, and names found behind a word "
+                   "like “Name:”",
+                   "케이스에 인물이나 사용자명, 계정으로 추가한 이름과 ‘이름:’ 같은 말 뒤에서 찾은 이름"),
+    "kind_names": ("names", "이름"),
+    "name_hidden": ("(hidden)", "(가림)"),
     "summary": ("Summary and conclusion", "요약과 결론"),
     "no_summary": ("No summary was written.", "작성한 요약이 없습니다."),
     "about_case": ("About this case", "케이스 설명"),
@@ -179,6 +193,7 @@ WORDS: dict[str, tuple[str, str]] = {
     "net_direct": ("direct connection ({n})", "직접 연결({n}회)"),
     "net_tor": ("through Tor ({n})", "Tor 경유({n}회)"), "net_proxy": ("through a proxy ({n})",
                                                             "프록시 경유({n}회)"),
+    "net_none": ("no network used ({n})", "네트워크를 쓰지 않음({n}회)"),
     "net_unknown": ("not recorded ({n})", "기록 없음({n}회)"),
     "engine": ("Software", "프로그램"), "llm": ("Outside AI services", "외부 AI 서비스"),
     "llm_yes": ("allowed for this case", "이 케이스에서 허용함"), "llm_no": ("not allowed", "허용하지 않음"),
@@ -412,6 +427,38 @@ def _unchecked(findings: list[dict[str, Any]], runs: list[dict[str, Any]],
             for (m, c, msg), inputs in rows.items()]
 
 
+def _rank(f: dict[str, Any]) -> int:
+    """Whom it is about comes first, then the rest in the order of the findings."""
+    p = f["params"]
+    return 0 if f["kind"] == "document_field" and p.get("group") == "person" else \
+        1 if f["kind"] == "contacts" and p.get("type") == "person" else 2
+
+
+def _said_twice(rows: list[dict[str, Any]]) -> set[str]:
+    """Ids of the contacts and dates that a labelled field of a document shows already, with its label:
+    "연락처: 010-…" says more than "Found: 1 phone number"."""
+    def digits(text: str) -> str:
+        return re.sub(r"\D", "", text)[-8:]
+
+    fields = [(str(f["params"].get("value", "")), str(f["params"].get("file", "")), f["status"])
+              for f in rows if f["kind"] == "document_field"]
+    out = set()
+    for f in rows:
+        p = f["params"]
+        if f["kind"] == "contacts" and p.get("count") == len(p.get("values") or ()):
+            wanted = [(str(v), p.get("type") == "phone") for v in p["values"]]
+        elif f["kind"] == "date":
+            wanted = [(str(p.get("date", "")), False)]
+        else:
+            continue
+        shown = [(v, digits(v)) for v, file, status in fields
+                 if (status == f["status"] or f["status"] == "open") and file in (p.get("file", file), "")]
+        if wanted and all(any(w.lower() in v.lower() or number and len(digits(w)) > 6 and digits(w) == d
+                              for v, d in shown) for w, number in wanted if w):
+            out.add(f["id"])
+    return out
+
+
 def _local(cls: type[Module]) -> bool:
     """Whether a check works on this computer only. The programs of the media modules run without network;
     ``infra.asn`` asks by DNS."""
@@ -426,14 +473,23 @@ def _method(case: Case, runs: list[dict[str, Any]]) -> dict[str, Any]:
     for r in runs:
         used.update({str(x.get("module", "")) for x in r["results"] if x.get("outcome") != "not_checked"}
                     if r["results"] else set(r["modules"]))
+
+    def offline(r: dict[str, Any]) -> bool:
+        ran = [str(x.get("module", "")) for x in r["results"] if x.get("outcome") != "not_checked"] \
+            if r["results"] else r["modules"]
+        classes = [registry.get(name) for name in ran]
+        return bool(r["results"] or ran) and all(cls is not None and _local(cls) for cls in classes)
+
     modules = []
     for name, n in sorted(used.items()):
         cls = registry.get(name)
         level = "" if cls is None else "local" if _local(cls) else cls.level
         modules.append({"module": name, "runs": n, "level": level,
                         "title": cls.title if cls else "", "title_ko": cls.title_ko if cls else ""})
-    network = Counter(case.store.run_networks())
-    network["unknown"] = max(0, len(runs) - sum(network.values()))
+    # a run of local checks only did not use the network, however it could have reached it
+    nets = {p.get("run_id"): p.get("net") for p in (
+        json.loads(r[0]) for r in case.store._q("SELECT params_json FROM audit WHERE action = 'run.start'"))}
+    network = Counter("none" if offline(r) else nets.get(r["id"]) or "unknown" for r in runs)
     ends = [r["finished"] or r["started"] for r in runs]
     return {"runs": len(runs), "first": min((r["started"] for r in runs), default=None),
             "last": max(ends, default=None), "network": {k: n for k, n in sorted(network.items()) if n},
@@ -450,7 +506,7 @@ def report_data(case: Case, lang: str = "en", options: Mapping[str, Any] | None 
     findings = [f for f in case.findings() if f["status"] != "rejected"] if parts & {"findings",
                                                             "unchecked"} \
         else []
-    findings.sort(key=lambda f: f["status"] != "confirmed")
+    findings.sort(key=lambda f: (f["status"] != "confirmed", _rank(f)))
     s = case.settings
     data: dict[str, Any] = {
         "report": {**opts, "title": opts["title"] or s["title"] or case.name,
@@ -506,11 +562,50 @@ def report_data(case: Case, lang: str = "en", options: Mapping[str, Any] | None 
     return data
 
 
+def _more_names(case: Case, data: dict[str, Any]) -> list[tuple[str, str]]:
+    """(type, value) of the names that are no person or username item: accounts, and what stands behind a word
+    like "Name:" in the texts of the case."""
+    from .redact import MaskTimeout, labelled_names, names_in, names_of
+    until = time.monotonic() + MASK_SECONDS / 2
+    out: dict[tuple[str, str], None] = {}
+    texts = [data["report"]["title"], data["report"]["summary"], data["case"]["title"],
+             data["case"]["description"], *(str(n["text"]) for n in case.store.notes())]
+    for text in texts:
+        out |= dict.fromkeys(labelled_names(text))
+    accounts: dict[tuple[str, str], None] = {}
+    for type_ in sorted(ENTITY_TYPES):
+        loaded = data["entities_by_type"].get(type_, []) if "entities_by_type" in data else None
+        for e in case.entities(type=type_, limit=1_000_000) if loaded is None else loaded:
+            if time.monotonic() > until:
+                raise MaskTimeout("looking for names in the case took too long, so no file was written")
+            a = e["attrs"]
+            if type_ == "account":
+                accounts["account", e["value"]] = None
+                for v in (a.get(k) for k in ("username", "account_id", "handle")):
+                    if isinstance(v, str | int) and not isinstance(v, bool) and str(v).strip():
+                        out["username", str(v)] = None
+                if isinstance(shown := a.get("display_name"), str) and shown.strip() and not names_in(shown):
+                    out["username", shown] = None       # a nickname
+            elif type_ == "keyword":
+                out |= dict.fromkeys(labelled_names(e["value"]))
+            out |= dict.fromkeys(names_of(a))
+    return [*out, *accounts]            # the accounts last: most have a username that is known by then
+
+
 def _hide(case: Case, data: dict[str, Any], mask: list[str], lang: str) -> dict[str, Any]:
     """Every text of ``data``, keys included. The ids of relations and findings are hashes of the values:
     whoever guesses a phone number could check the guess, so they become plain numbers."""
     from .redact import Redactor
-    red = Redactor(case.store.known_values(("phone", "email", "person", "username")), mask, lang)
+    if "names" in mask and not _GENERATED.fullmatch(case.name):
+        # the folder of a case is often called after the person, in another script than the item
+        data["case"]["name"] = WORDS["name_hidden"][lang == "ko"]
+        if data["report"]["title"] == case.name:
+            data["report"]["title"] = WORDS["report"][lang == "ko"]
+    began = time.monotonic()
+    known = case.store.known_values(("phone", "email", "person", "username"))
+    if "names" in mask:
+        known += _more_names(case, data)
+    red = Redactor(known, mask, lang, MASK_SECONDS - (time.monotonic() - began))
     ids = {r["id"]: f"relation-{n}" for n, r in enumerate(data.get("relations", ()), 1)}
     for r in data.get("relations", ()):
         r["id"] = ids[r["id"]]
@@ -565,8 +660,10 @@ def render(case: Case, fmt: str, lang: str = "en", options: Mapping[str, Any] | 
         return ours(own) if own else name
 
     numbers = {e["sha256"]: n for n, e in enumerate(data.get("evidence", ()), 1)}
-    confirmed = [f for f in data["findings"] if f["kind"] not in GAPS and f["status"] == "confirmed"]
-    opened = [f for f in data["findings"] if f["kind"] not in GAPS and f["status"] != "confirmed"]
+    double = _said_twice(data["findings"])
+    shown = [f for f in data["findings"] if f["kind"] not in GAPS and f["id"] not in double]
+    confirmed = [f for f in shown if f["status"] == "confirmed"]
+    opened = [f for f in shown if f["status"] != "confirmed"]
     gaps = [f for f in data["findings"] if f["kind"] in GAPS - {"module_failed"}]
     if md:
         for f in data["findings"]:
@@ -575,6 +672,11 @@ def render(case: Case, fmt: str, lang: str = "en", options: Mapping[str, Any] | 
     label = "[" + {"phones": ("phone", "전화"), "emails": ("e-mail", "이메일"), "names": ("name", "이름")}[
         (data["report"]["mask"] or ["names"])[0]][ko] + " 1]"
     hidden = ", ".join(WORDS[f"mask_{m}"][ko] for m in data["report"]["mask"])
+    mask = data["report"]["mask"]
+    limits = " ".join(WORDS[w][ko] for w in ("masked_limits", *(
+        f"limits_{m}" for m in ("names", "phones") if m in mask)))
+    if left := [WORDS["kind_names" if m == "names" else f"mask_{m}"][ko] for m in MASKS if m not in mask]:
+        limits += " " + WORDS["not_masked"][ko].format(what=", ".join(left))
     tpl = _env(fmt, lang).get_template(f"report.{fmt}.j2")
     for piece in tpl.generate(
             **data, t=t, lang=lang, fill=fill, gone_text=gone_text, role_text=role_text, role_of=role_of,
@@ -583,7 +685,7 @@ def render(case: Case, fmt: str, lang: str = "en", options: Mapping[str, Any] | 
             type_name=lambda x: ours(TYPES[x][ko]) if x in TYPES else x,
             about=lambda ids: next((i for i in ids if i.startswith(("file:", "image:"))), ids[0] if ids
                                    else ""),
-            masked=ours(WORDS["masked"][ko].format(what=hidden, example=label))):
+            masked=ours(WORDS["masked"][ko].format(what=hidden, example=label)), limits=ours(limits)):
         out.write(piece.encode("utf-8"))
     return out.getvalue()
 

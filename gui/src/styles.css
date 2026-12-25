@@ -568,3 +568,11 @@ h2.first { margin-top: 0; }
 .report-done p, .report-done summary { margin-top: var(--space-1); color: var(--color-text-primary); }
 .report-done .btn { flex: none; }
 .draft-state { min-height: 28px; display: inline-flex; align-items: center; }
+
+/* ---------- sun and shadow in the details ---------- */
+.sun p { margin: var(--space-1) 0; }
+.sun-table { width: 100%; border-collapse: collapse; font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
+.sun-table th { text-align: left; font-weight: var(--font-weight-regular); color: var(--color-text-secondary); }
+.sun-table th, .sun-table td { padding: 2px var(--space-2) 2px 0; border-bottom: 1px solid var(--color-border-subtle); white-space: nowrap; }
+.guide-step h2:focus { outline: none; }
+.guide-step:has(h2:focus) { box-shadow: 0 0 0 2px var(--color-accent-default); }

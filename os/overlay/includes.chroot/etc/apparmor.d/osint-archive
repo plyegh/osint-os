@@ -17,13 +17,17 @@ profile osint-archive /{usr/bin/engrampa,usr/libexec/engrampa-server} flags=(att
   /usr/bin/{unlzma,unrar,unrar-free,unrar-nonfree,unsquashfs,unxz,unzip,unzstd,xz,zcat,zip,zstd} ix,
   /usr/lib/7zip/* ix,
   /usr/bin/{,ba,da}sh ix,
-  /usr/bin/{cat,cp,mv,rm,mkdir,tail,touch,grep,sed,realpath,env} ix,
+  /usr/bin/{cat,cp,mv,rm,mkdir,tail,touch,grep,sed,readlink,realpath,env} ix,
 
   # open a file of the archive
   /usr/lib/@{multiarch}/glib-2.0/gio-launch-desktop ix,
   /usr/local/bin/{atril,engrampa,mousepad,ristretto} ix,
   /usr/lib/osint-os/open-file ix,
   /usr/bin/{atril,ristretto,mousepad,gcr-viewer,zenity} ix,
+
+  # cases only through open-file, which shows one as /case/<name>
+  include <abstractions/osint/deny-casedata>
+  owner /case/** rwkl,
 
   owner @{HOME}/[^.]** rwkl,
   owner /{media,mnt}/** rwkl,

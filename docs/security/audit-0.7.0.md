@@ -10,7 +10,7 @@ Paths below `usr/` and `etc/` are in `os/overlay/includes.chroot/`.
 |---|---|---|---|
 | H-1 | Tor modes failed, strict -> Tor failed open | fixed 0.4.0 | `etc/apparmor.d/osint-net`, `osint-net`; `osint.tor_strict_works`, `osint.tor_fail_closed` |
 | H-2 | AI gateway never started | fixed 0.4.0 | `ai/gatewayd.py`; `osint.gateway` |
-| H-3 | Firefox ESR 153.8.0 behind 153.9.0 | **open**, waits for Kali (still 153.8.0esr-2 in the archive on 2026-12-25) | Decision of the owner: wait, or Mozilla's own archive. New: `firefox.age` warns after 42 days |
+| H-3 | Firefox ESR 153.8.0 behind 153.9.0 | **open**, waits for Kali (still 153.8.0esr-2 in the archive on 2026-12-25) | Decision of the owner: wait, or Mozilla's own archive. New: `firefox.age` warns 35 days after the build, or when Kali has a newer one |
 | H-3 | exiftool 13.55, CVE-2026-151084 | contained 0.7.0; the fix waits for Kali (13.68) | engine: bubblewrap; Metadata Cleaner, mat2: `osint-metadata`; by hand: `osint-exiftool`; `openers.probe.*` |
 | H-3 | Kernel, ffmpeg, Go tools behind upstream | accepted: rebuilt when Kali ships them | release gate |
 | H-3 | Release gate has no age limit for waiting items | **open** (role 9, `installer/ci/release-gate.py`) | |
@@ -52,6 +52,9 @@ Paths below `usr/` and `etc/` are in `os/overlay/includes.chroot/`.
 | Confined programs could write XFCE and GTK settings, by file or over D-Bus. A keyboard shortcut there is a command that runs unconfined | fixed 0.7.0: `deny-persistence`, `deny-escape`; `openers.bus.*` |
 | A double click on a downloaded disk image could mount it (kernel file system code), offer to overwrite a disk, or turn a `.desktop` file into a panel button | fixed 0.7.0: hidden; `openers.defaults` |
 | A document viewer started from Firefox ran in Firefox's profile, with network | fixed 0.7.0: `osint-firefox` |
+| The viewer wrapper of the first 0.7.0 build showed everything when `~/cases` did not exist or the cases were elsewhere; the profiles alone allowed all of `~/cases` | fixed 0.7.0: the namespace starts empty, the profiles close `~/cases`; `openers.box`, `openers.box_case`, `verify/tests/test_open_file.py` |
+| File manager: "Open as Root", and image properties and "Set as wallpaper" that parse a downloaded file in unconfined programs | fixed 0.7.0: removed; `desktop.file_manager` |
+| Code that takes over a viewer started without the wrapper can still reach `~/cases` through a mount namespace of its own | accepted, low: HARDENING, open risks |
 | Viewers can still see the screen and type into other windows (X11). They have no network | accepted until the desktop leaves X11 |
 
 ## Not checked again

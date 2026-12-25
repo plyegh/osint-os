@@ -62,23 +62,28 @@ function actionLabel(a, t, lang) {
 const KINDS = ['add_file', 'run', 'tools', 'findings', 'note', 'report'];
 const IN_CASE = ['findings', 'note', 'report'];
 
-function Guide({ guide, ticks, caseName, caseTitle, nodes, selected, onOpen, onAction, onNewCase, onNoted, toast }) {
+function Guide({ guide, backTo, ticks, caseName, caseTitle, nodes, selected, onOpen, onAction, onNewCase, onNoted, toast }) {
   const { t, lang } = useT();
   const [note, setNote] = useState(false);
   const [failed, setFailed] = useState(null);
   const head = useRef(null);
   const base = useId();
-  useEffect(() => { head.current?.focus(); }, []);       // the card that was pressed is gone
+  // the button that was pressed is gone; coming back from a step: to that step, not to the top
+  useEffect(() => {
+    const step = guide.steps.some((s) => s.id === backTo) && document.getElementById(`${base}${backTo}-h`);
+    (step || head.current)?.focus();
+    if (step) step.closest('li').scrollIntoView?.({ block: 'center' });
+  }, []);                     // eslint-disable-line react-hooks/exhaustive-deps
   const mine = ticks.ticks?.[guide.id];
   const { next } = guideState(guide, mine);
   const tick = async (step, done) => {
     setFailed(null);
     try { await ticks.tick(guide.id, step, done); } catch { setFailed(step); }
   };
-  const act = (a) => {
+  const act = (a, step) => {
     if (!caseName && IN_CASE.includes(a.kind)) onNewCase(guide.title);
     else if (a.kind === 'note') setNote(true);
-    else onAction(guide, a);
+    else onAction(guide, a, step);
   };
   return (
     <div className="page guide">
@@ -99,12 +104,12 @@ function Guide({ guide, ticks, caseName, caseTitle, nodes, selected, onOpen, onA
               <input type="checkbox" checked={done} disabled={!caseName || !ticks.ticks} aria-label={t('guide.done', { title: s.title })}
                 aria-describedby={`${base}${s.id}`} onChange={(e) => tick(s.id, e.target.checked)} />
               <div className="guide-step-text">
-                <h2><span className="muted small">{t('guide.step', { i: i + 1 })}</span> {s.title}</h2>
+                <h2 id={`${base}${s.id}-h`} tabIndex={-1}><span className="muted small">{t('guide.step', { i: i + 1 })}</span> {s.title}</h2>
                 <p id={`${base}${s.id}`}>{s.help}</p>
                 {failed === s.id && <p className="inline-error small" role="alert">{t('guide.tickFailed')}</p>}
               </div>
               {KINDS.includes(s.action?.kind) && <button type="button" className={`btn small ${caseName && next === s.id ? 'primary' : 'secondary'}`}
-                onClick={() => act(s.action)}>{actionLabel(s.action, t, lang)}</button>}
+                onClick={() => act(s.action, s.id)}>{actionLabel(s.action, t, lang)}</button>}
             </li>
           );
         })}

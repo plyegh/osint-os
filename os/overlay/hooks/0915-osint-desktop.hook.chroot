@@ -49,6 +49,13 @@ grep -q 'misc-thumbnail-mode' "$X/thunar.xml" || sed -i \
 	's#^</channel>#  <property name="misc-thumbnail-mode" type="string" value="THUNAR_THUMBNAIL_MODE_NEVER"/>\n</channel>#' "$X/thunar.xml"
 grep -q 'THUNAR_THUMBNAIL_MODE_NEVER' "$X/thunar.xml" || die "file manager thumbnails not disabled"
 
+# ---- file manager: nothing that opens files outside the confined viewers, nothing without its program ---------
+# Same list in /etc/dpkg/dpkg.cfg.d/osint-os, which keeps the files away in upgrades. The context menu is in the overlay.
+rm -f /usr/lib/*/thunarx-3/thunar-apr.so /usr/lib/*/thunarx-3/thunar-wallpaper-plugin.so \
+	/usr/share/polkit-1/actions/org.xfce.thunar.policy /usr/share/polkit-1/actions/org.xfce.mousepad.policy \
+	/usr/share/Thunar/sendto/*.desktop
+[ -d /usr/share/Thunar/sendto ] && ls /usr/lib/*/thunarx-3/thunar-uca.so >/dev/null || die "file manager: package layout changed"
+
 # ---- new windows in the middle of the screen (wizard, dialogs) ------------------------------
 grep -q 'placement_ratio' "$X/xfwm4.xml" || sed -i \
 	's#^\(    \)\(<property name="workspace_count".*\)$#\1<property name="placement_mode" type="string" value="center"/>\n\1<property name="placement_ratio" type="int" value="100"/>\n\1\2#' "$X/xfwm4.xml"

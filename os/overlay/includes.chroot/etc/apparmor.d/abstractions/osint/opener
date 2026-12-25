@@ -5,9 +5,10 @@
 # that could act for them. Reading is open except for what is closed below (an allow-list of what GTK reads
 # would break with every package update and gain little). Where they may save is in the profile.
 #
-# The other cases: AppArmor cannot say "only the case of the opened file". usr/lib/osint-os/open-file does that
-# with a mount namespace and then starts the program, which gets its profile as usual. Inside, no_new_privs is
-# set, so nothing here can change to another profile: the image decoders (glycin: bubblewrap) run in it too.
+# Cases: AppArmor cannot say "only the case of the opened file". osint-viewer and osint-archive close ~/cases;
+# usr/lib/osint-os/open-file starts them in a mount namespace that has the case of the opened file as /case/<name>.
+# Without it there is no case. Inside, no_new_privs is set, so nothing here can change to another profile: the
+# image decoders (glycin: bubblewrap) run in it too.
 
   abi <abi/5.0>,
 
@@ -20,7 +21,8 @@
   deny @{HOME}/.cache/mozilla/{,**} mrwlkx,
   deny @{HOME}/{.config,.cache}/keepassxc/{,**} mrwlkx,
   deny @{HOME}/**.kdbx mrwlkx,
-  # settings and state of the engine (~/cases: see above), its work directories, the AI agent
+  deny /case/**.kdbx mrwlkx,
+  # settings and state of the engine, its work directories, the AI agent
   deny @{HOME}/{.config,.cache,.local/share,.local/state}/osint-os/{,**} mrwlkx,
   deny /tmp/osint-sbx-*/{,**} mrwlkx,
   deny /var/lib/osint-ai/{,**} mrwlkx,
@@ -40,6 +42,7 @@
   /usr/** mr,
   /etc/ld.so.cache mr,
   deny @{HOME}/** m,
+  deny /case/** m,
   deny /{,var/}tmp/** m,
   deny /dev/shm/** m,
   deny @{run}/user/** m,

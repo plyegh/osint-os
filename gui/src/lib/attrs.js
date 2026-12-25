@@ -6,10 +6,43 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const text = (v) => (v === null || v === undefined || typeof v === 'object' ? '' : String(v).trim());
 const list = (v) => (Array.isArray(v) ? v.map(text).filter(Boolean).slice(0, 20).join(', ') : text(v));
 
-/** "2023:06:01 12:00:00" (EXIF) or ISO -> "2023-06-01 12:00". */
+/** "2023:06:01 12:00:00+09:00" (EXIF) or ISO -> "2023-06-01 12:00 (+09:00)". The clock as it was written; no zone, no word about one. */
 export function fileDate(v) {
-  const m = /^(\d{4})[:-](\d{2})[:-](\d{2})(?:[ T](\d{2}):(\d{2}))?/.exec(text(v));
-  return m && m[1] !== '0000' ? `${m[1]}-${m[2]}-${m[3]}${m[4] ? ` ${m[4]}:${m[5]}` : ''}` : '';
+  const m = /^(\d{4})[:-](\d{2})[:-](\d{2})(?:[ T](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?\s*(Z|[+-]\d{2}:?\d{2})?)?/i.exec(text(v));
+  if (!m || m[1] === '0000') return '';
+  const zone = !m[6] ? '' : /^(z|[+-]00:?00)$/i.test(m[6]) ? ' (UTC)' : ` (${m[6].slice(0, 3)}:${m[6].slice(-2)})`;
+  return `${m[1]}-${m[2]}-${m[3]}${m[4] ? ` ${m[4]}:${m[5]}${zone}` : ''}`;
+}
+
+const two = (n) => String(n).padStart(2, '0');
+const clock = (seconds) => `${seconds >= 3600 ? `${Math.floor(seconds / 3600)}:` : ''}${two(Math.floor(seconds / 60) % 60)}:${two(Math.floor(seconds) % 60)}`;
+const DIRS = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'];
+const direction = (deg) => ({ dir: DIRS[Math.round(deg / 45) % 8], deg: Math.round(deg) % 360 });
+
+/** Minutes from UTC at a place: the zone written with its time, else Korean time in Korea, else from the longitude (`guessed`). */
+function zoneAt(ent) {
+  const m = /([+-])(\d{2}):?(\d{2})$/.exec(/\d:\d/.test(text(ent.attrs?.time)) ? text(ent.attrs.time) : '');
+  if (m) return { minutes: (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])), guessed: false };
+  const [lat, lon] = String(ent.value).split(',').map(Number);
+  if (lat >= 33 && lat <= 39 && lon >= 124.5 && lon <= 132) return { minutes: 540, guessed: false };
+  return { minutes: Math.round(lon / 15) * 60, guessed: true };
+}
+
+/** media.sun for the screen: the hours of daylight in the time of the place, {date, zone, guessed, at, rows}, or null. */
+export function sunTable(ent) {
+  const s = ent.attrs?.sun;
+  if (!isObj(s) || !Array.isArray(s.hours)) return null;
+  const { minutes, guessed } = zoneAt(ent);
+  const row = (x) => {
+    const ms = Date.parse(isObj(x) ? text(x.utc) : '');
+    if (Number.isNaN(ms) || typeof x.azimuth_deg !== 'number' || typeof x.elevation_deg !== 'number') return null;
+    const shadow = typeof x.shadow_azimuth_deg === 'number' && typeof x.shadow_ratio === 'number';
+    return { time: new Date(ms + minutes * 60_000).toISOString().slice(11, 16), sun: direction(x.azimuth_deg), height: Math.round(x.elevation_deg),
+      up: x.elevation_deg > 0, shadow: shadow ? direction(x.shadow_azimuth_deg) : null, length: shadow ? x.shadow_ratio.toFixed(1) : '' };
+  };
+  const abs = Math.abs(minutes);
+  return { date: text(s.date), zone: `${minutes < 0 ? '-' : '+'}${two(Math.floor(abs / 60))}:${two(abs % 60)}`, guessed, today: s.time_from === 'now',
+    at: s.time_from === 'now' ? null : row(s.at), rows: s.hours.slice(0, 48).map(row).filter((x) => x?.up) };
 }
 
 const REASONS = ['missing', 'damaged', 'unsupported'];
@@ -40,7 +73,7 @@ export function facts(ent, t, lang) {
     add('format', x.FileType);
     add('pages', a.pages);
     if (ent.type === 'image' && a.exif) {
-      add('taken', fileDate(x.DateTimeOriginal || x.CreateDate) || t('fact.none'));
+      add('taken', fileDate(x.DateTimeOriginal ? `${text(x.DateTimeOriginal)}${text(x.OffsetTimeOriginal)}` : x.CreateDate) || t('fact.none'));
       add('place', a.has_gps === true ? t('fact.inLinks') : t('fact.none'));
     }
     add('camera', [x.Make, x.Model].map(text).filter((v, i, xs) => v && !(i === 0 && xs[1].startsWith(v))).join(' '));
@@ -75,6 +108,27 @@ export function facts(ent, t, lang) {
     add('status', list(a.rdap.status));
   }
   if (isObj(a.http)) { add('title', a.http.title); add('server', a.http.banners?.server); }
+  if (isObj(a.media) || isObj(a.gallery)) {        // a video or post (media.ytdlp, media.gallerydl)
+    const post = Array.isArray(a.gallery?.post_metadata) ? a.gallery.post_metadata[0] : null;
+    const v = isObj(a.media) ? a.media : isObj(post) ? post : {};
+    add('files', a.gallery?.files);
+    add('title', v.title);
+    add('channel', v.channel || v.uploader || list(v.authors));
+    add('uploaded', fileDate(v.upload_date || v.date));
+    add('length', Number(v.duration) > 0 ? clock(Number(v.duration)) : '');
+    add('views', typeof v.view_count === 'number' ? v.view_count.toLocaleString(lang) : '');
+    add('about', text(v.description).slice(0, 600));
+  }
+  add('time', ent.type === 'geo' ? fileDate(a.time) : '');          // of the photo or of the last report
+  if (isObj(a.satellite_scenes)) {
+    const v = a.satellite_scenes;
+    add('scenes', t('fact.scenesFound', { n: text(v.found), days: text(v.days) }));
+    add('sceneNewest', fileDate(v.newest));
+  }
+  if (String(a.kind).startsWith('satellite_')) {
+    add('taken', fileDate(a.date));
+    add('cloud', typeof a.cloud_cover_percent === 'number' ? `${Math.round(a.cloud_cover_percent)}%` : '');
+  }
   if (isObj(a.crypto)) { add('chain', a.crypto.chain); add('valid', yes(a.crypto.valid)); }
   if (isObj(a.btc_explorer)) { add('balance', a.btc_explorer.balance_btc && `${a.btc_explorer.balance_btc} BTC`); add('transactions', a.btc_explorer.tx_count); }
   if (isObj(a.shodan)) { add('ports', list(a.shodan.ports)); add('operator', a.shodan.org); }

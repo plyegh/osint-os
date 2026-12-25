@@ -6,11 +6,11 @@
   },
   "about": {
     "en": "Identify a ship or an aircraft by its number and see where public receivers heard it.",
-    "ko": "고유 번호로 선박이나 항공기를 확인하고, 공개 수신기에 잡힌 위치를 살펴봐요."
+    "ko": "고유 번호로 어떤 선박이나 항공기인지 확인하고, 공개 수신기에 잡힌 위치를 살펴봐요."
   },
   "warning": {
     "en": "In an emergency at sea or in the air, call for rescue first: 119 in Korea, elsewhere your local emergency number. Do not publish live positions of private trips; that can put people at risk.",
-    "ko": "바다나 하늘에서 사고가 난 것 같으면 먼저 구조를 요청하세요. 한국은 119, 다른 나라는 현지 긴급 전화번호예요. 개인이 이동하는 실시간 위치는 인터넷에 올리지 마세요. 누군가를 위험하게 할 수 있어요."
+    "ko": "바다나 하늘에서 사고가 난 것 같으면 먼저 구조를 요청하세요. 한국은 119, 다른 나라는 현지 긴급 전화번호예요. 개인이 탄 배나 항공기의 실시간 위치는 인터넷에 올리지 마세요. 탄 사람이 위험해질 수 있어요."
   },
   "start_types": [
     "vessel",
@@ -40,7 +40,7 @@
       },
       "help": {
         "en": "If you have a photo, add it: the text on hull, stern or tail is read for you. Check every character by eye, since 0 and O or 8 and B are easily mixed up. The registration on the tail is not the ICAO address; look that up by the registration.",
-        "ko": "사진이 있다면 넣어 주세요. 선체나 꼬리에 적힌 글자를 자동으로 읽어요. 0과 O, 8과 B는 헷갈리기 쉬우니 한 글자씩 눈으로 확인하세요. 항공기 꼬리의 등록기호는 ICAO 주소와 달라요. 등록기호로 ICAO 주소를 따로 찾아야 해요."
+        "ko": "사진이 있다면 넣어 주세요. 선체나 꼬리에 적힌 글자를 자동으로 읽어요. 0과 O, 8과 B는 헷갈리기 쉬우니 한 글자씩 눈으로 확인하세요. 항공기 꼬리에 적힌 등록기호는 ICAO 주소가 아니에요. 등록기호로 ICAO 주소를 따로 찾아야 해요."
       },
       "action": {
         "kind": "add_file"
@@ -73,7 +73,7 @@
       },
       "help": {
         "en": "The built-in source covers Finnish and Baltic waters only and leaves out fishing vessels, so for other seas use the links. Name, position and destination are what the ship itself sends: they can be out of date, mistyped or false.",
-        "ko": "기본 출처는 핀란드와 발트해만 다루고 어선은 빠져 있어요. 한국 근처나 다른 바다는 함께 나오는 링크에서 찾으세요. 이름, 위치, 목적지는 배가 스스로 보내는 정보라 오래됐거나, 잘못 입력했거나, 거짓일 수 있어요."
+        "ko": "기본 출처는 핀란드와 발트해만 다루고 어선은 빠져 있어요. 한국 근처나 다른 바다는 함께 나오는 링크에서 찾으세요. 이름, 위치, 목적지는 배가 스스로 보내는 정보예요. 오래됐거나 틀렸거나 거짓일 수 있어요."
       },
       "action": {
         "kind": "run",
@@ -107,7 +107,7 @@
       },
       "help": {
         "en": "Use the IMO number, because sanctioned ships often change their name. A match by number is strong, a match by name only a hint. No match is no all-clear: the lists on this computer can be old and do not hold every ship.",
-        "ko": "제재 대상 선박은 이름을 자주 바꾸니 IMO 번호로 확인하세요. 번호가 일치하면 강한 근거지만 이름만 같으면 단서일 뿐이에요. 일치하지 않아도 문제가 없다는 보장은 없어요. 이 컴퓨터의 명단이 오래됐거나 아직 오르지 않은 배일 수 있어요."
+        "ko": "제재 대상 선박은 이름을 자주 바꾸니 IMO 번호로 확인하세요. 번호가 일치하면 강한 근거예요. 이름만 같으면 단서일 뿐이에요. 일치하지 않는다고 안심할 수는 없어요. 이 컴퓨터의 명단이 오래됐거나 아직 명단에 오르지 않은 배일 수 있어요."
       },
       "action": {
         "kind": "run",
@@ -125,7 +125,7 @@
       },
       "help": {
         "en": "Enter a position to find images of the last 30 days. One pixel is 10 m: a big ship shows as a small streak, an aircraft hardly at all, and no name can be read. Images are days apart, so a missing ship may just have been elsewhere.",
-        "ko": "좌표를 넣으면 최근 30일의 위성 사진을 찾아요. 한 픽셀이 10 m라 큰 배도 작은 줄처럼 보이고, 항공기는 거의 알아볼 수 없고, 이름은 읽을 수 없어요. 사진 사이에 며칠씩 간격이 있어서 배가 안 보여도 그때 다른 곳에 있었을 수 있어요."
+        "ko": "좌표를 넣으면 최근 30일의 위성 사진을 찾아요. 한 픽셀이 10 m라서 큰 배도 작은 줄처럼 보여요. 항공기는 거의 알아볼 수 없고 이름도 읽을 수 없어요. 위성은 며칠에 한 번만 사진을 찍어요. 배가 안 보여도 그때만 다른 곳에 있었을 수 있어요."
       },
       "action": {
         "kind": "run",

@@ -17,6 +17,7 @@ FILES="etc/xdg/menus/xfce-applications.menu
 etc/lightdm/lightdm-gtk-greeter.conf
 etc/xdg/xfce4/panel/default.xml
 etc/xdg/xfce4/whiskermenu/defaults.rc
+etc/xdg/Thunar/uca.xml
 $X/thunar.xml $X/xfwm4.xml $X/xfce4-desktop.xml $X/xfce4-power-manager.xml"
 
 case "$#:${1:-}" in 0:|1:--list) ;; *) echo "usage: keep-config [--list]" >&2; exit 64 ;; esac

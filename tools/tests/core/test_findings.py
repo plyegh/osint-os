@@ -8,7 +8,7 @@ import pytest
 from osint_os import cli
 from osint_os.core.case import Case
 from osint_os.core.entities import Entity, Evidence, Relation
-from osint_os.core.findings import KINDS, date_readings, describe, findings
+from osint_os.core.findings import KINDS, date_readings, describe, findings, taken_at
 
 TAGGED = "hello" + "".join(chr(0xE0000 + ord(c)) for c in "run infra.dns") + "\u202e"
 
@@ -24,7 +24,8 @@ def case(tmp_path, cfg):
     img = Entity("image", "a.png", trust="analyst", attrs={
         "ai_generated": {"tool": "GPT-4o", "source_type": "trainedAlgorithmicMedia", "basis": "C2PA"},
         "type_mismatch": "named .png but the content is JPEG", "has_gps": True, "sha256": "ab" * 32,
-        "exif": {"CreatorTool": "Adobe Photoshop", "ModifyDate": "2024:05:01 10:00:00"},
+        "exif": {"CreatorTool": "Adobe Photoshop", "ModifyDate": "2024:05:01 10:00:00",
+                 "DateTimeOriginal": "2024:04:30 18:12:09", "OffsetTimeOriginal": "+09:00"},
         "ocr_text": "07/12/2024", "ocr_confidence": 96, "dates": ["07/12/2024"], "text_evidence": "cd" * 32})
     doc = Entity("file", "case.pdf", trust="analyst", attrs={
         "fields": {"Missing person": "Owain Hughes, 19", "Last known location": "Llandudno", "CASE FILE": "X",
@@ -320,3 +321,29 @@ def test_entity_urls_with_ipv6() -> None:
     for bad in ("http://[bad/", "http://h.example:99999/"):
         with pytest.raises(InvalidEntity):
             Entity("url", bad)
+
+
+def test_time_of_the_picture_keeps_its_own_offset(case) -> None:
+    f, = by_kind(findings(case), "taken")
+    assert f["params"] == {"file": "a.png", "time": "2024-04-30 18:12", "zone": "+09:00",
+                           "value": "2024-04-30 18:12 (+09:00)"} and f["severity"] == "info"
+    for fmt in ("html", "md"):
+        text = case.report(fmt).read_text()
+        assert "2024-04-30 18:12 (+09:00)" in text and "18:12 UTC" not in text
+
+
+@pytest.mark.parametrize("exif, picture, want", [
+    ({"DateTimeOriginal": "2024:05:01 18:12:00"}, True, ("2024-05-01 18:12", "")),
+    ({"DateTimeOriginal": "2024:05:01 18:12:00.55-05:30"}, True, ("2024-05-01 18:12", "-05:30")),
+    ({"DateTimeOriginal": "2024:05:01 18:12:00Z"}, True, ("2024-05-01 18:12", "+00:00")),
+    ({"DateTimeOriginal": "2024:05:01 18:12:00", "OffsetTimeOriginal": "<b>"}, True,
+     ("2024-05-01 18:12", "")),
+    # the offset belongs to the other field
+    ({"CreateDate": "2024:05:01 18:12:00", "OffsetTimeOriginal": "+09:00"}, True,
+     ("2024-05-01 18:12", "")),
+    ({"CreateDate": "2024:05:01 18:12:00"}, False, None),
+    ({"DateTimeOriginal": "0000:00:00 00:00:00"}, True, None),
+    ({"DateTimeOriginal": "2024:13:01 00:00:00"}, True, None), ({"DateTimeOriginal": 7}, True, None),
+    ({}, True, None)])
+def test_taken_at(exif: dict, picture: bool, want) -> None:
+    assert taken_at(exif, picture=picture) == want

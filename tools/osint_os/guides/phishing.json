@@ -6,7 +6,7 @@
   },
   "about": {
     "en": "Check a suspicious mail or text message without opening its links or attachments.",
-    "ko": "수상한 메일이나 문자를 링크나 첨부 파일을 열지 않고 확인해요."
+    "ko": "링크나 첨부 파일을 열지 않고 수상한 메일이나 문자를 확인해요."
   },
   "warning": {
     "en": "Never open the link or the attachment, not even to have a look. If money is gone, call your bank and the police now: 112 in Korea, elsewhere your local emergency number.",
@@ -52,7 +52,7 @@
       },
       "help": {
         "en": "Check whether the shown sender, the real address and the reply address fit together, and where links really lead. Failed sender checks are a strong sign, but forwarding can cause them too. Passed checks only show which domain sent it: fraudsters have domains and stolen mailboxes.",
-        "ko": "보이는 이름, 실제 보낸 주소, 답장 받는 주소가 서로 맞는지, 링크가 실제로 어디로 연결되는지 보세요. 발신 도메인 인증 실패는 강한 신호지만 메일을 전달하는 과정에서 생기기도 해요. 인증을 통과했다고 안전한 것도 아니에요. 사기꾼도 자기 도메인이 있고, 남의 메일 계정을 훔쳐 쓰기도 해요."
+        "ko": "보이는 이름, 실제 보낸 주소, 답장 받는 주소가 서로 맞는지, 링크가 실제로 어디로 연결되는지 보세요. 발신 도메인 인증에 실패했다면 강한 의심 신호예요. 다만 메일을 전달하는 과정에서 실패하기도 해요. 인증을 통과했다고 안전한 것도 아니에요. 사기꾼도 자기 도메인을 쓰고, 남의 메일 계정을 훔쳐 쓰기도 해요."
       },
       "action": {
         "kind": "findings"
@@ -66,7 +66,7 @@
       },
       "help": {
         "en": "Read the address in the text without clicking and write down only its host name. The part before the first single slash counts, and there its end: bank.example.com.pay-check.example belongs to pay-check.example. Do not type it into a browser. A short link hides its target; leave it closed.",
-        "ko": "링크를 누르지 말고 글자로만 읽어 호스트 이름만 적으세요. 주소에서 첫 번째 빗금(/) 앞부분, 그중에서도 맨 끝이 중요해요. bank.example.com.pay-check.example의 진짜 주인은 pay-check.example이에요. 브라우저 주소창에도 넣지 마세요. 단축 주소는 어디로 가는지 숨겨져 있으니 그대로 두세요."
+        "ko": "링크를 누르지 말고 글자로만 읽어서 호스트 이름을 적으세요. https:// 다음부터 첫 번째 빗금(/) 앞까지가 호스트 이름이에요. 그중에서도 맨 끝이 중요해요. bank.example.com.pay-check.example의 진짜 주인은 pay-check.example이에요. 브라우저 주소창에도 넣지 마세요. 단축 주소는 어디로 가는지 알 수 없으니 열지 말고 두세요."
       },
       "action": {
         "kind": "note"
@@ -80,7 +80,7 @@
       },
       "help": {
         "en": "These sources tell you about the domain without a visit to it. An address registered days ago that poses as a bank is a strong sign. An old one is not proof of safety, because honest sites get broken into. Do not open the pages in the results.",
-        "ko": "사이트에 접속하지 않고 외부 기록만 조회해요. 은행이라면서 며칠 전에 등록한 주소라면 강한 의심 신호예요. 오래된 주소라고 안전한 것은 아니에요. 멀쩡한 사이트가 해킹당해 쓰이기도 하거든요. 결과에 나온 페이지도 열지 마세요."
+        "ko": "사이트에 접속하지 않고 외부 기록만 조회해요. 은행이라면서 며칠 전에 등록한 주소라면 강한 의심 신호예요. 오래된 주소라고 안전한 것은 아니에요. 멀쩡한 사이트가 해킹당해 피싱에 쓰이기도 하거든요. 결과에 나온 페이지도 열지 마세요."
       },
       "action": {
         "kind": "run",
@@ -100,7 +100,7 @@
       },
       "help": {
         "en": "Contact the bank, shop or friend with a number or address that you already had or looked up yourself. The number shown on a call or text can be faked. If they know nothing of the message, you have your answer.",
-        "ko": "은행, 쇼핑몰, 지인에게 확인하되, 원래 알던 번호나 직접 찾은 공식 번호로 연락하세요. 전화나 문자에 뜨는 번호는 조작할 수 있어요. 보낸 적이 없다고 하면 가짜 메시지예요."
+        "ko": "은행, 쇼핑몰, 지인에게 직접 물어보세요. 이때 원래 알던 번호나 직접 찾은 공식 번호로 연락하세요. 전화나 문자에 뜨는 번호는 조작할 수 있어요. 보낸 적이 없다고 하면 가짜 메시지예요."
       }
     },
     {
@@ -111,7 +111,7 @@
       },
       "help": {
         "en": "In Korea report phishing to KISA at 118, and call the police at 112 if money or data is lost. Elsewhere tell the police, your bank and the company whose name was used. Put the saved message and the domain in the report, with a warning that the link is dangerous.",
-        "ko": "한국에서는 피싱 상담과 신고를 KISA 118에서 받아요. 돈이나 개인정보를 빼앗겼다면 112에 신고하세요. 다른 나라에서는 현지 경찰, 은행, 이름을 도용당한 회사에 알리세요. 보고서에는 저장한 메시지와 도메인을 넣고, 위험한 링크라고 적어 두세요."
+        "ko": "한국에서는 피싱 상담과 신고를 KISA 118에서 받아요. 돈이나 개인정보를 빼앗겼다면 112에 신고하세요. 다른 나라에서는 현지 경찰, 은행, 이름을 도용당한 회사에 알리세요. 보고서에는 저장한 메시지와 도메인을 넣으세요. 위험한 링크라는 말도 꼭 적으세요."
       },
       "action": {
         "kind": "report"

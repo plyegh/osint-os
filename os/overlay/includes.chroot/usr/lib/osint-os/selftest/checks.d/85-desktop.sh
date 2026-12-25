@@ -67,6 +67,23 @@ else
 	fail desktop.thumbnailers "active: ${on:-thumbnail mode of the file manager}"
 fi
 
+# ---- file manager: no entry that starts a missing program, or opens files with more rights than the viewers -----
+bad=()
+while read -r cmd; do
+	command -v "$cmd" >/dev/null || bad+=("menu entry for $cmd, which is missing")
+	case "$cmd" in pkexec|sudo|su) bad+=("menu entry that runs as root") ;; esac
+done < <(sed -nE 's#.*<command>([^ <]+).*#\1#p' /etc/xdg/Thunar/uca.xml 2>/dev/null)
+grep -qs '<command>exo-open ' /etc/xdg/Thunar/uca.xml || bad+=("no context menu of ours")
+for f in /usr/lib/*/thunarx-3/thunar-{apr,wallpaper-plugin}.so /usr/share/polkit-1/actions/org.xfce.{thunar,mousepad}.policy \
+	/usr/share/Thunar/sendto/*.desktop; do
+	[ ! -e "$f" ] || bad+=("$f")
+done
+if [ "${#bad[@]}" -eq 0 ]; then
+	pass desktop.file_manager "no menu entry of its own runs as root, starts a missing program or reads files outside the viewers"
+else
+	fail desktop.file_manager "$(IFS=';'; echo "${bad[*]}")"
+fi
+
 # ---- menu -----------------------------------------------------------------------------------
 if grep -qs '<Name>OSINT OS</Name>' /etc/xdg/menus/xfce-applications.menu \
 	&& grep -qs '^favorites=osint-studio.desktop,' /etc/xdg/xfce4/whiskermenu/defaults.rc; then

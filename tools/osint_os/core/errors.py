@@ -20,3 +20,8 @@ class InvalidCaseName(ValueError):
 
 class SandboxUnavailable(RuntimeError):
     """bubblewrap is missing and OSINT_DEV_NO_SANDBOX=1 is not set."""
+
+
+class MaskTimeout(RuntimeError):
+    """Hiding took too long. Nothing was written: a file with a part of the names in it would be worse."""
+    code = "mask_timeout"

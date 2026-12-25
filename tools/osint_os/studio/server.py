@@ -47,7 +47,7 @@ from ..core import guides
 from ..core.case import Case, clean_options, clean_title, generated_names, local_file_entity, resolve_input
 from ..core.detect import INVISIBLE, mask_sensitive, sensitive_kind
 from ..core.entities import ENTITY_TYPES, LEVEL_ORDER, Entity, InvalidEntity, normalize
-from ..core.errors import CaseDamaged, CaseNotFound, InvalidCaseName
+from ..core.errors import CaseDamaged, CaseNotFound, InvalidCaseName, MaskTimeout
 from ..core.findings import findings, set_status
 from ..core.fsutil import ensure_private_dir, private_umask, write_private
 from ..core.registry import entity_from_id
@@ -357,7 +357,15 @@ def _mapped_errors() -> Iterator[None]:
     except sqlite3.DatabaseError as e:
         if isinstance(e, sqlite3.OperationalError) and "locked" in str(e):
             raise _err(503, "the case is busy; try again") from e
+        if getattr(e, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL:
+            raise CodedError(507, "not enough free disk space", "no_space") from e
         raise _err(409, "the database of this case is damaged") from e
+    except OSError as e:
+        if e.errno in (errno.ENOSPC, errno.EDQUOT):
+            raise CodedError(507, "not enough free disk space", "no_space") from e
+        raise
+    except MaskTimeout as e:
+        raise CodedError(503, "hiding took too long; no file was written", MaskTimeout.code) from e
     except LookupError as e:
         raise _err(404, str(e)[:300]) from e
     except (ValueError, TypeError, InvalidEntity) as e:

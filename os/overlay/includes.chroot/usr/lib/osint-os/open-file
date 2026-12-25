@@ -1,15 +1,20 @@
 #!/bin/bash -p
-# open-file PROGRAM [arguments] - OSINT OS (role 3): start a viewer for downloaded files so that it sees only the
-# case its file belongs to. /usr/local/bin/{atril,engrampa,mousepad,ristretto} (found before /usr/bin) and the
-# menu entry of the certificate viewer call it.
+# open-file PROGRAM [--option[=value]...] [file...] - OSINT OS (role 3): start a viewer for downloaded files so that
+# it sees only what it opens. /usr/local/bin/{atril,engrampa,mousepad,ristretto} (found before /usr/bin) and the
+# menu entry of the certificate viewer call it. Values of options need "=" ("--page-label=3", not "-p 3").
 #
 # Two layers. AppArmor (osint-viewer, osint-archive) attaches to the program itself, however it is started: no
-# network, no keys, no browser profile. AppArmor cannot say "only the case of this file", so this script adds a
-# mount namespace: ~/cases is empty and read-only in there, except for the cases of the files on the command
-# line. In those the evidence, the database and the reports can be read but not changed; files/ and exports/ can.
+# network, no keys, no browser profile, nothing in ~/cases. AppArmor cannot say "only the opened file", so this script
+# builds a mount namespace that holds the system and nothing of the user (HARDENING #60), plus
+#   a file of a case     its case as /case/<name>: evidence, reports and database read-only, files/ and exports/ writable.
+#                        A case is a folder in ~/cases, or one with a case.db anywhere (OSINT_CASES_DIR, cases_dir)
+#   any other file       that file alone; mousepad may change it. engrampa gets the folder it is in, to unpack there
+#   no file              the user's folders for documents, downloads, pictures and the desktop
 # Fails closed: without the namespace the program does not start.
 # -p: Firefox may start this outside its profile, so nothing in the environment may choose code (BASH_ENV).
+# Tested without a VM by verify/tests/test_open_file.py, at every boot by selftest/checks.d/74-openers.sh.
 set -euo pipefail
+shopt -s nullglob dotglob
 PATH=/usr/bin:/bin
 export PATH
 ko=0
@@ -19,7 +24,7 @@ case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in ko*) ko=1 ;; esac
 prog="$1"; shift
 case "$prog" in
 	atril|engrampa|gcr-viewer|ristretto) cmd=("/usr/bin/$prog") ;;
-	# one process for all files would see only the case of the first one
+	# one process for all files would see only the first one
 	mousepad) cmd=(/usr/bin/mousepad --disable-server) ;;
 	*) echo "open-file: unknown program" >&2; exit 64 ;;
 esac
@@ -28,41 +33,156 @@ esac
 failed() {
 	local text="The file viewer cannot start safely, so the file was not opened."
 	[ "$ko" -eq 0 ] || text="파일을 안전하게 열 수 없어서 열지 않았어요."
+	if [ "${2:-}" = folder ]; then
+		text="This does not work in this folder. Move the file to a folder such as Downloads first."
+		[ "$ko" -eq 0 ] || text="이 폴더에서는 할 수 없어요. 파일을 다운로드 같은 폴더로 먼저 옮겨 주세요."
+	fi
 	echo "open-file: $text ($1)" >&2
 	[ -z "${DISPLAY:-}" ] || env -i PATH="$PATH" HOME="$HOME" DISPLAY="$DISPLAY" XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}" \
 		LANG="${LANG:-C.UTF-8}" /usr/bin/zenity --error --no-markup --title="OSINT OS" --text="$text" 2>/dev/null || true
 	exit 1
 }
 
+# real PATH -> $p, absolute and without symbolic links; the path may not exist. Keeps a line break at the end.
+real() { p=""; IFS= read -r -d '' p < <(realpath -mz -- "$1" 2>/dev/null) && [ -n "$p" ]; }
+
+real "${HOME:-/}" && [ "$p" != / ] || failed "no home directory"
+home="$p"
+root=""
+if real "$home/cases" && [ -d "$p" ] && [[ "$home/" != "$p/"* ]]; then root="$p"; fi
+
+# holds DIR: the home directory or the cases are in it (or are it)
+holds() { [ "$1" = / ] || [[ "$home/" == "$1/"* ]] || { [ -n "$root" ] && [[ "$root/" == "$1/"* ]]; }; }
+
+# shareable DIR: may be shown as a whole
+shareable() {
+	[ -d "$1" ] && ! holds "$1" || return 1
+	case "$1" in
+		"$home"/.cache/*) ;;
+		"$home"/.*|/dev/*|/proc/*|/sys/*|/var/*) return 1 ;;
+		/run/media/*/*|/media/*/*|/mnt/*) ;;
+		/run/*|/media/*) return 1 ;;
+		/*/*) ;;
+		*) return 1 ;;
+	esac
+	local found=("$1"/case.db "$1"/*/case.db "$1"/*/*/case.db "$1"/*/*/*/case.db)
+	# the first one is a literal name: nullglob does not remove it
+	[ "${#found[@]}" -eq 1 ] && [ ! -e "$1/case.db" ]
+}
+
+# case_of PATH -> $c, the folder of the case it belongs to
+case_of() {
+	local up
+	c="$1"
+	while [ -n "$c" ]; do
+		up="${c%/*}"
+		if [ -d "$c" ] && ! holds "$c"; then
+			if [ "$up" = /case ] || { [ -n "$root" ] && [ "$up" = "$root" ]; } || [ -f "$c/case.db" ]; then return 0; fi
+		fi
+		c="$up"
+	done
+	return 1
+}
+
+# the system, and of the session what a window needs. No other place exists in there.
+box=(/usr/bin/bwrap --unshare-user --unshare-pid --unshare-net --ro-bind /usr /usr --ro-bind /etc /etc)
+for d in /bin /sbin /lib /lib32 /lib64 /libx32; do
+	if [ -L "$d" ]; then box+=(--symlink "$(readlink "$d")" "$d"); elif [ -d "$d" ]; then box+=(--ro-bind "$d" "$d"); fi
+done
+box+=(--ro-bind /sys /sys --dev-bind /dev /dev --tmpfs /dev/shm --proc /proc --perms 1777 --tmpfs /tmp)
+for d in /var/cache/fontconfig /var/lib/aspell /var/lib/dbus /var/lib/ghostscript; do box+=(--ro-bind-try "$d" "$d"); done
+for d in /tmp/.X11-unix /tmp/.ICE-unix; do box+=(--ro-bind-try "$d" "$d"); done
+(umask 077; mkdir -p -- "/run/user/$UID/dconf") 2>/dev/null || true
+for d in bus at-spi dconf; do box+=(--bind-try "/run/user/$UID/$d" "/run/user/$UID/$d"); done
+box+=(--perms 0700 --tmpfs "$home" --perms 0700 --tmpfs "$home/.cache")
+for d in .config/{dconf,enchant,fontconfig,gtk-3.0,gtk-4.0,user-dirs.dirs} .local/share/{fonts,icons,themes} .fonts .icons .themes; do
+	[ -L "$home/$d" ] || box+=(--ro-bind-try "$home/$d" "$home/$d")
+done
+# their own settings (an archive starts the viewers too)
+for d in .config/{atril,engrampa,ristretto,Mousepad} .local/share/{ristretto,Mousepad}; do
+	(umask 077; mkdir -p -- "$home/$d") 2>/dev/null || true
+	[ -L "$home/$d" ] || box+=(--bind-try "$home/$d" "$home/$d")
+done
+x="${XAUTHORITY:-$home/.Xauthority}"
+[[ "$x" != /* ]] || [ ! -f "$x" ] || box+=(--ro-bind-try "$x" "$x")
 # GVfs would write the names of opened files to ~/.local/share/gvfs-metadata, and can mount network folders
-box=(/usr/bin/bwrap --dev-bind / / --unshare-user --unshare-pid --unshare-net --proc /proc
-	--setenv GIO_USE_VFS local --setenv GIO_USE_VOLUME_MONITOR unix)
-if root="$(realpath -e -- "$HOME/cases" 2>/dev/null)" && [ -d "$root" ]; then
+box+=(--setenv GIO_USE_VFS local --setenv GIO_USE_VOLUME_MONITOR unix --unsetenv TMPDIR --chdir "$home" --dir /case)
+
+declare -A taken=()
+# place PATH [folder] -> $shown, where the program finds it. "folder": the program writes into this folder.
+place() {
+	local name d mode=--ro-bind
+	shown="$1"
+	if case_of "$1"; then
+		name="${c##*/}"
+		while [ -n "${taken[$name]:-}" ] && [ "${taken[$name]}" != "$c" ]; do name+=_; done
+		shown="/case/$name${1#"$c"}"
+		[ -z "${taken[$name]:-}" ] || return 0
+		taken[$name]="$c"
+		box+=(--ro-bind "$c" "/case/$name")
+		for d in files exports; do
+			if [ -d "$c/$d" ] && [ ! -L "$c/$d" ]; then box+=(--bind "$c/$d" "/case/$name/$d"); fi
+		done
+		return 0
+	fi
+	case "$1" in /usr/*|/etc/*|/sys/*|/dev/*|/proc/*) [ "${2:-}" != folder ]; return ;; esac
+	case "$prog" in engrampa|mousepad) mode=--bind ;; esac
+	if [ "${2:-}" != folder ] && { [ "$prog" = engrampa ] || { [ "$prog" = mousepad ] && [ ! -e "$1" ]; }; }; then
+		d="${1%/*}"
+		if shareable "$d"; then box+=("$mode" "$d" "$d"); return 0; fi
+		[ -e "$1" ] || return 1
+	fi
+	if [ -d "$1" ]; then
+		shareable "$1" || return 1
+	elif [ ! -e "$1" ]; then
+		return 0                                          # the program says so
+	elif [ -n "$root" ] && [[ "$1" == "$root"/* ]]; then
+		shown="/case/${1##*/}"                            # beside the cases: the profile closes ~/cases
+	fi
+	box+=("$mode" "$1" "$shown")
+}
+
+args=() files=0 options=1
+for a in "$@"; do
+	if [ "$options" -eq 1 ] && [[ "$a" == -* ]] && [ ! -e "./$a" ]; then
+		case "$a" in
+			--) options=0 ;;
+			--add-to=?*)
+				real "${a#*=}" && place "$p" || failed "$a" folder
+				args+=("--add-to=$shown"); files=1 ;;
+			--default-dir=?*|--extract-to=?*)
+				real "${a#*=}" && place "$p" folder || failed "$a" folder
+				args+=("${a%%=*}=$shown"); files=1 ;;
+			*) args+=("$a") ;;
+		esac
+		continue
+	fi
+	case "$a" in
+		file://*)
+			a="${a#file://}"; a="/${a#*/}"; a="${a%%#*}"; a="${a//\\/\\\\}"
+			printf -v a '%b' "${a//%/\\x}" ;;
+		*://*) args+=("$a"); continue ;;                      # not a file: the program refuses it (no network)
+	esac
+	real "$a" && place "$p" || failed "$a" folder
+	args+=("$shown"); files=1
+done
+
+if [ "$files" -eq 0 ]; then
+	folders=(Desktop Documents Downloads Pictures)
+	if [ -f "$home/.config/user-dirs.dirs" ]; then
+		while IFS= read -r d; do
+			[[ "$d" =~ ^XDG_(DESKTOP|DOCUMENTS|DOWNLOAD|PICTURES)_DIR=\"\$HOME/([^\"]+)\"$ ]] && folders+=("${BASH_REMATCH[2]}")
+		done <"$home/.config/user-dirs.dirs"
+	fi
+	for d in "${folders[@]}"; do
+		if real "$home/$d" && [ "$p" = "$home/$d" ] && shareable "$p"; then place "$p" folder; fi
+	done
 	note="Open files of a case from its folder"
 	[ "$ko" -eq 0 ] || note="사건 파일은 사건 폴더에서 열어 주세요"
-	box+=(--tmpfs "$root")
-	declare -A shown=()
-	for a in "$@"; do
-		case "$a" in
-			file://*)
-				a="${a#file://}"; a="/${a#*/}"; a="${a//\\/\\\\}"
-				printf -v a '%b' "${a//%/\\x}" ;;
-			--*=*) a="${a#*=}" ;;
-			-*) continue ;;
-		esac
-		p="$(realpath -m -- "$a" 2>/dev/null)" || continue
-		case "$p" in "$root"/*) ;; *) continue ;; esac
-		c="${p#"$root"/}"; c="${c%%/*}"
-		if [ ! -d "$root/$c" ] || [ -L "$root/$c" ] || [ -n "${shown[$c]:-}" ]; then continue; fi
-		shown[$c]=1
-		box+=(--ro-bind "$root/$c" "$root/$c")
-		for d in files exports; do
-			if [ -d "$root/$c/$d" ] && [ ! -L "$root/$c/$d" ]; then box+=(--bind "$root/$c/$d" "$root/$c/$d"); fi
-		done
-	done
-	[ "${#shown[@]}" -gt 0 ] || box+=(--dir "$root/$note")
-	box+=(--remount-ro "$root")
+	box+=(--dir "/case/$note")
 fi
+# Saving anywhere else fails with a message instead of vanishing with the namespace.
+box+=(--remount-ro "$home" --remount-ro /)
 
 why="$("${box[@]}" -- /usr/bin/true 2>&1)" || failed "${why:0:300}"
-exec "${box[@]}" -- "${cmd[@]}" "$@"
+exec "${box[@]}" -- "${cmd[@]}" "${args[@]}"

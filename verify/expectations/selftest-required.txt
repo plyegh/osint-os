@@ -49,6 +49,7 @@ privacy.timesync_mode
 desktop.hangul
 desktop.hangul_offline
 desktop.thumbnailers
+desktop.file_manager
 tools.sandbox.dnsrecon
 tools.sandbox.exiftool
 tools.sandbox.ffmpeg
@@ -128,6 +129,8 @@ openers.bus.osint-metadata
 openers.bus.osint-thumbnailer
 openers.studio_tools
 openers.wrapper
+openers.box
+openers.box_case
 openers.open.atril
 openers.open.ristretto
 openers.open.mousepad

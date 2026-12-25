@@ -3,7 +3,7 @@ import { api, path } from '../lib/api.js';
 import { noVerdict } from '../lib/findings.js';
 import { useT } from '../lib/i18n.js';
 import { useLoad } from '../lib/load.js';
-import { APPENDIX, MASKS, SECTIONS, toggled, useDraft } from '../lib/report.js';
+import { APPENDIX, LIMITS, MASKS, reason, SECTIONS, textLength, toggled, tooLong, useDraft } from '../lib/report.js';
 import { formatSize, formatTs, visible } from '../lib/safe.js';
 import '../lib/strings-pages.js';
 import { HashText, ImportedNote } from './common.jsx';
@@ -11,10 +11,17 @@ import { ExportSection } from './Export.jsx';
 
 const FORMATS = ['html', 'md', 'json'];
 
+/** Said at the field: a text that is too long is never cut off. */
+function TooLong({ field, text }) {
+  const { t } = useT();
+  const n = textLength(text);
+  return n > LIMITS[field] ? <p id={`rep-${field}-long`} className="inline-error small" role="alert">{t('rep.tooLong', { max: LIMITS[field], n })}</p> : null;
+}
+
 /** Contract G3: the investigator writes the conclusion and chooses what goes in; the draft saves itself. */
-export function ReportsPage({ caseName, caseTitle = '', findings, onFindings, hasPlaces, utc, imported }) {
+export function ReportsPage({ caseName, caseTitle = '', findings, onFindings, hasPlaces, utc, imported, onKept }) {
   const { t, lang } = useT();
-  const { draft, state, change, flush, reload } = useDraft(caseName);
+  const { draft, state, why, change, flush, reload } = useDraft(caseName, onKept);
   const [fmt, setFmt] = useState('html');
   const [st, setSt] = useState({ state: 'idle' });
   const [n, setN] = useState(0);
@@ -22,7 +29,10 @@ export function ReportsPage({ caseName, caseTitle = '', findings, onFindings, ha
   const prev = useLoad(`${path.case(caseName)}/reports`, [n]);
   useEffect(() => { if (st.state === 'ok') done.current?.focus(); }, [st]);
   const set = (patch) => { change(patch); setSt((s) => (s.state === 'ok' ? { state: 'idle' } : s)); };     // the finished file no longer fits the form
+  const long = tooLong(draft);
+  const wrong = (field) => (long.includes(field) ? { 'aria-invalid': true } : {});
   const create = async () => {
+    if (long.length) { document.getElementById(`rep-${long[0]}`)?.focus(); return; }
     setSt({ state: 'busy' });
     await flush();
     try {
@@ -30,7 +40,7 @@ export function ReportsPage({ caseName, caseTitle = '', findings, onFindings, ha
       setSt({ state: 'ok', r });
       setN((x) => x + 1);
     } catch (e) {
-      setSt({ state: 'error', msg: e.message });
+      setSt({ state: 'error', why: reason(e) });
     }
   };
   const count = (s) => (findings || []).filter((f) => f.status === s && !noVerdict(f)).length;
@@ -44,9 +54,10 @@ export function ReportsPage({ caseName, caseTitle = '', findings, onFindings, ha
         <span className="small draft-state" role="status">
           {state === 'saving' && <span className="muted">{t('rep.draft.saving')}</span>}
           {state === 'saved' && <span className="ok-text">✓ {t('rep.draft.saved')}</span>}
-          {state === 'unsaved' && <span className="inline-error">{t('rep.draft.failed')} <button type="button" className="btn secondary small" onClick={flush}>{t('common.retry')}</button></span>}
+          {state === 'unsaved' && <span className="inline-error">{t('rep.draft.failed')} {t(`rep.why.${why}`)} {why !== 'long' && <button type="button" className="btn secondary small" onClick={flush}>{t('common.retry')}</button>}</span>}
         </span></div>
       <ImportedNote imported={imported} utc={utc} />
+      {state === 'unsaved' && <p className="muted small">{t('rep.draft.here')}</p>}
       <p className="muted">{t('rep.hint')}</p>
       {state === 'loading' && <div className="skeleton block" />}
       {state === 'failed' && <div className="error-state" role="alert"><p>{t('rep.draft.load')}</p>
@@ -55,11 +66,14 @@ export function ReportsPage({ caseName, caseTitle = '', findings, onFindings, ha
         <div className="report">
           <div className="form report-write">
             <label htmlFor="rep-title">{t('rep.name')}</label>
-            <input id="rep-title" className="input" value={draft.title} maxLength={200} placeholder={caseTitle} onChange={(e) => set({ title: e.target.value })} />
+            <input id="rep-title" className="input" value={draft.title} placeholder={caseTitle} {...wrong('title')} aria-describedby="rep-title-long" onChange={(e) => set({ title: e.target.value })} />
+            <TooLong field="title" text={draft.title} />
             <label htmlFor="rep-author">{t('rep.author')}</label>
-            <input id="rep-author" className="input" value={draft.author} maxLength={200} placeholder={t('rep.authorHint')} onChange={(e) => set({ author: e.target.value })} />
+            <input id="rep-author" className="input" value={draft.author} placeholder={t('rep.authorHint')} {...wrong('author')} aria-describedby="rep-author-long" onChange={(e) => set({ author: e.target.value })} />
+            <TooLong field="author" text={draft.author} />
             <label htmlFor="rep-summary">{t('rep.summary')}</label>
-            <textarea id="rep-summary" className="input" rows={7} maxLength={20000} value={draft.summary} aria-describedby="rep-summary-hint" onChange={(e) => set({ summary: e.target.value })} />
+            <textarea id="rep-summary" className="input" rows={7} value={draft.summary} {...wrong('summary')} aria-describedby="rep-summary-hint rep-summary-long" onChange={(e) => set({ summary: e.target.value })} />
+            <TooLong field="summary" text={draft.summary} />
             <p id="rep-summary-hint" className="muted small">{t('rep.summaryHint')}</p>
             {findings && <div className="report-basis"><strong>{t('rep.basis')}</strong>
               <span className="ok-text">{t('rep.basis.confirmed', { n: count('confirmed') })}</span>
@@ -68,7 +82,8 @@ export function ReportsPage({ caseName, caseTitle = '', findings, onFindings, ha
               <button type="button" className="btn secondary small" onClick={onFindings}>{t('rep.basis.go')}</button></div>}
             <div className="report-create">
               <button type="button" className="btn primary" onClick={create} disabled={st.state === 'busy'}>{t(st.state === 'busy' ? 'rep.building' : 'rep.export')}</button>
-              {st.state === 'error' && <p className="inline-error" role="alert">{t('rep.failed', { msg: visible(st.msg) })}</p>}
+              {state === 'unsaved' && <p className="inline-error small">{t('rep.draft.failed')} {t(`rep.why.${why}`)}</p>}
+              {st.state === 'error' && <p className="inline-error" role="alert">{`${t('rep.failed')} ${t(`rep.why.${st.why}`)}`}</p>}
               {st.state === 'ok' && (
                 <div className="banner ok report-done" ref={done} tabIndex={-1} role="status">
                   <div><strong>✓ {t('rep.done')}</strong>

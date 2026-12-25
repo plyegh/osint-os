@@ -109,19 +109,30 @@ case.save_report_draft(options) -> None
 #   sections: summary findings unchecked notes changes evidence method (default: all); appendix: values log; mask: phones emails names
 #   title, author: one line, 120 characters at most; summary: 100,000. Anything unknown or of a wrong type: ValueError
 ```
-* **A key that is left out has the value of the draft**, in `report` and in `save_report_draft`. A caller that does not know `mask` (the AI
-  gateway, an older script) therefore never writes in full what the investigator wanted hidden. `mask: []` turns it off. An empty title means the case title.
+* **A key that is left out has the value of the draft**, in `report` and in `save_report_draft`. A caller that does not know `mask`
+  (an older script) therefore never writes in full what the investigator wanted hidden. The AI gateway does not use the draft
+  (ai-gateway.md). `mask: []` turns it off. An empty title means the case title.
 * The draft is one row of the case settings (`report`). It is not in `case.settings`, not in the audit log, and an import does not take it over
   (nor `guides`). `report.generate` in the audit log has format, path, language, sections, appendix, mask and the SHA-256 of the file.
 * JSON is complete whatever `sections` and `appendix` say. New keys beside those of 0.6.0: `report` (the options, title filled in, `date`),
-  `unchecked` [{module, code, message, inputs[]}], `changes`, `watched`, `method` {runs, first, last, network{direct|tor|proxy|unknown: runs}, modules
+  `unchecked` [{module, code, message, inputs[]}], `changes`, `watched`, `method` {runs, first, last, network{direct|tor|proxy|none|unknown: runs}, modules
   [{module, title, title_ko, level, runs}], engine}, `files` [{name, sha256, size, first_seen}], and `number` ("E1") in each evidence entry. The number
   of a piece of evidence does not change when more is added. The local path of a file is no longer in any report.
 * `mask` works on all data before anything is written: keys, ids, addresses, log. Each hidden subject becomes `[phone 1]`, `[e-mail 1]`, `[name 1]`
   (Korean: `[전화 1]`, `[이메일 1]`, `[이름 1]`), the same number everywhere in one file; numbers differ between files. Ids that are hashes of a value become
   `relation-1`, `finding-1`; MD5, SHA-1 and SHA-256 of a known e-mail address are hidden, too.
-  Hidden: phone and e-mail items in any notation, everything else that has the clear form of a phone number or address, the values of `person` and
-  `username` items (family name first or last, joined, apart, percent-encoded). Not found: nicknames, a given name alone, a name in another script that is
-  not in the case, account names that are no `username` item, places. A name that is also a word ("Mark", "news") is hidden only where it stands for the
-  person. Pictures and evidence files are never changed.
+  Hidden: phone and e-mail items in any notation, everything else that has the usual form of a phone number or address; names: the values of
+  `person`, `username` and `account` items (with the handle, the display name and the id of the account) and what stands behind a word like
+  "이름:", "신고자:", "Name:", "Reported by:", before `<an address>`, or in the author fields of a file (`redact.labelled_names`, `names_of`).
+  Family name first or last, joined, apart, with a middle name, an initial or "Mr.", in two fields (`{first_name, last_name}`), in Base64, percent,
+  quoted-printable and punycode, with look-alike letters. **Not clear whether it is the person: hidden** ("이산화탄소" when the case has 이산).
+  Not found: people who are not in the case, nicknames, a given name alone, a name in another script, places. A name that is also a word ("Mark",
+  "이상", "news") is hidden only where it stands for the person. Pictures and evidence files are never changed. Page 1 of HTML and Markdown says this.
+* With `names` hidden, the name of the case (its folder) is not shown either, unless it was generated.
+* Hiding takes 300 s at most. Then `core.redact.MaskTimeout` (a `RuntimeError`, `code = "mask_timeout"`) and **no file at all**.
+* A run whose checks all worked on this computer counts as `none` in `method.network`, whatever the network mode was.
+* HTML and Markdown put the people first among the findings and leave out a list of contacts or a date that a labelled field of the document already
+  shows with the same status. JSON keeps them all.
+* Finding `taken` {file, time: "2026-05-01 18:12", zone: "+09:00" or "", value: "2026-05-01 18:12 (+09:00)"}: the clock of the camera, never
+  converted; without an offset in the file `zone` is "" and nothing may be assumed.
 * `run.start` in the audit log has `net` (direct|tor|proxy).

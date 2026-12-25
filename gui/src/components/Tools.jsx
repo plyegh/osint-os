@@ -11,10 +11,11 @@ import { NewItemFields, saveNewItem, typable, useNewItem } from './NewItem.jsx';
 
 const PAGE = 60;
 const FEW = 6;
+const NO_TYPES = [];
 
 /** The catalog, page by page; `more` loads the next one. A newer question drops the answers to the older one. */
 function useCatalog(q, group, free, noSignup, kind) {
-  const [st, setSt] = useState({ items: [], total: 0, groups: {}, state: 'loading' });
+  const [st, setSt] = useState({ items: [], total: 0, groups: {}, types: [], ignored: [], none: null, for: '', state: 'loading' });
   const [n, setN] = useState(0);
   const ctl = useRef(null);
   const ask = async (offset, signal) => {
@@ -30,7 +31,8 @@ function useCatalog(q, group, free, noSignup, kind) {
     setSt((s) => ({ ...s, state: 'loading' }));
     try {
       const r = await ask(offset, c.signal);
-      setSt((s) => ({ items: offset ? [...s.items, ...r.items] : r.items, total: r.total, groups: r.groups || {}, state: 'ok' }));
+      setSt((s) => ({ items: offset ? [...s.items, ...r.items] : r.items, total: r.total, groups: r.groups || {}, types: r.types || [], ignored: r.ignored || [],
+        none: r.none, for: q, state: 'ok' }));
     } catch (e) {
       if (e.name !== 'AbortError') setSt((s) => ({ ...s, state: 'error' }));
     }
@@ -56,7 +58,9 @@ export function ToolsPage({ group: asked, onGroup, word, onWord, modules, module
   const [all, setAll] = useState(false);
   const [found, setFound] = useState(null);              // the tool that something was found with
   const cat = useCatalog(word, group, free, noSignup, kind);
-  const own = useMemo(() => ownTools(modules, group, word, lang), [modules, group, word, lang]);
+  const types = cat.for === word ? cat.types : NO_TYPES;           // an answer to an older question says nothing about this one
+  const own = useMemo(() => ownTools(modules, group, word, lang, types), [modules, group, word, lang, types]);
+  const why = cat.for === word && ['policy', 'no_tool'].includes(cat.none) ? cat.none : '';
   const shown = all ? own : own.slice(0, FEW);
   const wanted = useRef(null);
   // the case that adding needed is there now
@@ -79,7 +83,8 @@ export function ToolsPage({ group: asked, onGroup, word, onWord, modules, module
         <h2 id="own-h" className="first">{t('tools.own')}</h2>
         <p className="muted small">{t('tools.ownHint')}</p>
         {modulesError && <p className="inline-error">{t('sugg.modulesError')}</p>}
-        {!modulesError && modules.length > 0 && !own.length && <p className="muted">{t('tools.nothingOwn')}</p>}
+        {why === 'policy' && <p className="banner warn">{t('tools.none.policy')}</p>}
+        {!modulesError && modules.length > 0 && !own.length && why !== 'policy' && <p className="muted">{t('tools.nothingOwn')}</p>}
         <ul className="tool-list">{shown.map((m) => <OwnTool key={m.name} m={m} above={LEVEL_ORDER[m.level] > LEVEL_ORDER[ceiling]} onRun={onRun} onPickFile={onPickFile} busy={busy} />)}</ul>
         {own.length > FEW && <button type="button" className="btn ghost small" aria-expanded={all} onClick={() => setAll((x) => !x)}>
           {all ? t('tools.lessOwn') : t('tools.moreOwn', { n: own.length })}</button>}
@@ -99,7 +104,8 @@ export function ToolsPage({ group: asked, onGroup, word, onWord, modules, module
           </select>
         </div>
         {cat.state === 'error' && <p className="error-state" role="alert">{t('tools.failed')} <button type="button" className="btn secondary small" onClick={cat.retry}>{t('common.retry')}</button></p>}
-        {cat.state === 'ok' && !cat.items.length && <p className="muted">{t('tools.nothing')}</p>}
+        {cat.state === 'ok' && cat.ignored.length > 0 && <p className="muted small">{t('tools.ignored', { words: middle(cat.ignored.join(', '), 80) })}</p>}
+        {cat.state === 'ok' && !cat.items.length && why !== 'policy' && <p className="muted">{t(why === 'no_tool' ? 'tools.none.no_tool' : 'tools.nothing')}</p>}
         {cat.state === 'loading' && !cat.items.length && <div className="skeleton block" />}
         <ul className="tool-list" aria-busy={cat.state === 'loading'}>
           {cat.items.map((c) => <ExternalTool key={c.id} c={c} onOpen={() => onOpenExternal(c.url)} onAdd={() => add(c)} />)}
