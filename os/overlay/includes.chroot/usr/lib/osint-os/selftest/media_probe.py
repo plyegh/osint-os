@@ -1,8 +1,8 @@
 """Run the picture and video modules on real files with the osint command, as the investigator does.
 
 Read from stdin by checks.d/92-media.sh with the application's Python, as the user osint.
-Arguments: the osint command, the directory with the samples. The cases are in a directory of its own that is
-deleted at the end. Prints one self-test line (osint.media.<what>) per file."""
+Arguments: the osint command, the directory with the samples. Cases, settings and state are in a directory of
+their own that is deleted at the end. Prints one self-test line (osint.media.<what>) per file."""
 import json
 import os
 import re
@@ -76,7 +76,9 @@ CHECKS = {
 def main():
     os.umask(0o077)
     with tempfile.TemporaryDirectory(prefix="osint-selftest-") as tmp:
-        os.environ["OSINT_CASES_DIR"] = f"{tmp}/cases"
+        # "case new" also selects the case: that choice, a setting, must stay what the person made it
+        os.environ.update(OSINT_CASES_DIR=f"{tmp}/cases", XDG_CONFIG_HOME=f"{tmp}/config",
+                          XDG_STATE_HOME=f"{tmp}/state")
         rc, _, err = osint("case", "new", "selftest")
         for name, check in CHECKS.items():
             if rc != 0:

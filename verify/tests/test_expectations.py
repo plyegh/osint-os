@@ -81,3 +81,20 @@ def test_serial_check_wants_every_required_id(tmp_path, missing):
                          capture_output=True, text=True, timeout=60, check=False)
     failed = [ln for ln in res.stdout.splitlines() if ln.startswith("FAIL") and "osint.media.codes" in ln]
     assert bool(failed) == bool(missing), res.stdout[-2000:]
+
+
+def test_media_probe_leaves_the_settings_alone(tmp_path):
+    """`osint case new` selects the case it makes: the boot self-test must not do that to the person's settings."""
+    home, seen, fake = tmp_path / "home", tmp_path / "seen", tmp_path / "osint"
+    home.mkdir()
+    fake.write_text(f"""#!/bin/sh
+c="${{XDG_CONFIG_HOME:-$HOME/.config}}/osint-os"; mkdir -p "$c"; echo selftest > "$c/current-case"
+echo "$XDG_CONFIG_HOME|$XDG_STATE_HOME|$OSINT_CASES_DIR" >> {seen}
+""")
+    fake.chmod(0o755)
+    res = subprocess.run([sys.executable, "-I", str(SELFTEST / "media_probe.py"), str(fake), str(SELFTEST / "samples")],
+                         env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True, timeout=60)
+    assert res.returncode == 0 and res.stdout.count("osint.media.") == 5, res.stderr
+    assert not list(home.iterdir())
+    dirs = {d for row in seen.read_text().split() for d in row.split("|")}
+    assert len(dirs) == 3 and not any(Path(d).exists() for d in dirs)
