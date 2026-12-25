@@ -394,6 +394,10 @@ def test_nothing_is_left_in_a_report(full: Case, fmt: str) -> None:
         ("성명: 없음", []),
         ("작성자: 조사팀", []),
         ("the name of the place", []),
+        ("login: required", []),
+        ("handle: with care", []),
+        ("계정: 없음", []),
+        ("telegram: mark", ["mark"]),
     ],
 )
 def test_names_behind_a_label(text: str, names: list[str]) -> None:
@@ -497,3 +501,34 @@ def test_other_words_of_two_syllables() -> None:
     assert Redactor(known, ALL).text(same) == same
     got = Redactor(known, ALL, "ko").text("이상씨가 지수님께 한국 형사 문서씨는 이산가족")
     assert got == "[이름 1]씨가 [이름 2]님께 [이름 3] 형사 [이름 4]씨는 [이름 5]가족"  # not clear: hidden
+
+
+# ------------------------------------------------------------------ account names that are also words
+WORDS = [("username", "mark"), ("username", "news"), ("username", "sunny"), ("username", "price")]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "t.me/mark", "see x.com/mark, please", "(instagram.com/sunny)", "https://t.me/s/mark",
+        "https://mark.tumblr.com/",
+        "mark.github.io", "mark님", "mark씨에게", "mark에게", "mark#1234", "아이디는 sunny",
+        "인스타 sunny", "telegram: mark",
+        "x.com/mark에서",
+    ],
+)  # fmt: skip
+def test_account_that_is_a_word_is_hidden_where_it_is_clear(text: str) -> None:
+    out = Redactor(WORDS, ["names"], "en").text(text)
+    assert "[name 1]" in out and "mark" not in out and "sunny" not in out
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "mark the place", "https://news.naver.com/a", "Instagram news today", "price: 30", "a sunny day",
+        "1/2 mark", "example.com/news",
+        "and/or mark", "breaking-news/2024",
+    ],
+)  # fmt: skip
+def test_the_word_itself_stays(text: str) -> None:
+    assert Redactor(WORDS, ["names"], "en").text(text) == text

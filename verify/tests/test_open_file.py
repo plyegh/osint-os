@@ -156,6 +156,19 @@ def test_a_planted_marker_does_not_open_the_home_directory(home, tmp_path):
     assert opened(home, tmp_path, "atril", home / "Downloads/a.pdf").sources(home) == {"Downloads/a.pdf": "ro"}
 
 
+def test_a_download_named_like_a_case_opens_nothing_more(home, tmp_path):
+    (home / "Downloads/case.db").write_text("")
+    assert opened(home, tmp_path, "atril", home / "Downloads/a.pdf").sources(home) == {"Downloads/a.pdf": "ro"}
+    case(home / "Downloads", db=True)            # not even an archive that was unpacked right there
+    assert opened(home, tmp_path, "atril", home / "Downloads/a.pdf").sources(home) == {"Downloads/a.pdf": "ro"}
+
+
+def test_a_case_deep_in_a_folder_is_found(home, tmp_path):
+    case(home / "work/a/b/c/d/e/f/c1")
+    (home / "work/z.zip").write_text("z")
+    assert opened(home, tmp_path, "engrampa", home / "work/z.zip").sources(home) == {"work/z.zip": "rw"}
+
+
 @pytest.mark.parametrize("name", ["-x.pdf", "--help", "--extract-to=x", "a b.pdf", "100%.pdf", "back\\slash.pdf",
                                   "$(id).pdf", "new\nline.pdf", "end\n", "사진.pdf"])
 def test_names(home, tmp_path, name):

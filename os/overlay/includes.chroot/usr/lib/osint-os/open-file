@@ -7,7 +7,7 @@
 # network, no keys, no browser profile, nothing in ~/cases. AppArmor cannot say "only the opened file", so this script
 # builds a mount namespace that holds the system and nothing of the user (HARDENING #60), plus
 #   a file of a case     its case as /case/<name>: evidence, reports and database read-only, files/ and exports/ writable.
-#                        A case is a folder in ~/cases, or one with a case.db anywhere (OSINT_CASES_DIR, cases_dir)
+#                        A case is a folder in ~/cases, or one with case.db and evidence/ (OSINT_CASES_DIR, cases_dir)
 #   any other file       that file alone; mousepad may change it. engrampa gets the folder it is in, to unpack there
 #   no file              the user's folders for documents, downloads, pictures and the desktop
 # Fails closed: without the namespace the program does not start.
@@ -51,8 +51,21 @@ home="$p"
 root=""
 if real "$home/cases" && [ -d "$p" ] && [[ "$home/" != "$p/"* ]]; then root="$p"; fi
 
+# the user's folders for downloads and so on are never a case, whatever is put into them
+folders=(Desktop Documents Downloads Pictures)
+if [ -f "$home/.config/user-dirs.dirs" ]; then
+	while IFS= read -r d; do
+		[[ "$d" =~ ^XDG_(DESKTOP|DOCUMENTS|DOWNLOAD|PICTURES)_DIR=\"\$HOME/([^\"]+)\"$ ]] && folders+=("${BASH_REMATCH[2]}")
+	done <"$home/.config/user-dirs.dirs"
+fi
+declare -A own=()
+for d in "${folders[@]}"; do if real "$home/$d"; then own[$p]=1; fi; done
+
 # holds DIR: the home directory or the cases are in it (or are it)
 holds() { [ "$1" = / ] || [[ "$home/" == "$1/"* ]] || { [ -n "$root" ] && [[ "$root/" == "$1/"* ]]; }; }
+
+# is_case DIR: outside ~/cases a case has both, always. "case.db" alone is a name that any website can give a download.
+is_case() { [ -f "$1/case.db" ] && [ -d "$1/evidence" ] && [ -z "${own[$1]:-}" ]; }
 
 # shareable DIR: may be shown as a whole
 shareable() {
@@ -65,9 +78,15 @@ shareable() {
 		/*/*) ;;
 		*) return 1 ;;
 	esac
-	local found=("$1"/case.db "$1"/*/case.db "$1"/*/*/case.db "$1"/*/*/*/case.db)
-	# the first one is a literal name: nullglob does not remove it
-	[ "${#found[@]}" -eq 1 ] && [ ! -e "$1/case.db" ]
+	# no case in it, however deep. A folder too large to look through in time is not shown either.
+	local db rc=""
+	while IFS= read -r -d '' db; do
+		case "$db" in
+			rc=*) rc="$db" ;;
+			*) if is_case "${db%/case.db}"; then return 1; fi ;;
+		esac
+	done < <(rc=0; timeout 5 find "$1" -name case.db -print0 2>/dev/null || rc=$?; printf 'rc=%s\0' "$rc")
+	[ "$rc" = rc=0 ] || [ "$rc" = rc=1 ]                  # 1: a folder in it that the user cannot read either
 }
 
 # case_of PATH -> $c, the folder of the case it belongs to
@@ -77,7 +96,7 @@ case_of() {
 	while [ -n "$c" ]; do
 		up="${c%/*}"
 		if [ -d "$c" ] && ! holds "$c"; then
-			if [ "$up" = /case ] || { [ -n "$root" ] && [ "$up" = "$root" ]; } || [ -f "$c/case.db" ]; then return 0; fi
+			if [ "$up" = /case ] || { [ -n "$root" ] && [ "$up" = "$root" ]; } || is_case "$c"; then return 0; fi
 		fi
 		c="$up"
 	done
@@ -168,12 +187,6 @@ for a in "$@"; do
 done
 
 if [ "$files" -eq 0 ]; then
-	folders=(Desktop Documents Downloads Pictures)
-	if [ -f "$home/.config/user-dirs.dirs" ]; then
-		while IFS= read -r d; do
-			[[ "$d" =~ ^XDG_(DESKTOP|DOCUMENTS|DOWNLOAD|PICTURES)_DIR=\"\$HOME/([^\"]+)\"$ ]] && folders+=("${BASH_REMATCH[2]}")
-		done <"$home/.config/user-dirs.dirs"
-	fi
 	for d in "${folders[@]}"; do
 		if real "$home/$d" && [ "$p" = "$home/$d" ] && shareable "$p"; then place "$p" folder; fi
 	done

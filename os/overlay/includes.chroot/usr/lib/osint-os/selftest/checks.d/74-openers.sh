@@ -213,7 +213,7 @@ print(*sorted(out))'
 look() { # <home> <program> [file]: what the program sees
 	as_user HOME="$1" OSINT_PROBE="$see" /bin/bash -p "$box" "${@:2}" 2>&1 | tail -n1 | cut -c1-300
 }
-as_user mkdir -p -- "$H/Downloads" "$H/work/c1/files" "$H/work/c1/evidence" "$H/work/c2"
+as_user mkdir -p -- "$H/Downloads" "$H/work/c1/files" "$H/work/c1/evidence" "$H/work/c2/evidence"
 as_user touch -- "$H/Downloads/a.txt" "$H/Downloads/b.txt" "$H/private.txt" "$H/work/c1/case.db" "$H/work/c1/files/t.txt" "$H/work/c2/case.db"
 bad=()
 expect() { [ "$2" = "$3" ] || bad+=("$1: sees '${2}'"); }

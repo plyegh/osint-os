@@ -374,6 +374,22 @@ def test_people_first_nothing_twice(case: Case) -> None:
     assert kinds.count("contacts") == 2 and kinds.count("date") == 2       # JSON has them all
 
 
+def test_a_longer_value_in_a_field_hides_no_other(case: Case) -> None:
+    s = case.store
+    s.upsert_entity(Entity("file", "form.pdf", trust="analyst", attrs={
+        "dates": ["1월 2일", "1 May 2024", "3 May 2024"], "fields": {
+            "날짜": "11월 2일", "Date": "11 May 2024, 3 May 2024.", "이름": "한가람",
+            "연락처": "jkim@example.org, https://a.example.com, 011-1234-5678"}}))
+    for e in (Entity("email", "kim@example.org", sources=["m"]),
+              Entity("phone", "+821012345678", sources=["m"])):
+        s.upsert_entity(e)
+    page = case.report("md", lang="ko").read_text().replace("\\", "")
+    page = page[page.index("확인되지 않은 것"):page.index("## 3")]
+    for value in ("이메일 1개", "전화번호 1개", "날짜 1월 2일", "날짜 1 May 2024"):
+        assert value in page, value
+    assert "날짜 3 May 2024" not in page
+
+
 def test_network_words(case: Case) -> None:
     def run(name: str, module: str, outcome: str = "found") -> None:
         case.store.start_run(name, "cli", "example.com", "domain:example.com", "passive", [module])

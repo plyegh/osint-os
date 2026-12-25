@@ -438,7 +438,17 @@ def _said_twice(rows: list[dict[str, Any]]) -> set[str]:
     """Ids of the contacts and dates that a labelled field of a document shows already, with its label:
     "연락처: 010-…" says more than "Found: 1 phone number"."""
     def digits(text: str) -> str:
-        return re.sub(r"\D", "", text)[-8:]
+        return re.sub(r"\D", "", text).lstrip("0")
+
+    def there(w: str, text: str) -> bool:
+        """As a value of its own: "kim@a.org" is not in "jkim@a.org", "1월 2일" not in "11월 2일"."""
+        part = r"[^\W가-힣]"
+        return re.search(rf"(?<!{part})(?<![@.+%\-]){re.escape(w)}(?!{part}|[@\-]|\.{part})", text,
+                         re.IGNORECASE) is not None
+
+    def number(w: str, d: str) -> bool:
+        a, b = sorted((digits(w), d), key=len)
+        return len(a) > 6 and b.endswith(a) and len(b) - len(a) <= 3       # with its calling code or without
 
     fields = [(str(f["params"].get("value", "")), str(f["params"].get("file", "")), f["status"])
               for f in rows if f["kind"] == "document_field"]
@@ -453,8 +463,8 @@ def _said_twice(rows: list[dict[str, Any]]) -> set[str]:
             continue
         shown = [(v, digits(v)) for v, file, status in fields
                  if (status == f["status"] or f["status"] == "open") and file in (p.get("file", file), "")]
-        if wanted and all(any(w.lower() in v.lower() or number and len(digits(w)) > 6 and digits(w) == d
-                              for v, d in shown) for w, number in wanted if w):
+        if wanted and all(any(there(w, v) or phone and number(w, d) for v, d in shown)
+                          for w, phone in wanted if w):
             out.add(f["id"])
     return out
 

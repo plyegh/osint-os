@@ -407,9 +407,23 @@ _SPACED = re.compile(r"[^\w]{0,3}[@＠]+[^\w]{0,3}|\W{0,3}[\[({<]\W{0,2}[\])}>]?
 _SEP = rf"[\s()./·•∙⋅{_DASH}]"
 _ANY = rf"[\s()./,_~·•∙⋅{_DASH}]"      # in a number that begins as clearly as 010
 _ITEM = re.compile(r"(?:\b(?:user\s?name|user|login|handle|account|nick\s?name|nick|person)(?::\w+)?"
-                   r"|아이디|사용자명|사용자|계정|닉네임"
-                   r"|별명)\s{0,2}[:=]?\s{0,2}[\"'@]?$")
-_PATH = re.compile(r"//[^/\s]+/(?:@|u/|user/|users/|in/|profile/|id/|people/|member/|members/)?$")
+                   r"|(?:아이디|사용자명|사용자|계정|닉네임|별명)(?:은|는|이|가)?"
+                   r"|텔레그램|텔레|인스타(?:그램)?|카카오톡?|카톡|페이스북|페북|트위터|틱톡|디스코드|스레드)"
+                   r"\s{0,2}[:=]?\s{0,2}[\"'@]?$"
+                   # in English only with a mark: "Instagram news" is news
+                   r"|\b(?:telegram|instagram|insta|twitter|facebook|tiktok|discord|snapchat|kakao(?:talk)?|threads"
+                   r"|github|reddit|line|signal|skype|wechat|vk)(?:\s?id)?\s{0,2}[:=]\s{0,2}[\"'@]?$")
+# "https://…/", and without a scheme the sites where an account follows: "t.me/s/". "example.com/news" stays.
+_PATH = re.compile(r"(?://[^/\s]{1,200}|(?<![\w@/\-])(?:t\.me|telegram\.me|vk\.com|velog\.io|keybase\.io"
+                   r"|linktr\.ee|bsky\.app|twitch\.tv|behance\.net|threads\.(?:net|com)|blog\.naver\.com"
+                   r"|(?:x|twitter|instagram|facebook|fb|tiktok|github|gitlab|reddit|youtube|linkedin|medium"
+                   r"|pinterest|snapchat|soundcloud|steamcommunity|flickr)\.com))/"
+                   r"(?:@|s/|u/|c/|user/|users/|in/|profile/|id/|people/|member/|members/)?$")
+# Sites that give every account a host of its own: "mark.tumblr.com"
+_OWN_HOST = re.compile(r"\.(?:tumblr|blogspot|wordpress|livejournal|deviantart|bandcamp|tistory|substack"
+                       r"|medium|neocities|github|gitlab|itch|carrd|artstation)\.[a-z]{2,3}(?![a-z0-9\-])")
+# "mark님", "mark에게", "mark#1234": a person, whatever else the word means
+_SOMEONE = re.compile(r"\s?(?:씨|님)|에게|한테|께|#[0-9]{4}(?![0-9])")
 
 # An e-mail address nobody has added as an item. In an address (percent signs are read by then) "=" and "/"
 # stand in front of it, so they are not taken as a part.
@@ -788,10 +802,13 @@ class Redactor:
             if v.person and upper and not before.isalnum() and not after.isalnum():
                 return a, b
             quoted = before in ('"', "'", "“", "‘", "`") and after in ('"', "'", "”", "’", "`") and before
-            profile = before in ("/", "@") and after in ("", "/", "?", "&", "#", " ") and _PATH.search(
-                folded[max(0, a - 300):a])
-            entity = _ITEM.search(folded[max(0, a - 80):a]) and not after.isalnum() and not before.isalnum()
-            return (a, b) if quoted or profile or entity or before == "@" and not after.isalnum() else None
+            alone = _script(after) not in ("letter", "digit") and after not in ("-", "_")
+            profile = before in ("/", "@") and alone and _PATH.search(folded[max(0, a - 300):a])
+            person = not before.isalnum() and (_SOMEONE.match(folded, b) or before not in (".", "-")
+                                               and _OWN_HOST.match(folded, b))
+            entity = _ITEM.search(folded[max(0, a - 80):a]) and alone and not before.isalnum()
+            clear = quoted or profile or person or entity or before == "@" and not after.isalnum()
+            return (a, b) if clear else None
         return (a, b) if _stands_alone(v, folded, a, b, before, after, bool(gaps)) else None
 
     @staticmethod
@@ -1123,6 +1140,21 @@ _ACCOUNT_LABELLED = re.compile(r"(?<![^\W\d_])(?:user ?name|login|nick ?name|han
                                r"|kakao(?:talk)?(?: id)?|아이디|사용자명"
                                r"|닉네임|계정|텔레그램|인스타(?:그램)?|카카오톡?(?:\s?(?:id"
                                r"|아이디))?)\s{0,3}[:=]\s{0,10}@?([\w.\-]{3,40})(?![\w@:/])")
+# "Login: required", "handle: with care", "계정: 없음"
+_NO_ACCOUNT = frozenset("""
+none null unknown yes no not true false and or the n/a tbd
+required require requires needed necessary mandatory optional with without via using through only when where
+what which who this that these those here there from into onto over under again also enabled enable disabled
+disable active inactive blocked locked expired invalid valid wrong correct success successful successfully
+denied granted allowed forbidden accepted changed updated created deleted removed reset empty missing hidden
+private public default system local remote direct redirect anonymous any every each some other others both
+either neither never always sometimes unavailable available online offline pending waiting please click
+sign register password error failure failed attempt attempts session page button link form screen
+see same similar different first last next previous before after now today yesterday
+없음 없음요 없다 없어요 없습니다 있음 있다 있어요 있습니다 필요 필요함 필수 선택 미상 모름 모릅니다 불명
+확인 확인중 미확인 삭제 삭제됨 탈퇴 정지 정지됨 차단 차단됨 비공개 공개 로그인 회원가입 생성 만료 오류 실패
+성공 동일 상동 해당없음
+""".split())
 # "File name:" is no person.
 _THING = re.compile(r"(?:file|host|domain|company|product|user|folder|path|server|device|class|brand"
                     r"|model|event|project|module"
@@ -1158,7 +1190,8 @@ def labelled_names(text: str) -> Iterator[tuple[str, str]]:
         if not _THING.search(low, max(0, m.start() - 12), m.start()):
             yield from (("person", n) for n in names_in(text[m.start(1):m.end(1)]))
     for m in _ACCOUNT_LABELLED.finditer(low):
-        yield "username", m[1].strip(".-") or m[1]
+        if (name := m[1].strip(".-") or m[1]) not in _NO_ACCOUNT:
+            yield "username", name
     for m in _MAILBOX.finditer(text):
         yield from (("person", n) for n in names_in(m[1]))
 
