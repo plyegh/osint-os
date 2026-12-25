@@ -180,9 +180,11 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
 
     relations = store.relations()
     pictures: dict[str, list[str]] = defaultdict(list)      # video -> evidence of the pictures taken from it
+    video_of: dict[str, str] = {}                           # picture -> the video it was taken from
     for r in relations:
         if r["kind"] == "derived_from" and r["attrs"].get("role") == "video_frame":
             pictures[r["dst"]] += saved[r["src"], "media.frames"]
+            video_of[r["src"]] = r["dst"]
     theirs = {eid: names for eid, e in entities.items() if (names := from_sender(e["attrs"]))}
 
     def add(kind: str, severity: str, entity_id: str, module: str, params: dict[str, Any], *, key: str = "",
@@ -278,6 +280,7 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
                 "file": name, "tool": _clip(tool, 200),
                 **({"date": _clip(exif["ModifyDate"], 80)} if exif.get("ModifyDate") else {})})
 
+    alike: dict[tuple[str, str, bool], list[dict[str, Any]]] = defaultdict(list)
     for r in relations:
         src, dst = entities.get(r["src"]), entities.get(r["dst"])
         if not src or not dst:
@@ -297,11 +300,10 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
                 evidence=[sha] if isinstance(sha, str) else [])
         if r["kind"] == "links_to" and r["attrs"].get("role") == "looks_alike":
             far = r["attrs"].get("distance")
-            add("looks_alike", "info", src["id"], r["source"], {
-                "file": _clip(src["value"]), "other": _clip(dst["value"]), "other_id": dst["id"],
-                "distance": far if type(far) is int and 0 <= far <= 64 else None,
-                **({"checked_here": False} if r["attrs"].get(CHECKED_HERE) is False else {})}, key=dst["id"],
-                evidence=[x for i in (src["id"], dst["id"]) for x in saved[i, "media.frames"]])
+            one, two = sorted(video_of.get(i, i) for i in (src["id"], dst["id"]))
+            alike[one, two, r["attrs"].get(CHECKED_HERE) is not False].append(
+                {"src": src, "dst": dst, "source": r["source"],
+                 "distance": far if type(far) is int and 0 <= far <= 64 else None})
         if r["kind"] != "located_at":
             continue
         if src["type"] in ("file", "image") and dst["type"] == "geo":
@@ -310,6 +312,20 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
                 "file": _clip(src["value"]), "lat": lat, "lon": lon, "source_id": src["id"],
                 **({"checked_here": False} if r["attrs"].get(CHECKED_HERE) is False else {})}, key=src["id"],
                 evidence=saved[src["id"], r["source"]])
+    for (one, two, here), pairs in alike.items():
+        # a scene of a video gives many pictures that look the same: one finding, with the closest of them
+        best = min(pairs, key=lambda x: (65 if x["distance"] is None else x["distance"], x["src"]["id"],
+                                         x["dst"]["id"]))
+        src, dst = best["src"], best["dst"]
+        in_video = src["id"] in video_of or dst["id"] in video_of
+        framed = {"subject": one, "key": two} if in_video else {"key": dst["id"]}
+        if not here:
+            framed["key"] += "\0sender"
+        add("looks_alike", "info", src["id"], best["source"], {
+            "file": _clip(src["value"]), "other": _clip(dst["value"]), "other_id": dst["id"],
+            "distance": best["distance"], **({"more": len(pairs) - 1} if len(pairs) > 1 else {}),
+            **({} if here else {"checked_here": False})}, **framed,
+            evidence=[x for i in (src["id"], dst["id"]) for x in saved[i, "media.frames"]])
     for type_, group in groups.items():
         for key, some in _contact_lists(type_, group, seen):
             if some:
@@ -440,8 +456,10 @@ KINDS: dict[str, tuple[str, str]] = {       # in display order: kind -> (en, ko)
              "{file} 속 코드 ({format}, {content_words}): {text}"),
     "video_frames": ("{count} pictures were taken from the video {file}, at {times}",
                      "동영상 {file}에서 장면 {count}개를 뽑음. 시각: {times}"),
-    "looks_alike": ("{file} looks like {other} (distance {distance} of 64). Compare the two yourself",
-                    "{file}: {other}와(과) 비슷해 보임 (차이 64 중 {distance}). 두 사진을 직접 비교할 것"),
+    "looks_alike": ("{file} looks like {other} (distance {distance} of 64){more_words}. Compare the two "
+                    "yourself",
+                    "{file}: {other}와(과) 비슷해 보임 (차이 64 중 {distance}){more_words}. "
+                    "두 사진을 직접 비교할 것"),
     "location": ("{file} was taken at {lat}, {lon} according to its metadata",
                  "{file}: 메타데이터에 적힌 촬영 위치 {lat}, {lon}"),
     "taken": ("{file} was taken at {value} by the camera's clock, according to its metadata",
@@ -532,6 +550,10 @@ def describe(f: dict[str, Any], lang: str = "en") -> str:
     p["signs"] = "; ".join(_fill(SIGNS[x["code"]][ko], x) for x in p.get("signs") or [])
     p["flags"] = ", ".join(ATTACHMENT_FLAGS[x][ko] for x in p.get("flags") or [])
     p["content_words"] = (CODE_KINDS | SECRETS).get(p.get("content", ""), CODE_KINDS["text"])[ko]
+    more = p.get("more")
+    p["more_words"] = "" if not more else (
+        f", 같은 동영상의 다른 장면 {more}개도 비슷함" if ko
+        else f", and so do{'es' if more == 1 else ''} {more} more of the same video")
     p["signer_words"] = REASONS.get(p.get("reason", ""), REASONS["not_listed"])[ko]
     unsigned = ("; signature not checked", ", 서명은 확인하지 않음")
     p["signature_words"] = "" if p.get("signature") else unsigned[ko]

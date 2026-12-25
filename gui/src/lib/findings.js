@@ -58,7 +58,7 @@ export function describeFinding(f, { t, lang, nodes, modules }) {
       return out(t('frames.title', { n: str(p.count, 10) || '?' }), [t('finding.video_frames.sub')]);
     case 'looks_alike':
       return out(t('finding.looks_alike', { name: middle(str(p.other), 60) || '?' }), [Number.isInteger(p.distance) ? t('alike.distance', { n: p.distance }).replace(/^\(|\)$/g, '') : '',
-        t('finding.looks_alike.sub')]);
+        Number.isInteger(p.more) && p.more > 0 ? t('finding.looks_alike.more', { n: p.more }) : '', t('finding.looks_alike.sub')]);
     case 'sanctions_candidate':        // a candidate, never an identification (contract D2)
       return out(t('finding.sanctions_candidate', { name: str(p.matched_name) || '?' }), [
         t('finding.sanctions_candidate.sub', { list: str(p.list, 40) || '?', date: str(listDate(p, t), 60) || '?', ref: str(p.ref, 60) || '?', score: str(p.score, 10) || '?' }),

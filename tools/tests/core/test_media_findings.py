@@ -162,3 +162,22 @@ def test_no_folder_of_this_computer_in_a_report(case, tmp_path, monkeypatch, fmt
     for name in ("holiday.mp4", "two.mp4", "three.mp4", "example.org/data/page"):
         assert name in text.replace("\\", "")
     assert "너무 커서" in text and "too big to be opened" not in text
+
+
+def test_a_scene_of_a_video_is_one_finding(case) -> None:
+    s, frames = case.store, [f"image:v.mp4 @ {at}" for at in ("00:00:00.000", "00:00:04.100")]
+    said = lambda: [f for f in findings(case) if f["kind"] == "looks_alike" and "v.mp4" in str(f["params"])]  # noqa: E731, E501
+    s.upsert_relation(Relation("image:new.jpg", frames[0], "links_to", "media.hashes",
+                               {"role": "looks_alike", "distance": 5}))
+    [first] = said()
+    assert "more" not in first["params"] and "same video" not in describe(first)
+    s.upsert_relation(Relation("image:new.jpg", frames[1], "links_to", "media.hashes",
+                               {"role": "looks_alike", "distance": 1}))
+    [both] = said()
+    assert both["id"] == first["id"]                # a verdict stays when a closer picture is found
+    assert both["params"]["other"].endswith("00:00:04.100") and both["params"]["more"] == 1
+    assert "(distance 1 of 64), and so does 1 more of the same video." in describe(both)
+    assert "같은 동영상의 다른 장면 1개도 비슷함" in describe(both, "ko")
+    s.upsert_relation(Relation("image:valid.jpg", frames[0], "links_to", "media.hashes",
+                               {"role": "looks_alike", "distance": 0}))
+    assert len(said()) == 2                         # another picture is another finding
