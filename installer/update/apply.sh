@@ -524,7 +524,8 @@ sync -f "$BACKUP"
 # ---- 3. new packages (from the bundle, or signed by the Kali archive key and checked by apt) -------
 if [ "${#debs[@]}" -gt 0 ]; then
 	say "installing packages from the bundle: ${brought[*]}"
-	"${APT[@]}" install -y --no-install-recommends --no-remove "${debs[@]}" >/dev/null
+	# apt's own user (_apt) may not look into root's private directory where the bundle lies
+	"${APT[@]}" -o APT::Sandbox::User=root install -y --no-install-recommends --no-remove "${debs[@]}" >/dev/null
 fi
 if [ "${#missing[@]}" -gt 0 ]; then
 	say "installing packages from Kali: ${missing[*]}"
