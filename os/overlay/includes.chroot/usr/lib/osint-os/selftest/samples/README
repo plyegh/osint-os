@@ -1,0 +1,6 @@
+Files of the self-test (checks.d/92-media.sh, tools_sandbox.py). Made for it; no picture or data of anybody.
+  qr.png, qr.pgm  QR code with the text https://example.org/osint-os-self-test
+  plain.jpg       blue square without a signature
+  signed.jpg      the same picture with a C2PA signature; the key was made for this one file and is deleted,
+                  its certificate is on no list. The correct answer is "unknown signer".
+  video.mp4       2 seconds, 64 x 64, no sound: a blue square, then a test picture

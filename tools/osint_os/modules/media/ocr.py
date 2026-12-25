@@ -3,8 +3,10 @@
 The picture is copied into the sandbox under a constant name and tesseract runs without
 network. Weak words are dropped (``min_confidence``, ``parse_tsv``), because OCR of photographs
 invents words; what is left can still be misread, so check it against the picture.
-Languages: ``modules."media.ocr".languages`` (default English, Korean, Welsh; missing language
-packs are skipped). Pictures much larger or smaller than what tesseract is good at are first
+Languages: the case setting ``ocr_langs`` (at most ``MAX_LANGS``; those that are not
+installed are named in a warning), else ``modules."media.ocr".languages``, else English and Korean. Every
+further language costs time and makes more mistakes: Latin letters are easily read into Arabic.
+Pictures much larger or smaller than what tesseract is good at are first
 rescaled with ``ffmpeg``, also sandboxed, with the demuxer and decoder fixed to JPEG or PNG (so
 none of ffmpeg's other parsers can be reached by a crafted file). tesseract never gets a JPEG or PNG
 with an edge above 4000 pixels; other formats cannot be reduced here and are refused above
@@ -17,18 +19,23 @@ from __future__ import annotations
 import asyncio
 import re
 import struct
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 
 from ...core.detect import mask_sensitive
 from ...core.entities import Entity, Finding
 from ...core.module import BinResult, Context, Module, ModuleError
-from ._common import clip, info, mk, opt, opt_int, warn
+from ._common import clip, dedupe, info, mk, opt, opt_int, warn
 from ._files import input_path, read_all, safe_suffix
+from ._notes import say
+from ._picture import picture_kind
 from ._textscan import TYPES, dates, findings
 
 DEFAULT_MAX = 256 * 1024**2
-DEFAULT_LANGS = ("eng", "kor", "cym")
+DEFAULT_LANGS = ("eng", "kor")
+MAX_LANGS = 3
+#: name of the language pack -> (English, Korean) name
 _LANG = re.compile(r"^[a-z]{3}(?:_[a-z]{3,4})?$")
+_DIRECTION = {0x200E: None, 0x200F: None}       # marks tesseract puts around Arabic, not in the picture
 IMAGE_SUFFIXES = frozenset({".jpg", ".jpeg", ".png", ".gif", ".webp", ".tif", ".tiff", ".bmp"})
 LARGE_EDGE = 2500       # longest edge of a reduced picture
 SMALL_EDGE = 2000       # longest edge of an enlarged one, at most MAX_ENLARGE times
@@ -138,6 +145,22 @@ def image_size(data: bytes) -> tuple[int, int] | None:
     return None
 
 
+def _spaceless(c: str) -> bool:
+    """Han characters and kana: written without spaces, but tesseract puts one after nearly each."""
+    return "\u3040" <= c <= "\u30ff" or "\u3400" <= c <= "\u9fff" or "\uf900" <= c <= "\ufaff" or c in "々〆"
+
+
+def _joined(words: list[tuple[str, float]]) -> list[tuple[str, float]]:
+    """Neighbouring words of Chinese or Japanese as one, with their mean confidence."""
+    runs: list[list[tuple[str, float]]] = []
+    for word in words:
+        if runs and _spaceless(runs[-1][-1][0][-1]) and _spaceless(word[0][0]):
+            runs[-1].append(word)
+        else:
+            runs.append([word])
+    return [("".join(w for w, _ in r), sum(c for _, c in r) / len(r)) for r in runs]
+
+
 def _strong(word: str, conf: float) -> bool:
     """A word that is long or certain enough to be real text rather than texture."""
     alnum = [c for c in word if c.isalnum()]
@@ -163,12 +186,13 @@ def parse_tsv(tsv: str, min_conf: int) -> tuple[str, int, float]:
             conf = float(col[10])
         except ValueError:
             continue
-        word = clip(col[11], 200).strip()
+        word = clip(col[11], 200).translate(_DIRECTION).strip()
         if conf >= min_conf and any(c.isalnum() for c in word):
             lines.setdefault(tuple(col[1:5]), []).append((word, conf))
-    kept = [ws for ws in lines.values() if any(_strong(w, c) for w, c in ws)]
-    confs = [c for ws in kept for _, c in ws]
-    text = "\n".join(" ".join(w for w, _ in ws) for ws in kept)
+    both = [(ws, _joined(ws)) for ws in lines.values()]
+    kept = [(ws, joined) for ws, joined in both if any(_strong(w, c) for w, c in joined)]
+    confs = [c for ws, _ in kept for _, c in ws]
+    text = "\n".join(" ".join(w for w, _ in joined) for _, joined in kept)
     return text, len(confs), (sum(confs) / len(confs) if confs else 0.0)
 
 
@@ -187,18 +211,23 @@ class Ocr(Module):
     timeout = 320.0
     catalog_refs = ()
 
-    async def _languages(self, ctx: Context) -> str:
-        want = opt(ctx, self.name, "languages", DEFAULT_LANGS)
-        want = [x for x in want if isinstance(x, str) and _LANG.fullmatch(x)] if isinstance(
+    async def _languages(self, ctx: Context) -> tuple[str, list[str]]:
+        """(languages for ``-l``, chosen ones that are not installed)."""
+        case = ctx.settings.get("case")
+        chosen = case.get("ocr_langs") if isinstance(case, Mapping) else None
+        want = chosen or opt(ctx, self.name, "languages", DEFAULT_LANGS)
+        want = dedupe(x for x in want if isinstance(x, str) and _LANG.fullmatch(x))[:MAX_LANGS] if isinstance(
             want, (list, tuple)) else list(DEFAULT_LANGS)
         res = await ctx.run_bin(["tesseract", "--list-langs"], timeout=20.0, network=False)
         if res.returncode != 0:
             raise ModuleError(f"tesseract does not start: {clip(res.stderr.decode('utf-8', 'replace'), 200)}")
         have = set((res.stdout + b"\n" + res.stderr).decode("utf-8", "replace").split())
-        langs = [x for x in want[:8] if x in have]
+        langs = [x for x in want if x in have]
+        missing = [x for x in want if x not in have]
         if not langs:
-            raise ModuleError("no tesseract language pack installed (tesseract-ocr-eng)")
-        return "+".join(langs)
+            raise ModuleError("no language pack for text recognition installed "
+                              f"({', '.join(missing) or 'eng'})", code="not_installed")
+        return "+".join(langs), missing
 
     async def _rescale(self, ctx: Context, fname: str, data: bytes) -> tuple[str, bytes]:
         size = image_size(data)
@@ -249,11 +278,17 @@ class Ocr(Module):
         min_conf = opt_int(ctx, n, "min_confidence", 60, 0, 100)
         path, _ = input_path(entity, max_bytes)
         suffix = safe_suffix(path)
+        if not suffix:              # a frame of a video in the evidence store has no file name
+            with open(path, "rb") as fh:
+                kind = picture_kind(fh.read(16))
+            suffix = f".{kind}" if kind else ""
         if suffix not in IMAGE_SUFFIXES:
             yield info(f"picture format {suffix or '(none)'} is not supported by OCR")
             return
         data = await asyncio.to_thread(read_all, path, max_bytes)
-        langs = await self._languages(ctx)
+        langs, missing = await self._languages(ctx)
+        if missing:
+            yield say("ocr_lang_missing", warning=True, langs=", ".join(missing))
         fname, data = await self._rescale(ctx, "input" + suffix, data)
         best = ("", 0, 0.0)
         for psm, limit in (("3", 130.0), ("11", 60.0)):

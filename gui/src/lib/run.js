@@ -69,10 +69,14 @@ export const errorCode = (code) => (CODES.includes(code) ? code : 'error');
 
 // stable codes of module messages (X4), with words in `note.<code>`
 const NOTES = ['list_missing', 'list_damaged', 'list_unsupported', 'list_outdated', 'not_seen_baltic', 'not_heard_adsb', 'no_result', 'name_only', 'private_not_sent',
-  'text_too_long', 'name_too_common', 'partial', 'more_matches'];
+  'text_too_long', 'name_too_common', 'partial', 'more_matches',
+  'picture_unsupported', 'picture_heic', 'video_unsupported', 'no_codes', 'code_secret', 'code_wifi', 'code_hidden', 'code_cut', 'codes_more',
+  'c2pa_valid', 'c2pa_unknown_signer', 'c2pa_altered', 'c2pa_none', 'c2pa_remote', 'c2pa_older', 'c2pa_uncovered', 'c2pa_time', 'c2pa_draft', 'c2pa_unsupported',
+  'looks_alike', 'ocr_lang_missing'];
 export const knownNote = (code) => NOTES.includes(code);
 const LISTS_CHECK = 'person.sanctions';
 const NOT_ASKED = ['private_not_sent', 'text_too_long', 'name_too_common'];
+const UNREAD = ['picture_heic', 'c2pa_draft'];           // there is something, but it could not be read
 const ORDER = ['failed', 'not_checked', 'found', 'nothing', 'facts'];
 const rows = (v) => (Array.isArray(v) ? v : []);
 
@@ -81,7 +85,7 @@ const NO_LIST = ['list_missing', 'list_damaged', 'list_unsupported'];
 /** A finished check that did not (fully) look: never shown as passed. "partial" counts only when
  *  nothing was found; with finds it says that there may be more. */
 export const notesIncomplete = (notes, outcome) => ['not_checked', 'failed'].includes(outcome)
-  || rows(notes).some((n) => [...NO_LIST, ...NOT_ASKED, ...(outcome === 'found' ? [] : ['partial'])].includes(n?.code));
+  || rows(notes).some((n) => [...NO_LIST, ...NOT_ASKED, ...UNREAD, ...(outcome === 'found' ? [] : ['partial'])].includes(n?.code));
 
 /**
  * What every check of a run came to: `state` is found | facts (only details of the input) | nothing |
@@ -95,7 +99,7 @@ export function checkResults(run) {
     let state = 'nothing';
     if (c.state === 'failed') state = 'failed';
     else if (c.state !== 'done') state = 'not_checked';
-    else if (c.outcome === 'not_checked') state = 'not_checked';
+    else if (c.outcome === 'not_checked' || (!c.n && has(...UNREAD))) state = 'not_checked';
     else if (c.n) state = 'found';
     else if (c.outcome === 'nothing') state = 'nothing';
     else if (noLists || has(...NOT_ASKED)) state = 'not_checked';

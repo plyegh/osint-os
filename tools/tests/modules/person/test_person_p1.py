@@ -283,8 +283,9 @@ async def test_btc_explorer_fallback_mismatch_and_skips():
     hostile = {**ESPLORA, "chain_stats": {"funded_txo_sum": True, "spent_txo_sum": "1", "tx_count": -5}}
     ctx = FakeContext(BtcExplorer)
     ctx.http.add(f"https://mempool.space/api/address/{ADDR}", resp(hostile))
-    s = (await run_module(BtcExplorer, ctx, Entity("crypto_address", ADDR))).get("crypto_address", ADDR)
-    assert s.attrs["btc_explorer"]["balance_sat"] is None and s.attrs["btc_explorer"]["tx_count"] is None
+    ctx.http.add(f"https://blockstream.info/api/address/{ADDR}", resp(hostile))
+    with pytest.raises(ModuleError, match="no balance in the form"):       # never stored as an empty balance
+        await run_module(BtcExplorer, ctx, Entity("crypto_address", ADDR))
 
     for value in (
         "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed",

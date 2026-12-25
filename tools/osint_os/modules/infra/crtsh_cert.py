@@ -59,6 +59,8 @@ class CrtShCertificate(Module):
     rate_per_host = 0.5
     timeout = 90.0
     catalog_refs = ()
+    # ISRG Root X1, the root of Let's Encrypt (letsencrypt.org/certificates)
+    probe = ("certificate", "sha256:96bcec06264976f37460779acf28c5a7cfe8a3c0aae11a8ffcee05c0bddf08c6")
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

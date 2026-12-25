@@ -219,3 +219,47 @@ async def test_identity_numbers_stay_in_the_evidence_only(tmp_path):
     ctx.bins["exiftool"] = BinResult(0, json.dumps([{"PDF:Title": "신청서 900101-1234567"}]).encode(), b"")
     r = await run_module(Exif, ctx, _file_entity(tmp_path / "d.pdf"))
     assert r.get("file", "d.pdf").attrs["exif"]["Title"] == "신청서 900101-*******"
+
+
+async def test_ocr_languages(tmp_path):
+    p = tmp_path / "x.png"
+    p.write_bytes(_png(1500, 1500))
+    have = b"List (4):\neng\nkor\nrus\nchi_sim\n"
+
+    async def used(**settings):
+        ctx = FakeContext(Ocr, settings=settings)
+        ctx.bins["tesseract"] = lambda argv, **_k: BinResult(
+            0, have if "--list-langs" in argv else _tsv((1, 91, "word")), b"")
+        r = await run_module(Ocr, ctx, _file_entity(p, "image"))
+        argv = ctx.bin_calls[1]["argv"]
+        return argv[argv.index("-l") + 1], [x.code for x in r.logs]
+    assert await used() == ("eng+kor", [])
+    assert await used(case={"ocr_langs": ["rus", "chi_sim"]}) == ("rus+chi_sim", [])
+    assert await used(case={"ocr_langs": ["jpn", "rus"]}) == ("rus", ["ocr_lang_missing"])
+    assert await used(case={"ocr_langs": []}, modules={"media.ocr": {"languages": ["rus"]}}) == ("rus", [])
+    assert await used(case={"ocr_langs": ["-x", "../eng", "eng"]}) == ("eng", [])
+    with pytest.raises(ModuleError, match="jpn") as e:
+        await used(case={"ocr_langs": ["jpn"]})
+    assert e.value.code == "not_installed"
+
+
+def test_ocr_joins_chinese_and_japanese():
+    row = "5\t1\t1\t1\t{}\t1\t0\t0\t9\t9\t{}\t{}\n"
+    tsv = "head\n" + "".join(row.format(*x) for x in (
+        (1, 96, "东京"), (1, 90, "都"), (1, 95, "10:00"), (2, 93, "中"), (2, 90, "国"),
+        (2, 86, "银"), (2, 92, "行"),
+        (3, 90, "서울"), (3, 90, "시청"), (4, 91, "\u200eشارع\u200e"), (4, 92, "فهد"), (5, 65, "一")))
+    text, words, _ = parse_tsv(tsv, 60)
+    assert text == "东京都 10:00\n中国银行\n서울 시청\nشارع فهد" and words == 11
+
+
+async def test_ocr_reads_a_picture_without_a_name(tmp_path):
+    p = tmp_path / ("ab" * 32)          # a frame of a video in the evidence store
+    p.write_bytes(_png(1500, 1500))
+    ctx = FakeContext(Ocr)
+    ctx.bins["tesseract"] = lambda argv, **_k: BinResult(0, b"eng" if "--list-langs" in argv else b"", b"")
+    await run_module(Ocr, ctx, _file_entity(p, "image"))
+    assert list(ctx.bin_calls[1]["workdir_files"]) == ["input.png"]
+    p.write_bytes(b"text")
+    r = await run_module(Ocr, FakeContext(Ocr), _file_entity(p, "image"))
+    assert "(none)" in r.logs[0].message

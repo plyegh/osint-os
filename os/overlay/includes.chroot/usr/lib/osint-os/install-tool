@@ -208,7 +208,8 @@ entry_rel() { # <name> <kind> <ep>
 }
 
 link_entrypoints() { # <name> <kind>
-	local name="$1" kind="$2" ep eps target shim="$SHIM_DIR/$1.py" tmp rel
+	local name="$1" kind="$2" ep eps target shim="$SHIM_DIR/$1.py" tmp rel own
+	own="$(lock_field "$name" package)"
 	eps="$(lock_field "$name" entrypoints)"
 	[ -n "$eps" ] || die "$name: no entrypoints in tools.lock.json"
 	mkdir -p "$BIN_DIR"
@@ -218,6 +219,8 @@ link_entrypoints() { # <name> <kind>
 		if [ -e "$target" ] && ! grep -qxF "$WRAPPER_MARK" "$target" 2>/dev/null; then
 			die "$target exists and was not created by install-tool; refusing to overwrite"
 		fi
+		# a program of ours around a library ("package"): the shim is the program, the library brings none
+		if [ -n "$own" ]; then [ -f "$shim" ] || die "$name: $shim missing"; continue; fi
 		rel="$(entry_rel "$name" "$kind" "$ep")"
 		[ -f "$TOOLS_DIR/$name/$rel" ] && [ -x "$TOOLS_DIR/$name/$rel" ] \
 			|| die "entrypoint $ep not found in $name ($rel)"

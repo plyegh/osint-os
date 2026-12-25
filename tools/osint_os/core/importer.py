@@ -35,7 +35,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import IO, Any
 
-from . import audit
+from . import audit, ocr_langs
 from .case import MAX_NOTE, Case, clean_title, looks_like_local_path, validate_name
 from .entities import LEVEL_ORDER, Entity, InvalidEntity, Relation, entity_id
 from .errors import InvalidCaseName
@@ -545,6 +545,9 @@ class _Rows:
                 keep[key] = _text(v, 10_000)
             elif key == "created":
                 keep[key] = _time(v)
+            elif key == ocr_langs.KEY:              # left out in a strange form: the default holds then
+                with contextlib.suppress(ValueError, TypeError):
+                    keep[key] = ocr_langs.well_formed(v)
             elif key in ("report", "guides"):       # the sender's text and author, the sender's work steps
                 continue
             elif kind + ":" in (STATUS_KEY, SEEN_KEY):

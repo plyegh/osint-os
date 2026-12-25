@@ -54,6 +54,11 @@ expected=(
 	'net.ipv4.icmp_ignore_bogus_error_responses=1'
 	'net.ipv6.conf.all.use_tempaddr=2'
 	'net.ipv6.conf.default.use_tempaddr=2'
+	'net.ipv4.conf.all.arp_ignore=1'
+	'net.ipv4.conf.default.arp_ignore=1'
+	'net.ipv4.conf.all.arp_announce=2'
+	'net.ipv4.conf.default.arp_announce=2'
+	'?kernel.oops_limit=100'
 )
 
 for item in "${expected[@]}"; do

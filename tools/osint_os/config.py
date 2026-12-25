@@ -30,6 +30,12 @@ def user_config_dir() -> Path:
     return Path(base) / "osint-os"
 
 
+def user_state_dir() -> Path:
+    """What the programs remember by themselves; nothing in it is a setting."""
+    base = os.environ.get("XDG_STATE_HOME", "")
+    return (Path(base) if base.startswith("/") else Path.home() / ".local" / "state") / "osint-os"
+
+
 def _read_toml(path: Path) -> dict[str, Any]:
     try:
         if not path.is_file():

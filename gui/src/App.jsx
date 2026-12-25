@@ -52,6 +52,7 @@ export default function App() {
   const [caseInfo, setCaseInfo] = useState(null);
   const [system, setSystem] = useState(null);
   const [systemError, setSystemError] = useState(false);
+  const [net, setNet] = useState(null);             // the network mode: known long before the self-test ends
   const [modules, setModules] = useState([]);
   const [modulesError, setModulesError] = useState(false);
   const [approvals, setApprovals] = useState([]);
@@ -105,7 +106,7 @@ export default function App() {
   const t = useCallback((k, p) => translate(prefs.lang, k, p), [prefs.lang]);
   const i18n = useMemo(() => ({ lang: prefs.lang, t }), [prefs.lang, t]);
   const ceiling = (caseName && prefs.ceilings[caseName]) || 'passive';
-  const netMode = system?.net?.mode || 'unknown';
+  const netMode = net?.mode || (net || systemError ? 'unknown' : 'loading');
   const status = securityStatus(system, systemError);
   const live = !!run && !run.done;
   const inspecting = loc.route === 'investigate' && !!caseName && !!selected;
@@ -162,8 +163,11 @@ export default function App() {
     }
   }, []);
   const loadSystem = useCallback(async (refresh = false) => {
+    api.get('/api/system/net').then(setNet).catch(() => {});       // by itself: it does not wait for the self-test
     try {
-      setSystem(await api.get(`/api/system${refresh ? '?refresh=true' : ''}`));
+      const s = await api.get(`/api/system${refresh ? '?refresh=true' : ''}`);
+      setSystem(s);
+      if (s.net) setNet(s.net);
       setSystemError(false);
     } catch {
       setSystemError(true);
@@ -615,7 +619,7 @@ export default function App() {
                   {!live && ended?.case === caseName && <RunResults runs={ended.runs} modules={modules} onSelect={selectEntity} onClose={() => setEnded(null)} />}</>} />}
               {!tiles && view === 'graph' && <GraphView graph={graph} selected={selected} onSelect={selectEntity}
                 onOpenInspector={(id) => { setSelected(id); setDock({ open: true, tab: 'inspector' }); }}
-                onPivot={(id) => setPivotFor(id)} reduceMotion={prefs.reduceMotion} streaming={live} apiRef={graphApi} positions={positions.current} gone={watches.gone} />}
+                onPivot={(id) => setPivotFor(id)} reduceMotion={prefs.reduceMotion} apiRef={graphApi} positions={positions.current} gone={watches.gone} />}
               {!tiles && view === 'map' && <MapView graph={graph} selected={selected} onSelect={selectEntity} />}
               {!tiles && view === 'table' && <TableView graph={graph} selected={selected} onSelect={selectEntity} modules={modules} utc={prefs.utc} gone={watches.gone} />}
               {!tiles && view === 'log' && <RunLogView results={run?.case === caseName ? results : []} onSelect={selectEntity} caseName={caseName}
@@ -630,7 +634,7 @@ export default function App() {
           {route === 'reports' && <ReportsPage key={caseName} caseName={caseName} caseTitle={caseTitleNow} findings={findings.list}
             onKept={(saved) => toast(t(saved ? 'rep.draft.saved' : 'rep.draft.kept'), saved ? 'ok' : 'error', 'draft')}
             onFindings={() => { setView('findings'); setTiles(false); go('investigate'); }} imported={caseInfo?.imported} hasPlaces={hasPlaces} utc={prefs.utc} />}
-          {route === 'settings' && <SettingsPage section={loc.sub} setSection={(s) => go('settings', s)} system={system}
+          {route === 'settings' && <SettingsPage section={loc.sub} setSection={(s) => go('settings', s)} system={system} net={net}
             systemError={systemError} refreshSystem={loadSystem} caseInfo={caseInfo}
             onCaseSaved={(info) => { setCaseInfo(info); loadCases(); }} prefs={prefs} setPrefs={setPrefs} ceiling={ceiling}
             setCeiling={(l) => setPrefs({ ceilings: { ...prefs.ceilings, [caseName]: l } })} running={live}

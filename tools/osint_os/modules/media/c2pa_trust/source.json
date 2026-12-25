@@ -1,0 +1,18 @@
+{
+  "name": "C2PA Trust List and C2PA TSA Trust List",
+  "publisher": "C2PA Conformance Program, https://github.com/c2pa-org/conformance-public (trust-list/)",
+  "retrieved": "2026-12-25",
+  "commit": "b61d41392d101373ceebb72e64a68176a8be422e",
+  "license": "CC-BY-4.0",
+  "changes": "none; the files are renamed",
+  "files": {
+    "signers.pem": {
+      "url": "https://raw.githubusercontent.com/c2pa-org/conformance-public/b61d41392d101373ceebb72e64a68176a8be422e/trust-list/C2PA-TRUST-LIST.pem",
+      "sha256": "95df1be27ad4a45f498855baadd2050de1e3e0aa04ed2a23fc3ff79c60fa4ca3"
+    },
+    "time_stamps.pem": {
+      "url": "https://raw.githubusercontent.com/c2pa-org/conformance-public/b61d41392d101373ceebb72e64a68176a8be422e/trust-list/C2PA-TSA-TRUST-LIST.pem",
+      "sha256": "619fc492f0784279d4b13894fadba0ff3c37b734e3d80e28e84774acd332b938"
+    }
+  }
+}

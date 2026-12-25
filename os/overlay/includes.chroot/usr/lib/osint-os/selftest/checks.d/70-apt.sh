@@ -63,3 +63,19 @@ if apt-config dump 2>/dev/null | grep -qx 'APT::Sandbox::Seccomp "true";'; then
 else
 	fail apt.seccomp "APT seccomp sandbox not enabled"
 fi
+
+# Keys here count for every source without "Signed-By" (HARDENING #65). Kali's own is the only one.
+keys=()
+for f in /etc/apt/trusted.gpg /etc/apt/trusted.gpg.d/*; do
+	[ -e "$f" ] || continue
+	[ "$f" = /etc/apt/trusted.gpg.d/kali-archive-keyring.gpg ] || keys+=("$f")
+done
+if [ ! -s /etc/apt/trusted.gpg.d/kali-archive-keyring.gpg ]; then
+	fail apt.keys "Kali's archive key is missing: no updates"
+elif [ "${#keys[@]}" -eq 0 ]; then
+	pass apt.keys "packages only with Kali's signature"
+elif [[ "${keys[*]##*/debian-archive-*}" =~ ^\ *$ ]] && grep -qsE '^[^#]*debian\.org' /etc/apt/sources.list /etc/apt/sources.list.d/*; then
+	warn apt.keys "Debian's keys count for every source, because you added one of Debian: give it a Signed-By, then delete ${keys[0]%/*}/debian-archive-*"
+else
+	fail apt.keys "apt also accepts packages signed with: ${keys[*]}"
+fi

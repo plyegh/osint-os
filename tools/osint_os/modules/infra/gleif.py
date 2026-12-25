@@ -72,6 +72,7 @@ class Gleif(Module):
     timeout = 60.0
     catalog_refs = ()
     history = True          # the best matches of a search: one that falls out of them is not gone
+    probe = ("organization", "Deutsche Bank")  # a bank has to have an LEI
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

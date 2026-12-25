@@ -136,7 +136,7 @@ fi
 if [ -e /etc/sudoers.d/kali-grant-root ]; then
 	fail auth.kali_grant_root "/etc/sudoers.d/kali-grant-root active"
 else
-	pass auth.kali_grant_root "diverted"
+	pass auth.kali_grant_root "not there"
 fi
 leftover=()
 for r in /usr/share/polkit-1/rules.d/sudo_on_live.rules /etc/polkit-1/rules.d/sudo_on_live.rules \

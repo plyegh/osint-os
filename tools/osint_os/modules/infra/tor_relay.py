@@ -57,6 +57,7 @@ class TorRelay(Module):
     timeout = 60.0
     catalog_refs = ()
     volatile_attrs = ("tor.as_of", "tor.relays.last_seen")
+    probe = ("ip", "131.188.40.189")  # gabelmoo, a directory authority: its address is built into Tor
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

@@ -44,6 +44,71 @@
       }
     },
     {
+      "name": "osint-codes",
+      "kind": "python",
+      "package": "zxing-cpp",
+      "version": "3.2.2",
+      "source": "pypi",
+      "status": "available",
+      "requirements": "installer/locks/osint-codes.txt",
+      "wheel_sha256": "740147d018fabcbe586a5ab12c15de705f978d9f125137c4b49666334275facb",
+      "provenance": "PyPI trusted publishing attestation: GitHub zxing-cpp/zxing-cpp publish-python.yml",
+      "entrypoints": [
+        "osint-codes"
+      ],
+      "preinstalled": true,
+      "license": "Apache-2.0",
+      "catalog_id": null,
+      "passive": "offline (reads one local picture)",
+      "shim": "tools/osint_os/modules/media/_codes_tool.py",
+      "security_notes": [
+        "our own small program around the library zxing-cpp; the media.codes module runs it in the bubblewrap sandbox without network",
+        "native C++ parser of pictures from strangers: one wheel, no other Python package"
+      ],
+      "reviewed": {
+        "by": "⑨ (pending ⑩)",
+        "date": "2026-12-25",
+        "osv": "clean (OSV: PyPI zxing-cpp 3.2.2 and the C++ repository; Debian tracker, CISA KEV 2026.12.23)",
+        "notes": ""
+      }
+    },
+    {
+      "name": "osint-c2pa",
+      "kind": "python",
+      "package": "c2pa-python",
+      "version": "0.39.2",
+      "source": "pypi",
+      "status": "available",
+      "requirements": "installer/locks/osint-c2pa.txt",
+      "omitted": [
+        "certifi",
+        "cryptography",
+        "requests",
+        "toml"
+      ],
+      "wheel_sha256": "b0d9fb91e7629b471af1adace2e6b1ae755a03cdabb53e984b81c24594f6971f",
+      "provenance": "PyPI trusted publishing attestation: GitHub contentauth/c2pa-python build.yml",
+      "entrypoints": [
+        "osint-c2pa"
+      ],
+      "preinstalled": true,
+      "license": "MIT OR Apache-2.0",
+      "catalog_id": null,
+      "passive": "offline (reads one local file; remote manifests, OCSP and certificates are never fetched)",
+      "shim": "tools/osint_os/modules/media/_c2pa_tool.py",
+      "security_notes": [
+        "our own small program around the library c2pa-python (Rust library c2pa 0.92.9 inside); the media.signature module runs it in the bubblewrap sandbox without network",
+        "the Rust library contains an HTTP client (reqwest): the sandbox without network is what guarantees that nothing is fetched",
+        "rsa 0.9.10 in the Rust library has CVE-2023-49092 (medium, timing of private-key operations): not reachable, we only verify and have no key"
+      ],
+      "reviewed": {
+        "by": "⑨ (pending ⑩)",
+        "date": "2026-12-25",
+        "osv": "PyPI c2pa-python 0.39.2 and crate c2pa 0.92.9 clean; of 137 crates named in the binary only rsa 0.9.10 (CVE-2023-49092, medium) and chrono 0.4.46 (unmaintained, no vulnerability); CISA KEV 2026.12.23: none",
+        "notes": ""
+      }
+    },
+    {
       "name": "opensquat",
       "kind": "python",
       "version": "2.3.1",

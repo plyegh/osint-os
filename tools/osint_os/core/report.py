@@ -34,6 +34,7 @@ from .. import __version__
 from .entities import ENTITY_TYPES
 from .findings import SUBJECT_VERDICTS, describe
 from .fsutil import write_private
+from .report_made import template
 from .report_options import APPENDICES, MASKS, SECTIONS, merged
 from .watch import role_of
 
@@ -469,16 +470,25 @@ def _said_twice(rows: list[dict[str, Any]]) -> set[str]:
     return out
 
 
-def _local(cls: type[Module]) -> bool:
-    """Whether a check works on this computer only. The programs of the media modules run without network;
-    ``infra.asn`` asks by DNS."""
-    return (cls.level == "passive" and not cls.hosts and not cls.resolves_target and cls.name != "infra.asn"
-            and (not cls.requires_bins or cls.category == "media"))
+def _facts(cls: type[Module]) -> tuple[str, str, str]:
+    """(level, title, Korean title); the level is ``local`` for a check that works on this computer only."""
+    from .registry import local_only
+    return "local" if local_only(cls) else cls.level, cls.title, cls.title_ko
+
+
+def module_facts(case: Case, name: str) -> tuple[str, str, str] | None:
+    """``_facts`` of a module, None for one that this version does not have. Loading all modules takes longer
+    than the report, so those of our own are written down (report_made.py)."""
+    if case.registry is None:
+        from ._report_modules import FACTS
+        if name in FACTS:
+            return FACTS[name]
+    from .registry import default_registry
+    cls = (case.registry if case.registry is not None else default_registry()).get(name)
+    return None if cls is None else _facts(cls)
 
 
 def _method(case: Case, runs: list[dict[str, Any]]) -> dict[str, Any]:
-    from .registry import default_registry
-    registry = case.registry if case.registry is not None else default_registry()
     used: Counter[str] = Counter()
     for r in runs:
         used.update({str(x.get("module", "")) for x in r["results"] if x.get("outcome") != "not_checked"}
@@ -487,15 +497,13 @@ def _method(case: Case, runs: list[dict[str, Any]]) -> dict[str, Any]:
     def offline(r: dict[str, Any]) -> bool:
         ran = [str(x.get("module", "")) for x in r["results"] if x.get("outcome") != "not_checked"] \
             if r["results"] else r["modules"]
-        classes = [registry.get(name) for name in ran]
-        return bool(r["results"] or ran) and all(cls is not None and _local(cls) for cls in classes)
+        return bool(r["results"] or ran) and all(known.get(name, ("",))[0] == "local" for name in ran)
 
+    known = {name: module_facts(case, name) or ("", "", "") for name in used}
     modules = []
     for name, n in sorted(used.items()):
-        cls = registry.get(name)
-        level = "" if cls is None else "local" if _local(cls) else cls.level
-        modules.append({"module": name, "runs": n, "level": level,
-                        "title": cls.title if cls else "", "title_ko": cls.title_ko if cls else ""})
+        level, title, title_ko = known[name]
+        modules.append({"module": name, "runs": n, "level": level, "title": title, "title_ko": title_ko})
     # a run of local checks only did not use the network, however it could have reached it
     nets = {p.get("run_id"): p.get("net") for p in (
         json.loads(r[0]) for r in case.store._q("SELECT params_json FROM audit WHERE action = 'run.start'"))}
@@ -687,7 +695,7 @@ def render(case: Case, fmt: str, lang: str = "en", options: Mapping[str, Any] | 
         f"limits_{m}" for m in ("names", "phones") if m in mask)))
     if left := [WORDS["kind_names" if m == "names" else f"mask_{m}"][ko] for m in MASKS if m not in mask]:
         limits += " " + WORDS["not_masked"][ko].format(what=", ".join(left))
-    tpl = _env(fmt, lang).get_template(f"report.{fmt}.j2")
+    tpl = template(_env(fmt, lang), fmt)
     for piece in tpl.generate(
             **data, t=t, lang=lang, fill=fill, gone_text=gone_text, role_text=role_text, role_of=role_of,
             why=why, title=title, confirmed=confirmed, opened=opened, gaps=gaps, max_inputs=MAX_INPUTS,
@@ -701,9 +709,8 @@ def render(case: Case, fmt: str, lang: str = "en", options: Mapping[str, Any] | 
 
 
 def _module_title(case: Case, name: str, ko: bool) -> str:
-    from .registry import default_registry
-    cls = (case.registry if case.registry is not None else default_registry()).get(name)
-    return "" if cls is None else (cls.title_ko if ko else "") or cls.title
+    _, own, own_ko = module_facts(case, name) or ("", "", "")
+    return (own_ko if ko else "") or own
 
 
 def write_report(case: Case, fmt: str, out: Path | None, lang: str = "en",

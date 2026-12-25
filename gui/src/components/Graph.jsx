@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '../lib/i18n.js';
+import { startLayout } from '../lib/layout.js';
 import { moduleTitle } from '../lib/modules.js';
 import { formatTs, middle, visible } from '../lib/safe.js';
 import { cssVar, ENTITY_TYPES, entityColorVar, entityIconUri, MONO_TYPES, typeLabel } from '../lib/visual.js';
@@ -10,6 +11,10 @@ let cytoscape = null;       // half of the program: loaded when a graph is first
 const LARGE = 1500;
 const KEY_LABELS = 12;      // best-connected items whose label stays readable when zoomed out
 const PADDING = 68;
+const LINE = 58;            // height of an item with its label
+const MANY_EDGES = 400;     // from here on the lines are left out while the picture moves
+const KEY_SIZES = [12, 14, 16, 19, 22, 26, 30, 38, 48];
+const READABLE = 7;         // pixels; smaller labels are not drawn
 
 function graphStyle() {
   const inverse = cssVar('--color-text-inverse', '#0b0f14');
@@ -24,16 +29,18 @@ function graphStyle() {
       'text-margin-y': 6, 'text-wrap': 'none', 'background-fit': 'none', 'background-width': 18,
       'background-height': 18, 'background-color': cssVar('--color-entity-keyword'),
       'text-background-color': cssVar('--color-graph-canvas'), 'text-background-opacity': 0.7,
-      'text-background-padding': 2, 'min-zoomed-font-size': 7,
+      'text-background-padding': 2, 'min-zoomed-font-size': READABLE,
     } },
     ...typeRules,
     { selector: 'node[trust = "analyst"]', style: { 'border-width': 2, 'border-color': cssVar('--color-trust-analyst') } },
     { selector: 'node.key', style: { 'min-zoomed-font-size': 0, 'z-index': 10 } },
     { selector: 'edge', style: {
-      width: 1.5, 'line-color': cssVar('--color-graph-edge'), 'curve-style': 'bezier', 'target-arrow-shape': 'triangle',
+      width: 1.5, 'line-color': cssVar('--color-graph-edge'), 'curve-style': 'straight', 'target-arrow-shape': 'triangle',
       'target-arrow-color': cssVar('--color-graph-edge'), 'arrow-scale': 0.7, label: '',
       color: cssVar('--color-graph-edge-label'), 'font-size': 10,
     } },
+    { selector: 'edge[?beside]', style: { 'curve-style': 'bezier' } },
+    { selector: 'edge[role = "looks_alike"]', style: { 'line-style': 'dotted', 'target-arrow-shape': 'none' } },          // it says nothing about a direction
     { selector: 'edge:selected, edge.hover, edge.nbr', style: { label: 'data(human)', 'line-color': cssVar('--color-graph-edge-hover'),
       'target-arrow-color': cssVar('--color-graph-edge-hover'), 'text-background-color': cssVar('--color-graph-canvas'),
       'text-background-opacity': 0.8 } },
@@ -50,6 +57,8 @@ const CONTACTS = ['registrar', 'registrant', 'abuse', 'administrative', 'technic
 
 /** Relation kind in words; unknown kinds stay readable. `role`: what a contact of a registration is ("registrar,abuse"). */
 export function relationLabel(kind, t, role) {
+  if (kind === 'links_to' && role === 'looks_alike') return t('rel.looks_alike');          // never "the same"
+  if (kind === 'derived_from' && role === 'video_frame') return t('rel.video_frame');
   const known = kind === 'registered_by' ? CONTACTS.filter((r) => String(role || '').split(',').includes(r)) : [];
   if (known.length) return known.map((r) => t(`rel.registered_by.${r}`)).join(', ');
   const key = `rel.${kind}`;
@@ -71,12 +80,25 @@ export function fileHashes(graph) {
   return out;
 }
 
+let ruler = null;
+/** Width of a label on the canvas; about right where there is no canvas (tests). */
+function labelWidth(text) {
+  if (ruler === null) {
+    try { ruler = document.createElement('canvas').getContext('2d') || false; } catch { ruler = false; }
+    if (ruler) ruler.font = `12px ${cssVar('--font-family-ui', 'sans-serif')}`;
+  }
+  return ruler ? ruler.measureText(text).width : text.length * 6.6;
+}
+
 function toElements(graph, t) {
   const nodes = [...graph.nodes.values()].map((d) => ({
     group: 'nodes', data: { id: d.id, type: d.type, trust: d.trust, value: d.value, short: middle(d.value, 28) },
   }));
+  const pairs = new Map();        // two lines between the same items are bent, so that both are seen
+  const pair = (e) => (e.src < e.dst ? `${e.src}\n${e.dst}` : `${e.dst}\n${e.src}`);
+  for (const e of graph.edges.values()) pairs.set(pair(e), (pairs.get(pair(e)) || 0) + 1);
   const edges = [...graph.edges.values()].filter((e) => graph.nodes.has(e.src) && graph.nodes.has(e.dst)).map((e) => ({
-    group: 'edges', data: { id: e.id, source: e.src, target: e.dst, kind: e.kind, role: e.role || '', human: relationLabel(e.kind, t, e.role) },
+    group: 'edges', data: { id: e.id, source: e.src, target: e.dst, kind: e.kind, role: e.role || '', beside: pairs.get(pair(e)) > 1, human: relationLabel(e.kind, t, e.role) },
   }));
   return { nodes, edges };
 }
@@ -87,11 +109,17 @@ const LazyGraph = lazy(async () => {
 });
 export const GraphView = (props) => <Suspense fallback={<div className="skeleton block" />}><LazyGraph {...props} /></Suspense>;
 
-function GraphCanvas({ graph, selected, onSelect, onOpenInspector, onPivot, reduceMotion, streaming, apiRef, positions, gone }) {
+function GraphCanvas({ graph, selected, onSelect, onOpenInspector, onPivot, reduceMotion, apiRef, positions, gone }) {
   const { t, lang } = useT();
   const host = useRef(null);
   const cyRef = useRef(null);
-  const lastLayout = useRef(0);
+  const work = useRef(null);            // the layout that is running
+  const placed = useRef(new Set());     // items that have their place; the others are not shown yet
+  const off = useRef(new Set());        // items that are not shown now
+  const sizeNow = useRef(KEY_SIZES[0]);
+  const moved = useRef(false);          // the user chose this part of the picture: do not take it away
+  const now = useRef({});               // for work that ends after a later render
+  const [laying, setLaying] = useState(false);
   const [hiddenTypes, setHiddenTypes] = useState(new Set());
   const [showHashes, setShowHashes] = useState(false);
   const [hiddenCount, setHiddenCount] = useState(0);
@@ -102,11 +130,13 @@ function GraphCanvas({ graph, selected, onSelect, onOpenInspector, onPivot, redu
     return c;
   }, [graph]);
   const hashes = useMemo(() => fileHashes(graph), [graph]);
+  now.current = { selected, reduceMotion, hiddenTypes, showHashes, hashes };
 
   useEffect(() => {
     const cy = cytoscape({
-      container: host.current, style: graphStyle(), minZoom: 0.1, maxZoom: 4,
-      boxSelectionEnabled: true, selectionType: 'additive', textureOnViewport: false,
+      container: host.current, style: graphStyle(), minZoom: 0.05, maxZoom: 4,
+      boxSelectionEnabled: true, selectionType: 'additive', textureOnViewport: true,
+      hideEdgesOnViewport: graph.edges.size > MANY_EDGES,
     });
     cyRef.current = cy;
     cy.on('tap', 'node', (e) => onSelect(e.target.id()));
@@ -115,9 +145,14 @@ function GraphCanvas({ graph, selected, onSelect, onOpenInspector, onPivot, redu
     cy.on('tap', (e) => { if (e.target === cy) onSelect(null); });
     cy.on('mouseover', 'edge', (e) => e.target.addClass('hover'));
     cy.on('mouseout', 'edge', (e) => e.target.removeClass('hover'));
-    cy.on('zoom', scaleKeys);
+    cy.on('scrollzoom dragpan pinchzoom', () => { moved.current = true; });
+    let settle = 0;
+    cy.on('zoom', () => { clearTimeout(settle); settle = setTimeout(scaleKeys, 120); });
     return () => {
-      cy.nodes().forEach((n) => { positions?.set(n.id(), { ...n.position() }); });      // back to the same picture after a tab change
+      clearTimeout(settle);
+      work.current?.cancel();
+      work.current = null;
+      cy.nodes().forEach((n) => { if (placed.current.has(n.id())) positions?.set(n.id(), { ...n.position() }); });      // back to the same picture after a tab change
       cy.destroy();
       cyRef.current = null;
     };
@@ -125,80 +160,139 @@ function GraphCanvas({ graph, selected, onSelect, onOpenInspector, onPivot, redu
   }, []);
 
   // labels of the most useful nodes keep a readable size however far the graph is zoomed out
-  function scaleKeys() {
+  function scaleKeys(all = false) {
     const cy = cyRef.current;
     if (!cy) return;
-    const size = Math.min(48, Math.max(12, 11 / cy.zoom()));
-    cy.batch(() => {
-      cy.nodes('.key').style('font-size', size);
-      cy.nodes('[id]').not('.key').removeStyle('font-size');
-    });
+    // around a selected item there may be many: they grow only when they could not be read otherwise
+    const want = now.current.selected && KEY_SIZES[0] * cy.zoom() >= READABLE ? 0 : 11 / cy.zoom();
+    const size = KEY_SIZES.find((x) => x >= want) || KEY_SIZES.at(-1);
+    if (size === sizeNow.current && all !== true) return;
+    sizeNow.current = size;
+    cy.batch(() => { cy.nodes('.key').style('font-size', size); });
   }
-  function markKeys(sel) {
+  function markKeys() {
     const cy = cyRef.current;
     if (!cy) return;
-    const n = sel ? cy.getElementById(sel) : cy.collection();
-    const top = cy.nodes(':visible').sort((a, b) => b.degree() - a.degree()).slice(0, KEY_LABELS);
-    cy.batch(() => { cy.nodes().removeClass('key'); (n.nonempty() ? n.closedNeighborhood().nodes() : top).addClass('key'); });
-    scaleKeys();
+    const sel = now.current.selected;
+    const n = sel ? cy.getElementById(sel) : null;
+    const shown = cy.nodes().filter((x) => !off.current.has(x.id()));
+    const keys = n?.nonempty() ? n.closedNeighborhood().nodes()
+      : shown.map((x) => [x.degree(), x]).sort((a, b) => b[0] - a[0]).slice(0, KEY_LABELS).reduce((c, [, x]) => c.merge(x), cy.collection());
+    cy.batch(() => {
+      const before = cy.nodes('.key').difference(keys);
+      before.removeClass('key');
+      before.removeStyle('font-size');
+      keys.addClass('key');
+    });
+    scaleKeys(true);
+  }
+
+  /** Corners of what is shown, labels included; from the places, which is cheaper than asking for every drawn part. */
+  function corners() {
+    const cy = cyRef.current;
+    let b = null;
+    cy.nodes().forEach((n) => {
+      if (off.current.has(n.id())) return;
+      const { x, y } = n.position();
+      const w = Math.max(16, labelWidth(n.data('short')) / 2);
+      b = b ? { x1: Math.min(b.x1, x - w), y1: Math.min(b.y1, y - 16), x2: Math.max(b.x2, x + w), y2: Math.max(b.y2, y + 38) }
+        : { x1: x - w, y1: y - 16, x2: x + w, y2: y + 38 };
+    });
+    return b;
   }
   function fitView() {
     const cy = cyRef.current;
-    if (!cy || cy.nodes(':visible').empty()) return;
-    cy.fit(cy.elements(':visible'), PADDING);
-    if (cy.zoom() > 1.2) { cy.zoom(1.2); cy.center(cy.elements(':visible')); }
+    const b = cy && corners();
+    if (!b) return;
+    const zoom = Math.min(1.2, Math.max(cy.minZoom(), Math.min((cy.width() - 2 * PADDING) / (b.x2 - b.x1), (cy.height() - 2 * PADDING) / (b.y2 - b.y1))));
+    cy.viewport({ zoom, pan: { x: (cy.width() - zoom * (b.x1 + b.x2)) / 2, y: (cy.height() - zoom * (b.y1 + b.y2)) / 2 } });
+    moved.current = false;
   }
 
   // new items may land outside the picture
   function outOfView() {
     const cy = cyRef.current;
-    if (!cy) return false;
-    const b = cy.elements(':visible').renderedBoundingBox({ includeLabels: false });
-    return b.x1 < 0 || b.y1 < 0 || b.x2 > cy.width() || b.y2 > cy.height();
+    const b = cy && corners();
+    if (!b) return false;
+    const z = cy.zoom();
+    const p = cy.pan();
+    return b.x1 * z + p.x < 0 || b.y1 * z + p.y < 0 || b.x2 * z + p.x > cy.width() || b.y2 * z + p.y > cy.height();
   }
 
-  const layout = (fit = false, randomize = false) => {
+  /** Gives every item that is to be shown a place. Items that have one keep it, unless `all`. */
+  function arrange(all = false) {
     const cy = cyRef.current;
-    if (!cy || cy.nodes(':visible').empty()) return;
-    const animate = !reduceMotion && cy.nodes().length <= 500;
-    cy.elements(':visible').layout({ name: 'cose', animate, animationDuration: 400, randomize, fit: false, nodeDimensionsIncludeLabels: true,
-      nodeRepulsion: () => 8000, idealEdgeLength: () => 80, numIter: 800, stop: () => { if (fit || outOfView()) fitView(); } }).run();
-    lastLayout.current = Date.now();
-  };
+    if (!cy) return;
+    if (work.current) {
+      if (!all) { work.current.again = true; return; }
+      work.current.cancel();
+    }
+    if (all) placed.current.clear();
+    const want = cy.nodes().filter((n) => !isHidden(n));
+    if (!want.some((n) => !placed.current.has(n.id()))) return;
+    const first = placed.current.size === 0;
+    const ids = new Set();
+    const nodes = want.map((n) => {
+      ids.add(n.id());
+      return { id: n.id(), w: Math.max(36, labelWidth(n.data('short'))) + 18, h: LINE, ...(placed.current.has(n.id()) ? n.position() : {}) };
+    });
+    const edges = cy.edges().map((e) => ({ source: e.data('source'), target: e.data('target') })).filter((e) => ids.has(e.source) && ids.has(e.target));
+    const job = startLayout(nodes, edges, { seed: 1 });
+    work.current = job;
+    host.current.setAttribute('aria-busy', 'true');
+    const slow = setTimeout(() => setLaying(true), 500);
+    job.promise.then((places) => {
+      clearTimeout(slow);
+      if (work.current !== job || !cyRef.current) return;        // a newer one took over
+      work.current = null;
+      host.current.removeAttribute('aria-busy');
+      setLaying(false);
+      if (!places) return;
+      const fresh = [];
+      cy.batch(() => {
+        places.forEach((p, id) => {
+          const n = cy.getElementById(id);
+          if (n.empty()) return;
+          n.position(p);
+          placed.current.add(id);
+          if (!first) fresh.push(n);
+        });
+        applyHidden(cy);
+        if (!now.current.reduceMotion) fresh.forEach((n) => n.addClass('new'));
+      });
+      if (fresh.length) setTimeout(() => cy.batch(() => fresh.forEach((n) => n.removeClass('new'))), 2000);
+      highlight();
+      if (first || (!moved.current && outOfView())) fitView();
+      if (job.again) arrange();
+    }).catch((e) => { clearTimeout(slow); if (work.current === job) { work.current = null; host.current?.removeAttribute('aria-busy'); setLaying(false); } throw e; });
+  }
 
-  // incremental sync: add new elements next to a neighbour; existing nodes keep positions
+  // incremental sync: existing nodes keep their places
   useEffect(() => {
     const cy = cyRef.current;
     if (!cy) return;
     const { nodes, edges } = toElements(graph, t);
     const first = cy.nodes().empty();
     let restored = 0;
-    const fresh = [];
     cy.batch(() => {
-      if (graph.reset) cy.elements().remove();
+      if (graph.reset && !first) { cy.elements().remove(); placed.current.clear(); off.current.clear(); }
+      const add = [];
       for (const n of nodes) {
         if (cy.getElementById(n.data.id).nonempty()) continue;
         const was = first && positions?.get(n.data.id);
-        if (was) { cy.add({ ...n, position: { ...was } }); restored += 1; continue; }
-        const nb = edges.find((e) => e.data.target === n.data.id || e.data.source === n.data.id);
-        const other = nb && cy.getElementById(nb.data.source === n.data.id ? nb.data.target : nb.data.source);
-        const base = other && other.nonempty() ? other.position() : { x: 0, y: 0 };
-        n.position = { x: base.x + (Math.random() - 0.5) * 120, y: base.y + (Math.random() - 0.5) * 120 };
-        fresh.push(cy.add(n));
+        if (was) { n.position = { ...was }; placed.current.add(n.data.id); restored += 1; }
+        add.push(n);
       }
-      for (const e of edges) if (cy.getElementById(e.data.id).empty()) cy.add(e);
+      for (const e of edges) {
+        const known = cy.getElementById(e.data.id);
+        if (known.empty()) add.push(e);
+        else if (e.data.beside !== known.data('beside')) known.data('beside', e.data.beside);
+      }
+      cy.add(add);
+      applyHidden(cy);
     });
-    applyHidden(cy);
-    markKeys(selected);
     if (restored) fitView();
-    if (fresh.length) {
-      if (!reduceMotion) {
-        fresh.forEach((n) => n.addClass('new'));
-        setTimeout(() => fresh.forEach((n) => n.removeClass('new')), 2000);
-      }
-      const wait = streaming ? Math.max(0, 1000 - (Date.now() - lastLayout.current)) : 0;
-      setTimeout(() => layout(graph.reset || cy.nodes().length === fresh.length, graph.reset && !restored), wait);
-    }
+    arrange();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [graph]);
 
@@ -210,39 +304,44 @@ function GraphCanvas({ graph, selected, onSelect, onOpenInspector, onPivot, redu
   }, [gone, graph]);
 
   // selection highlighting: neighbours 100 %, others 35 %
-  useEffect(() => {
+  function highlight() {
     const cy = cyRef.current;
     if (!cy) return;
+    const sel = now.current.selected;
     cy.batch(() => {
-      cy.elements().removeClass('faded nbr');
-      cy.elements().unselect();
-      if (selected) {
-        const n = cy.getElementById(selected);
-        if (n.nonempty() && n.visible()) {
-          n.select();
-          const hood = n.closedNeighborhood();
-          cy.elements().not(hood).addClass('faded');
-          hood.edges().addClass('nbr');
-        }
+      cy.$('.faded, .nbr').removeClass('faded nbr');
+      cy.$(':selected').unselect();
+      const n = sel ? cy.getElementById(sel) : null;
+      if (n?.nonempty() && !off.current.has(sel)) {
+        n.select();
+        const hood = n.closedNeighborhood();
+        cy.elements().not(hood).addClass('faded');
+        hood.edges().addClass('nbr');
       }
     });
-    markKeys(selected);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, graph]);
+    markKeys();
+  }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(highlight, [selected, graph]);
   useEffect(() => {
     cyRef.current?.edges().forEach((e) => { e.data('human', relationLabel(e.data('kind'), t, e.data('role'))); });
   }, [t]);
 
+  function isHidden(n) {
+    const c = now.current;
+    return c.hiddenTypes.has(n.data('type')) || !!n.data('userHidden') || (!c.showHashes && c.hashes.has(n.id()));
+  }
   function applyHidden(cy) {
-    cy.nodes().forEach((n) => {
-      const hide = hiddenTypes.has(n.data('type')) || n.data('userHidden') || (!showHashes && hashes.has(n.id()));
+    cy.batch(() => cy.nodes().forEach((n) => {
+      const hide = !placed.current.has(n.id()) || isHidden(n);
+      if (hide === off.current.has(n.id())) return;
+      if (hide) off.current.add(n.id()); else off.current.delete(n.id());
       n.style('display', hide ? 'none' : 'element');
-    });
+    }));
   }
   const seen = useRef(false);
   useEffect(() => {
-    if (cyRef.current) { applyHidden(cyRef.current); markKeys(selected); }
-    if (seen.current && showHashes) layout(true);
+    if (seen.current && cyRef.current) { applyHidden(cyRef.current); highlight(); arrange(); }
     seen.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hiddenTypes, showHashes]);
@@ -255,12 +354,13 @@ function GraphCanvas({ graph, selected, onSelect, onOpenInspector, onPivot, redu
 
   const api = {
     fit: fitView,
-    zoom: (f) => { const cy = cyRef.current; if (cy) cy.zoom({ level: cy.zoom() * f, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } }); },
-    relayout: () => layout(true, false),
+    zoom: (f) => { const cy = cyRef.current; moved.current = true; if (cy) cy.zoom({ level: cy.zoom() * f, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } }); },
+    relayout: () => (work.current ? work.current.finish() : arrange(true)),
     hideSelected: () => {
       const cy = cyRef.current;
       if (!cy) return;
-      cy.nodes(':selected').forEach((n) => { n.data('userHidden', true); n.style('display', 'none'); });
+      cy.nodes(':selected').forEach((n) => { n.data('userHidden', true); });
+      applyHidden(cy);
       setHiddenCount(cy.nodes().filter((n) => n.data('userHidden')).length);
       onSelect(null);
     },
@@ -268,9 +368,9 @@ function GraphCanvas({ graph, selected, onSelect, onOpenInspector, onPivot, redu
       const cy = cyRef.current;
       cy?.nodes().forEach((n) => n.data('userHidden', false));
       setHiddenCount(0);
-      applyHidden(cy);
+      if (cy) { applyHidden(cy); arrange(); }
     },
-    focusNode: (id) => { const n = cyRef.current?.getElementById(id); if (n && n.nonempty()) cyRef.current.animate({ center: { eles: n } }, { duration: reduceMotion ? 0 : 180 }); },
+    focusNode: (id) => { moved.current = true; const n = cyRef.current?.getElementById(id); if (n && n.nonempty()) cyRef.current.animate({ center: { eles: n } }, { duration: reduceMotion ? 0 : 180 }); },
     neighbour: (dir) => {
       const cy = cyRef.current;
       if (!cy) return;
@@ -317,7 +417,7 @@ function GraphCanvas({ graph, selected, onSelect, onOpenInspector, onPivot, redu
         <button type="button" className="btn ghost icon-btn" onClick={api.fit} title={t('graph.fit')} aria-label={t('graph.fit')}>⤢</button>
         <button type="button" className="btn ghost icon-btn" onClick={() => api.zoom(1.25)} title={t('graph.zoomIn')} aria-label={t('graph.zoomIn')}>+</button>
         <button type="button" className="btn ghost icon-btn" onClick={() => api.zoom(0.8)} title={t('graph.zoomOut')} aria-label={t('graph.zoomOut')}>−</button>
-        <button type="button" className="btn ghost icon-btn" onClick={api.relayout} title={t('graph.relayout')} aria-label={t('graph.relayout')}>↻</button>
+        <button type="button" className="btn ghost icon-btn" onClick={api.relayout} title={t(laying ? 'graph.stopLayout' : 'graph.relayout')} aria-label={t(laying ? 'graph.stopLayout' : 'graph.relayout')}>{laying ? '■' : '↻'}</button>
         <button type="button" className="btn ghost icon-btn" onClick={api.hideSelected} title={t('graph.hide')} aria-label={t('graph.hide')}>◌</button>
         {hiddenCount > 0 && <button type="button" className="btn ghost small" onClick={api.showHidden}>{t('graph.showHidden', { n: hiddenCount })}</button>}
         <form onSubmit={doFind} className="graph-find" role="search">

@@ -29,7 +29,8 @@ systemctl disable tor.service >/dev/null 2>&1 || true
 # mode and installs only security-critical packages (HARDENING #44; APT::Periodic is off too).
 # pcscd (smart-card daemon, root, socket-activated) and nfs-client.target (NFS client
 # daemons): nothing in OSINT OS uses smart cards or NFS (HARDENING #45). Most of these packages are no longer
-# in the image (hook 0905); the masks also hold for a later install.
+# in the image (hook 0905); the masks also hold for a later install. uuidd (0.8.0): makes time-based
+# UUIDs for every local user; programs make them without it.
 # Masked with a direct /dev/null link (works for units that are not installed too, so a
 # later package install cannot start them either).
 for u in ssh.service ssh.socket sshd.service xrdp.service xrdp-sesman.service \
@@ -37,7 +38,8 @@ for u in ssh.service ssh.socket sshd.service xrdp.service xrdp-sesman.service \
 	cups-browsed.service bluetooth.service ModemManager.service rpcbind.service \
 	rpcbind.socket systemd-coredump.socket \
 	apt-daily.timer apt-daily-upgrade.timer \
-	pcscd.socket pcscd.service nfs-client.target; do
+	pcscd.socket pcscd.service nfs-client.target \
+	uuidd.socket uuidd.service; do
 	ln -sfn /dev/null "/etc/systemd/system/$u"
 done
 

@@ -34,6 +34,7 @@ advisory that has a fix is not shippable (docs/guidelines.md §7.5).
 ## `binary` kind (v0.2.0)
 Fields: `url` (https only; no credentials, query, spaces or `..`), `sha256`, `size` (int, <= 1 GiB),
 `archive` (`tar.gz|tar.xz|tar|zip|raw`), optional `bin_dir` (relative, no `..`), `source: github-release`.
+`package` (optional, Python tools): name of the library when the program itself is ours (`osint-codes`, `osint-c2pa`).
 install-tool downloads with curl (`--proto =https --tlsv1.2 --max-filesize size`), checks size + SHA-256 before
 opening the file, extracts with traversal/symlink/hardlink/device refusal, normalises modes (no set-uid),
 installs root:root and restores the previous version on any failure. `--offline DIR` takes `DIR/<basename url>`.

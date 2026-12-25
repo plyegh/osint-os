@@ -1,0 +1,53 @@
+# vim:syntax=apparmor
+# OSINT OS (role 3): osint-codes (QR and bar codes, zxing-cpp) and osint-c2pa (C2PA signatures, c2pa-python). ENFORCE,
+# ALLOW-LIST. Both read one picture or video from a stranger with native code, inside the engine's bubblewrap
+# sandbox: the file is in /work, nothing else of the case is there. The C2PA library contains an HTTP client; it
+# has no network here either. No home directory, no socket, no other program than the interpreter.
+# Started from a terminal ("osint run ...") the launcher in /usr/local/bin gets this profile by its path; from Studio
+# it is stacked by osint-tool. The AI gateway and the daily check keep their own allow-lists (bubblewrap sets
+# no_new_privs, so only a stricter mix is possible inside).
+
+abi <abi/5.0>,
+
+include <tunables/global>
+
+profile osint-parser /usr/local/bin/osint-{codes,c2pa} flags=(attach_disconnected) {
+  include <abstractions/base>
+
+  # the launcher (a shell script), the interpreter, the program of ours and its library
+  /usr/local/bin/osint-{codes,c2pa} r,
+  /usr/bin/{,ba,da}sh mrix,
+  /usr/bin/python3* mrix,
+  /etc/python3*/** r,
+  /usr/lib/python3*/{,**} r,
+  /usr/lib/python3*/**.so* mr,
+  /opt/osint-os/tools/ r,
+  /opt/osint-os/tools/osint-{codes,c2pa}/{,**} mr,
+  /opt/osint-os/tools/osint-{codes,c2pa}/bin/python* ix,
+  /usr/lib/osint-os/tool-shims/{,osint-{codes,c2pa}.py} r,
+  deny /opt/osint-os/** wl,
+  deny /usr/lib/python3*/** wl,
+
+  # the file and the lists of issuers; the private /tmp and home of the sandbox
+  /work/{,**} r,
+  owner /tmp/{,**} rwk,
+  /home/sandbox/ r,
+  / r,
+
+  # what the Rust and Python runtimes ask about the machine
+  @{PROC}/{cpuinfo,meminfo,stat} r,
+  owner @{PROC}/@{pid}/{cgroup,maps,mountinfo,stat,status,fd/} r,
+  @{sys}/devices/system/cpu/{,**} r,
+  @{sys}/fs/cgroup/{,**} r,
+
+  # everything else, the home directory first of all, is refused because it is not listed
+  deny network inet,
+  deny network inet6,
+
+  # the engine stops it at the time limit
+  signal (receive),
+  signal (send) peer=osint-parser,
+
+  # Site-specific additions and overrides.
+  include if exists <local/osint-parser>
+}

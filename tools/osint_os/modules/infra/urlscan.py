@@ -33,6 +33,7 @@ class Urlscan(Module):
     catalog_refs = ()
     volatile_attrs = ("scanned_at", "urlscan_report")
     history = True
+    probe = ("domain", "example.com")  # scanned by somebody every day
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

@@ -29,6 +29,7 @@ async def test_hashes(tmp_path):
     data = b"\xff\xd8\xff" + b"x" * 3_000_000
     p.write_bytes(data)
     ctx = FakeContext(FileHashes)
+    ctx.bins["ffmpeg"] = BinResult(1, b"", b"not a JPEG")       # no picture hash; the others stand
     r = await run_module(FileHashes, ctx, _file_entity(p, "image"))
     assert r.values("hash") == {
         hashlib.md5(data).hexdigest(),
@@ -37,7 +38,8 @@ async def test_hashes(tmp_path):
     }
     assert r.get("image", "photo.jpg").attrs["size"] == len(data)
     assert len(r.rels("derived_from")) == 3
-    assert not ctx.http.calls and not ctx.bin_calls
+    assert not ctx.http.calls and [c["network"] for c in ctx.bin_calls] == [False]
+    assert "dhash" not in r.get("image", "photo.jpg").attrs and ctx.logs[0][0] == "warning"
 
 
 async def test_hashes_refuses_bad_paths(tmp_path):

@@ -69,6 +69,7 @@ export function facts(ent, t, lang) {
   if (ent.type === 'file' || ent.type === 'image') {
     const x = isObj(a.exif) ? a.exif : {};
     const dim = x.ImageWidth && x.ImageHeight ? `${text(x.ImageWidth)} × ${text(x.ImageHeight)}` : '';
+    if (a.role === 'video_frame') { add('timeCode', a.time_code); add('fromVideo', a.video); }
     add('size', [dim, a.size ? formatSize(a.size) : ''].filter(Boolean).join(' · '));
     add('format', x.FileType);
     add('pages', a.pages);

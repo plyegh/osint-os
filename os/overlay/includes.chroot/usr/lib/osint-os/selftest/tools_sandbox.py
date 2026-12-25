@@ -6,6 +6,7 @@ not load the tool's data files; nothing gets a network."""
 import asyncio
 import re
 import sys
+from pathlib import Path
 
 from osint_os.core.runtime import default_registry
 from osint_os.core.sandbox import find_binary, run_sandboxed
@@ -19,8 +20,15 @@ ARGS = {
     "gitxray": ["--help"],
     "waymore": ["--help"],
     "tesseract": ["--list-langs"],
+    "osint-codes": ["qr.pgm"],
+    "osint-c2pa": ["signed.jpg", "none.pem", "none.pem"],   # on no list of known signers
 }
-NEEDS = {"tesseract": ("eng", "kor")}   # lines that must be in the output
+SAMPLES = Path("/usr/lib/osint-os/selftest/samples")
+FILES = {"osint-codes": ("qr.pgm",), "osint-c2pa": ("signed.jpg", "none.pem")}   # none.pem: empty
+# words that must be in the output
+NEEDS = {"tesseract": ("eng", "kor", "jpn", "chi_sim", "chi_tra", "rus", "ukr", "ara"),
+         "osint-codes": ("https://example.org/osint-os-self-test",),
+         "osint-c2pa": ("claimSignature.validated", "signingCredential.untrusted")}
 BROKEN = re.compile(r"Traceback \(most recent|FileNotFoundError|ModuleNotFoundError|ImportError|PermissionError"
                     r"|error while loading shared|cannot open shared object|bwrap: |Operation not permitted")
 WHERE = sys.argv[1]
@@ -46,14 +54,15 @@ async def main():
             line("FAIL", name, f"not installed, {used}")
             continue
         try:
+            files = {f: (SAMPLES / f).read_bytes() if f != "none.pem" else b"" for f in FILES.get(name, ())}
             res = await run_sandboxed([name, *ARGS.get(name, ["--version"])], allowed_bins=(name,),
-                                      timeout=240, network=False)
+                                      timeout=240, network=False, workdir_files=files)
         except Exception as e:  # noqa: BLE001 - any failure is the result of this check
             line("FAIL", name, f"{type(e).__name__}: {e}")
             continue
         text = (res.stdout + b"\n" + res.stderr).decode("utf-8", "replace")
         m = BROKEN.search(text)
-        missing = [x for x in NEEDS.get(name, ()) if x not in text.split()]
+        missing = [x for x in NEEDS.get(name, ()) if x not in re.split(r"[\s\",]+", text)]
         if res.timed_out:
             line("FAIL", name, "no end within 240 s")
         elif m:
@@ -65,7 +74,7 @@ async def main():
         elif not text.strip():
             line("FAIL", name, "no output")
         else:
-            line("PASS", name, f"starts, {used}")
+            line("PASS", name, f"{'works' if name in FILES else 'starts'}, {used}")
 
 
 sys.exit(asyncio.run(main()))

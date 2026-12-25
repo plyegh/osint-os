@@ -203,6 +203,10 @@ trusted="$(grep -E 'trusted=yes' <<<"$active")"
 if [ -z "$trusted" ]; then r PASS apt.sources_signed "no [trusted=yes] sources"
 else r WARN apt.sources_signed "unsigned source(s): $trusted"; fi
 
+keys="$(find "$R/etc/apt/trusted.gpg.d" "$R/etc/apt/trusted.gpg" -type f -printf '%f ' 2>/dev/null)"
+if [ "$keys" = "kali-archive-keyring.gpg " ]; then r PASS apt.keys "only Kali's archive key"
+else r FAIL apt.keys "trusted.gpg.d: ${keys:-empty}"; fi
+
 # sudoers (HARDENING #13/#16/#17): sudo ignores sudoers.d names containing '.' or ending in '~'
 : >"$OUT/sudoers-active.txt"
 nopw_bad=""
@@ -357,6 +361,16 @@ if [ -s "$OUT/filesystem.packages" ]; then
 	npk=$(wc -l <"$OUT/filesystem.packages")
 	notable="$(awk '{print $1}' "$OUT/filesystem.packages" | grep -xE 'exim4.*|openssh-server|nfs-common|ntfs-3g|rpcbind|xrdp|cups|apache2|nginx|tor|docker.*|telnetd|rsh-server' | tr '\n' ' ')"
 	r INFO packages.count "$npk packages; notable: ${notable:-none}"
+	# Everything that removed-packages.txt leaves out (the self-test only knows its "forbid" lines).
+	back="$(grep -xFf <(sed -nE 's/^(forbid|image) //p' "$REPO/os/overlay/includes.chroot/usr/lib/osint-os/removed-packages.txt") \
+		<(awk '{sub(/:.*/, "", $1); print $1}' "$OUT/filesystem.packages") | tr '\n' ' ')"
+	if [ -z "$back" ]; then r PASS packages.removed "no package of removed-packages.txt in the image"
+	else r FAIL packages.removed "in the image: $back"; fi
+	miss=""
+	for l in eng kor jpn chi-sim chi-tra rus ukr ara; do grep -q "^tesseract-ocr-${l}[[:space:]]" "$OUT/filesystem.packages" || miss+=" $l"; done
+	if [ -z "$miss" ]; then r PASS packages.ocr "text recognition: eng kor jpn chi-sim chi-tra rus ukr ara"
+	else r FAIL packages.ocr "text recognition packs missing:$miss"; fi
+else r FAIL packages.count "no /live/filesystem.packages on the ISO"
 fi
 
 echo "STATIC-CHECK: $([ "$NFAIL" -eq 0 ] && echo PASS || echo FAIL) (fail=$NFAIL)"

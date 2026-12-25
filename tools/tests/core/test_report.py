@@ -432,3 +432,38 @@ def test_time_is_up_means_no_file(private: Case, monkeypatch, tmp_path: Path, ca
     assert all(a["action"] != "report.generate" for a in private.audit())
     monkeypatch.setattr(report, "MASK_SECONDS", 300.0)
     assert private.report("md").exists()
+
+
+# --------------------------------------------------------------------------- made in advance (contract P1)
+def test_what_was_made_in_advance_is_current() -> None:
+    """Fails after a change of a template or a module: python -m osint_os.core.report_made"""
+    from osint_os.core import report_made
+    from osint_os.core.report import _env
+    for file, text in report_made.made().items():
+        assert Path(report_made.__file__).with_name(file).read_text(encoding="utf-8") == text, (
+            f"{file} is old. Run: python -m osint_os.core.report_made")
+    for fmt in ("html", "md"):          # one file for both languages
+        assert report_made.compiled(_env(fmt, "ko"), fmt) == report_made.compiled(_env(fmt, "en"), fmt)
+
+
+def test_another_template_or_jinja_is_read_as_before(monkeypatch) -> None:
+    from osint_os.core import report_made
+    from osint_os.core.report import _env
+    env = _env("html", "en")
+    read = []
+    monkeypatch.setattr(env, "get_template", lambda name: read.append(name))
+    assert report_made.template(env, "html").name == "report.html.j2" and not read
+    monkeypatch.setattr(report_made.jinja2, "__version__", "9.9")
+    report_made.template(env, "html")
+    assert read == ["report.html.j2"]
+
+
+def test_the_facts_of_the_modules_are_the_same_either_way(tmp_path, cfg) -> None:
+    from osint_os.core.report import module_facts
+    from osint_os.modules import REGISTRY
+    with Case.create(tmp_path / "cases", "facts", config=cfg) as c:
+        assert module_facts(c, "media.exif")[0] == "local" and module_facts(c, "infra.asn")[0] == "passive"
+        assert module_facts(c, "no.such") is None
+        fast = {name: module_facts(c, name) for name in REGISTRY}
+        c.registry = REGISTRY
+        assert fast == {name: module_facts(c, name) for name in REGISTRY}

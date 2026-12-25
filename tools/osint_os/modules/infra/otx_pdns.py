@@ -31,6 +31,7 @@ class OtxPassiveDns(Module):
     timeout = 90.0
     catalog_refs = ()
     history = True
+    probe = ("domain", "iana.org")  # in passive DNS for as long as there has been any
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

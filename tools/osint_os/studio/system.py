@@ -17,6 +17,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from ..config import read_net_mode
+
 SUDO = "/usr/bin/sudo"   # absolute: never resolve sudo through $PATH
 
 LIBEXEC = Path("/usr/lib/osint-os")
@@ -24,6 +26,7 @@ SELFTEST = LIBEXEC / "selftest" / "run-all"
 ROOT_RESULTS = Path("/run/osint-os/selftest.json")   # root's own self-test at boot (contract C6)
 MAX_CHECKS = 5000
 NET_HELPER = LIBEXEC / "osint-net"
+MODE_FILE = Path("/run/osint-os/net-mode")
 ASKPASS = LIBEXEC / "askpass"
 MAX_OUT = 1 << 20
 CACHE_TTL = 30.0
@@ -152,6 +155,15 @@ def net_status() -> dict[str, Any]:
     return {"mode": mode if mode in NET_ARGS else "unknown", "available": True,
             "tor": str(d.get("tor", "")), "lan": str(d.get("lan", "")),
             "firewall": str(d.get("firewall", ""))}
+
+
+def net_mode() -> dict[str, Any]:
+    """The mode alone, at once (contract P3): it does not wait for the self-test. ``osint-net`` takes it from
+    the same file; whether strict is enforced only the firewall knows, so there it is asked."""
+    if not NET_HELPER.is_file():
+        return net_status()
+    mode = read_net_mode(MODE_FILE)
+    return net_status() if mode == "tor-strict" else {"mode": mode, "available": True}
 
 
 def set_net_mode(mode: str) -> dict[str, Any]:

@@ -35,6 +35,7 @@ class CertSpotter(Module):
     timeout = 120.0
     catalog_refs = ()
     history = True
+    probe = ("domain", "iana.org")  # always has a valid certificate, which every CT log shows
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

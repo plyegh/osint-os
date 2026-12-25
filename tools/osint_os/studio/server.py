@@ -43,7 +43,8 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validat
 
 from .. import __version__, api, catalog
 from ..config import user_config_dir
-from ..core import guides
+from ..core import guides, ocr_langs
+from ..core import sources as source_check
 from ..core.case import Case, clean_options, clean_title, generated_names, local_file_entity, resolve_input
 from ..core.detect import INVISIBLE, mask_sensitive, sensitive_kind
 from ..core.entities import ENTITY_TYPES, LEVEL_ORDER, Entity, InvalidEntity, normalize
@@ -54,7 +55,7 @@ from ..core.registry import entity_from_id
 from ..core.scope import in_scope
 from . import system
 from .security import COOKIE_NAME, CSRF_HEADER, Auth, GuardMiddleware, parse_cookie, read_token_fd
-from .streams import RunManager, sse_relay
+from .streams import RunManager, RunState, sse_relay
 from .thumbs import NoThumbnail, Thumbnails
 
 log = logging.getLogger("osint_os.studio")
@@ -115,6 +116,12 @@ class CasePatch(_Model):
     description: str | None = Field(default=None, max_length=10_000)
     scope: list[Annotated[str, Field(max_length=300)]] | None = Field(default=None, max_length=500)
     allow_external_llm: bool | None = None
+    ocr_langs: list[Annotated[str, Field(max_length=20)]] | None = Field(default=None, max_length=20)
+
+
+class SourceCheck(_Model):
+    names: list[Annotated[str, Field(max_length=100)]] | None = Field(default=None, min_length=1,
+                                                                      max_length=200)
 
 
 class RunOptions(_Model):
@@ -274,6 +281,7 @@ class Studio:
         self.native_confirm = native_confirm
         self.host: str | None = None
         self.runs = RunManager()
+        self.source_checks = RunManager()
         self.importing = asyncio.Lock()
         self.system = system.SystemCache()
         self.thumbs = Thumbnails()
@@ -536,6 +544,7 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
         drop_stale_imports(api.cases_root())
         yield
         await studio.runs.shutdown()
+        await studio.source_checks.shutdown()
 
     app = FastAPI(title="OSINT Studio", version=__version__, docs_url=None, redoc_url=None,
                   openapi_url=None, lifespan=lifespan)
@@ -584,12 +593,19 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
     def get_system(refresh: bool = False) -> dict[str, Any]:
         return studio.system.get(refresh)
 
+    @app.get("/api/system/net", dependencies=authed)
+    def get_net() -> dict[str, Any]:
+        """The network mode by itself: it is there long before the self-test is done."""
+        return system.net_mode()
+
     @app.post("/api/system/net", dependencies=authed)
     def set_net(body: NetRequest) -> dict[str, Any]:
         if not body.confirm:
             raise _err(400, "confirm required")
         if studio.runs.active():
             raise _err(409, "stop running investigations before changing the network mode")
+        if studio.source_checks.active():
+            raise _err(409, "stop the source check before changing the network mode")
         with _mapped_errors():
             res = system.set_net_mode(body.mode)
         studio.system.invalidate()
@@ -740,6 +756,11 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
     @app.patch("/api/cases/{name}", dependencies=authed)
     def patch_case(name: str, body: CasePatch) -> dict[str, Any]:
         kw = body.model_dump(exclude_none=True)
+        if body.ocr_langs is not None:
+            try:
+                ocr_langs.clean(body.ocr_langs)
+            except ValueError as e:
+                raise CodedError(422, str(e)[:300], "bad_ocr_langs") from e
         with _mapped_errors(), studio.case(name) as case:
             if kw:
                 case.update_settings(actor=ACTOR, **kw)
@@ -748,13 +769,7 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
     @app.get("/api/cases/{name}/graph", dependencies=authed)
     def graph(name: str) -> dict[str, Any]:
         with _mapped_errors(), studio.case(name) as case:
-            # what a contact of a registration is (registrar, registrant, ...) is in the relation itself
-            roles = {r["id"]: r["attrs"]["role"] for r in case.relations() if r["attrs"].get("role")}
-            graph = case.graph()
-            for e in graph["edges"]:
-                if e["data"]["id"] in roles:
-                    e["data"]["role"] = str(roles[e["data"]["id"]])[:200]
-            return graph
+            return case.graph(roles=True)
 
     @app.get("/api/cases/{name}/entities", dependencies=authed)
     def entities(name: str, type: str | None = Query(None, max_length=40),
@@ -836,7 +851,9 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
             with studio.case(name) as case:
                 ent = case.entity(entity_id[:4200])
                 root = case.path / "files"
-            raw = ent["attrs"].get("path") if ent and ent["type"] in ("image", "file") else None
+                raw = ent["attrs"].get("path") if ent and ent["type"] in ("image", "file") else None
+                if ent and (frame := case.frame_path(ent)):
+                    root, raw = frame.parent, str(frame)
             if not isinstance(raw, str):
                 raise NoThumbnail("no preview")
             try:
@@ -945,21 +962,26 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
                     run["watch"] = checks[run["id"]]
             return {"live": studio.runs.list(name), "history": history}
 
-    def _run_state(name: str, run_id: str):  # type: ignore[no-untyped-def]
+    def _state(manager: RunManager, name: str, run_id: str, missing: str) -> RunState:
         if not RUN_RE.fullmatch(run_id):
             raise _err(400, "invalid run id")
-        st = studio.runs.get(name, run_id)
+        st = manager.get(name, run_id)
         if st is None:
-            raise _err(404, "run not found (finished runs are in the timeline)")
+            raise _err(404, missing)
         return st
 
-    @app.get("/api/cases/{name}/runs/{run_id}/events", dependencies=authed)
-    async def run_events(name: str, run_id: str, request: Request) -> StreamingResponse:
-        st = _run_state(name, run_id)
+    def _run_state(name: str, run_id: str) -> RunState:
+        return _state(studio.runs, name, run_id, "run not found (finished runs are in the timeline)")
+
+    def _events(st: RunState, request: Request) -> StreamingResponse:
         last = request.headers.get("last-event-id", "0")
         last_id = int(last) if last.isdigit() and len(last) < 12 else 0
         return StreamingResponse(st.stream(last_id), media_type="text/event-stream",
                                  headers={"X-Accel-Buffering": "no"})
+
+    @app.get("/api/cases/{name}/runs/{run_id}/events", dependencies=authed)
+    async def run_events(name: str, run_id: str, request: Request) -> StreamingResponse:
+        return _events(_run_state(name, run_id), request)
 
     @app.post("/api/cases/{name}/runs/{run_id}/cancel", dependencies=authed)
     async def cancel_run(name: str, run_id: str) -> dict[str, Any]:
@@ -1238,6 +1260,35 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
         mod = _ai("providers")
         with _mapped_errors():
             mod.delete_key(_provider(provider))
+        return Response(status_code=204)
+
+    # -------------------------------------------------------------- source check (contract S1)
+    @app.get("/api/ocr/languages", dependencies=authed)
+    def ocr_languages() -> list[dict[str, Any]]:
+        return ocr_langs.languages()
+
+    @app.get("/api/sources", dependencies=authed)
+    def list_sources() -> dict[str, Any]:
+        live = [r["run_id"] for r in studio.source_checks.list() if not r["done"]]
+        return {**source_check.last(registry), "running": live[0] if live else None}
+
+    @app.post("/api/sources/check", dependencies=authed, status_code=202)
+    async def check_sources(body: SourceCheck | None = None) -> dict[str, str]:
+        gen = source_check.check(body.names if body else None, actor=ACTOR, registry=registry)
+        try:
+            with _mapped_errors():
+                st = await studio.source_checks.start("", gen, lambda: None, last="sources_finished")
+        except source_check.CheckRunning as e:
+            raise CodedError(409, str(e), "check_running") from e
+        return {"id": st.run_id}
+
+    @app.get("/api/sources/check/{check_id}/events", dependencies=authed)
+    async def source_events(check_id: str, request: Request) -> StreamingResponse:
+        return _events(_state(studio.source_checks, "", check_id, "source check not found"), request)
+
+    @app.delete("/api/sources/check", dependencies=authed, status_code=204)
+    async def stop_source_check() -> Response:
+        await studio.source_checks.shutdown()       # waits for the end, so that a new one can start at once
         return Response(status_code=204)
 
     # -------------------------------------------------------------- collection-source API keys

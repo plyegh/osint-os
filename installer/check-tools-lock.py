@@ -2,7 +2,8 @@
 """Validate installer/tools.lock.json against the hash locks (role 9; run in CI).
 
 Checks: schema, tool-name syntax (same regex as the CLI and install-tool), no "latest",
-available python tools have a lock file that pins exactly ``<name>==<version>`` with hashes,
+available python tools have a lock file that pins exactly ``<name>==<version>`` with hashes
+("package": the name on PyPI, where the tool is a program of ours around a library),
 ``wheel_sha256`` is one of the pinned hashes, every lock line is hash-pinned, shims exist, ``omitted`` is what
 the resolver leaves out.
 """
@@ -46,6 +47,8 @@ def parse_lock(path: Path) -> dict[str, tuple[str, set[str]]]:
 URL_RE = re.compile(r"^https://[A-Za-z0-9][A-Za-z0-9.-]{0,252}(:[0-9]{1,5})?/[A-Za-z0-9._~%/+-]{1,1024}$")
 _SEG = r"[A-Za-z0-9_][A-Za-z0-9._+-]{0,127}"
 BIN_DIR_RE = re.compile(rf"^(\.|{_SEG}(/{_SEG}){{0,7}})$")
+# a shim is a patch for somebody else's program, or our own program, which stays with its module (one source)
+SHIM_RE = re.compile(r"^(installer/shims|tools/osint_os/modules/[a-z]+)/[a-z0-9_][a-z0-9_.-]*\.py$")
 ARCHIVES = ("tar.gz", "tar.xz", "tar", "zip", "raw")
 
 
@@ -113,7 +116,7 @@ def main() -> int:
             errors.append(f"{name}: requirements must be installer/locks/{name}.txt")
             continue
         pins = parse_lock(req)
-        key = name.lower().replace("_", "-").replace(".", "-")
+        key = str(t.get("package") or name).lower().replace("_", "-").replace(".", "-")
         if key not in pins or pins[key][0] != t.get("version"):
             errors.append(f"{name}: lock pins {pins.get(key, ('-',))[0]}, tools.lock says {t.get('version')}")
         elif t.get("wheel_sha256") not in pins[key][1]:
@@ -127,8 +130,13 @@ def main() -> int:
         shim = t.get("shim")
         if shim and not (ROOT / shim).is_file():
             errors.append(f"{name}: shim {shim} missing")
-        if shim and Path(shim).name != f"{name}.py":
-            errors.append(f"{name}: shim must be installer/shims/{name}.py")
+        own = not str(shim).startswith("installer/shims/")
+        if shim and (not SHIM_RE.fullmatch(shim) or (not own and Path(shim).name != f"{name}.py")):
+            errors.append(f"{name}: shim must be installer/shims/{name}.py, or our program beside its module")
+        if bool(t.get("package")) != bool(shim and own):
+            errors.append(f"{name}: 'package' and a program of ours as 'shim' go together")
+        if t.get("package") and t.get("entrypoints") != [name]:
+            errors.append(f"{name}: the only entrypoint of our own program is {name}")
     for lock in sorted((ROOT / "installer" / "locks").glob("*.txt")):
         parse_lock(lock)
     for shim in sorted((ROOT / "installer" / "shims").glob("*.py")):

@@ -37,8 +37,9 @@ _URL_HOST = re.compile(r"(?i)https?://([^/\\\s?#]+)")
 _CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,39}")
 # Notes that say why nothing was looked up, or that the source was asked and knows nothing.
 NOT_CHECKED_CODES = frozenset({"list_missing", "list_damaged", "list_unsupported", "private_not_sent",
-                               "text_too_long", "name_too_common"})
-NOTHING_CODES = frozenset({"no_result", "not_seen_baltic", "not_heard_adsb"})
+                               "text_too_long", "name_too_common", "picture_heic", "picture_unsupported",
+                               "video_unsupported", "c2pa_draft"})
+NOTHING_CODES = frozenset({"no_result", "no_codes", "not_seen_baltic", "not_heard_adsb"})
 
 
 def _internal_host(host: str) -> bool:
@@ -244,6 +245,7 @@ class Runtime:
         settings = dict(self.config.as_settings())
         settings["case"] = {k: v for k, v in self.case_settings.items() if k != "allow_external_llm"}
         settings["options"] = dict(self.options)
+        settings["picture_hashes"] = self.store.picture_hashes      # asked by the module, as late as possible
         limits = SandboxLimits(max_stdout=self.config.sandbox_max_stdout,
                                max_stderr=self.config.sandbox_max_stderr,
                                extra_ro_binds=self.config.sandbox_extra_ro_binds, proxy=self.config.proxy,

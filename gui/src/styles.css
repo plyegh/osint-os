@@ -576,3 +576,21 @@ h2.first { margin-top: 0; }
 .sun-table th, .sun-table td { padding: 2px var(--space-2) 2px 0; border-bottom: 1px solid var(--color-border-subtle); white-space: nowrap; }
 .guide-step h2:focus { outline: none; }
 .guide-step:has(h2:focus) { box-shadow: 0 0 0 2px var(--color-accent-default); }
+
+/* ---------- source check, codes, frames (0.8.0) ---------- */
+.source-check { margin-bottom: var(--space-6); }
+.source-check details { margin-top: var(--space-2); }
+.source-check progress { width: 160px; }
+.source-row { grid-template-columns: 24px minmax(180px, 2fr) 3fr auto; }
+.ocr-langs { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.ocr-langs legend { padding: 0; margin-bottom: var(--space-2); color: var(--color-text-secondary); font-size: var(--font-size-sm); }
+.ocr-langs p { flex-basis: 100%; margin: 0; }
+.frames { list-style: none; margin: var(--space-2) 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: var(--space-2); }
+.frame { width: 100%; padding: 0 0 2px; display: flex; flex-direction: column; align-items: center; gap: 2px; overflow: hidden; cursor: pointer; color: var(--color-text-secondary);
+  background: var(--color-bg-inset); border: 1px solid var(--color-border-default); border-radius: var(--radius-md); font: inherit; }
+.frame:hover { border-color: var(--color-border-strong); color: var(--color-text-primary); }
+.frame img, .frame-none { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; display: grid; place-items: center; }
+.codes > li { padding: var(--space-2) 0; border-bottom: 1px solid var(--color-border-default); }
+.codes p { margin: var(--space-1) 0 0; }
+.code-text { margin: var(--space-1) 0 0; padding: var(--space-2); max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--color-bg-inset); border-radius: var(--radius-md); font-size: var(--font-size-sm); }
+.sig-line { display: grid; grid-template-columns: 24px 1fr; gap: var(--space-1); margin: var(--space-1) 0; }

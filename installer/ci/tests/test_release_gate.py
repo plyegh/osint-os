@@ -3,6 +3,7 @@ import importlib.util
 import json
 import pathlib
 import shutil
+import subprocess
 
 import pytest
 
@@ -175,3 +176,17 @@ def test_kev_false_positive_file_is_strict(tmp_path):
 
 def test_shipped_false_positive_list_parses():
     assert all(len(k) == 3 for k in gate.load_false_positives())
+
+
+@pytest.mark.parametrize(("size", "mb", "ok"), [
+    (1_545_285_632, "1545.2", True), (1_560_000_000, "1560.0", True),
+    (1_560_000_001, "1560.0", False), (1_865_248_768, "1865.2", False)])
+def test_iso_size_is_recorded_and_limited(tmp_path, size, mb, ok):
+    iso = tmp_path / "osint-os-1.0-amd64.iso"
+    with iso.open("wb") as f:
+        f.truncate(size)        # sparse
+    r = subprocess.run(["bash", str(GATE.with_name("iso-size.sh")), str(iso)], capture_output=True, text=True,
+                       check=False)
+    assert (r.returncode == 0) is ok
+    record = (tmp_path / "osint-os-1.0-amd64.size.txt").read_text()
+    assert f"bytes={size}\nmb={mb}\nlimit_mb=1560\n" == record

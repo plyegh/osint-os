@@ -21,7 +21,8 @@ for f in /usr/lib/osint-os/osint-net /usr/lib/osint-os/firstboot /usr/lib/osint-
 	chown root:root "$f"
 	chmod 0755 "$f"
 done
-chmod 0755 /usr/lib/osint-os /usr/lib/osint-os/selftest /usr/lib/osint-os/selftest/checks.d \
+chmod 0755 /usr/lib/osint-os /usr/lib/osint-os/selftest /usr/lib/osint-os/selftest/checks.d /usr/lib/osint-os/selftest/samples \
+	/etc/systemd/system/networking.service.d /etc/systemd/system/ifup@.service.d \
 	/etc/systemd/system/apparmor.service.d /etc/systemd/system/nftables.service.d /etc/systemd/system/NetworkManager.service.d \
 	/etc/systemd/system/systemd-timesyncd.service.d /etc/xdg/fcitx5 /etc/xdg/menus \
 	/etc/NetworkManager/dispatcher.d /usr/local/share/applications
@@ -35,6 +36,7 @@ else
 	chmod 0755 /etc/polkit-1/rules.d
 fi
 chmod 0644 /usr/lib/osint-os/selftest/lib.sh /usr/lib/osint-os/selftest/tools_sandbox.py /usr/lib/osint-os/selftest/hangul_typing.py /usr/lib/osint-os/selftest/opener_probe.py \
+	/usr/lib/osint-os/selftest/media_probe.py /usr/lib/osint-os/selftest/samples/* \
 	/usr/lib/osint-os/net-lib.sh /usr/lib/osint-os/removed-packages.txt /usr/lib/osint-os/apt-tor.conf /usr/lib/osint-os/selftest/checks.d/*.sh
 
 for f in /etc/nftables.conf /etc/sysctl.d/90-osint-hardening.conf /etc/modprobe.d/osint-blacklist.conf \
@@ -48,6 +50,7 @@ for f in /etc/nftables.conf /etc/sysctl.d/90-osint-hardening.conf /etc/modprobe.
 	/usr/share/polkit-1/actions/org.osintos.set-initial-password.policy \
 	/etc/systemd/system/apparmor.service.d/osint-live.conf \
 	/etc/systemd/system/nftables.service.d/osint-reapply.conf /etc/systemd/system/NetworkManager.service.d/osint-firewall.conf \
+	/etc/systemd/system/networking.service.d/osint-firewall.conf /etc/systemd/system/ifup@.service.d/osint-firewall.conf \
 	/etc/polkit-1/rules.d/10-osint-ai.rules \
 	/etc/systemd/system/osint-lan-prefixes.service /etc/systemd/system/osint-lan-prefixes.timer \
 	/etc/systemd/system/osint-secwatch.service /etc/systemd/system/osint-secwatch.timer \

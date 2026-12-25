@@ -11,7 +11,7 @@ fi
 
 for u in ssh.service ssh.socket xrdp.service xrdp-sesman.service avahi-daemon.service avahi-daemon.socket \
 	cups.service cups.socket cups.path cups-browsed.service bluetooth.service ModemManager.service \
-	rpcbind.service rpcbind.socket pcscd.socket pcscd.service nfs-client.target; do
+	rpcbind.service rpcbind.socket pcscd.socket pcscd.service nfs-client.target uuidd.socket uuidd.service; do
 	id="service.${u}"
 	if systemctl is-active --quiet "$u" 2>/dev/null; then
 		fail "$id" "active"

@@ -24,7 +24,7 @@ if ! timeout 1150 runuser -u osint -- env -i HOME="$home" PATH=/usr/bin:/bin LAN
 fi
 # Studio: its profile, with osint-tool stacked on it for the programs (needs bubblewrap's no_new_privs to be tested)
 if grep -qsx 'osint-studio (enforce)' /sys/kernel/security/apparmor/profiles && ! timeout 600 runuser -u osint -- \
-	env -i HOME="$home" PATH=/usr/bin:/bin LANG=C.UTF-8 /usr/bin/aa-exec -p osint-studio -- "$PY" -I - studio exiftool ffmpeg yt-dlp <"$SCRIPT"; then
+	env -i HOME="$home" PATH=/usr/bin:/bin LANG=C.UTF-8 /usr/bin/aa-exec -p osint-studio -- "$PY" -I - studio exiftool ffmpeg yt-dlp osint-codes osint-c2pa <"$SCRIPT"; then
 	fail tools.studio "the check itself failed"
 fi
 

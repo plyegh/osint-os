@@ -1,6 +1,6 @@
 #!/bin/bash
 # AppArmor profiles for OSINT OS's own components (HARDENING #47, hook 0920):
-#   allow-list, enforce: osint-net, osint-lan-prefixes, osint-gatewayd, osint-watch
+#   allow-list, enforce: osint-net, osint-lan-prefixes, osint-gatewayd, osint-watch, osint-parser
 #   "allow all" + deny rules, enforce: osint-studio, osint-firefox, osint-ai-agent, osint-fcitx5,
 #     osint-tool, osint-exiftool
 #   programs that open downloaded files (more in 74-openers.sh): osint-viewer, osint-archive, osint-metadata, osint-thumbnailer
@@ -14,7 +14,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
 PROFILES=(osint-net osint-lan-prefixes osint-gatewayd osint-watch osint-studio osint-firefox osint-ai-agent osint-fcitx5
-	osint-tool osint-exiftool osint-viewer osint-archive osint-metadata osint-thumbnailer)
+	osint-tool osint-exiftool osint-parser osint-viewer osint-archive osint-metadata osint-thumbnailer)
 U=osint
 UNIT=/usr/lib/systemd/user/osint-gatewayd.service
 

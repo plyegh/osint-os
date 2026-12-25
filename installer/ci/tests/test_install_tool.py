@@ -189,6 +189,24 @@ def test_python_only_omitted_packages_may_be_missing(root):
     assert run_wrapper(root, "demo-tool") == "demo ok"
 
 
+def test_our_own_program_around_a_library(root):
+    """"package": the tool has our name, the lock pins the library, and the shim is the program."""
+    entry = root.tools[0] | {"name": "osint-demo", "package": "demo-tool", "entrypoints": ["osint-demo"],
+                             "requirements": "installer/locks/osint-demo.txt"}
+    root.set_tool(entry)
+    locks = root.path / "usr/share/osint-os/locks"
+    (locks / "osint-demo.txt").write_text((locks / "demo-tool.txt").read_text())
+    r = it(root, "--offline", str(root.wheels), "osint-demo")
+    assert r.returncode != 0 and "osint-demo.py missing" in r.stderr
+    assert not root.tool_dir("osint-demo").exists() and not root.wrapper("osint-demo").exists()
+    (root.path / "usr/lib/osint-os/tool-shims/osint-demo.py").write_text(
+        "import sys\nimport demotool\ndemotool.main()\nprint(sys.argv[1:])\n")
+    r = it(root, "--offline", str(root.wheels), "osint-demo")
+    assert r.returncode == 0, r.stderr
+    assert run_wrapper(root, "osint-demo") == "demo ok\n['osint-demo']"
+    assert it(root, "--verify", "osint-demo").stdout.startswith("ok") and root.leftovers() == []
+
+
 def test_python_hash_mismatch_refused_previous_intact(root):
     assert it(root, "--offline", str(root.wheels), "demo-tool").returncode == 0
     root.write_req("0" * 64)

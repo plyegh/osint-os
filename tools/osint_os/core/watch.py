@@ -697,9 +697,9 @@ def due(watch: Mapping[str, Any], now: float) -> bool:
 
 
 @contextlib.contextmanager
-def only_one(root: Path) -> Iterator[bool]:
+def only_one(root: Path, name: str = LOCK) -> Iterator[bool]:
     """False when another automatic check is going on. The kernel frees the lock when a process dies."""
-    fd = os.open(root / LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    fd = os.open(root / name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     try:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)

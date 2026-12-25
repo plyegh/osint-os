@@ -120,8 +120,10 @@ grep -qx 'ExecStartPost=/usr/lib/osint-os/osint-net reapply' /etc/systemd/system
 # H-1: no firewall or no saved mode = no network; M-1: a restart never empties the ruleset.
 D=/etc/systemd/system/nftables.service.d/osint-reapply.conf
 grep -qx 'Requires=osint-net-boot.service' "$D" && grep -qx 'ExecStop=' "$D" || fail "$D: Requires= or empty ExecStop= missing"
-D=/etc/systemd/system/NetworkManager.service.d/osint-firewall.conf
-grep -qx 'After=nftables.service' "$D" && [ "$(grep -c '^ExecStartPre=/usr/' "$D")" -eq 2 ] || fail "$D missing or changed"
+for D in NetworkManager networking ifup@; do
+	D=/etc/systemd/system/$D.service.d/osint-firewall.conf
+	grep -qx 'After=nftables.service' "$D" && [ "$(grep -c '^ExecStartPre=/usr/' "$D")" -eq 2 ] || fail "$D missing or changed"
+done
 if grep -v '^[[:space:]]*#' /etc/sudoers.d/osint-net | grep -Eq 'reapply|boot|resume'; then
 	fail "osint-net reapply/boot/resume must not be reachable through sudoers"
 fi
@@ -160,10 +162,21 @@ done
 
 # ---- set[ug]id (verify/expectations/setuid-baseline.txt) -----------------------------------
 [ ! -e /usr/sbin/exim4 ] || fail "exim4 still installed (setuid-root MTA)"
-for f in /usr/sbin/mount.nfs /usr/bin/ntfs-3g; do
+for f in /usr/sbin/mount.nfs /usr/bin/ntfs-3g /usr/lib/openssh/ssh-keysign /usr/bin/chfn /usr/bin/chsh /usr/bin/gpasswd /usr/bin/newgrp; do
 	[ ! -u "$f" ] || fail "$f is still setuid"
 done
 [ ! -e /usr/lib/xorg/Xorg.wrap ] || fail "Xorg.wrap (set-uid root) in the image"
+
+caps="$(getcap -r /usr /opt 2>/dev/null)"
+[ -z "$caps" ] || fail "file capabilities in the image: $caps"
+
+# ---- archive keys (hook 0905) ----------------------------------------------------------------
+[ "$(ls /etc/apt/trusted.gpg.d)" = kali-archive-keyring.gpg ] || fail "trusted.gpg.d holds more or less than Kali's key: $(ls /etc/apt/trusted.gpg.d | tr '\n' ' ')"
+
+# ---- text in pictures --------------------------------------------------------------------------
+for l in eng kor jpn chi_sim chi_tra rus ukr ara; do
+	ls /usr/share/tesseract-ocr/*/tessdata/$l.traineddata >/dev/null 2>&1 || fail "OCR language $l missing"
+done
 
 # ---- home directory of a new user -----------------------------------------------------------------
 # Confined programs cannot make these themselves (abstractions/osint/deny-persistence).

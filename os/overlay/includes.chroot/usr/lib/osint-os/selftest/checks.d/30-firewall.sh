@@ -167,6 +167,19 @@ if [[ "$req" == *" osint-net-boot.service "* && "$aft" == *" nftables.service "*
 else
 	fail firewall.nm_guard "NetworkManager would start without a loaded firewall (drop-ins changed?)"
 fi
+# The same for interfaces in /etc/network/interfaces (ifupdown; none by default).
+bad=()
+for u in networking.service ifup@eth0.service; do
+	[ "$(systemctl show -p LoadState --value "$u" 2>/dev/null)" = loaded ] || continue
+	pre="$(systemctl show -p ExecStartPre --value "$u" 2>/dev/null)"
+	[[ " $(systemctl show -p After --value "$u" 2>/dev/null) " == *" nftables.service "* \
+		&& "$pre" == *"is-active --quiet nftables.service"* && "$pre" == *"nft list chain inet osint mode_policy"* ]] || bad+=("$u")
+done
+if [ "${#bad[@]}" -eq 0 ]; then
+	pass firewall.ifupdown_guard "networking.service and ifup@.service start only with the firewall"
+else
+	fail firewall.ifupdown_guard "would start without a loaded firewall: ${bad[*]}"
+fi
 
 # Nothing else may hook in with an accept-all policy (e.g. leftover iptables-nft tables).
 others="$(nft list tables 2>/dev/null | grep -v '^table inet osint$' || true)"

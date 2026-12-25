@@ -64,3 +64,81 @@ image colord
 image modemmanager
 image usb-modeswitch
 image qt5ct
+# 0.8.0 (reasons and sizes: docs/security/audit-0.8.0.md). A DHCP and DNS server for shared connections; a menu that
+# undoes the hardening (weak TLS, HTTP mirror); root without a password for a group; a settings window that runs as root
+forbid dnsmasq-base
+forbid kali-tweaks
+forbid kali-grant-root
+forbid lightdm-gtk-greeter-settings
+# network folders, phones and cameras in the file manager (Samba, FTP, NFS, WebDAV, MTP, PTP), dial-up and PPPoE
+image gvfs-backends
+image gvfs-fuse
+image ppp
+image mobile-broadband-provider-info
+# tools no module and no menu entry uses
+image sn0int
+image gitleaks
+image sqlite3
+image jq
+image wget
+image tmux
+image vim-tiny
+image vim-common
+image xclip
+image ffplay
+image gstreamer1.0-libav
+image alsa-tools
+image lm-sensors
+image easy-rsa
+image manpages-utils
+# cron has no job left (systemd timers do all of them); plocate leaves /home out and so finds nothing of the user;
+# set-group-id programs of the three are gone with them
+image cron
+image cron-daemon-common
+image plocate
+image liblockfile-bin
+# download hooks and reports of Debian that every "apt update" or upgrade would start
+image command-not-found
+image apt-file
+image apt-listchanges
+image reportbug
+image debian-faq
+image doc-debian
+image live-boot-doc
+image live-config-doc
+image krb5-locales
+image ncurses-term
+# automatic mounting is off; the clipboard history would write copied text to the disk; panel plugins not in our panel
+image thunar-volman
+image xfce4-clipman-plugin
+image xfce4-battery-plugin
+image xfce4-cpufreq-plugin
+image xfce4-cpugraph-plugin
+image xfce4-datetime-plugin
+image xfce4-diskperf-plugin
+image xfce4-fsguard-plugin
+image xfce4-genmon-plugin
+image xfce4-netload-plugin
+image xfce4-places-plugin
+image xfce4-sensors-plugin
+image xfce4-systemload-plugin
+image xfce4-timer-plugin
+image xfce4-verve-plugin
+image xfce4-wavelan-plugin
+image xfce4-xkb-plugin
+# size only: country list of Tor (only for relays and country rules), Wayland for Qt, demo and test programs of GTK 4,
+# Perl/Tk, word lists of the on-screen keyboard, icon themes and pictures of other desktops, old fonts, Welsh
+image tor-geoipdb
+image qt6-wayland
+image libgtk-4-bin
+image perl-tk
+image onboard-data
+image gnome-icon-theme
+image tango-icon-theme
+image desktop-base
+image kali-desktop-base
+image fonts-droid-fallback
+image xorg
+image xfonts-100dpi
+image xfonts-75dpi
+image tesseract-ocr-cym

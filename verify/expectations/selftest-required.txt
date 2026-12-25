@@ -139,3 +139,32 @@ tools.studio.exiftool
 tools.studio.ffmpeg
 tools.studio.yt-dlp
 osint.ai_private_pids
+# 0.8.0: codes, content credentials, frames of a video, OCR languages, network mode without the self-test
+apparmor.profile.osint-parser
+osint.text_tools
+osint.net_mode_studio
+osint.media.codes
+osint.media.signature_unknown
+osint.media.signature_altered
+osint.media.signature_none
+osint.media.frames
+tools.sandbox.osint-c2pa
+tools.sandbox.osint-codes
+tools.studio.osint-c2pa
+tools.studio.osint-codes
+tools.gateway.osint-c2pa
+tools.gateway.osint-codes
+tools.watch.osint-c2pa
+tools.watch.osint-codes
+# 0.8.0: fewer rights
+fs.setuid
+fs.capabilities
+fs.world_writable
+auth.empowered_groups
+apt.keys
+firewall.ifupdown_guard
+modules.blacklist_config
+service.uuidd.socket
+sysctl.net.ipv4.conf.all.arp_ignore
+sysctl.net.ipv4.conf.all.arp_announce
+sysctl.kernel.oops_limit

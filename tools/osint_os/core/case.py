@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..config import Config, load_config
+from . import ocr_langs
 from .detect import INVISIBLE, detect, file_extension, mask_sensitive, sensitive_kind, typed_value
 from .entities import ENTITY_TYPES, Entity
 from .errors import CaseNotFound, InvalidCaseName, SensitiveInput
@@ -78,6 +79,8 @@ def _clean_settings(kw: Mapping[str, Any]) -> dict[str, Any]:
             if not isinstance(v, bool):
                 raise TypeError("allow_external_llm must be a bool")
             out[k] = v
+        elif k == ocr_langs.KEY:
+            out[k] = ocr_langs.clean(v)
         else:
             raise KeyError(f"unknown case setting {k!r}")
     return out
@@ -301,6 +304,7 @@ class Case:
                 "scope": raw.get("scope", []),
                 "allow_external_llm": bool(raw.get("allow_external_llm", False)),
                 "created": raw.get("created", 0.0),
+                ocr_langs.KEY: raw.get(ocr_langs.KEY) or list(ocr_langs.DEFAULT),
                 "imported": raw.get("imported")}    # None | {at, sha256, missing_evidence}
 
     def update_settings(self, **kw: Any) -> None:
@@ -353,15 +357,31 @@ class Case:
     def relations(self) -> list[dict[str, Any]]:
         return self.store.relations()
 
-    def graph(self) -> dict[str, Any]:
-        nodes = [{"data": {"id": e["id"], "label": e["value"], "type": e["type"], "trust": e["trust"]}}
-                 for e in self.store.list_entities(limit=1_000_000)]
-        edges = [{"data": {"id": r["id"], "source": r["src"], "target": r["dst"], "kind": r["kind"],
-                           "label": r["kind"]}} for r in self.store.relations()]
+    def graph(self, *, roles: bool = False) -> dict[str, Any]:
+        """``roles``: an edge whose relation has one also carries it (registrar, registrant, ...)."""
+        entities, relations = self.store.graph_rows()
+        nodes = [{"data": {"id": i, "label": value, "type": type_, "trust": trust}}
+                 for i, value, type_, trust in entities]
+        edges = [{"data": {"id": i, "source": src, "target": dst, "kind": kind, "label": kind,
+                           **({"role": role} if roles and role else {})}}
+                 for i, src, dst, kind, role in relations]
         return {"nodes": nodes, "edges": edges}
 
     def evidence(self) -> list[dict[str, Any]]:
         return self.store.evidence()
+
+    def frame_path(self, entity: Mapping[str, Any]) -> Path | None:
+        """The stored picture of a frame that ``media.frames`` took out of a video. Such an item has no file
+        of its own; what its attributes say is believed only as far as the evidence of this case agrees."""
+        sha = entity["attrs"].get("evidence")
+        if entity["type"] != "image" or entity["attrs"].get("path") or not isinstance(sha, str):
+            return None
+        ev = self.store.get_evidence(sha)
+        if ev is None or ev["module"] != "media.frames" or entity["id"] not in ev["entity_ids"]:
+            return None
+        root, path = (self.path / "evidence").resolve(), self.files.path_for(sha)
+        inside = path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(root)
+        return path if inside else None
 
     def evidence_path(self, sha256: str) -> Path:
         path = self.files.path_for(sha256)
@@ -432,6 +452,8 @@ class Case:
         if d is None:
             raise LookupError(f"no entity {entity_id!r}")
         attrs = dict(d["attrs"])
+        if allow_local_files and (frame := self.frame_path(d)):
+            attrs["path"] = str(frame)
         if not allow_local_files:
             attrs.pop("path", None)     # AI callers never make modules read local files
         elif attrs.get("sha256") and os.path.isfile(attrs.get("path") or ""):

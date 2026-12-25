@@ -8,7 +8,7 @@
 #                           of locks/osint-os.txt and of each preinstalled tool's lock
 #   <dest>/locks/           all hash locks (installed to /usr/share/osint-os/locks/)
 #   <dest>/tools.lock.json  external tool pins (installed to /etc/osint-os/tools.lock.json)
-#   <dest>/shims/           launcher shims for external tools
+#   <dest>/shims/           launcher shims for external tools (installer/tool-shims.py)
 #   <dest>/catalog/         catalog.json + NOTICE.md (GPL-3.0 attribution)
 #   <dest>/LICENSES/        OSINT OS licence
 #   <dest>/osint-os.req     hash pin of the osint_os wheel built here
@@ -185,7 +185,9 @@ cp "$T/installer/tools.lock.json" "$DEST/tools.lock.json"
 # AI CLI npm locks (exact versions + sha512 integrity) used by /usr/lib/osint-os/ai/install-cli
 mkdir -p "$DEST/ai-clis"
 cp -r "$T/installer/locks/ai-clis/." "$DEST/ai-clis/"
-cp "$T"/installer/shims/*.py "$DEST/shims/"
+# launcher shims, and our own programs around a library, which come from beside their module
+shims="$("$WORK/venv/bin/python" -I "$T/installer/tool-shims.py" "$T")" || die "bad shims in tools.lock.json"
+while read -r file src; do cp "$T/$src" "$DEST/shims/$file"; done <<<"$shims"
 cp "$T/data/catalog/catalog.json" "$DEST/catalog/catalog.json"
 cp "$T/data/catalog/NOTICE.md" "$DEST/catalog/NOTICE.md"
 cp "$T/LICENSE" "$DEST/LICENSES/OSINT-OS-GPL-3.0-or-later.txt"
