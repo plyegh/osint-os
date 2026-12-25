@@ -4,10 +4,11 @@
 ``_codes_tool.py``) reads the codes; both run in the sandbox without network. Nothing in a code is opened.
 
 The payload is **untrusted**: control, bidi and other invisible characters are shown as ``\\u202e``; 4 KB per
-code, 50 codes per picture. Secrets never reach the case (``_secrets.py``): a two-factor key, a private key, a
-password, a login link and the like are named by kind only, and of a Wi-Fi code the name of the network is
-kept, never the password. The output of the tool is not stored as evidence and not repeated in an error for
-that reason; the evidence is our own cleaned list.
+code, 50 codes per picture. What looks like a secret is left out (``_secrets.py``): a two-factor key, a
+private key, a password, a login link and the like are named by kind only, also when they are spread over
+several codes. Of an address with a secret in it scheme and host are kept, and of a Wi-Fi code the name of the
+network. No such check finds everything. The output of the tool is not stored as evidence and not repeated in
+an error for that reason; the evidence is our own cleaned list.
 """
 
 from __future__ import annotations
@@ -27,13 +28,15 @@ from . import _textscan as ts
 from ._common import as_dict, clip, dedupe, mk, opt_int, rel
 from ._files import input_path, read_all
 from ._notes import SECRETS, say
-from ._picture import MAX_BYTES, TooBig, container, grey, picture_kind
-from ._secrets import forms, secret_kind
+from ._picture import MAX_BYTES, SCALE, TooBig, container, grey, picture_kind
+from ._secret_runs import public_part
+from ._secret_words import code_like
+from ._secrets import forms, secret_kind, words_of_a_phrase
 
 MAX_CODES = 50
 MAX_TEXT = 4096
-#: A phone photo keeps its size; larger ones are reduced. zxing itself also looks at reduced copies.
-SCALE = "scale=w='min(iw,4096)':h='min(ih,4096)':force_original_aspect_ratio=decrease:flags=area"
+MAX_JOINED = 4096       # characters of neighbouring codes that are looked at as one text
+_SPLIT = frozenset({"password", "possible_key", "private_key", "recovery_phrase", "two_factor", "token"})
 FORMATS = {"QRCode": "QR", "MicroQRCode": "Micro QR", "RMQRCode": "rMQR", "DataMatrix": "Data Matrix",
            "Aztec": "Aztec", "PDF417": "PDF417", "MicroPDF417": "MicroPDF417", "MaxiCode": "MaxiCode",
            "EAN13": "EAN-13", "EAN8": "EAN-8", "UPCA": "UPC-A", "UPCE": "UPC-E", "Code128": "Code 128",
@@ -41,7 +44,7 @@ FORMATS = {"QRCode": "QR", "MicroQRCode": "Micro QR", "RMQRCode": "rMQR", "DataM
 _PRODUCT = frozenset({"EAN-13", "EAN-8", "UPC-A", "UPC-E"})
 TYPES = frozenset({"url", "email", "phone", "crypto_address", "geo"})
 
-_WIFI = re.compile(r"\bwifi:\s*(?=[a-z][a-z0-9]{0,2}:)", re.IGNORECASE)
+_WIFI = re.compile(r"\bwi-?fi[:;]\s*(?=[a-z][a-z0-9]{0,2}:)", re.IGNORECASE)
 _SECURITY = re.compile(r"(?:wpa[23]?(?:[ /-](?:wpa[23]|psk|eap|personal|enterprise))?|wep|sae|nopass|eap)",
                        re.IGNORECASE)
 
@@ -106,11 +109,13 @@ def _wifi(s: str) -> dict[str, Any] | None:
 
 
 def read_payload(s: str, fmt: str) -> tuple[str, dict[str, Any], list[tuple[str, str]]]:
-    """(kind, attributes to keep, items) of the text of one code. A secret keeps nothing but its kind."""
+    """(kind, attributes to keep, items) of the text of one code. A secret keeps nothing but its kind, and
+    of a web address with a secret in it the host."""
     if (keep := _wifi(s)) is not None:
         return "wifi", keep, []
     if kind := secret_kind(s):
-        return kind, {"withheld": True}, []
+        site = public_part(s)           # of an address with a secret in it: scheme and host
+        return kind, {"withheld": True}, [("url", site)] if site else []
     head = s.strip().partition(":")[0].strip().lower()
     if fmt in _PRODUCT:
         return "product", {"text": visible(s)}, []
@@ -141,6 +146,64 @@ def read_payload(s: str, fmt: str) -> tuple[str, dict[str, Any], list[tuple[str,
     return "text", keep, [c for c in ts.candidates(_escaped_url(s)) if c[0] in TYPES]
 
 
+def in_order(codes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """As one reads them: rows from top to bottom, each from left to right. ``y``, ``x``, ``h``: top left
+    corner and height, from ``osint-codes``; without them the order stays."""
+    def at(c: dict[str, Any], key: str) -> int:
+        v = c.get(key)
+        return v if type(v) is int and abs(v) < 1 << 24 else 0
+
+    rows: list[list[dict[str, Any]]] = []
+    for c in sorted(codes, key=lambda c: at(c, "y")):
+        if rows and at(c, "y") - at(rows[-1][0], "y") <= max(4, at(rows[-1][0], "h") // 2):
+            rows[-1].append(c)
+        else:
+            rows.append([c])
+    return [c for row in rows for c in sorted(row, key=lambda c: at(c, "x"))]
+
+
+def joined_secrets(texts: list[str | None], known: dict[int, str]) -> dict[int, str]:
+    """Numbers of the codes that are a secret together, with its kind: a phrase or a key on several codes, a
+    word for a password on one and the password on the next. ``texts``: None for what cannot be a part of one.
+    ``known``: kinds of those that are a secret alone."""
+    out = dict(known)
+    at = [i for i, t in enumerate(texts) if t]
+    for size in (2, 3, 4, 6, 8, 12, 15, 18, 21, 24, 25):
+        for n in range(len(at) - size + 1):
+            part = at[n:n + size]
+            if any(i in known for i in part) or all(i in out for i in part):
+                continue
+            row = [str(texts[i]).strip() for i in part]
+            if sum(map(len, row)) > (MAX_JOINED if size < 5 else MAX_JOINED // 2):
+                continue
+            for between in ("", " ", "\n"):
+                if kind := secret_kind(between.join(row)):
+                    out.update({i: kind for i in part if i not in out})
+                    break
+    # one part of a split secret can give itself away while the others look like nothing: from each secret on,
+    # in both directions
+    todo = sorted(out)
+    while todo:
+        i = todo.pop()
+        kind = out[i]
+        for j in (i - 1, i + 1):
+            part_of = texts[j] if 0 <= j < len(texts) and j not in out else None
+            if not part_of or kind not in _SPLIT or len(part_of) > 200:
+                continue
+            if (words_of_a_phrase(part_of) if kind == "recovery_phrase" else
+                    len(part_of.split()) == 1 and code_like(part_of.strip())) \
+                    or j > i and _runs_on(str(texts[i]), part_of):
+                out[j] = kind
+                todo.append(j)
+    return out
+
+
+def _runs_on(first: str, then: str) -> bool:
+    """A long text that is cut within its last word goes on in the next code."""
+    return first[-1:].isalnum() and then[:1].isalnum() and secret_kind(first + then) is not None \
+        and secret_kind(first.rpartition(" ")[0]) is None
+
+
 def parse_tool(stdout: bytes) -> tuple[list[dict[str, Any]], bool]:
     """The answer of ``osint-codes``, checked: it has read hostile data."""
     try:
@@ -159,9 +222,10 @@ class Codes(Module):
     title = "Codes in a picture (QR, bar codes)"
     title_ko = "사진 속 코드 (QR, 바코드)"
     description = ("Reads QR, Data Matrix, Aztec, PDF417 and bar codes in a local picture. Nothing in them "
-                   "is opened; passwords and keys are not kept.")
-    description_ko = ("사진 속 QR, Data Matrix, Aztec, PDF417, 바코드를 읽습니다. 안에 든 주소는 열지 않고, "
-                      "비밀번호와 키는 저장하지 않습니다.")
+                   "is opened. What looks like a secret is left out; look at the picture for the rest.")
+    description_ko = ("사진 속 QR, Data Matrix, Aztec, PDF417, 바코드를 읽습니다. 안에 든 주소는 열지 "
+                      "않습니다. "
+                      "비밀 정보로 보이는 것은 빼고 저장하니, 나머지는 사진에서 확인하세요.")
     category = "media"
     input_types = frozenset({"file", "image"})
     output_types = TYPES
@@ -206,15 +270,24 @@ class Codes(Module):
             return
         codes: list[dict[str, Any]] = []
         items: list[tuple[str, str, str]] = []
-        for c in raw:
-            fmt = FORMATS.get(str(c.get("format")), clip(c.get("format"), 20))
-            text = c["text"].encode("utf-8", "replace")[:MAX_TEXT].decode("utf-8", "ignore")
-            if c.get("binary") is True or not text:
+        raw = in_order(raw)
+        texts = ["" if c.get("binary") is True else
+                 c["text"].encode("utf-8", "replace")[:MAX_TEXT].decode("utf-8", "ignore") for c in raw]
+        formats = [FORMATS.get(str(c.get("format")), clip(c.get("format"), 20)) for c in raw]
+        read = [read_payload(t, f) if t else None for t, f in zip(texts, formats, strict=True)]
+        secret = await asyncio.to_thread(
+            joined_secrets, [t if r and (r[0] == "text" or r[1].get("withheld")) else None
+                             for t, r in zip(texts, read, strict=True)],
+            {i: r[0] for i, r in enumerate(read) if r and r[1].get("withheld")})
+        for i, (c, fmt, text, got) in enumerate(zip(raw, formats, texts, read, strict=True)):
+            if got is None:
                 length = c.get("size")
                 codes.append({"format": fmt, "kind": "binary",
                               "bytes": length if isinstance(length, int) else None})
                 continue
-            what, keep, found = read_payload(text, fmt)
+            what, keep, found = got
+            if i in secret and not keep.get("withheld"):
+                what, keep, found = secret[i], {"withheld": True}, []
             entry = {"format": fmt, "kind": what, **keep}
             if keep.get("withheld"):
                 yield say("code_secret", warning=True, kind=SECRETS[what][0])

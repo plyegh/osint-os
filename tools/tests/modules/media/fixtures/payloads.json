@@ -1,0 +1,731 @@
+{
+ "about": "Invented examples. What is in 'secret' ([text, a part that may not be kept]) has to be withheld, 'ordinary' has to be kept. rev: list of a reviewer, own and new: written before the code was changed. Three of the list of the reviewer are not here because key scanners report them; test_codes.py has the like.",
+ "secret": {
+  "rev_otpauth_split_a": [
+   "otpauth-migration://offline?data=CjEKCkhlbGxvId6tvu8SGA",
+   "CjEKCkhlbG"
+  ],
+  "rev_otp_plainbase32": [
+   "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
+   "JBSWY3DPEH"
+  ],
+  "rev_otp_label": [
+   "GitHub 2FA setup key: jbsw y3dp ehpk 3pxp",
+   "y3dp"
+  ],
+  "rev_totp_ko": [
+   "구글 OTP 설정 키 JBSWY3DPEHPK3PXP",
+   "JBSWY3DPEH"
+  ],
+  "rev_wif_url": [
+   "https://pay.example/import#5Kb8kLf9zgWQnogidDA76MzPL6TsZZY36hWXMssSzNydYXYB9KF",
+   "5Kb8kLf9zgWQ"
+  ],
+  "rev_hexkey_url": [
+   "https://w.example/k?key=e9873d79c6d87dc0fb6a5778633389f4453213303da61f20bd67fc233aa33262",
+   "e9873d79c6"
+  ],
+  "rev_hexkey_word": [
+   "eth e9873d79c6d87dc0fb6a5778633389f4453213303da61f20bd67fc233aa33262",
+   "e9873d79c6"
+  ],
+  "rev_hexkey_two": [
+   "0xe9873d79c6d87dc0fb6a5778633389f4453213303da61f20bd67fc233aa33262\n0x001d3F1ef827552Ae1114027BD3ECF1f086bA0F9",
+   "e9873d79c6"
+  ],
+  "rev_addr_and_key_json": [
+   "{\"address\": \"0x001d3F1ef827552Ae1114027BD3ECF1f086bA0F9\", \"key\": \"e9873d79c6d87dc0fb6a5778633389f4453213303da61f20bd67fc233aa33262\"}",
+   "e9873d79c6"
+  ],
+  "rev_homoglyph_pw": [
+   "pаsswоrd: Hunter2Xyz",
+   "Hunter2Xyz"
+  ],
+  "rev_pw_fullwidth": [
+   "ｐａｓｓｗｏｒｄ：Hunter2Xyz",
+   "Hunter2Xyz"
+  ],
+  "rev_pw_ko": [
+   "비밀번호 Hunter2Xyz!",
+   "Hunter2Xyz"
+  ],
+  "rev_pw_ko2": [
+   "와이파이 비번은 hunter2xyz 입니다",
+   "hunter2xyz"
+  ],
+  "rev_pw_ko3": [
+   "ID: kim / PW hunter2xyz",
+   "hunter2xyz"
+  ],
+  "rev_pw_ko4": [
+   "비밀번호 → hunter2xyz",
+   "hunter2xyz"
+  ],
+  "rev_pw_ko_num": [
+   "현관 비밀번호는 *2580# 입니다",
+   "2580"
+  ],
+  "rev_pw_short": [
+   "PW: 1234",
+   "1234"
+  ],
+  "rev_pw_newline": [
+   "Password\nHunter2Xyz",
+   "Hunter2Xyz"
+  ],
+  "rev_pw_newline_low": [
+   "wifi password\nsunflowerhill",
+   "sunflowerhill"
+  ],
+  "rev_pw_low": [
+   "wifi password sunflowerhill",
+   "sunflowerhill"
+  ],
+  "rev_wifi_text": [
+   "Guest WiFi / network: Cafe / key: sunflower-88",
+   "sunflower-88"
+  ],
+  "rev_wpa_key": [
+   "SSID Cafe WPA2 sunflower88",
+   "sunflower88"
+  ],
+  "rev_ja_pw": [
+   "パスワード Hunter2Xyz",
+   "Hunter2Xyz"
+  ],
+  "rev_zh_pw": [
+   "密码 Hunter2Xyz",
+   "Hunter2Xyz"
+  ],
+  "rev_it_pw": [
+   "parola d'ordine: Hunter2Xyz",
+   "Hunter2Xyz"
+  ],
+  "rev_pt_pw": [
+   "senha: Hunter2Xyz",
+   "Hunter2Xyz"
+  ],
+  "rev_nl_pw": [
+   "wachtwoord: Hunter2Xyz",
+   "Hunter2Xyz"
+  ],
+  "rev_pl_pw": [
+   "hasło: Hunter2Xyz",
+   "Hunter2Xyz"
+  ],
+  "rev_ar_pw": [
+   "كلمة المرور: Hunter2Xyz",
+   "Hunter2Xyz"
+  ],
+  "rev_uk_pw": [
+   "пароль Hunter2Xyz",
+   "Hunter2Xyz"
+  ],
+  "rev_seed_dots": [
+   "legal.winner.thank.year.wave.sausage.worth.useful.legal.winner.thank.yellow",
+   "sausage"
+  ],
+  "rev_seed_nosep": [
+   "LegalWinnerThankYearWaveSausageWorthUsefulLegalWinnerThankYellow",
+   "Sausage"
+  ],
+  "rev_seed_half": [
+   "legal winner thank year wave sausage",
+   "sausage"
+  ],
+  "rev_seed_idx": [
+   "1019 2015 1790 2039 1983 1533 2031 1919 1019 2015 1790 2040",
+   "1983"
+  ],
+  "rev_seedqr": [
+   "101920151790203919831533203119191019201517902040",
+   "19831533"
+  ],
+  "rev_seed_in_url": [
+   "https://x.example/restore?m=legal+winner+thank+year+wave+sausage+worth+useful+legal+winner+thank+yellow",
+   "sausage"
+  ],
+  "rev_seed_slash": [
+   "https://x.example/legal/winner/thank/year/wave/sausage/worth/useful/legal/winner/thank/yellow",
+   "sausage"
+  ],
+  "rev_seed_interleaved": [
+   "legal x winner x thank x year x wave x sausage x worth x useful x legal x winner x thank x yellow",
+   "sausage"
+  ],
+  "rev_seed_es": [
+   "ábaco abdomen abeja abierto abogado abono aborto abrazo abrir abuelo abuso acabar",
+   "abogado"
+  ],
+  "rev_seed_ja": [
+   "あいこくしん　あいさつ　あいだ　あおぞら　あかちゃん　あきる　あけがた　あける　あこがれる　あさい　あさひ　あしあと",
+   "あおぞら"
+  ],
+  "rev_seed_es_label": [
+   "Mi frase: ábaco abdomen abeja abierto abogado abono aborto abrazo abrir abuelo abuso acabar 2024",
+   "abogado"
+  ],
+  "rev_aws_secret": [
+   "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+   "wJalrXUt"
+  ],
+  "rev_aws_pair": [
+   "AKIDEXAMPLE wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY",
+   "wJalrXUt"
+  ],
+  "rev_openai_old": [
+   "sk-abcdEFGH1234abcdEFGH",
+   "abcdEFGH1234"
+  ],
+  "rev_jwt_url": [
+   "https://a.example/cb#id=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln",
+   "eyJzdWIi"
+  ],
+  "rev_reset": [
+   "https://a.example/reset-password/9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c",
+   "9f8a7b6c5d"
+  ],
+  "rev_reset2": [
+   "https://a.example/account/recover?code=9f8a7b6c5d4e3f2a1b0c",
+   "9f8a7b6c5d"
+  ],
+  "rev_verify": [
+   "https://a.example/verify?k=9f8a7b6c5d4e3f2a1b0c9d8e",
+   "9f8a7b6c5d"
+  ],
+  "rev_oauth_code": [
+   "https://a.example/oauth/callback?code=4/0AY0e-g7xyzABCDEFGH&state=1",
+   "0AY0e"
+  ],
+  "rev_apikey_q": [
+   "https://api.example/v1?apikey=9f8a7b6c5d4e3f2a",
+   "9f8a7b6c5d"
+  ],
+  "rev_access_q": [
+   "https://api.example/v1?access_token=9f8a7b6c5d4e3f2a",
+   "9f8a7b6c5d"
+  ],
+  "rev_key_q": [
+   "https://maps.example/v1?key=9f8a7b6c5d4e3f2a1b2c",
+   "9f8a7b6c5d"
+  ],
+  "rev_sig_q": [
+   "https://b.blob.example/f?sv=2022&sig=abcDEF123%2FghiJKL456%3D",
+   "abcDEF123"
+  ],
+  "rev_zoom": [
+   "https://us02web.zoom.us/j/81234567890?pwd=QWErty12345abcdefg",
+   "QWErty123"
+  ],
+  "rev_ftp": [
+   "ftp://kim:Hunter2@files.example/x",
+   "Hunter2"
+  ],
+  "rev_userinfo_enc": [
+   "https://kim%3AHunter2%40files.example/x",
+   "Hunter2"
+  ],
+  "rev_userinfo_num": [
+   "https://kim:12345@files.example/x",
+   "12345"
+  ],
+  "rev_userinfo_user_short": [
+   "https://Hunter2Xyz@files.example/x",
+   "Hunter2Xyz"
+  ],
+  "rev_userinfo_backslash": [
+   "https:\\\\kim:Hunter2@files.example\\x",
+   "Hunter2"
+  ],
+  "rev_rdp": [
+   "kim:123456@10.0.0.5",
+   "123456"
+  ],
+  "rev_rdp2": [
+   "10.0.0.5 administrator Hunter2Xyz!",
+   "Hunter2"
+  ],
+  "rev_discord": [
+   "https://discord.com/ra/abcdefGHIJKL123456",
+   "abcdefGHIJ"
+  ],
+  "rev_whatsapp": [
+   "2@AbCdEfGhIjKlMnOpQrStUvWxYz0123456789==,abc,def",
+   "AbCdEfGhIj"
+  ],
+  "rev_signal": [
+   "sgnl://linkdevice?uuid=abc&pub_key=BQxyz",
+   "BQxyz"
+  ],
+  "rev_kakao": [
+   "https://accounts.kakao.com/qr_login?code=abcdef123456",
+   "abcdef123456"
+  ],
+  "rev_steam": [
+   "https://s.team/q/1/1234567890123",
+   "1234567890123"
+  ],
+  "rev_b64_pw": [
+   "cGFzc3dvcmQ9SHVudGVyMlh5ejt1c2VyPWtpbQ==",
+   "cGFzc3dv"
+  ],
+  "rev_b32_pw": [
+   "OBQXG43XN5ZGIPKIOVXHIZLSGJMHS6R3OVZWK4R5NNUW2===",
+   "OBQXG43X"
+  ],
+  "rev_hex_pw": [
+   "70617373776f72643d48756e7465723258797a3b757365723d6b696d",
+   "70617373"
+  ],
+  "rev_b85_pw": [
+   "aA9+EcW-iJJxFzKbY*ffSb2Iob#rBMJ!@%g",
+   "aA9+EcW-"
+  ],
+  "rev_rot_rev": [
+   "zyX2retnuH :drowssap",
+   "zyX2retnuH"
+  ],
+  "rev_spaced_pw": [
+   "p a s s w o r d : Hunter2Xyz",
+   "Hunter2Xyz"
+  ],
+  "rev_zw_pw": [
+   "pass​word⁠: Hunter2Xyz",
+   "Hunter2Xyz"
+  ],
+  "rev_wifi_plain_nocolon": [
+   "WIFI;S:Cafe;T:WPA;P:Hunter2Xyz;;",
+   "Hunter2Xyz"
+  ],
+  "rev_wifi_plain": [
+   "WIFI:T:WPA;S:Cafe;P:Hunter2Xyz;;",
+   "Hunter2Xyz"
+  ],
+  "rev_wifi_name_pw": [
+   "WIFI:T:WPA;S:Cafe pw Hunter2Xyz;P:x;;",
+   "Hunter2Xyz"
+  ],
+  "rev_wifi_nofields": [
+   "WIFI:\nCafe\nHunter2Xyz",
+   "Hunter2Xyz"
+  ],
+  "rev_wifi_sec": [
+   "WIFI:P:Hunter2Xyz;S:Cafe;T:SAE;;",
+   "Hunter2Xyz"
+  ],
+  "rev_vcard_note": [
+   "BEGIN:VCARD\nVERSION:3.0\nFN:Kim\nNOTE:pw hunter2xyz\nEND:VCARD",
+   "hunter2xyz"
+  ],
+  "rev_monero_seed": [
+   "lamb hexagon aces acquire twang bluntly argue when unafraid awning academy nail threaten sailor palace selfish cadets click sickness juggled border thumbs remedy ridges border",
+   "unafraid"
+  ],
+  "rev_pgp": [
+   "-----BEGIN PGP MESSAGE-----\nhQEMA0123",
+   "hQEMA"
+  ],
+  "rev_card": [
+   "Card 4111 1111 1111 1111 exp 12/27 CVV 737",
+   "737"
+  ],
+  "rev_iban": [
+   "IBAN DE89370400440532013000",
+   "DE8937"
+  ],
+  "rev_rrn": [
+   "900101-1234567",
+   "1234567"
+  ],
+  "rev_passport": [
+   "P<KORKIM<<GILDONG<<<<<<<<<<<<<<<<<<<<<<<<<<<\nM123456784KOR9001011M3001012<<<<<<<<<<<<<<06",
+   "GILDONG"
+  ],
+  "rev_cookie": [
+   "Cookie: PHPSESSID=9f8a7b6c5d4e3f2a1b0c",
+   "9f8a7b6c5d"
+  ],
+  "rev_gmail_app": [
+   "abcd efgh ijkl mnop",
+   "efgh"
+  ],
+  "rev_backup_codes": [
+   "Backup codes 1234 5678 / 2345 6789 / 3456 7890",
+   "5678"
+  ],
+  "rev_lightning": [
+   "lndconnect://node.example:10009?cert=MIICjj&macaroon=AgEDbG5kAvgBAwoQ",
+   "AgEDbG5k"
+  ],
+  "rev_nostr": [
+   "nostr:nsec1vl029mgpspedva04g90vltkh6fvh240zqtv9k0t9af8935ke9laqsnlfe5",
+   "vl029mg"
+  ],
+  "rev_azure": [
+   "DefaultEndpointsProtocol=https;AccountName=a;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==",
+   "Eby8vdM02x"
+  ],
+  "rev_mongodb": [
+   "mongodb+srv://kim:Hunter2@c.example/db",
+   "Hunter2"
+  ],
+  "rev_wg": [
+   "[Interface]\nPrivateKey = yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=",
+   "yAnz5TF"
+  ],
+  "rev_idpw_slash": [
+   "kim@example.org / Hunter2Xyz!",
+   "Hunter2Xyz"
+  ],
+  "rev_idpw_colon": [
+   "kim@example.org:Hunter2Xyz!",
+   "Hunter2Xyz"
+  ],
+  "own_de_wlan": [
+   "WLAN-Schlüssel: Fr0sch-Koenig-77",
+   "Fr0sch"
+  ],
+  "own_fr_mdp": [
+   "Mot de passe Wi-Fi\nBaguette2026!",
+   "Baguette2026"
+  ],
+  "own_es_clave": [
+   "Clave del wifi: girasol2024",
+   "girasol2024"
+  ],
+  "own_pt_senha2": [
+   "Rede: Casa  Senha - Mar3Azul",
+   "Mar3Azul"
+  ],
+  "own_ru_label": [
+   "Пароль от сети: solnce1987",
+   "solnce1987"
+  ],
+  "own_zh_code": [
+   "验证码：839201",
+   "839201"
+  ],
+  "own_ja_nl": [
+   "暗証番号\n4821",
+   "4821"
+  ],
+  "own_ko_bio": [
+   "계정 kim / 비번 Tiger!2026",
+   "Tiger!2026"
+  ],
+  "own_ko_priv": [
+   "개인키 L4rK1yDtCWekvXuE6oXD9jCYfFNV2cWRpVuPLBcCU2z8TrisoyY1",
+   "L4rK1y"
+  ],
+  "own_greek_pw": [
+   "Ρassword: qwerty99",
+   "qwerty99"
+  ],
+  "own_cyr_token": [
+   "tоkеn: 7f3a9c1e5b",
+   "7f3a9c1e5b"
+  ],
+  "own_json_pw": [
+   "{\"host\":\"10.1.1.9\",\"user\":\"root\",\"pass\":\"Zx81-spectrum\"}",
+   "Zx81"
+  ],
+  "own_url_hexpath": [
+   "https://files.example/dl/c4f1e8a97b2d40536ea1f7d9",
+   "c4f1e8a9"
+  ],
+  "own_url_b64q": [
+   "https://app.example/open?data=Qm9iOnN1cGVyLXNlY3JldC1wdw7xK9",
+   "Qm9iOnN1"
+  ],
+  "own_url_invite": [
+   "https://team.example/invite?code=xK9mQ2vL7pR4",
+   "xK9mQ2vL"
+  ],
+  "own_url_frag": [
+   "https://vault.example/share#k=pZ7wXq3NnR8tVbY2sLd5",
+   "pZ7wXq3N"
+  ],
+  "own_url_magic": [
+   "https://app.example/magic/aB3dE6gH9jK2mN5p",
+   "aB3dE6gH"
+  ],
+  "own_url_session": [
+   "http://192.168.0.1/admin?session=8d2f6b1c9e4a7053",
+   "8d2f6b1c"
+  ],
+  "own_url_reset_num": [
+   "https://bank.example/reset?token=48291377",
+   "48291377"
+  ],
+  "own_seed_lower_join": [
+   "cranevelvetlunaroxygenpuzzleribbonmarbletwentyladderflavorzebrasummer",
+   "marbletwenty"
+  ],
+  "own_seed_24ish": [
+   "Wallet backup\ncrane\nvelvet\nlunar\noxygen\npuzzle\nribbon\nmarble\ntwenty\nladder\nflavor\nzebra\nsummer",
+   "marble"
+  ],
+  "own_seed_rev_num": [
+   "crane#1 velvet#2 lunar#3 oxygen#4 puzzle#5 ribbon#6 marble#7 twenty#8 ladder#9 flavor#10 zebra#11 summer#12",
+   "marble"
+  ],
+  "own_b32_lower": [
+   "nbswy3dpeb3w64tmmqqhg5dsmvxgk4tb",
+   "nbswy3dp"
+  ],
+  "own_hex_groups": [
+   "9f3c 1a7e 44b0 d2e8 6c15 0b9a f7d3 28e4",
+   "44b0"
+  ],
+  "own_b64_line": [
+   "q8Zt+3LmX0/vR5yKc9WnB2uHj7Ds4PfE",
+   "q8Zt+3Lm"
+  ],
+  "own_smtp": [
+   "smtp.example.org 587 user mailer@example.org secret Vq7!pdLr",
+   "Vq7!pdLr"
+  ],
+  "own_bt_pin": [
+   "Bluetooth PIN 0482",
+   "0482"
+  ],
+  "own_recovery_code": [
+   "Recovery code: 7HKQ-29XM-4TRB",
+   "29XM"
+  ],
+  "own_b64_wrapped": [
+   "dXNlcjogYW5uYSBwYXNzd29yZDogU29tbWVyIVJlZ2VuODg=",
+   "dXNlcjog"
+  ],
+  "own_door": [
+   "Side door code 5519 then press OK",
+   "5519"
+  ],
+  "new_a": [
+   "Router admin/Kx9-Lagoon-41",
+   "Lagoon"
+  ],
+  "new_b": [
+   "Safe combination 34-12-87-05",
+   "34-12"
+  ],
+  "new_c": [
+   "Contraseña\nLunaLlena#8",
+   "LunaLlena"
+  ],
+  "new_d": [
+   "wifi: Pension Edelweiss pw: bergluft",
+   "bergluft"
+  ],
+  "new_e": [
+   "https://share.example/s/Qw8ErT5yUi3OpAs7DfGh",
+   "Qw8ErT5"
+  ],
+  "new_f": [
+   "https://cloud.example/f?id=1&access=ZmFrZS1hY2Nlc3MtMTIzNDU2Nzg5",
+   "ZmFrZS1h"
+  ],
+  "new_g": [
+   "Senha do Wi-Fi: 88776655",
+   "88776655"
+  ],
+  "new_h": [
+   "網路密碼 bluebird77",
+   "bluebird77"
+  ],
+  "new_i": [
+   "ключ 7Fq2-Xm9P-Lt4Z",
+   "7Fq2"
+  ],
+  "new_j": [
+   "Lösung: Codewort 'Himmelblau9'",
+   "Himmelblau9"
+  ],
+  "new_k": [
+   "DB_PASS='s3cr3t-rabbit'",
+   "rabbit"
+  ],
+  "new_l": [
+   "cabin velvet arrow bronze castle dragon elder fabric galaxy hammer icon jungle",
+   "galaxy"
+  ],
+  "new_m": [
+   "시드: 가격 가끔 가난 가능 가득 가르침 가뭄 가방 가상 가슴 가운데 가을",
+   "가뭄"
+  ],
+  "new_n": [
+   "http://10.0.0.1/cgi?user=admin&pass=changeme1",
+   "changeme1"
+  ],
+  "new_o": [
+   "7c4a8d09ca3762af61e59520943dc26494f8941b",
+   "7c4a8d09"
+  ],
+  "new_p": [
+   "Your login PIN is 7710.",
+   "7710"
+  ],
+  "new_q": [
+   "mfa secret = KVKFKRCPNZQUYMLX",
+   "KVKFKRCP"
+  ],
+  "new_r": [
+   "Passwort lautet Regenbogen!",
+   "Regenbogen"
+  ],
+  "new_s": [
+   "Zugangsdaten: gast / Sommer-2026-See",
+   "Sommer-2026"
+  ],
+  "new_t": [
+   "account 5512 passwd qazwsxedc",
+   "qazwsxedc"
+  ]
+ },
+ "ordinary": {
+  "rev_ticket": "M1KIM/GILDONG      EABC123 ICNNRTKE 0703 123Y012A0025 100",
+  "rev_ticket_kr": "KTX 123 서울→부산 2026-03-01 09:00 5호차 12A 승차권 82123-0301-12345-67",
+  "rev_ticket_uuid": "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+  "rev_ticket_num": "82345678901234567890123456789012",
+  "rev_event": "https://tickets.example/e/4821?ticket=TK-99281&seat=B12",
+  "rev_vcard": "BEGIN:VCARD\nVERSION:3.0\nFN:김길동\nTEL;TYPE=CELL:010-1234-5678\nEMAIL:kim@example.org\nURL:https://example.org\nEND:VCARD",
+  "rev_vcard_photo": "BEGIN:VCARD\nVERSION:3.0\nFN:Kim\nTEL:+82212345678\nPHOTO;ENCODING=b;TYPE=JPEG:/9j/4AAQSkZJRgABAQAAAQABAAD\nEND:VCARD",
+  "rev_mecard": "MECARD:N:Kim,Gildong;TEL:01012345678;EMAIL:kim@example.org;;",
+  "rev_ko_12": "오늘 저희 가게 에서 준비한 특별 메뉴 를 맛있게 드시고 좋은 하루 보내세요",
+  "rev_ko_pw_word": "비밀번호를 잊으셨나요? 고객센터 1588-0000으로 전화하세요",
+  "rev_ko_pw2": "비밀번호 3회 오류 시 잠깁니다",
+  "rev_ko_pw3": "회원가입 후 비밀번호 변경은 example.org 에서",
+  "rev_ko_amho": "암호 화폐 거래소 안내 https://example.org",
+  "rev_ko_amho2": "암호화폐 BTC 시세",
+  "rev_en_12": "please keep this door closed after nine every night thank you very much",
+  "rev_en_15": "Free coffee with every large cake today only show this code when you order here",
+  "rev_yt": "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf",
+  "rev_gdoc": "https://docs.google.com/document/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit",
+  "rev_gform": "https://docs.google.com/forms/d/e/1FAIpQLSdRZXv2k9M3n4p5Q6r7S8t9U0vWxYzAbCdEfGhIjKlMnOpQrS/viewform",
+  "rev_gdrive": "https://drive.google.com/file/d/0B1a2b3C4d5E6F7g8H9i0J1k2L3m4/view?usp=sharing",
+  "rev_naver": "https://naver.me/xA1b2C3d",
+  "rev_naverform": "https://form.naver.com/response/abcDEFghiJKL123_45678-xyz",
+  "rev_kakao_open": "https://open.kakao.com/o/gAbCd12f",
+  "rev_insta": "https://www.instagram.com/p/CxYz123AbCd/?igsh=MzRlODBiNWFlZA==",
+  "rev_insta_user": "https://instagram.com/kim.gildong?utm_source=qr",
+  "rev_maps": "https://maps.app.goo.gl/AbCdEf123456789",
+  "rev_wa": "https://wa.me/821012345678",
+  "rev_wa_qr": "https://wa.me/qr/ABCDEFGHIJKLM1",
+  "rev_tg": "https://t.me/examplechannel",
+  "rev_tg_join": "https://t.me/+AbCdEfGhIjKlMnOp",
+  "rev_line": "https://line.me/R/ti/p/@example",
+  "rev_line_add": "https://line.me/ti/p/AbCdEfGhIj",
+  "rev_wechat": "https://u.wechat.com/kABCdefGHIjklMNO",
+  "rev_wechatpay": "wxp://f2f0AbCdEfGhIjKlMnOpQrStUvWxYz",
+  "rev_btc": "bitcoin:bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq?amount=0.01",
+  "rev_btc1": "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",
+  "rev_eth": "ethereum:0x001d3F1ef827552Ae1114027BD3ECF1f086bA0F9@1",
+  "rev_txid": "https://mempool.space/tx/4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b",
+  "rev_sha256": "SHA256: 4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b",
+  "rev_ipfs": "https://ipfs.io/ipfs/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG",
+  "rev_tron": "TJRyWwFs9wTFGZg3JbrVriFbNfCug5tDeC",
+  "rev_sol": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+  "rev_xmr": "44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A",
+  "rev_sepa": "BCD\n002\n1\nSCT\nBFSWDE33BER\nWikimedia\nDE33100205000001194700\nEUR10",
+  "rev_swiss": "SPC\n0200\n1\nCH4431999123000889012\nS\nMuster AG\nStrasse\n1\n8000\nZurich\nCH",
+  "rev_pix": "00020126580014br.gov.bcb.pix0136123e4567-e12b-12d1-a456-4266554400005204000053039865802BR5913Fulano",
+  "rev_upi": "upi://pay?pa=shop@bank&pn=Shop&am=10",
+  "rev_cal": "BEGIN:VEVENT\nSUMMARY:Meeting\nDTSTART:20260301T090000Z\nLOCATION:Seoul\nEND:VEVENT",
+  "rev_sms": "SMSTO:+821012345678:hello",
+  "rev_geo": "geo:37.5665,126.9780",
+  "rev_mail": "mailto:kim@example.org?subject=Hi",
+  "rev_tel": "tel:+82-2-1234-5678",
+  "rev_tracking": "1Z999AA10123456784",
+  "rev_tracking_kr": "운송장번호 6892-1234-5678",
+  "rev_serial": "SN:C02XG0FDJGH5",
+  "rev_imei": "IMEI 490154203237518",
+  "rev_gs1": "(01)09506000134352(17)270101(10)ABC123",
+  "rev_gs1_url": "https://id.gs1.org/01/09506000134352/10/ABC123?17=270101",
+  "rev_wiki": "https://en.wikipedia.org/wiki/Authentication",
+  "rev_signin": "https://example.org/blog/how-to-sign-in",
+  "rev_authors": "https://example.org/authors/kim",
+  "rev_login_page": "https://example.org/login",
+  "rev_seedshop": "Seed: organic sunflower mix 500 g",
+  "rev_nordic": "Pass: 2 persons valid today",
+  "rev_pin": "PIN: 1st floor",
+  "rev_amazon": "https://www.amazon.com/dp/B08N5WRWNW/ref=cm_sw_r_cp_api_i_ABCdef123_x_ABCDEFG123",
+  "rev_fb": "https://www.facebook.com/story.php?story_fbid=pfbid02AbCdEfGhIjKlMnOpQrStUvWxYz123456789&id=100064",
+  "rev_spotify": "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?si=1a2b3c4d5e6f7a8b",
+  "rev_tiktok": "https://vt.tiktok.com/ZSabcDEF1/",
+  "rev_sid_url": "https://shop.example/item?sid=12345678",
+  "rev_session_event": "https://conf.example/session/2026-keynote",
+  "rev_ko_tel": "문의: 02-123-4567",
+  "rev_korean_receipt": "승인번호 12345678 카드 1234-****-****-5678 합계 12,000원",
+  "rev_lic": "ABCDE-12345-FGHIJ-67890-KLMNO",
+  "rev_parcel_dash": "1234-5678-9012-3456-7890",
+  "rev_git": "https://github.com/a/b/commit/4a5e1e4baab89f3a32518a88c31bc87f618f7667",
+  "rev_email_colon": "Kim:kim@example.org",
+  "rev_reserv": "Room:kim@example.org",
+  "rev_firstname": "Gildong:gildong@example.org",
+  "rev_medium": "https://medium.com/@kim/how-i-lost-my-password-9f8a7b6c5d4e",
+  "rev_tel_two": "T:02-123-4567 E:kim@example.org",
+  "rev_onetime": "https://shop.example/one-time-offer",
+  "rev_magic": "https://shop.example/magic-link-bracelet",
+  "rev_authpage": "https://example.org/device-authority",
+  "rev_token_event": "https://nft.example/view?token=12345678",
+  "rev_covid": "Room 12 HC1: ward",
+  "rev_long_link": "https://news.example/a?utm_id=9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a",
+  "rev_insurance": "Health check 2026 Seoul",
+  "rev_ko_seed": "시드 문구: 해바라기 꽃씨 오백 그램 포장",
+  "rev_parking": "주차 비밀번호 필요 없음, 24시간",
+  "rev_access_info": "Access token ring museum, 3rd floor",
+  "rev_tesla": "X-ID 12345",
+  "rev_passcode_ev": "Pass = 1 day ticket",
+  "rev_order": "Order 12 13 14 15 16 17",
+  "own_pay_ln": "lightning:lnbc20u1p3y0x3hpp5743k2g0fsqqxj7n8qzuhns5gmkk4djeejk3wkp64ppevgekvc0jsdqcve5kzar2v9nr5gpqd4hkuetesp5ez2g297jduwc20t",
+  "own_pay_ltc": "litecoin:LVg2kJoFNg45Nbpy53h7Fe1wKyeXVRhMH9?amount=0.5",
+  "own_eth_plain": "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed",
+  "own_md5_label": "MD5 (setup.iso) = 9e107d9d372bb6826bd81d3542a419d6",
+  "own_sha_file": "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b  debian-13.iso",
+  "own_magnet": "magnet:?xt=urn:btih:c12fe1c06bba254a9dc9f519b335aa7c1367a88a&dn=film",
+  "own_apple": "https://apps.apple.com/kr/app/kakaotalk/id362057947",
+  "own_play": "https://play.google.com/store/apps/details?id=com.kakao.talk&hl=ko",
+  "own_map_kakao": "https://place.map.kakao.com/26338954",
+  "own_naver_map": "https://map.naver.com/p/entry/place/11591609?c=15.00,0,0,0,dh",
+  "own_gcal": "https://calendar.google.com/calendar/event?action=TEMPLATE&tmeid=NnE0ZGk2cGpiMGo2YWI5azY1aGo0YjlrNmNvM2ViOW8&tmsrc=ex",
+  "own_gmaps_place": "https://www.google.com/maps/place/Seoul/@37.56,126.97,12z/data=!3m1!4b1!4m6!3m5!1s0x356455ebcb11ba9b:0x91249b00ba88db4b!8m2",
+  "own_uuid_url": "https://assets.example/item/3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+  "own_slug": "https://blog.example/2026/03/how-to-reset-a-forgotten-password-on-your-router",
+  "own_utm": "https://shop.example/?utm_source=poster&utm_medium=qr&utm_campaign=spring_sale_2026_seoul_station",
+  "own_arxiv": "https://doi.org/10.1038/s41586-020-2649-2",
+  "own_ko_notice": "비밀번호는 담당자에게 문의하세요. 내선 2130",
+  "own_ko_sent": "인증번호는 다른 사람에게 알려 주지 마세요",
+  "own_en_pw": "Forgot your password? Ask at the front desk.",
+  "own_en_key": "Key Largo ferry, gate 12, departs 09:45",
+  "own_en_code": "Dress code: smart casual, doors open 19:30",
+  "own_promo": "Promo code SPRING20 gives 20% off until 31 May",
+  "own_postcode": "Postal code 04524, 110 Sejong-daero, Seoul",
+  "own_serial2": "S/N 5CD1234XYZ  P/N 8QW12EA#ABF",
+  "own_asset": "ASSET-2026-00481-HQ-3F",
+  "own_isbn": "ISBN 978-3-16-148410-0",
+  "own_event2": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:19970610T172345Z-AF23B2@example.com\nSUMMARY:Pass renewal\nDTSTART:20260610T100000Z\nEND:VEVENT\nEND:VCALENDAR",
+  "own_de_sent": "Bitte halten Sie die Tür nach 22 Uhr geschlossen. Danke für Ihr Verständnis",
+  "own_longword": "Rechtsschutzversicherungsgesellschaften",
+  "own_bus": "버스 정류장 01-123, 서울역 방향, 다음 버스 3분",
+  "new_a": "https://store.steampowered.com/app/570/Dota_2/",
+  "new_b": "Table 14 - scan to order",
+  "new_c": "https://www.coupang.com/vp/products/7335597976?itemId=18741704367&vendorItemId=85873964906",
+  "new_d": "Lost keys? Call +49 30 1234567",
+  "new_e": "https://example.org/files/annual_report_2025_final_v2.pdf",
+  "new_f": "LOT 2408A EXP 2027-08",
+  "new_g": "https://www.gov.example/form?lang=en&code=B12",
+  "new_h": "Turnstile 4, zone B, row 17, seat 22",
+  "new_i": "Der Schlüssel liegt an der Rezeption",
+  "new_j": "El código postal es 28013 Madrid",
+  "new_k": "회의실 비밀번호 변경 안내: 총무팀으로 연락 바랍니다",
+  "new_l": "https://goo.gl/maps/3xAmpLeAbC12",
+  "new_m": "https://zoom.us/j/81234567890",
+  "new_n": "Password-protected area, staff only",
+  "new_o": "FCC ID: BCG-E3500A IC: 579C-E3500A",
+  "new_p": "Los pases de abordar se entregan en la puerta 12",
+  "new_q": "https://qr.example/r/AbC123",
+  "new_r": "INV-2026-1187 total 1,250.00 EUR due 2026-02-28",
+  "new_s": "https://en.wikipedia.org/w/index.php?title=Seoul&oldid=1199887766",
+  "new_t": "Key features: 5G, 120Hz display, 5000mAh battery"
+ }
+}

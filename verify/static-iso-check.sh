@@ -203,7 +203,7 @@ trusted="$(grep -E 'trusted=yes' <<<"$active")"
 if [ -z "$trusted" ]; then r PASS apt.sources_signed "no [trusted=yes] sources"
 else r WARN apt.sources_signed "unsigned source(s): $trusted"; fi
 
-keys="$(find "$R/etc/apt/trusted.gpg.d" "$R/etc/apt/trusted.gpg" -type f -printf '%f ' 2>/dev/null)"
+keys="$(find "$R/etc/apt/trusted.gpg.d" "$R/etc/apt/trusted.gpg" ! -type d -printf '%f ' 2>/dev/null)"
 if [ "$keys" = "kali-archive-keyring.gpg " ]; then r PASS apt.keys "only Kali's archive key"
 else r FAIL apt.keys "trusted.gpg.d: ${keys:-empty}"; fi
 

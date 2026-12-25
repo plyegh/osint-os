@@ -9,7 +9,7 @@ import shutil
 import tempfile
 import time
 import unicodedata
-from collections.abc import AsyncIterator, Iterator, Mapping
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -22,7 +22,7 @@ from .evidence import EvidenceFiles
 from .fsutil import ensure_private_dir
 from .module import Module, RunEvent
 from .scope import parse_scope
-from .store import Store
+from .store import IMPORTED, Store
 
 if TYPE_CHECKING:          # httpx / dnspython load lazily (fast `osint --version`, review P-7)
     import httpx
@@ -370,18 +370,29 @@ class Case:
     def evidence(self) -> list[dict[str, Any]]:
         return self.store.evidence()
 
+    def sent_evidence(self) -> Callable[[Mapping[str, Any]], bool]:
+        """A function that tells whether a row of evidence came with the archive this case was made of. A case
+        that an older version has imported has no marks: there only what is dated between the import and now
+        is ours."""
+        settings, now = self.store.settings(), time.time()
+        came = settings.get("imported")
+        since = came.get("at", 0) if isinstance(came, dict) and not settings.get("evidence_marked") else None
+        return lambda ev: ev["note"].startswith(IMPORTED) or since is not None and not (
+            since <= ev["retrieved_at"] <= now)
+
     def frame_path(self, entity: Mapping[str, Any]) -> Path | None:
         """The stored picture of a frame that ``media.frames`` took out of a video. Such an item has no file
         of its own. It is found by the evidence of this case, never by an attribute: every module that looks
-        at the frame writes some of those, and an imported case can say anything."""
+        at the frame writes some of those, and an imported case can say anything. A picture that was made here
+        comes before one of the sender, whatever its date; one that was replaced on disk is not shown."""
         if entity["type"] != "image" or entity["attrs"].get("path"):
             return None
         root = (self.path / "evidence").resolve()
-        for ev in reversed(self.store.evidence(entity["id"])):          # the newest first
-            if ev["module"] != "media.frames" or ev["content_type"] != "image/jpeg":
-                continue
+        rows = [ev for ev in reversed(self.store.evidence(entity["id"]))        # the newest first
+                if ev["module"] == "media.frames" and ev["content_type"] == "image/jpeg"]
+        for ev in sorted(rows, key=self.sent_evidence()):
             path = self.files.path_for(ev["sha256"])
-            if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(root):
+            if not path.resolve().is_relative_to(root) or not self.files.unchanged(ev["sha256"]):
                 continue
             with path.open("rb") as fh:
                 if fh.read(3) == b"\xff\xd8\xff":

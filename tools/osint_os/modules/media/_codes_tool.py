@@ -71,8 +71,11 @@ def read(path):
             break
         text = text_of(code, zx)
         short, long = cut(text or "")
+        at = code.position
+        corners = (at.top_left, at.top_right, at.bottom_left, at.bottom_right)
+        left, top = min(p.x for p in corners), min(p.y for p in corners)
         out.append({"format": code.format.name, "text": short, "cut": long, "binary": text is None,
-                    "size": len(code.bytes)})
+                    "size": len(code.bytes), "x": left, "y": top, "h": max(p.y for p in corners) - top})
     return {"codes": out, "more": more, "width": width, "height": height}
 
 

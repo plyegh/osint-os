@@ -10,7 +10,8 @@ Pictures much larger or smaller than what tesseract is good at are first
 rescaled with ``ffmpeg``, also sandboxed, with the demuxer and decoder fixed to JPEG or PNG (so
 none of ffmpeg's other parsers can be reached by a crafted file). tesseract never gets a JPEG or PNG
 with an edge above 4000 pixels; other formats cannot be reduced here and are refused above
-``MAX_PIXELS_FIXED`` pixels over all pages, or when their size cannot be read. OCR reads letters only:
+``MAX_PIXELS_FIXED`` pixels over all pages, or when their size cannot be read. Of a long animation or a TIFF
+with many pages only the first picture is read then. OCR reads letters only:
 it does not recognise people or faces.
 """
 
@@ -26,7 +27,7 @@ from ...core.module import BinResult, Context, Module, ModuleError
 from ._common import clip, dedupe, info, mk, opt, opt_int, warn
 from ._files import input_path, read_all, safe_suffix
 from ._notes import SECRETS, say
-from ._picture import TooBig, check_size, fixed_size, image_size, one_at_a_time, picture_kind
+from ._picture import SCALE, TooBig, check_size, fixed_size, grey, image_size, one_at_a_time, picture_kind
 from ._secrets import without_secrets
 from ._textscan import TYPES, dates, findings
 
@@ -102,8 +103,12 @@ class Ocr(Module):
     name = "media.ocr"
     title = "Text in a picture (OCR)"
     title_ko = "사진 속 글자 (OCR)"
-    description = "Reads printed text in a local picture (signs, screenshots, documents) with tesseract."
-    description_ko = "사진 속 인쇄된 글자(간판, 화면 캡처, 문서)를 tesseract로 읽습니다."
+    description = ("Reads printed text in a local picture (signs, screenshots, documents) with tesseract. "
+                   "What "
+                   "looks like a secret is left out; look at the picture for the rest.")
+    description_ko = ("사진 속 인쇄된 글자(간판, 화면 캡처, 문서)를 tesseract로 읽습니다. 비밀 정보로 "
+                      "보이는 것은 "
+                      "빼고 저장하니, 나머지는 사진에서 확인하세요.")
     category = "media"
     input_types = frozenset({"image"})
     output_types = TYPES
@@ -134,7 +139,12 @@ class Ocr(Module):
     async def _rescale(self, ctx: Context, fname: str, data: bytes) -> tuple[str, bytes]:
         size = image_size(data)
         if size is None:
-            size = fixed_size(data)
+            size, first = fixed_size(data), fixed_size(data, only_first=True)
+            kind = picture_kind(data)
+            many = size is None or size[0] * size[1] > MAX_PIXELS_FIXED
+            if many and first and first[0] * first[1] <= MAX_PIXELS_FIXED and kind in ("gif", "tiff"):
+                ctx.log("warning", "too many pages or pictures in this file: only the first one is read")
+                return "first.pgm", await grey(ctx, data, str(kind), SCALE, "pgm")
             if size is None:
                 raise ModuleError("cannot read the picture's size; convert it to PNG first", code="bad_input")
             if size[0] * size[1] > MAX_PIXELS_FIXED:
@@ -221,8 +231,8 @@ class Ocr(Module):
                 upd.attrs.update(ocr_text="", ocr_words=0)
                 yield upd
             return
-        # What is left out is left out everywhere: numbers of persons and cards, keys, passwords, phrases
-        text, kinds = without_secrets(mask_sensitive(text), "[…]")
+        # Left out everywhere: numbers of persons and cards, and what looks like a key, password or phrase
+        text, kinds = await asyncio.to_thread(without_secrets, mask_sensitive(text), "[…]")
         for kind in kinds:
             yield say("text_secret", warning=True, kind=SECRETS[kind][0])
         ev = await ctx.save_evidence(text.encode("utf-8"), content_type="text/plain",

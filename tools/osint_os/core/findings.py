@@ -169,9 +169,13 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
     members: dict[str, list[str]] = {}
     entities = {e["id"]: e for e in store.list_entities(limit=1_000_000)}
     saved: dict[tuple[str, str], list[str]] = defaultdict(list)     # (entity, module) -> sha256
+    sent: dict[tuple[str, str], list[str]] = defaultdict(list)
+    is_sent = case.sent_evidence()
     for ev in store.evidence():
         for eid in ev["entity_ids"]:
-            saved[eid, ev["module"]].append(ev["sha256"])
+            (sent if is_sent(ev) else saved)[eid, ev["module"]].append(ev["sha256"])
+    for key, shas in sent.items():      # of an imported case; once a module ran here, its own evidence counts
+        saved.setdefault(key, shas)
     out: list[dict[str, Any]] = []
 
     relations = store.relations()
@@ -201,6 +205,8 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
     groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for eid, e in entities.items():
         a, name = e["attrs"], _clip(e["value"])
+        if e["type"] not in ("file", "image"):      # no module looks into another item: an import says so
+            a = {k: v for k, v in a.items() if k not in OF_FILES}
         if e["trust"] != "analyst" and e["type"] in CONTACT_TYPES and not a.get("match"):  # D2: a candidate
             groups[e["type"]].append(e)
         text_module = "media.ocr" if a.get("ocr_text") else "media.document_text"
@@ -217,8 +223,10 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
             add("type_mismatch", "check", eid, "media.exif",
                 {"file": name, "detail": _clip(a["type_mismatch"])})
         if hidden := _hidden(a, e["value"]):
+            whose = {"checked_here": False} if _hidden(
+                {k: v for k, v in a.items() if k not in theirs.get(eid, ())}, e["value"]) != hidden else {}
             add("hidden_text", hidden[2], eid, text_module if text_ev else (e["sources"] or [""])[-1], {
-                "value": name, "characters": hidden[0], "text": hidden[1]},
+                "value": name, "characters": hidden[0], "text": hidden[1], **whose},
                 key=" ".join(hidden[0]) + "\0" + hidden[1], evidence=text_ev)
         if mail := _dict(a.get("email")):
             _mail(name, mail, lambda kind, params, key="", eid=eid: add(
@@ -299,7 +307,8 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
         if src["type"] in ("file", "image") and dst["type"] == "geo":
             lat, _, lon = dst["value"].partition(",")
             add("location", "info", dst["id"], r["source"], {
-                "file": _clip(src["value"]), "lat": lat, "lon": lon, "source_id": src["id"]}, key=src["id"],
+                "file": _clip(src["value"]), "lat": lat, "lon": lon, "source_id": src["id"],
+                **({"checked_here": False} if r["attrs"].get(CHECKED_HERE) is False else {})}, key=src["id"],
                 evidence=saved[src["id"], r["source"]])
     for type_, group in groups.items():
         for key, some in _contact_lists(type_, group, seen):
@@ -404,8 +413,10 @@ KINDS: dict[str, tuple[str, str]] = {       # in display order: kind -> (en, ko)
                          "{file}: 위조나 피싱이 의심되는 메일: {signs}"),
     "dangerous_attachment": ("{file} carries the attachment {name} ({flags}); do not open it",
                              "{file}: 위험할 수 있는 첨부 파일 {name} ({flags}). 열지 마세요"),
-    "code_secret": ("{file} holds a code ({format}) with a secret: {content_words}. Its content was not kept",
-                    "{file}: 코드({format})에 비밀 정보가 있음: {content_words}. 내용은 저장하지 않음"),
+    "code_secret": ("{file} holds a code ({format}) with what looks like a secret: {content_words}. It was "
+                    "left out; look at the picture for the rest",
+                    "{file}: 코드({format})에 비밀 정보로 보이는 것이 있어서 뺐음: {content_words}. "
+                    "나머지는 사진에서 확인할 것"),
     "ai_generated": ("{file} says it was made by AI ({tool}{signature_words})",
                      "{file}: AI로 만든 이미지로 표시돼 있음 ({tool}{signature_words})"),
     "type_mismatch": ("{file}: the file type does not match its name ({detail})",
@@ -452,6 +463,8 @@ BASIS = {"signature_altered": "c2pa", "signature_valid": "c2pa", "signature_unkn
          "type_mismatch": "type_mismatch", "email_suspicious": "email", "dangerous_attachment": "email",
          "document_field": "fields", "ocr_text": "ocr_text", "date": "dates", "taken": "exif",
          "edited_with": "exif"}
+#: results that only media modules give, and only for files and pictures
+OF_FILES = frozenset(BASIS.values()) | {"text", "hidden_text"}
 NOT_HERE = (" (from the sender of the case, not checked here)",
             " (케이스를 보낸 쪽의 결과, 여기서 확인하지 않음)")
 CODE_KINDS: dict[str, tuple[str, str]] = {

@@ -39,6 +39,8 @@ def _dumps(obj: Any) -> str:
 FROM_SENDER, CHECKED_HERE = "from_sender", "checked_here"
 PARTS = ("c2pa", "codes")
 FILE_FACTS = frozenset({"path", "sha256", "size", "source_url"})        # known without any check
+#: Before the note of evidence, and the author of a note, that came with an archive. Nothing here writes it.
+IMPORTED = "imported:"
 
 
 def from_sender(attrs: dict[str, Any]) -> frozenset[str]:
@@ -308,11 +310,16 @@ class Store:
 
     # ------------------------------------------------------------------ evidence
     def add_evidence(self, ev: Evidence) -> dict[str, Any]:
+        """What a sender had saved, and is now made here too, belongs to us: the old links go, for only the
+        sender says that the items behind them have to do with it."""
+        note = ev.note.removeprefix(IMPORTED)[:4096]
         with self.tx() as c:
+            c.execute("DELETE FROM evidence WHERE sha256 = ? AND substr(note, 1, ?) = ?",
+                      (ev.sha256, len(IMPORTED), IMPORTED))         # its links go with it
             c.execute("INSERT OR IGNORE INTO evidence(sha256, module, url, content_type, size,"
                       " retrieved_at, note) VALUES (?,?,?,?,?,?,?)",
                       (ev.sha256, ev.module, ev.url[:4096], ev.content_type[:200], ev.size,
-                       ev.retrieved_at, ev.note[:4096]))
+                       ev.retrieved_at, note))
             for eid in ev.entity_ids:
                 c.execute("INSERT OR IGNORE INTO evidence_links(sha256, entity_id) VALUES (?, ?)",
                           (ev.sha256, eid))

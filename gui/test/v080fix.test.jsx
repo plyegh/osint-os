@@ -49,7 +49,7 @@ describe('a secret in a code', () => {
     const ent = engine.entities['qr_otp.png'];
     expect(ent.attrs.codes[0].withheld).toBe(true);
     await show(ent);
-    expect(view.host.querySelector('.codes').textContent).toBe('QRA secret was found in it and left out: key of a two-factor login.');
+    expect(view.host.querySelector('.codes').textContent).toBe('QRWhat looks like a secret was left out: key of a two-factor login. Look at the picture for the rest.');
     await show(ent, 'ko');
     expect(view.host.querySelector('.codes').textContent).toBe('QR비밀 정보가 들어 있어서 저장하지 않았어요: 2단계 인증 키.');
     expect(codesOf({ codes: [{ kind: 'new_kind', withheld: true, text: 'x' }] })[0]).toMatchObject({ kind: 'other', secret: true, text: '' });

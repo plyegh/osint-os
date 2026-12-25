@@ -155,7 +155,8 @@ def test_round_trip(tmp_path: Path) -> None:
                 x.pop("trust")
             assert ea == eb and len(eb) == 6
             assert a.relations() == b.relations() and len(b.relations()) == 1
-            assert a.evidence() == b.evidence() and len(b.evidence()) == 1
+            assert len(b.evidence()) == 1 and [{**ev, "note": f"imported:{ev['note']}"} for ev in a.evidence()] \
+                == b.evidence()
             assert strip(a.store.notes(), "actor") == strip(b.store.notes(), "actor")
             assert [n["actor"] for n in b.store.notes()] == ["imported:cli"]        # not written here
             got = b.settings["imported"]
@@ -177,6 +178,7 @@ def test_round_trip(tmp_path: Path) -> None:
             assert b.settings["title"] == "사건 하나" and b.settings["created"] == a.settings["created"]
             with api.import_case(b.export(tmp_path / "b.tar.zst"), name="third", actor="cli") as c:
                 assert [n["actor"] for n in c.store.notes()] == ["imported:cli"]
+                assert c.evidence() == b.evidence()                             # marked once
                 assert c.settings["imported"]["sha256"] != got["sha256"]
 
 
@@ -842,3 +844,31 @@ def test_results_of_the_sender_are_marked_until_the_module_ran_here(tmp_path: Pa
                  if f["entity_id"] == "image:a.jpg" and f["kind"] != "looks_alike"}
         assert ("signature_altered", None) in kinds and ("code", None) in kinds
         assert "signature_valid" not in {k for k, _ in kinds}
+
+
+def test_more_results_of_the_sender_are_marked(tmp_path: Path) -> None:
+    """Place, hidden text, where a file was found; a signature belongs to files and pictures only."""
+    forged = {"c2pa": {"result": "valid", "signer": "Example News"}, "source_url": "https://news.example/",
+              "codes": [{"format": "QR", "kind": "text", "text": "forged"}], "title": "x"}
+    with Case.create(tmp_path / "other", "src") as a:
+        a.store.upsert_entity(Entity("url", "https://news.example/a", attrs=forged))
+        a.store.upsert_entity(Entity("image", "p.jpg", attrs={"source_url": "https://news.example/x"}))
+        a.store.upsert_entity(Entity("image", "h.jpg", attrs={"ocr_text": "a\u202eb"}))
+        a.store.upsert_entity(Entity("image", "\u202egnp.jpg"))
+        a.store.upsert_entity(Entity("geo", "37.5665,126.9780"))
+        a.store.upsert_relation(Relation("image:p.jpg", "geo:37.566500,126.978000", "located_at", "media.exif"))
+        assert not [f for f in a.findings() if f["kind"].startswith(("signature", "code"))]
+        out = a.export(tmp_path / "a.tar.zst")
+    with api.import_case(out, name="copy", actor="cli") as b:
+        url = b.entity("url:https://news.example/a")["attrs"]
+        assert url["from_sender"] == ["c2pa", "codes", "source_url"] and url["checked_here"] is False
+        assert b.entity("image:p.jpg")["attrs"]["from_sender"] == ["source_url"]
+        said = {(f["kind"], f["entity_id"]): f["params"].get("checked_here") for f in b.findings()}
+        assert not [k for k, _ in said if k.startswith(("signature", "code"))]
+        assert said["location", "geo:37.566500,126.978000"] is False
+        assert said["hidden_text", "image:h.jpg"] is False
+        assert [v for (k, i), v in said.items() if k == "hidden_text" and "gnp" in i] == [None]     # its own name
+        b.store.upsert_relation(Relation("image:p.jpg", "geo:37.566500,126.978000", "located_at", "media.exif"))
+        b.store.upsert_entity(Entity("image", "h.jpg", attrs={"ocr_text": "a\u202ec"}))
+        said = {(f["kind"], f["entity_id"]): f["params"].get("checked_here") for f in b.findings()}
+        assert said["location", "geo:37.566500,126.978000"] is None and said["hidden_text", "image:h.jpg"] is None

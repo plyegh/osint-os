@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import struct
+import time
 import unicodedata
 import zlib
 from pathlib import Path
@@ -14,12 +15,13 @@ import pytest
 from conftest import FakeContext, run_module
 from real_tools import RealContext, need
 
+from osint_os.core.detect import mask_sensitive
 from osint_os.core.entities import Entity
 from osint_os.core.module import BinResult, ModuleError
 from osint_os.modules.media import _codes_tool
 from osint_os.modules.media._notes import NOTES, REASONS, SECRETS
 from osint_os.modules.media._secrets import secret_kind, without_secrets
-from osint_os.modules.media.codes import Codes, parse_tool, read_payload, visible
+from osint_os.modules.media.codes import Codes, in_order, joined_secrets, parse_tool, read_payload, visible
 
 FIXTURES = Path(__file__).parent / "fixtures"
 BTC = "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"
@@ -27,6 +29,12 @@ BTC = "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"
 
 def picture(path: Path) -> Entity:
     return Entity("image", path.name, attrs={"path": str(path)})
+
+
+def site(text: str) -> list[tuple[str, str]]:
+    """What is kept of an address with a secret in it."""
+    host = re.fullmatch(r"(https://[a-z0-9.]+/).*", text.strip())
+    return [("url", host[1])] if host else []
 
 
 def png(w: int, h: int, rows: int) -> bytes:
@@ -72,7 +80,7 @@ def test_payload(text, kind, items):
     ("@\n\x1e\rANSI 636014090002DL", "id_document"),
 ])
 def test_secrets_are_named_only(text, kind):
-    assert read_payload(text, "QR") == (kind, {"withheld": True}, [])
+    assert read_payload(text, "QR") == (kind, {"withheld": True}, site(text))
     assert kind in SECRETS
 
 
@@ -130,7 +138,7 @@ SECRET_PAYLOADS = [
 @pytest.mark.parametrize(("text", "kind"), SECRET_PAYLOADS)
 def test_nothing_of_a_secret_is_kept(text, kind):
     for form in (text, "\ufeff" + text, "\u200e" + text + "\n"):
-        assert read_payload(form, "QR") == (kind, {"withheld": True}, [])
+        assert read_payload(form, "QR") == (kind, {"withheld": True}, site(form))
     assert kind in SECRETS
 
 
@@ -159,6 +167,87 @@ def test_harmless_payloads_are_kept(text):
     assert not got[1].get("withheld") and got[1]["text"] == visible(text)
 
 
+PAYLOADS = json.loads((FIXTURES / "payloads.json").read_text(encoding="utf-8"))
+#: an account number is no secret: payment codes hold it, and they are kept
+KEPT = {"rev_iban"}
+#: "Zugangsdaten: gast / Sommer-2026-See": a name stands between the word and the password
+MISSED = {"new_s"}
+
+
+def test_lists_of_secrets_and_ordinary_payloads():
+    """Hundreds of invented payloads. A new one that fails is a reason to look at the rules, not to add a format."""
+    secret, ordinary = PAYLOADS["secret"], PAYLOADS["ordinary"]
+    assert len(secret) >= 140 and len(ordinary) >= 140
+    in_code = {k for k, (text, part) in secret.items() if part in str(read_payload(text, "QR"))}
+    in_text = {k for k, (text, part) in secret.items() if part in without_secrets(mask_sensitive(text), "[-]")[0]}
+    assert in_code == KEPT | MISSED and in_text == KEPT | MISSED
+    assert not {k for k, text in ordinary.items() if read_payload(text, "QR")[1].get("withheld")}
+    # line by line the picture of a contact is a run like any other
+    assert {k for k, text in ordinary.items() if without_secrets(mask_sensitive(text), "[-]")[1]} <= {"rev_vcard_photo"}
+
+
+@pytest.mark.parametrize(("text", "items"), [
+    ("https://a.example/reset-password/9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c", [("url", "https://a.example/")]),
+    ("http://A.example:8080/x?key=9f8a7b6c5d4e3f2a1b2c", [("url", "http://a.example/")]),
+    ("https://Hunter2Xyz@files.example/x", []), ("https:\\\\kim:Hunter2@files.example\\x", []),
+    ("https://q8Zt3LmX0vR5yKc9WnB2uHj7Ds4PfE.example/?key=9f8a7b6c5d4e3f2a1b2c", []),
+])
+def test_only_the_host_of_an_address_with_a_secret_is_kept(text, items):
+    got = read_payload(text, "QR")
+    assert got[1] == {"withheld": True} and got[2] == items
+
+
+def test_codes_that_are_a_secret_together():
+    def together(*texts):
+        alone = {i: k for i, t in enumerate(texts) if (k := secret_kind(t))}
+        return joined_secrets(list(texts), alone)
+
+    words = SEED.split()
+    assert set(together(" ".join(words[:6]), " ".join(words[6:]))) == {0, 1}
+    assert set(together("Menu", *words, "Open daily")) >= set(range(1, 13))
+    assert set(together(WIF[:25], WIF[25:])) == {0, 1} and set(together(HEX[:32], HEX[32:])) == {0, 1}
+    assert together("Password:", "Hunter2Xyz") == {0: "password", 1: "password"}
+    assert set(together("password: Hunt", "er2Xyz9")) == {0, 1}
+    assert set(together("password: Hunter2", "Xyz and some more")) == {0, 1}
+    assert set(together(SEED[:37], SEED[37:])) == {0, 1}
+    assert together("Table 4", "Lot 42 / example", "Order 12") == {}
+    assert joined_secrets([None, "Password:", None, "Hunter2Xyz"], {}) == {1: "password", 3: "password"}
+
+
+def test_reading_order():
+    def code(text, x, y):
+        return {"text": text, "x": x, "y": y, "h": 100}
+    got = in_order([code("d", 300, 420), code("b", 400, 18), code("c", 10, 405), code("a", 5, 40)])
+    assert [c["text"] for c in got] == ["a", "b", "c", "d"]
+    plain = [{"text": "b"}, {"text": "a", "x": "1", "y": None}, {"text": "c", "x": True, "y": 1 << 80}]
+    assert in_order(plain) == plain             # an older osint-codes, or nonsense
+
+
+async def test_a_phrase_on_two_codes_is_left_out(tmp_path):
+    p = tmp_path / "a.png"
+    p.write_bytes(b"\x89PNG\r\n\x1a\nxxxxxxxxxx")
+    words = SEED.split()
+    ctx = FakeContext(Codes)
+    ctx.bins["ffmpeg"] = BinResult(0, b"P5 1 1 255\nx", b"")
+    ctx.bins["osint-codes"] = BinResult(0, json.dumps({"codes": [
+        {"format": "QRCode", "text": " ".join(words[9:]), "x": 900, "y": 5, "h": 90},
+        {"format": "QRCode", "text": "https://example.org/menu", "x": 5, "y": 500, "h": 90},
+        {"format": "QRCode", "text": " ".join(words[:3]), "x": 5, "y": 5, "h": 90},
+        {"format": "QRCode", "text": " ".join(words[3:9]), "x": 450, "y": 9, "h": 90}]}).encode(), b"")
+    r = await run_module(Codes, ctx, picture(p))
+    assert [c["kind"] for c in r.get("image", "a.png").attrs["codes"]] == ["recovery_phrase"] * 3 + ["url"]
+    assert not any(w in str(r.findings) + str(ctx.evidence) for w in ("sausage", "winner", "yellow"))
+
+
+def test_strange_texts_take_no_time():
+    begin = time.process_time()
+    for part in ("1", "A", "a/", "key-a", "A1-00020101", "%41", "pass word ", "https://a.b/?k=", "seed ", "0x", "_KEY"):
+        read_payload(part * (4096 // len(part)), "QR")
+        without_secrets((part * 40 + "\n") * (4096 // len(part) // 40), "x")
+    joined_secrets(["word lorem ipsum " * 60] * 20, {})
+    assert time.process_time() - begin < 20     # about 2 s; a quadratic rule takes minutes
+
+
 def test_word_lists_are_the_pinned_ones():
     root = Path(_codes_tool.__file__).with_name("bip39")
     for name, sha in json.loads((root / "source.json").read_text())["files"].items():
@@ -180,6 +269,19 @@ def test_text_of_a_picture_without_its_secrets():
     assert (text, kinds) == ("Cafe Blue\n[-]\nOpen 9 to 18", ["password"])
     text, kinds = without_secrets("Backup\n" + "\n".join(SEED.split()), "[-]")
     assert (text, kinds) == ("[-]", ["recovery_phrase"])
+    for text, left in (("Username kim\nPassword\nHunter2Xyz", "Username kim\nPassword\n[-]"),
+                       ("GUEST WIFI\nPassword\n\nsunflower88\nThank you", "GUEST WIFI\nPassword\n\n[-]\nThank you"),
+                       ("Backup codes\n4821-9931 7712-0043\n5519-2284 1093-7765\nKeep them", "Backup codes\n[-]\n[-]\nKeep them"),
+                       (f"Export\n{WIF[:27]}\n{WIF[27:]}\nDone", "Export\n[-]\n[-]\nDone"),
+                       ("Menu\nWIFI:T:WPA;S:Cafe;P:Hunter2Xyz;;", "Menu\n[-]"),
+                       ("-----BEGIN PRIVATE KEY-----\nabc\ndef\n-----END PRIVATE KEY-----\nPage 2", "[-]\n[-]\n[-]\n[-]\nPage 2"),
+                       ("Username\nPassword\nLog in\nForgot your password?", "Username\nPassword\nLog in\nForgot your password?")):
+        assert without_secrets(text, "[-]")[0] == left
+    two_columns = "llegal\n2 winner 8 useful\n9 legal\n4year 10 winner\n5 wave 11 thank\n6 sausage 12 yellow"
+    assert without_secrets(two_columns, "[-]") == ("[-]", ["recovery_phrase"])
+    monero = PAYLOADS["secret"]["rev_monero_seed"][0].split()
+    rows = "\n".join(" ".join(monero[i:i + 6]) for i in range(0, 24, 6))
+    assert without_secrets("My wallet\n" + rows, "[-]") == ("[-]", ["recovery_phrase"])
     sign = "HARBOUR CAFE coffee tea cake bread soup salad pizza pasta wine beer"
     assert without_secrets(sign, "[-]") == (sign, [])
 

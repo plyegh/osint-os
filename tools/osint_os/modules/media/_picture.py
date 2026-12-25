@@ -26,6 +26,8 @@ SMALL = 48 << 20                # decoded pictures up to this size do not wait f
 #: format -> (demuxer, decoder) of ffmpeg
 KINDS = {"jpeg": ("jpeg_pipe", "mjpeg"), "png": ("png_pipe", "png"), "webp": ("webp_pipe", "webp"),
          "gif": ("gif", "gif"), "bmp": ("bmp_pipe", "bmp"), "tiff": ("tiff_pipe", "tiff")}
+#: A phone photo keeps its size; larger ones are reduced. zxing itself also looks at reduced copies.
+SCALE = "scale=w='min(iw,4096)':h='min(ih,4096)':force_original_aspect_ratio=decrease:flags=area"
 _WHITE = ("format=yuva444p,split[a][b];[a]drawbox=color=white:t=fill:replace=1[w];"
           "[w][b]overlay=format=yuv444,format=gray")
 
@@ -81,27 +83,46 @@ def _total(pages: list[tuple[int, int]]) -> tuple[int, int] | None:
     return width, -(-sum(w * h for w, h in pages) // width)
 
 
-def _gif_size(data: bytes) -> tuple[int, int] | None:
-    """All frames of a GIF: a frame may be larger than the logical screen in the file header."""
+def _gif_sizes(data: bytes) -> Iterator[tuple[int, int]]:
+    """The size of each frame of a GIF; a frame may be larger than the logical screen in the file header."""
     pos = 13 + (3 << (data[10] & 7) + 1 if data[10] & 0x80 else 0)
-    frames: list[tuple[int, int]] = []
     while pos + 10 <= len(data) and data[pos] in (0x21, 0x2C):
         if data[pos] == 0x2C:
             w, h, flags = struct.unpack("<HHB", data[pos + 5:pos + 10])
-            if not w or not h:
-                return None
-            frames.append((w, h))
+            yield w, h
             pos += 11 + (3 << (flags & 7) + 1 if flags & 0x80 else 0)
         else:
             pos += 2
         while pos < len(data) and data[pos]:        # sub-blocks up to the terminator
             pos += 1 + data[pos]
         pos += 1
-    return _total(frames)
 
 
-def _tiff_size(data: bytes) -> tuple[int, int] | None:
-    """All pages of a classic TIFF."""
+def _webp_size(data: bytes) -> tuple[int, int] | None:
+    """The largest width and height that a WebP names: of the canvas, or of any picture in it. The decoder
+    goes by the picture, whatever the canvas says."""
+    sizes: list[tuple[int, int]] = []
+    pos = 12
+    while pos + 13 <= len(data):
+        kind, size = data[pos:pos + 4], int.from_bytes(data[pos + 4:pos + 8], "little")
+        body = data[pos + 8:pos + 24]
+        pos += 8 + size + (size & 1)
+        if kind == b"VP8X" and len(body) >= 10:
+            sizes.append((1 + int.from_bytes(body[4:7], "little"), 1 + int.from_bytes(body[7:10], "little")))
+        elif kind == b"ANMF" and len(body) >= 12:
+            sizes.append((1 + int.from_bytes(body[6:9], "little"), 1 + int.from_bytes(body[9:12], "little")))
+            pos -= size + (size & 1) - 16           # the picture is inside
+        elif kind == b"VP8 " and body[3:6] == b"\x9d\x01\x2a" and len(body) >= 10:
+            w, h = struct.unpack("<HH", body[6:10])
+            sizes.append((w & 0x3FFF, h & 0x3FFF))
+        elif kind == b"VP8L" and body[:1] == b"\x2f" and len(body) >= 5:
+            bits = int.from_bytes(body[1:5], "little")
+            sizes.append((1 + (bits & 0x3FFF), 1 + (bits >> 14 & 0x3FFF)))
+    return (max(w for w, _ in sizes), max(h for _, h in sizes)) if sizes else None
+
+
+def _tiff_size(data: bytes, only_first: bool = False) -> tuple[int, int] | None:
+    """All pages of a classic TIFF, or the first."""
     order = "<" if data[:2] == b"II" else ">"
     if len(data) < 8 or struct.unpack(order + "H", data[2:4])[0] != 42:
         return None                         # BigTIFF is not read
@@ -123,29 +144,28 @@ def _tiff_size(data: bytes) -> tuple[int, int] | None:
         if not dims.get(256) or not dims.get(257):
             return None
         pages.append((dims[256], dims[257]))
+        if only_first:
+            break
         pos = struct.unpack(order + "I", data[end:end + 4])[0]
     return _total(pages)
 
 
-def fixed_size(data: bytes) -> tuple[int, int] | None:
-    """(width, height) of a GIF, BMP, WebP or TIFF from its header; None when it cannot be read."""
+def fixed_size(data: bytes, only_first: bool = False) -> tuple[int, int] | None:
+    """(width, height) of a GIF, BMP, WebP or TIFF from its header; None when it cannot be read. All pages and
+    frames together, for a program that reads them all; ``only_first``: of what our ffmpeg decodes."""
     if data[:6] in (b"GIF87a", b"GIF89a") and len(data) >= 13:
-        return _gif_size(data)
+        if only_first:
+            first = next(_gif_sizes(data), None)
+            screen = struct.unpack("<HH", data[6:10])
+            return (max(first[0], screen[0]), max(first[1], screen[1])) if first and all(first) else None
+        frames = list(_gif_sizes(data))
+        return _total(frames) if all(w and h for w, h in frames) else None
     if data[:2] == b"BM" and len(data) >= 26 and data[14:18] != b"\x0c\0\0\0":
         w, h = struct.unpack("<ii", data[18:26])
         return abs(w), abs(h)
     if data[:4] == b"RIFF" and data[8:12] == b"WEBP" and len(data) >= 30:
-        kind = data[12:16]
-        if kind == b"VP8X":
-            return 1 + int.from_bytes(data[24:27], "little"), 1 + int.from_bytes(data[27:30], "little")
-        if kind == b"VP8 " and data[23:26] == b"\x9d\x01\x2a":
-            w, h = struct.unpack("<HH", data[26:30])
-            return w & 0x3FFF, h & 0x3FFF
-        if kind == b"VP8L" and data[20] == 0x2F:
-            bits = int.from_bytes(data[21:25], "little")
-            return 1 + (bits & 0x3FFF), 1 + (bits >> 14 & 0x3FFF)
-        return None
-    return _tiff_size(data) if data[:2] in (b"II", b"MM") else None
+        return _webp_size(data)
+    return _tiff_size(data, only_first) if data[:2] in (b"II", b"MM") else None
 
 
 def image_size(data: bytes) -> tuple[int, int] | None:
@@ -202,9 +222,9 @@ def _progressive(data: bytes) -> bool:
 
 
 def check_size(data: bytes, kind: str) -> int:
-    """Bytes of the decoded picture going by its head, or ``TooBig``. A head that cannot be read counts as
-    ``MAX_DECODED``; the memory limit of the sandbox holds in any case."""
-    size = image_size(data) or fixed_size(data)
+    """Bytes of the decoded (first) picture going by its head, or ``TooBig``. A head that cannot be read
+    counts as ``MAX_DECODED``; the memory limit of the sandbox holds in any case."""
+    size = image_size(data) or fixed_size(data, only_first=True)
     if size is None:
         return MAX_DECODED
     need = size[0] * size[1] * _pixel_bytes(data, kind)
