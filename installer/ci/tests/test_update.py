@@ -408,10 +408,11 @@ def test_unused_packages_go_only_where_nobody_wants_them(tmp_path):
 
 
 def test_packages_of_the_bundle_are_read_as_root(tmp_path):
-    """The bundle lies in a directory only root may enter; apt's own user cannot fetch the files from there."""
+    """The bundle lies in a directory only root may enter; apt's own user cannot fetch files from there."""
     s = System(tmp_path / "s")
     assert s.run().returncode == 0
-    lines = [line for _, line in s.steps() if line.startswith("apt-get") and "new-lang" in line and " -y " in line]
+    lines = [line for _, line in s.steps()
+             if line.startswith("apt-get") and "new-lang" in line and " -y " in line]
     assert len(lines) == 1 and " APT::Sandbox::User=root install " in lines[0]
 
 
