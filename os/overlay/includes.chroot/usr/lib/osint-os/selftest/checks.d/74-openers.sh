@@ -314,7 +314,9 @@ den="$(journalctl -b --since "$since" --no-pager -o cat 2>/dev/null | grep 'appa
 	| grep -E '(profile|label)="osint-(viewer|archive|metadata|thumbnailer)' \
 	| grep -oE '(operation|profile|label|name|path|interface|member|requested_mask|mask)="[^"]*"' \
 	| awk '/^operation=/ { if (l) print l; l = "" } { l = l $0 " " } END { if (l) print l }' | sort -u || true)"
-if [ -z "$den" ]; then
+if [ -z "$(journalctl -b -n 1 --no-pager -o cat 2>/dev/null)" ]; then
+	warn openers.denials "the journal cannot be read"
+elif [ -z "$den" ]; then
 	pass openers.denials "nothing refused while opening one file of each kind"
 else
 	info openers.denials "$(wc -l <<<"$den") kinds of refused access while opening harmless files, first: $(head -n 4 <<<"$den" | tr '\n' ';' | cut -c1-400)"

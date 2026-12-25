@@ -219,6 +219,8 @@ def relative(line: str, s: System) -> str:
 def whole_new(s: System) -> dict:
     state = s.state(exact=False)
     del state["var/lib/packages"]       # old packages go after the point of no return, or later
+    for name in ("kept-packages", "kept-packages.new"):
+        state.pop(f"var/lib/osint-os/{name}", None)
     return state
 
 
@@ -393,7 +395,25 @@ def test_unused_packages_go_only_where_nobody_wants_them(tmp_path):
     assert names(s) == old - {"old-tool", "idle-tool"} | {"new-lang", "new-tool"}
     assert "wished-tool: you installed it" in r.stdout and "needed-tool: needed by thing" in r.stdout
     assert "panel-tool: it is in a panel" in r.stdout
+    kept = s.root / "var/lib/osint-os/kept-packages"
+    said = kept.read_text()
+    assert said.splitlines() == ["ia32-emulation: i386", "needed-tool: needed by thing",
+                                 "panel-tool: it is in a panel", "wished-tool: you installed it"]
+    assert kept.stat().st_mode & 0o777 == 0o644
+    # again, as after a power cut before the file was written; what an earlier update kept counts while it is
+    # installed
+    kept.write_text("mine: older reason\ngone: older reason\nwished-tool: older reason\n")
     assert "already installed; nothing to do" in s.run().stdout
+    assert kept.read_text().splitlines() == sorted([*said.splitlines(), "mine: older reason"])
+
+
+def test_only_what_the_release_dropped_is_purged(tmp_path):
+    """"purge" deletes files in /etc that somebody changed, and the passwords in /etc/ppp."""
+    s = System(tmp_path / "s")
+    assert s.run().returncode == 0
+    done = [line.split()[-2:] for _, line in s.steps() if line.startswith("apt-get") and " -y " in line]
+    done = [x for x in done if x[0] in ("remove", "purge")]
+    assert done == [["remove", "idle-tool"], ["purge", "old-tool"]]
 
 
 @pytest.mark.parametrize(("log", "stays"), [

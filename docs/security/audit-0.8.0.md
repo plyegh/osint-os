@@ -100,6 +100,23 @@ No entry for `tesseract-lang` in the Debian tracker or OSV, none for tesseract i
 | Nothing checked set-uid files, world-writable paths and password-free groups on a running system | `52-rights.sh` | `fs.*`, `auth.empowered_groups` |
 
 New tools: `osint-codes` and `osint-c2pa` have an allow-list profile without network and home (`etc/apparmor.d/osint-parser`).
+From Studio, the AI gateway and the daily check it applies together with the profile there. The review found that the gateway and
+the daily check started them under their own profile alone, which allows internet sockets: only the empty network namespace of
+bubblewrap stopped traffic. Fixed with `Px -> osint-gatewayd//&osint-parser` and the same for `osint-watch`, seen in Kali's kernel
+7.3.7 in a small virtual machine (label, refused sockets, `no_new_privs` set before, stop at the time limit, no denials), not yet
+with the real units. For exiftool, ffmpeg, pdftotext and tesseract the empty network namespace is still the only thing that
+stops traffic, in all three.
+
+### Second review of the update and the self-test
+
+| Finding | Fix |
+|---|---|
+| An updated system that kept cron or plocate failed the self-test for good, with advice that would break cron (medium) | `/var/lib/osint-os/kept-packages`, written by the update: INFO for what it names (HARDENING #65). The image stays strict |
+| The update did not see jobs in a changed `/etc/crontab` or `/etc/cron.yearly` and dial-up accounts in `/etc/ppp`, and `purge` would have deleted those (medium) | `wanted` looks there; unused packages and libraries are removed, not purged |
+| A lost profile was not noticed: the check only saw that the program started (low) | a probe in the place of the program reads the label and asks for a socket |
+| Checks said PASS when they had looked at nothing: `find`, `getcap`, `getent`, `systemctl`, `sudo -l`, `nft`, `ip`, `pgrep` or the kernel log without an answer (low) | each asks for something that must be there, else FAIL |
+| Debian's keys stayed only for mirrors named `debian.org`, and one entry with a key of its own hid the others in the same file (low) | every entry by itself; the last Release file says whether it is Debian's |
+| `migrate.sh` read files of users as root and followed links; one to `/proc` hung the update (low) | read as that user: regular files, no links, with limits for size and time |
 
 World-writable paths: only `/tmp`, `/var/tmp`, `/run/lock`. sudo rules, nftables, USB automount (off) and Firefox policy: read, nothing to change.
 
@@ -121,12 +138,12 @@ World-writable paths: only `/tmp`, `/var/tmp`, `/run/lock`. sudo rules, nftables
 ## To check in a virtual machine
 
 1. Verification boot (`osint.selftest=1`): 0 FAIL, all of `verify/expectations/selftest-required.txt`; above all `apparmor.profile.osint-parser`,
-   `tools.studio.osint-codes`, `tools.studio.osint-c2pa` (stacked profiles were never tried in a kernel), `osint.media.*`, `fs.*`, no AppArmor denials.
+   `tools.*.osint-codes`, `tools.*.osint-c2pa`, `tools.*.label` (stacked profiles with the settings of the real units), `osint.media.*`, `fs.*`, no AppArmor denials.
 2. Network after the start with NetworkManager; `systemctl status networking` is active; Tor and Tor only connect without `tor-geoipdb`.
 3. Desktop: login picture, wallpaper, GRUB picture, panel, menu pictures, trash and a USB stick in Thunar without `gvfs-backends`.
 4. Studio plays a video of a case without `gstreamer1.0-libav`; Metadata Cleaner and Firefox open their file dialogs.
 5. KeePassXC (Qt without Wayland), onboard without word lists, orca, Hangul input.
 6. PDF and DjVu in atril; an EPUB is refused and not left hanging.
 7. Fresh installation with encryption, first start, password, `sudo`, `sudo apt update` with Kali's key alone.
-8. Update from 0.7.0: cron, ppp and gvfs-backends stay where somebody uses them.
+8. Update from 0.7.0: cron, ppp and gvfs-backends stay where somebody uses them, and the self-test has no FAIL then.
 9. Guest tools of VirtualBox, VMware and QEMU with `ia32_emulation=0`.

@@ -3,14 +3,15 @@ import { useLoad } from '../lib/load.js';
 import { duration, groupByDay, historyItems } from '../lib/history.js';
 import { useT } from '../lib/i18n.js';
 import { moduleTitle } from '../lib/modules.js';
-import { errorCode, inputName, notesIncomplete } from '../lib/run.js';
+import { errorCode, notesIncomplete, runName, signOf } from '../lib/run.js';
 import { formatDay, formatTime, middle, visible } from '../lib/safe.js';
 import { typeLabel } from '../lib/visual.js';
 import { ActorBadge, EmptyState, EntityIcon, LevelBadge, StateIcon } from './common.jsx';
 import { Notes, RawNote } from './RunResults.jsx';
 
 const MODULE_STATE = { finish: 'ok', error: 'attention', skip: 'skip' };
-const stateOf = (m) => (m.state === 'finish' && notesIncomplete(m.notes, m.outcome) ? 'attention' : m.state === 'finish' && m.outcome === 'nothing' ? 'skip' : MODULE_STATE[m.state] || 'unknown');
+/** `before`: the run came with an imported case; what it says about a signature is not repeated as ours. */
+const stateOf = (m, before) => (m.state === 'finish' && notesIncomplete(m.notes, m.outcome) ? 'attention' : m.state === 'finish' && signOf(m.notes) ? (before ? 'info' : signOf(m.notes)) : m.state === 'finish' && m.outcome === 'nothing' ? 'skip' : MODULE_STATE[m.state] || 'unknown');
 
 function RunRow({ it, modules, utc, before }) {
   const { t, lang } = useT();
@@ -30,8 +31,8 @@ function RunRow({ it, modules, utc, before }) {
       <details>
         <summary>
           <span className="muted small nowrap">{formatTime(it.ts, utc)}</span>
-          <StateIcon state={live ? 'unknown' : odd || missed || it.modules.some((m) => stateOf(m) === 'attention') ? 'attention' : 'ok'} />
-          <span className="run-input">{w ? t('log.again', { item: middle(String(run.entity_id || run.input).split(':').slice(1).join(':'), 60) }) : middle(inputName(run.input), 70)}</span>
+          <StateIcon state={live ? 'unknown' : odd || missed || it.modules.some((m) => stateOf(m, before) === 'attention') ? 'attention' : 'ok'} />
+          <span className="run-input">{w ? t('log.again', { item: middle(String(run.entity_id || run.input).split(':').slice(1).join(':'), 60) }) : middle(runName(run), 70)}</span>
           <span className="muted small">{bits.join(' · ')}</span>
           {run.level_max !== 'passive' && <LevelBadge level={run.level_max} />}
           {(before || !['gui', 'cli'].includes(run.actor)) && <ActorBadge actor={run.actor} before={before} />}
@@ -40,10 +41,10 @@ function RunRow({ it, modules, utc, before }) {
           {it.modules.length === 0 && <li className="muted small">{t('log.noChecks')}</li>}
           {it.modules.map((m) => (
             <li key={m.module} className="small">
-              <StateIcon state={stateOf(m)} /> {moduleTitle(m.module, lang, modules)}
+              <StateIcon state={stateOf(m, before)} /> {moduleTitle(m.module, lang, modules)}
               {(m.state === 'error' || (m.state === 'skip' && m.code)) && <span className="warn-text"> · {t(`err.code.${errorCode(m.code)}`)}</span>}
               {m.state === 'finish' && ['nothing', 'not_checked'].includes(m.outcome) && <span className={m.outcome === 'nothing' ? 'muted' : 'warn-text'}> · {t(`result.${m.outcome}`)}</span>}
-              {m.state === 'finish' && <Notes notes={m.notes} />}
+              {m.state === 'finish' && <Notes notes={m.notes} sender={before} />}
               <RawNote text={m.message} />
             </li>
           ))}

@@ -4,7 +4,7 @@ import { AIPanel } from './components/AIPanel.jsx';
 import { caseLabel, CasesPage, NewCaseDialog } from './components/Cases.jsx';
 import { Dialog, ExternalLinkDialog, ImportedNote, Toasts } from './components/common.jsx';
 import { FindingsView, useFindings } from './components/Findings.jsx';
-import { GraphView, TableView } from './components/Graph.jsx';
+import { GraphView, loadDrawing, TableView } from './components/Graph.jsx';
 import { MapView } from './components/Map.jsx';
 import { Inspector } from './components/Inspector.jsx';
 import { ActiveAuthorisation, defaultChecked, ModuleList, modulesForType, RunButton, runPlan } from './components/Modules.jsx';
@@ -22,7 +22,7 @@ import { I18nContext, translate, useT } from './lib/i18n.js';
 import { hintKey } from './lib/input.js';
 import { lazyPage } from './lib/lazy.jsx';
 import { parsePlace, placeHash } from './lib/place.js';
-import { inputName, mergeRuns, newRun, reduceRun, runNotice, totals } from './lib/run.js';
+import { altered, inputName, mergeRuns, newRun, reduceRun, runName, runNotice, totals } from './lib/run.js';
 import { formatDay, middle, suggestTitle, visible } from './lib/safe.js';
 import { LEVEL_ORDER } from './lib/visual.js';
 
@@ -143,7 +143,7 @@ export default function App() {
       setLoc(p);
       if (p.case && p.case !== caseRef.current) { back.current = p; setCaseName(p.case); return; }
       if (p.view) setView(p.view);
-      if (p.route === 'evidence') { if (p.item) setEvidenceFocus(p.item); } else if (p.item) setSelected(p.item);
+      if (p.route === 'evidence') { if (p.item) setEvidenceFocus(p.item); } else if (p.item) { setSelected(p.item); setDock({ open: true, tab: 'inspector' }); }
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
@@ -235,6 +235,11 @@ export default function App() {
       .catch(() => { if (caseRef.current === caseName) setCaseName(null); });
     loadGraph(caseName, true);
   }, [caseName, loadGraph]);
+  useEffect(() => {          // the graph is likely to be next: its drawing library is read while the first page is looked at
+    if (!caseName) return undefined;
+    const id = setTimeout(() => loadDrawing().catch(() => {}), 1500);
+    return () => clearTimeout(id);
+  }, [caseName]);
   useEffect(() => { if (dockBody.current) dockBody.current.scrollTop = 0; }, [selected]);
 
   const go = useCallback((route, sub = '') => { window.location.hash = placeHash({ route, sub, case: caseRef.current }); }, []);
@@ -348,6 +353,7 @@ export default function App() {
     const all = mergeRuns(done.map((x) => x.run));
     const kind = runNotice(all);
     const n = totals(done.map((x) => x.run));
+    const broken = done.some((x) => altered(x.run));
     const checked = (!kind || kind === 'offline_partly') && all.status !== 'cancelled' && done[0].run.watch;
     if (checked) {                      // a repeated check: what counts is what is different
       const { changes: c, first, missed, waiting } = checked;
@@ -363,7 +369,7 @@ export default function App() {
     if (kind) {
       const again = done.filter((x) => x.job && x.run.codes.offline).map((x) => x.job);
       setNotice({ kind, case: name, n: all.codes.offline || 0, message: all.message || '', jobs: again,
-        input: inputName(all.input) });
+        input: runName(all) });
       return;
     }
     // nothing new, for example only ready-made search links: show the item itself, they are there
@@ -372,7 +378,7 @@ export default function App() {
       setDock((d) => (d.open && d.tab === 'ai' ? d : { open: true, tab: 'inspector' }));
     }
     if (all.status === 'cancelled') toast(translate(prefs.lang, 'run.cancelled', n), 'info', 'run');
-    else toast(translate(prefs.lang, n.e ? 'run.finished' : 'run.finishedOk', n), n.e ? 'warn' : n.f ? 'ok' : 'info', 'run');
+    else toast([translate(prefs.lang, n.e ? 'run.finished' : 'run.finishedOk', n), broken && translate(prefs.lang, 'note.c2pa_altered')].filter(Boolean).join(' · '), n.e || broken ? 'warn' : n.f ? 'ok' : 'info', 'run');
   }, [toast, prefs.lang]);
 
   /** Runs `work(one)`; `one(job, i, n)` starts a job of this series. One message at the end. */
@@ -541,6 +547,14 @@ export default function App() {
     else if (action.kind === 'report') go('reports');
     setGuide({ id: g.id, title: g.title, step });
   };
+  /** From a picture to the languages it is read in. */
+  const ocrLangs = () => {
+    go('settings', 'case');
+    setTimeout(() => { const box = document.getElementById('ocr-langs'); const page = pageBody.current;
+      if (!box || !page) return;
+      page.scrollTop += box.getBoundingClientRect().top - page.getBoundingClientRect().top - page.clientHeight / 3;        // only this box: scrollIntoView moves the whole window too
+      box.focus({ preventScroll: true }); }, 100);
+  };
   const changed = () => { loadGraph(caseName, false); setDataVersion((v) => v + 1); };
 
   // ------------------------------------------------------------------ render
@@ -616,7 +630,7 @@ export default function App() {
               {!tiles && view === 'findings' && !emptyCase && <FindingsView findings={findings} graph={graph} modules={modules} onSelect={selectEntity} onRetry={retryCheck}
                 onInvestigate={(value) => omniRef.current?.fill(value)} busy={live}
                 top={<>{(findings.list || []).some((f) => f.status !== 'open') && <ImportedNote imported={caseInfo?.imported} utc={prefs.utc} />}
-                  {!live && ended?.case === caseName && <RunResults runs={ended.runs} modules={modules} onSelect={selectEntity} onClose={() => setEnded(null)} />}</>} />}
+                  {!live && ended?.case === caseName && <RunResults runs={ended.runs} modules={modules} onSelect={selectEntity} onClose={() => setEnded(null)} onOcrLangs={ocrLangs} />}</>} />}
               {!tiles && view === 'graph' && <GraphView graph={graph} selected={selected} onSelect={selectEntity}
                 onOpenInspector={(id) => { setSelected(id); setDock({ open: true, tab: 'inspector' }); }}
                 onPivot={(id) => setPivotFor(id)} reduceMotion={prefs.reduceMotion} apiRef={graphApi} positions={positions.current} gone={watches.gone} />}
@@ -657,7 +671,7 @@ export default function App() {
                 onRun={(body) => startRun(caseName, body)} busy={live} phoneCountry={prefs.phoneCountry}
                 onPhoneCountry={(c) => setPrefs({ phoneCountry: c })} onPivot={(id) => setPivotFor(id)} onOpenExternal={setExtUrl}
                 watches={watches} onWatch={setWatchFor} onWatchRun={(w) => runWatch(caseName, w)} onShowChanges={() => go('timeline', 'changes')}
-                onShowEvidence={(sha) => { setEvidenceFocus(sha); go('evidence'); }} utc={prefs.utc} />
+                onOcrLangs={ocrLangs} onShowEvidence={(sha) => { setEvidenceFocus(sha); go('evidence'); }} utc={prefs.utc} />
             </div>
             <div className="dock-body" hidden={dock.tab !== 'ai'}>
               <AIPanel caseInfo={caseInfo} onOpenExternal={setExtUrl} onOpenSettings={() => go('settings', 'ai')}

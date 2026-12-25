@@ -16,7 +16,7 @@ from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
 from ._common import mk, opt_int, rel
 from ._files import input_path, iter_chunks, read_all
-from ._picture import KINDS, MAX_BYTES, alike, known_pictures, picture_hash, picture_kind
+from ._picture import KINDS, MAX_BYTES, TooBig, alike, known_pictures, picture_hash, picture_kind
 
 DEFAULT_MAX = 4 * 1024**3
 
@@ -73,7 +73,14 @@ class FileHashes(Module):
             if h:
                 yield h
                 yield rel(h, entity, "derived_from", n, algorithm=algo)
-        looks = await self._looks(ctx, path, size)
+        try:
+            looks = await self._looks(ctx, path, size)
+        except TooBig as e:             # the hashes above still stand
+            yield e.note
+            return
+        if not looks and entity.attrs.get("dhash") and (upd := mk(entity.type, entity.value, n)):
+            upd.attrs["dhash"] = None       # an import said otherwise
+            yield upd
         if looks:
             upd = mk(entity.type, entity.value, n, dhash=looks)
             if upd:
@@ -91,6 +98,8 @@ class FileHashes(Module):
             return None
         try:
             return await picture_hash(ctx, await asyncio.to_thread(read_all, path, MAX_BYTES), kind)
+        except TooBig:
+            raise
         except ModuleError as e:
             ctx.log("warning", f"not compared with other pictures: {e}")
             return None

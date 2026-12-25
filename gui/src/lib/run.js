@@ -70,13 +70,18 @@ export const errorCode = (code) => (CODES.includes(code) ? code : 'error');
 // stable codes of module messages (X4), with words in `note.<code>`
 const NOTES = ['list_missing', 'list_damaged', 'list_unsupported', 'list_outdated', 'not_seen_baltic', 'not_heard_adsb', 'no_result', 'name_only', 'private_not_sent',
   'text_too_long', 'name_too_common', 'partial', 'more_matches',
-  'picture_unsupported', 'picture_heic', 'video_unsupported', 'no_codes', 'code_secret', 'code_wifi', 'code_hidden', 'code_cut', 'codes_more',
+  'picture_unsupported', 'picture_heic', 'picture_too_big', 'video_unsupported', 'no_codes', 'code_secret', 'code_wifi', 'code_hidden', 'code_cut', 'codes_more',
   'c2pa_valid', 'c2pa_unknown_signer', 'c2pa_altered', 'c2pa_none', 'c2pa_remote', 'c2pa_older', 'c2pa_uncovered', 'c2pa_time', 'c2pa_draft', 'c2pa_unsupported',
-  'looks_alike', 'ocr_lang_missing'];
+  'looks_alike', 'no_text', 'text_secret', 'ocr_lang_missing'];
 export const knownNote = (code) => NOTES.includes(code);
+// what the signature check says, stronger than "done": the sign in front of its line
+const SIGNS = { c2pa_altered: 'attention', c2pa_unknown_signer: 'info', c2pa_none: 'info' };
+export const signOf = (notes) => SIGNS[rows(notes).find((n) => n?.code in SIGNS)?.code] || '';
+/** The file does not match its signature: said beside the name of the file. */
+export const altered = (run) => Object.values(run.checks).some((c) => c.notes.some((n) => n.code === 'c2pa_altered'));
 const LISTS_CHECK = 'person.sanctions';
 const NOT_ASKED = ['private_not_sent', 'text_too_long', 'name_too_common'];
-const UNREAD = ['picture_heic', 'c2pa_draft'];           // there is something, but it could not be read
+const UNREAD = ['picture_heic', 'picture_too_big', 'c2pa_draft'];           // there is something, but it could not be read
 const ORDER = ['failed', 'not_checked', 'found', 'nothing', 'facts'];
 const rows = (v) => (Array.isArray(v) ? v : []);
 
@@ -105,8 +110,8 @@ export function checkResults(run) {
     else if (noLists || has(...NOT_ASKED)) state = 'not_checked';
     else if (c.facts && !c.lists && !has('no_result')) state = 'facts';
     const incomplete = state === 'failed' || state === 'not_checked' || notesIncomplete(c.notes, c.n ? 'found' : '') || rows(c.lists?.not_checked).length > 0;
-    return { module, ...c, state, incomplete };
-  }).sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state));
+    return { module, ...c, state, incomplete, sign: signOf(c.notes) };
+  }).sort((a, b) => (b.sign === 'attention') - (a.sign === 'attention') || ORDER.indexOf(a.state) - ORDER.indexOf(b.state));
 }
 
 /** {f: distinct finds, e: checks not (fully) done, z: checks that found nothing}. */
@@ -132,6 +137,13 @@ export function elapsed(seconds) {
   const pad = (n) => String(n).padStart(2, '0');
   return s < 3600 ? `${Math.floor(s / 60)}:${pad(s % 60)}`
     : `${Math.floor(s / 3600)}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
+}
+
+/** What a run was about, by its name. A run that goes on from an item has the id of that item as its input: never shown raw. */
+export function runName(run) {
+  if (typeof run.entity?.value === 'string' && run.entity.value && run.input === run.entity.id) return run.entity.value;
+  const id = run.entity?.id || run.entity_id;
+  return id && run.input === id ? String(id).split(':').slice(1).join(':') : inputName(run.input);
 }
 
 /** Last part of a path-like run input: the name of an added file, not where it is stored. */

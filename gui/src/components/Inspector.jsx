@@ -3,7 +3,7 @@ import { api, path } from '../lib/api.js';
 import { facts, fingerprints, nextLinks, sunTable } from '../lib/attrs.js';
 import { defaultCountry } from '../lib/countries.js';
 import { useT } from '../lib/i18n.js';
-import { codesOf, distanceOf, framesOf, listed, signatureOf } from '../lib/media.js';
+import { codesOf, distanceOf, framesOf, fromSender, listed, ocrLangsOf, signatureOf } from '../lib/media.js';
 import { moduleTitle } from '../lib/modules.js';
 import { formatTs, hasInvisible, idnInfo, jsonText, visible } from '../lib/safe.js';
 import { MONO_TYPES, typeLabel } from '../lib/visual.js';
@@ -34,6 +34,7 @@ function Frames({ caseName, frames, onSelect }) {
     <section aria-labelledby="frames-h">
       <h3 id="frames-h">{t('frames.title', { n: frames.length })}</h3>
       <ul className="frames">{frames.map((f) => <li key={f.id}><Frame caseName={caseName} f={f} onSelect={onSelect} /></li>)}</ul>
+      <p className="muted small">{t('frames.hint')}</p>
     </section>
   );
 }
@@ -49,18 +50,18 @@ function Frame({ caseName, f, onSelect }) {
 }
 
 /** What is in the codes of a picture. Only text: a web address in a code is an item of its own, with the usual question before it opens. */
-function Codes({ codes }) {
+function Codes({ codes, sender }) {
   const { t } = useT();
   return (
     <section aria-labelledby="codes-h">
       <h3 id="codes-h">{t('codes.title', { n: codes.length })} <TrustBadge trust="untrusted" /></h3>
-      <p className="muted small">{t('codes.hint')}</p>
+      {sender ? <SenderLine /> : <p className="muted small">{t('codes.hint')}</p>}
       <ul className="plain codes">{codes.map((c, i) => (
         <li key={i}>
-          <span className="small">{c.format} · {t(`codes.kind.${c.kind}`)}</span>
+          <span className="small">{c.format}{!c.secret && ` · ${t(`codes.kind.${c.kind}`)}`}</span>
           {c.text && <pre className="mono code-text" tabIndex={c.text.length > 300 ? 0 : undefined}>{c.text}</pre>}
           {c.network && <p className="mono wrap">{c.network}{c.security && ` (${c.security})`}</p>}
-          {c.secret && <p className="warn-text small">{t('codes.secret')}</p>}
+          {c.secret && <p className="warn-text small">{t('codes.secret', { kind: t(`codes.kind.${c.kind}`) })}</p>}
           {c.kind === 'wifi' && <p className="muted small">{t('codes.wifi')}</p>}
           {c.hidden && <p className="warn-text small">{t('codes.hidden')}</p>}
           {c.cut && <p className="muted small">{t('codes.cut')}</p>}
@@ -69,13 +70,19 @@ function Codes({ codes }) {
   );
 }
 
-function SignatureResult({ sig }) {
+/** In place of a result that came with an imported case. */
+function SenderLine() {
+  const { t } = useT();
+  return <p className="sig-line"><StateIcon state="unknown" /> <span className="wrap">{t('media.fromSender')}</span></p>;
+}
+
+function SignatureResult({ sig, sender }) {
   const { t } = useT();
   return (
     <section aria-labelledby="sig-h">
       <h3 id="sig-h">{t('sig.title')}</h3>
-      <p className="sig-line"><StateIcon state={sig.state} /> <span className="wrap">{sig.text}</span></p>
-      {sig.more.length > 0 && <p className="muted small wrap">{sig.more.join(' ')}</p>}
+      {sender ? <SenderLine /> : <p className="sig-line"><StateIcon state={sig.state} /> <span className="wrap">{sig.text}</span></p>}
+      {!sender && sig.more.length > 0 && <p className="muted small wrap">{sig.more.join(' ')}</p>}
     </section>
   );
 }
@@ -138,7 +145,7 @@ function warnings(ent, t) {
 /** Order (ux D2): value and who added it, actions, warnings, what was found, what to try next,
  *  fingerprints, evidence, connections, notes, raw values. */
 export function Inspector({ caseName, entityId, version, modules, onSelect, onPivot, onRun, busy, onOpenExternal, onShowEvidence,
-  phoneCountry, onPhoneCountry, watches, onWatch, onWatchRun, onShowChanges, utc }) {
+  phoneCountry, onPhoneCountry, watches, onWatch, onWatchRun, onShowChanges, onOcrLangs, utc }) {
   const { t, lang } = useT();
   const [ent, setEnt] = useState(null);
   const [state, setState] = useState('empty');
@@ -176,6 +183,7 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
   const notes = ent.notes || [];
   const codes = codesOf(attrs);
   const sig = signatureOf(attrs, t);
+  const read = ocrLangsOf(attrs, t);
   const frames = framesOf(ent);
   const relations = listed(ent);
   const special = sun || sig || codes.length > 0 || frames.length > 0;       // has a part of its own below
@@ -234,9 +242,11 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
           ))}
         </tbody></table>
       )}
+      {(read || attrs.ocr_text) && <p className="small ocr-used">{read && <span>{t('ocr.used', { names: read })} </span>}
+        {onOcrLangs && <button type="button" className="link-btn underlined" onClick={onOcrLangs}>{t('ocr.change')}</button>}</p>}
       {sun && <SunTable sun={sun} />}
-      {sig && <SignatureResult sig={sig} />}
-      {codes.length > 0 && <Codes codes={codes} />}
+      {sig && <SignatureResult sig={sig} sender={fromSender(ent, attrs.c2pa)} />}
+      {codes.length > 0 && <Codes codes={codes} sender={fromSender(ent, codes.find((c) => c.checked_here === false))} />}
 
       {(links.length > 0 || tools.length > 0 || attrs.reverse_image_links?.note) && (
         <>

@@ -10,15 +10,23 @@ const WHY = ['touches_target', 'asks_target_dns', 'large_tool', 'no_question', '
 export const sourceState = (s) => (SOURCE_STATES.includes(s?.state) ? s.state : 'none');
 export const sourceWhy = (s) => (WHY.includes(s?.code) ? s.code : '');
 
-/** {asked, bad, skipped, never}: what a person has to look at comes first. */
+/** {asked, bad, offline, skipped, never}: what a person has to look at comes first. */
 export function groupSources(sources) {
   const all = (Array.isArray(sources) ? sources : []).filter((s) => s && typeof s.name === 'string');
   const rank = (s) => SOURCE_STATES.indexOf(sourceState(s));
   const asked = all.filter((s) => !['skipped', 'none'].includes(sourceState(s))).sort((a, b) => rank(a) - rank(b));
   const bad = asked.filter((s) => BAD.includes(s.state));
-  // nothing answers: this computer, not the sources
-  const offline = bad.length > 2 && !asked.some((s) => s.state === 'works') && bad.every((s) => ['offline', 'timeout', 'no_dns_answer'].includes(s.code));
-  return { asked, bad, offline, skipped: all.filter((s) => sourceState(s) === 'skipped'), never: all.filter((s) => sourceState(s) === 'none') };
+  const never = all.filter((s) => sourceState(s) === 'none');
+  // nothing answers: this computer, not the sources. Only when all of them were asked
+  const offline = !never.length && bad.length > 2 && !asked.some((s) => s.state === 'works') && bad.every((s) => ['offline', 'timeout', 'no_dns_answer'].includes(s.code));
+  return { asked, bad, offline, skipped: all.filter((s) => sourceState(s) === 'skipped'), never };
+}
+
+/** Of a check that did not get to its end: {n, total, bad} with `n` = sources that got their question, `bad` = those with a problem; null when all had their turn. */
+export function stoppedAt(run, sources) {
+  if (!run?.names.length || run.names.every((x) => run.done.includes(x))) return null;
+  const { asked, bad } = groupSources((sources || []).filter((s) => run.done.includes(s.name)));
+  return { n: asked.filter((s) => s.code !== 'needs_key').length, bad: bad.length, total: run.names.length };
 }
 
 /** An event of the check as {kind, names} or {kind, row}; null for anything else. */

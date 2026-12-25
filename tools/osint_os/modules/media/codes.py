@@ -4,9 +4,10 @@
 ``_codes_tool.py``) reads the codes; both run in the sandbox without network. Nothing in a code is opened.
 
 The payload is **untrusted**: control, bidi and other invisible characters are shown as ``\\u202e``; 4 KB per
-code, 50 codes per picture. Secrets never reach the case: a two-factor key, a private key, a login link and
-the like are named by kind only, and of a Wi-Fi code the name of the network is kept, never the password. The
-output of the tool is not stored as evidence for that reason; the evidence is our own cleaned list.
+code, 50 codes per picture. Secrets never reach the case (``_secrets.py``): a two-factor key, a private key, a
+password, a login link and the like are named by kind only, and of a Wi-Fi code the name of the network is
+kept, never the password. The output of the tool is not stored as evidence and not repeated in an error for
+that reason; the evidence is our own cleaned list.
 """
 
 from __future__ import annotations
@@ -23,10 +24,11 @@ from ...core.detect import detect, mask_sensitive
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
 from . import _textscan as ts
-from ._common import as_dict, clip, dedupe, mk, opt_int, rel, tool_failed
+from ._common import as_dict, clip, dedupe, mk, opt_int, rel
 from ._files import input_path, read_all
 from ._notes import SECRETS, say
-from ._picture import MAX_BYTES, grey, picture_kind
+from ._picture import MAX_BYTES, TooBig, container, grey, picture_kind
+from ._secrets import forms, secret_kind
 
 MAX_CODES = 50
 MAX_TEXT = 4096
@@ -39,23 +41,9 @@ FORMATS = {"QRCode": "QR", "MicroQRCode": "Micro QR", "RMQRCode": "rMQR", "DataM
 _PRODUCT = frozenset({"EAN-13", "EAN-8", "UPC-A", "UPC-E"})
 TYPES = frozenset({"url", "email", "phone", "crypto_address", "geo"})
 
-#: ``^`` = only when the code begins with it; the rest also in the middle of a text or an address
-_SECRET = tuple((kind, re.compile(rx, re.IGNORECASE)) for kind, rx in (
-    ("two_factor", r"\botpauth(?:-migration)?:"),
-    ("private_key", r"PRIVATE KEY-----|\b[xyzt]prv[1-9A-HJ-NP-Za-km-z]{50}|\bnsec1[02-9ac-hj-np-z]{50}"
-                    r"|\bAGE-SECRET-KEY-|^6P[1-9A-HJ-NP-Za-km-z]{56}$|^[5KL9c][1-9A-HJ-NP-Za-km-z]{50,51}$"
-                    r"|^[a-z_]{3,20}_wallet:.{0,2000}(?:key|seed)="),
-    ("possible_key", r"^(?:0x)?[0-9a-f]{64}$|^(?:\d{48}|\d{96})$"),
-    ("login", r"^(?:tg://login|sgnl://linkdevice|tsdevice:|FIDO:/|\d@[A-Za-z0-9+/=]{20,}[,;]"
-              r"|https?://(?:discord(?:app)?\.com/ra|s\.team/q)/)"),
-    ("token", r"\beyJ[\w-]{8,}\.eyJ[\w-]{8,}\.|\bgh[pousr]_\w{30}|\bgithub_pat_|\bsk-[\w-]{20}"
-              r"|\bAKIA[0-9A-Z]{16}\b"),
-    ("esim", r"^LPA:1\$"),
-    ("pairing", r"^(?:MT:[0-9A-Z.-]{19}|X-HM://)"),
-    ("health", r"^(?:HC1:|shc:/)"),
-    ("id_document", r"^(?:@\s{0,3}[\x1e\x1c]?\s{0,3}(?:ANSI |AAMVA)|[PIACV][A-Z<][A-Z<]{3}[A-Z0-9<]{25})"),
-))
-_LETTERS = re.compile(r"[a-z]{3,8}")
+_WIFI = re.compile(r"\bwifi:\s*(?=[a-z][a-z0-9]{0,2}:)", re.IGNORECASE)
+_SECURITY = re.compile(r"(?:wpa[23]?(?:[ /-](?:wpa[23]|psk|eap|personal|enterprise))?|wep|sae|nopass|eap)",
+                       re.IGNORECASE)
 
 
 def visible(s: str) -> str:
@@ -70,17 +58,6 @@ def _escaped_url(s: str) -> str:
     """The same address with invisible characters percent-encoded, as a browser would send it."""
     return "".join(c if c in "\n\t" or visible(c) == c else quote(c, errors="replace")
                    for c in s.replace("\r", "\n"))
-
-
-def secret_kind(s: str) -> str | None:
-    s = s.strip().lstrip("\ufeff\u200b\u200e\u200f")
-    for kind, rx in _SECRET:
-        if rx.search(s):
-            return kind
-    words = s.split()
-    if len(words) in (12, 15, 18, 21, 24) and all(_LETTERS.fullmatch(w) for w in words):
-        return "recovery_phrase"
-    return None
 
 
 def _fields(s: str) -> dict[str, list[str]]:
@@ -114,16 +91,27 @@ def _contact(f: dict[str, list[str]]) -> list[tuple[str, str]]:
             for v in f.get(key, [])[:20]]
 
 
+def _wifi(s: str) -> dict[str, Any] | None:
+    """Name and kind of protection of a network when there is a Wi-Fi code anywhere in the text."""
+    for text in forms(s)[0]:
+        if m := _WIFI.search(text):
+            f = _fields(text[m.end():])
+            name, kind = f.get("S", []), f.get("T", [""])[0].strip()
+            keep = {}
+            # two names: a password with a semicolon in it can look like the second
+            if len(name) == 1 and not secret_kind(name[0]):
+                keep["network"] = visible(mask_sensitive(clip(name[0], 64)))
+            return {**keep, "security": kind} if _SECURITY.fullmatch(kind) else keep
+    return None
+
+
 def read_payload(s: str, fmt: str) -> tuple[str, dict[str, Any], list[tuple[str, str]]]:
     """(kind, attributes to keep, items) of the text of one code. A secret keeps nothing but its kind."""
+    if (keep := _wifi(s)) is not None:
+        return "wifi", keep, []
     if kind := secret_kind(s):
         return kind, {"withheld": True}, []
-    head, _, rest = s.strip().partition(":")
-    head = head.strip().lower()
-    if head == "wifi":
-        f = _fields(rest)
-        return "wifi", {k: visible(mask_sensitive(clip(f[key][0], 64)))
-                        for k, key in (("network", "S"), ("security", "T")) if key in f}, []
+    head = s.strip().partition(":")[0].strip().lower()
     if fmt in _PRODUCT:
         return "product", {"text": visible(s)}, []
     s = mask_sensitive(s)
@@ -143,9 +131,7 @@ def read_payload(s: str, fmt: str) -> tuple[str, dict[str, Any], list[tuple[str,
     if re.fullmatch(r"(?i)www\.[^\s.]+\.\S+", plain):
         plain = "https://" + plain
     if re.fullmatch(r"(?i)https?://\S+", plain):
-        e = mk("url", plain, "")
-        # a name and password in front of the host go nowhere: the item has none, and the text is the item's
-        return "url", {"text": e.value} if e and "@" in plain.split("/")[2] else keep, [("url", plain)]
+        return "url", keep, [("url", plain)]
     # bitcoin:ADDRESS?amount=…, ethereum:0x…@1
     wallet = re.split(r"[?@/]", rest)[0] if re.fullmatch(r"[a-z]{3,20}", head) else ""
     for v in dedupe([wallet, s.strip()]):
@@ -182,7 +168,7 @@ class Codes(Module):
     level = "passive"
     hosts = ()
     requires_bins = ("ffmpeg", "osint-codes")
-    timeout = 120.0
+    timeout = 300.0             # large pictures are decoded one after the other
     catalog_refs = ()
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
@@ -190,21 +176,33 @@ class Codes(Module):
         max_bytes = opt_int(ctx, n, "max_bytes", MAX_BYTES, 1, 1024**3)
         path, size = input_path(entity, 1 << 50)
         with open(path, "rb") as fh:
-            kind = picture_kind(fh.read(16))
-        if kind is None or kind == "heic":      # a document or a video is no reason for an error
+            head = fh.read(400)
+        kind = picture_kind(head)
+        if kind is None and container(head):    # a video: its frames are pictures of their own
+            return
+        if kind is None or kind == "heic":      # a document is no reason for an error
             yield say("picture_heic" if kind else "picture_unsupported")
             return
         if size > max_bytes:
             raise ModuleError(f"file too large ({size} bytes > {max_bytes})", code="bad_input")
         data = await asyncio.to_thread(read_all, path, max_bytes)
-        pgm = await grey(ctx, data, kind, SCALE, "pgm")
+        try:
+            pgm = await grey(ctx, data, kind, SCALE, "pgm")
+        except TooBig as e:
+            yield e.note
+            return
         res = await ctx.run_bin(["osint-codes", "input.pgm"], timeout=60.0, network=False,
                                 workdir_files={"input.pgm": pgm})
-        if res.timed_out or res.returncode != 0:
-            raise tool_failed("osint-codes", res)
+        if res.timed_out:
+            raise ModuleError("osint-codes timed out without a result", code="timeout")
+        if res.returncode != 0:         # what it printed can hold a piece of a code: not repeated here
+            raise ModuleError(f"osint-codes failed (exit {res.returncode})")
         raw, more = parse_tool(res.stdout)
         if not raw:
             yield say("no_codes")
+            if entity.attrs.get("codes") and (upd := mk(entity.type, entity.value, n)):  # of an import
+                upd.attrs.update(codes=[], code_count=0)
+                yield upd
             return
         codes: list[dict[str, Any]] = []
         items: list[tuple[str, str, str]] = []

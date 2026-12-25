@@ -1,5 +1,6 @@
 // What the Details panel says about an item: known attributes as labelled, formatted facts.
 // Everything else stays in "all raw values". Values are UNTRUSTED and returned as plain strings.
+import { fullTime } from './media.js';
 import { formatSize } from './safe.js';
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -69,7 +70,7 @@ export function facts(ent, t, lang) {
   if (ent.type === 'file' || ent.type === 'image') {
     const x = isObj(a.exif) ? a.exif : {};
     const dim = x.ImageWidth && x.ImageHeight ? `${text(x.ImageWidth)} × ${text(x.ImageHeight)}` : '';
-    if (a.role === 'video_frame') { add('timeCode', a.time_code); add('fromVideo', a.video); }
+    if (a.role === 'video_frame') { add('timeCode', fullTime(a.time_code)); add('fromVideo', a.video); }
     add('size', [dim, a.size ? formatSize(a.size) : ''].filter(Boolean).join(' · '));
     add('format', x.FileType);
     add('pages', a.pages);

@@ -3,9 +3,9 @@
 # ALLOW-LIST. Both read one picture or video from a stranger with native code, inside the engine's bubblewrap
 # sandbox: the file is in /work, nothing else of the case is there. The C2PA library contains an HTTP client; it
 # has no network here either. No home directory, no socket, no other program than the interpreter.
-# Started from a terminal ("osint run ...") the launcher in /usr/local/bin gets this profile by its path; from Studio
-# it is stacked by osint-tool. The AI gateway and the daily check keep their own allow-lists (bubblewrap sets
-# no_new_privs, so only a stricter mix is possible inside).
+# Started from a terminal ("osint run ...") the launcher in /usr/local/bin gets this profile by its path; from Studio,
+# the AI gateway and the daily check it is stacked on their profile (osint-tool, osint-gatewayd, osint-watch): bubblewrap
+# sets no_new_privs, so only a stricter mix is possible inside.
 
 abi <abi/5.0>,
 

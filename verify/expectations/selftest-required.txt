@@ -156,6 +156,11 @@ tools.gateway.osint-c2pa
 tools.gateway.osint-codes
 tools.watch.osint-c2pa
 tools.watch.osint-codes
+# under which profiles the programs really run (0.8.0)
+tools.studio.label
+tools.gateway.label
+tools.watch.label
+apparmor.parser_denials
 # 0.8.0: fewer rights
 fs.setuid
 fs.capabilities

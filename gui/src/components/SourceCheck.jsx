@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { useT } from '../lib/i18n.js';
 import { formatTs, visible } from '../lib/safe.js';
-import { applyChecked, checkEvent, groupSources, sourceState, sourceWhy } from '../lib/sources.js';
+import { applyChecked, checkEvent, groupSources, sourceState, sourceWhy, stoppedAt } from '../lib/sources.js';
 import { StateIcon } from './common.jsx';
 import { RawNote } from './RunResults.jsx';
 
@@ -38,6 +38,7 @@ export function SourceCheck({ utc }) {
   const { t, lang } = useT();
   const [data, setData] = useState(null);
   const [run, setRun] = useState(null);             // {id, names, done, stopping}
+  const [cut, setCut] = useState(null);             // {n, total, bad}: the last check was stopped
   const [error, setError] = useState('');
   const stream = useRef(null);
   const live = useRef(true);
@@ -56,15 +57,20 @@ export function SourceCheck({ utc }) {
 
   const follow = useCallback((id) => {
     stream.current?.close();
+    let seen = { names: [], done: [] };
+    let rows = { sources: [] };
+    setCut(null);
     setRun({ id, names: [], done: [] });
     const es = new EventSource(`/api/sources/check/${encodeURIComponent(id)}/events`);
     stream.current = es;
-    const end = () => { es.close(); if (!live.current || stream.current !== es) return; stream.current = null; setRun(null); load(); };
+    const end = () => { es.close(); if (!live.current || stream.current !== es) return; stream.current = null; setCut(stoppedAt(seen, rows.sources)); setRun(null); load(); };
     es.addEventListener('run', (m) => {
       const ev = checkEvent(m.data);
       if (!ev || !live.current) return;
-      if (ev.kind === 'sources_started') setRun((r) => r && { ...r, names: ev.names });
+      if (ev.kind === 'sources_started') { seen = { ...seen, names: ev.names }; setRun((r) => r && { ...r, names: ev.names }); }
       if (ev.kind === 'source_checked') {
+        seen = { ...seen, done: [...seen.done, ev.row.name] };
+        rows = applyChecked(rows, ev.row);
         setRun((r) => r && { ...r, done: r.done.includes(ev.row.name) ? r.done : [...r.done, ev.row.name] });
         setData((d) => applyChecked(d, ev.row));
       }
@@ -81,6 +87,7 @@ export function SourceCheck({ utc }) {
 
   const start = async (names = null) => {
     setError('');
+    setCut(null);
     setRun({ id: '', names: names || [], done: [] });
     try {
       const { id } = await api.post('/api/sources/check', names ? { names } : {});
@@ -120,7 +127,8 @@ export function SourceCheck({ utc }) {
       </div>
       {error && <p className="inline-error" role="alert">{t(error)}</p>}
       {!data && !error && <div className="skeleton block" />}
-      {data && !run && data.checked_at && <p className="summary">{groups.offline ? t('sc.summary.offline') : groups.bad.length ? t('sc.summary.bad', { n: groups.bad.length }) : t('sc.summary.ok')}</p>}
+      {data && !run && (data.checked_at || cut) && <p className="summary">{cut ? `${t('sc.stopped', cut)}${cut.bad ? ` ${t('sc.summary.bad', { n: cut.bad })}.` : ''}`
+        : groups.offline ? t('sc.summary.offline') : groups.bad.length ? t('sc.summary.bad', { n: groups.bad.length }) : t('sc.summary.ok')}</p>}
       {groups.asked.length > 0 && <ul className="status-rows">{groups.asked.map(row)}</ul>}
       {groups.skipped.length > 0 && <details><summary>{t('sc.skipped', { n: groups.skipped.length })}</summary><ul className="status-rows">{groups.skipped.map(row)}</ul></details>}
       {groups.never.length > 0 && <details><summary>{t('sc.notYet', { n: groups.never.length })}</summary><ul className="status-rows">{groups.never.map(row)}</ul></details>}

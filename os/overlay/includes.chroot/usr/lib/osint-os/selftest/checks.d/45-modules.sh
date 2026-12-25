@@ -14,7 +14,9 @@ loaded=()
 for m in "${mods[@]}"; do
 	if grep -q "^${m} " /proc/modules 2>/dev/null; then loaded+=("$m"); fi
 done
-if [ "${#loaded[@]}" -eq 0 ]; then
+if [ ! -r /proc/modules ]; then
+	fail modules.blacklisted_not_loaded "/proc/modules cannot be read"
+elif [ "${#loaded[@]}" -eq 0 ]; then
 	pass modules.blacklisted_not_loaded "${#mods[@]} modules checked"
 else
 	fail modules.blacklisted_not_loaded "loaded: ${loaded[*]}"

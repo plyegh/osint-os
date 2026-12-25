@@ -233,9 +233,15 @@ async def test_the_last_results_are_private_and_checked_when_read(cfg) -> None:
     assert [r["state"] for r in sources.last(reg)["sources"]] == ["changed", "works"]
     good = json.loads(path.read_text())["sources"]["test.b"]
     for bad in ("{", "[]", '{"sources": 3}', json.dumps({"sources": {"test.b": {**good, "code": "x"}}}),
-                json.dumps({"sources": {"test.b": {**good, "ms": "1"}}}), "[" * 100_000):
-        path.write_text(bad)
-        assert sources.last(reg)["checked_at"] is None
+                json.dumps({"sources": {"test.b": {**good, "ms": "1"}}}), "[" * 100_000,
+                *(json.dumps({"sources": {"test.b": {**good, k: v}}}) for k, v in (
+                    ("at", float("nan")), ("at", float("inf")), ("at", 1e300), ("at", True), ("at", None),
+                    ("at", -1), ("ms", float("nan")), ("ms", 10**30), ("ms", []), ("code", ["x"]),
+                    ("code", {}), ("detail", 3), ("detail", None))),
+                '{"sources": {"test.b": []}}', '{"sources": []}', "null", "\udc80"):
+        path.write_text(bad, encoding="utf-8", errors="surrogateescape")
+        assert sources.last(reg)["checked_at"] is None, bad[:200]
+        json.dumps(sources.last(reg), allow_nan=False)      # what the API answers
     path.unlink()
     path.symlink_to("/etc/passwd")
     assert sources.last(reg)["checked_at"] is None

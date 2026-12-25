@@ -7,6 +7,8 @@ from pathlib import Path
 import pytest
 
 from osint_os.api import create_case
+from osint_os.core.entities import Entity, Evidence
+from osint_os.studio import thumbs
 
 VIDEO = Path(__file__).parents[1] / "modules" / "media" / "fixtures" / "scenes.mp4"
 
@@ -47,3 +49,52 @@ async def test_frames_go_on(tmp_path, monkeypatch):
         assert case.frame_path(frame(case, evidence=sha)) is None
         assert case.frame_path(frame(case, evidence="../../etc/passwd")) is None
         assert case.frame_path({**one, "type": "file"}) is None
+
+
+@pytest.mark.skipif(not all(map(shutil.which, ("ffmpeg", "bwrap", "exiftool"))), reason="needs the tools")
+async def test_a_frame_keeps_its_picture(tmp_path, monkeypatch):
+    """media.exif, media.signature and others write ``evidence`` too: all default modules, twice."""
+    monkeypatch.setenv("OSINT_CASES_DIR", str(tmp_path / "cases"))
+    video = tmp_path / "scenes.mp4"
+    shutil.copy(VIDEO, video)
+    with create_case("frames") as case:
+        await drain(case.run(str(video), modules=["media.frames"], allow_local_files=True))
+        one = next(e for e in case.entities(type="image") if e["attrs"].get("role") == "video_frame")
+        before = case.frame_path(one)
+        assert before is not None
+        for _ in range(2):
+            evs = await drain(case.pivot(one["id"], allow_local_files=True))
+            assert {ev.module for ev in evs if ev.module} >= {"media.exif", "media.hashes"}
+            assert not [ev for ev in evs if ev.kind == "module_error" and ev.data.get("code") == "bad_input"]
+            now = case.entity(one["id"])
+            assert now["attrs"]["evidence"] != before.name          # another module did write it
+            assert case.frame_path(now) == before
+            png = await thumbs.Thumbnails().get(before.parent, str(before))
+            assert png.startswith(b"\x89PNG")
+        if shutil.which("tesseract"):
+            evs = await drain(case.pivot(one["id"], modules=["media.ocr"], allow_local_files=True))
+            assert not [ev for ev in evs if ev.kind == "module_error"]
+
+
+async def test_only_a_picture_of_media_frames_is_opened(tmp_path, monkeypatch):
+    monkeypatch.setenv("OSINT_CASES_DIR", str(tmp_path / "cases"))
+    jpeg = b"\xff\xd8\xff\xe0 picture"
+    with create_case("forged") as case:
+        def item(name, data, module="media.frames", type_="image/jpeg"):
+            e = Entity("image", name, attrs={"role": "video_frame", "evidence": "../../../../etc/passwd"})
+            case.store.upsert_entity(e)
+            sha, size = case.files.put(data)
+            case.store.add_evidence(Evidence(sha, module, "", type_, size, entity_ids=[e.id]))
+            return case.entity(e.id), case.files.path_for(sha)
+        good, path = item("good", jpeg)
+        assert case.frame_path(good) == path
+        assert case.frame_path({**good, "attrs": {**good["attrs"], "path": "/etc/passwd"}}) is None
+        assert case.frame_path(item("module", jpeg + b"1", module="media.exif")[0]) is None
+        assert case.frame_path(item("type", jpeg + b"2", type_="text/html")[0]) is None
+        assert case.frame_path(item("content", b"<svg/>")[0]) is None
+        link, path = item("link", jpeg + b"3")
+        path.unlink()
+        path.symlink_to("/etc/passwd")
+        assert case.frame_path(link) is None
+        path.unlink()
+        assert case.frame_path(link) is None

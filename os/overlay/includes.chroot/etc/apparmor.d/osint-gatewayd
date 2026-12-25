@@ -6,9 +6,9 @@
 #
 # Attachment: the venv interpreter resolves to /usr/bin/python3.X, which cannot be matched by
 # path without catching every python, so the unit sets AppArmorProfile=-osint-gatewayd (systemd
-# change_onexec). No profile transitions inside: the unit has NoNewPrivileges=yes, and AppArmor
-# refuses NNP transitions to anything that is not a subset of the current profile, so bwrap,
-# the tools inside it and secret-tool all run in this profile (ix).
+# change_onexec). The unit has NoNewPrivileges=yes, and AppArmor then refuses transitions to anything that is
+# not a subset of the current profile, so bwrap, the tools inside it and secret-tool all run in this profile
+# (ix); osint-codes and osint-c2pa in this one and osint-parser together.
 #
 # Access set (most of it in abstractions/osint/engine, shared with osint-watch): python + the app venv (/opt/osint-os), read-only system files needed by python,
 # TLS, DNS and the catalogued tools; read-write only on the gateway socket directory, ~/cases,
@@ -42,7 +42,15 @@ profile osint-gatewayd flags=(attach_disconnected) {
   owner @{HOME}/{.cache,.local/state}/ w,   # mkdir on a fresh home
 
   dbus receive bus=session,
+
+  # The two readers of strangers' files run under this profile AND osint-parser: no socket, no home directory. The whole
+  # label is written out, because "-> &osint-parser" takes the program's own profile first and drops this one, which
+  # no_new_privs refuses. One line each: only a rule without a pattern wins over "/usr/local/bin/*" in the engine rules.
+  /usr/local/bin/osint-codes Px -> osint-gatewayd//&osint-parser,
+  /usr/local/bin/osint-c2pa Px -> osint-gatewayd//&osint-parser,
+
   signal (send, receive) peer=osint-gatewayd,
+  signal (send, receive) peer=osint-parser,
   signal (receive) peer=unconfined,
   ptrace (read) peer=osint-gatewayd,
 

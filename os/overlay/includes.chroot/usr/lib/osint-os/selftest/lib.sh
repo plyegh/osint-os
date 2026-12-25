@@ -32,6 +32,28 @@ sysctl_value() {
 	tr -s ' \t' ' ' <"$path"
 }
 
+# What the last update left on purpose, "NAME: REASON" per line (installer/update/apply.sh). It is there on updated
+# systems only. It turns a FAIL into an INFO, so it counts only when nobody but root could have written it and every
+# line has the right form.
+KEPT=/var/lib/osint-os/kept-packages
+updated_system() {
+	[ -f "$KEPT" ] && [ ! -L "$KEPT" ] && [ "$(stat -c '%u %g %a %h' "$KEPT" 2>/dev/null)" = "0 0 644 1" ] \
+		&& [ -n "$(find "${KEPT%/*}" -maxdepth 0 -uid 0 ! -perm /022 2>/dev/null)" ] && [ "$(stat -c %s "$KEPT")" -le 65536 ] \
+		&& ! LC_ALL=C grep -qavE '^[a-z0-9][a-z0-9.+-]{1,63}: [ -~]{1,200}$' "$KEPT"
+}
+# kept_reason <package or setting>: why the update left it; 1 if it did not
+kept_reason() {
+	updated_system && awk -v n="$1: " 'index($0, n) == 1 { print substr($0, length(n) + 1); f = 1; exit } END { exit !f }' "$KEPT"
+}
+installed() { [ "$(dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null)" = installed ]; }
+
+# kernel_log -> the kernel messages of this boot; 1 if there are none: then nothing can be said about denials
+kernel_log() {
+	local log
+	log="$(journalctl -k -b --no-pager -o cat 2>/dev/null)" && [ -n "$log" ] || log="$(dmesg 2>/dev/null)" || return 1
+	[ -n "$log" ] && printf '%s\n' "$log"
+}
+
 # unit_enabled_state <unit> -> what "systemctl is-enabled" says ("enabled", "disabled", "masked", "static"...).
 #   "not-found"     there is neither a system unit nor a user unit of this name
 #   "user:<state>"  no system unit, but one that each user's service manager runs: not the same as "not installed"

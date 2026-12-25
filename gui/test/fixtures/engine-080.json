@@ -1,0 +1,1479 @@
+{
+ "about": "Written by the engine of 0.8.0 (Studio API), cut to what the tests read.",
+ "entities": {
+  "qr_otp.png": {
+   "id": "image:qr_otp.png",
+   "type": "image",
+   "value": "qr_otp.png",
+   "attrs": {
+    "c2pa": {
+     "result": "none"
+    },
+    "code_count": 1,
+    "codes": [
+     {
+      "format": "QR",
+      "kind": "two_factor",
+      "withheld": true
+     }
+    ],
+    "path": "/cases/c/files/qr_otp.png"
+   },
+   "sources": [
+    "input",
+    "media.reverse_image_links",
+    "media.hashes",
+    "media.exif",
+    "media.codes",
+    "media.signature"
+   ],
+   "tags": [],
+   "first_seen": 1798193881.728439,
+   "last_seen": 1798193881.9086711,
+   "trust": "analyst",
+   "relations": [],
+   "evidence": [],
+   "notes": []
+  },
+  "qr_wifi.png": {
+   "id": "image:qr_wifi.png",
+   "type": "image",
+   "value": "qr_wifi.png",
+   "attrs": {
+    "c2pa": {
+     "result": "none"
+    },
+    "code_count": 1,
+    "codes": [
+     {
+      "format": "QR",
+      "kind": "wifi",
+      "network": "Cafe;Net",
+      "security": "WPA"
+     }
+    ],
+    "path": "/cases/c/files/qr_wifi.png"
+   },
+   "sources": [
+    "input",
+    "media.reverse_image_links",
+    "media.hashes",
+    "media.exif",
+    "media.codes",
+    "media.signature"
+   ],
+   "tags": [],
+   "first_seen": 1798193882.4309042,
+   "last_seen": 1798193882.592915,
+   "trust": "analyst",
+   "relations": [],
+   "evidence": [],
+   "notes": []
+  },
+  "c2pa_altered.jpg": {
+   "id": "image:c2pa_altered.jpg",
+   "type": "image",
+   "value": "c2pa_altered.jpg",
+   "attrs": {
+    "c2pa": {
+     "actions": [
+      "c2pa.created"
+     ],
+     "common_name": "Example Camera",
+     "failures": [
+      "assertion.dataHash.mismatch",
+      "signingCredential.untrusted"
+     ],
+     "list_date": "2026-12-25",
+     "result": "altered",
+     "signer": "Example Press",
+     "source_types": [
+      "digitalCapture"
+     ],
+     "title": "scene.jpg",
+     "tool": "Example Camera App 2.1"
+    },
+    "path": "/cases/c/files/c2pa_altered.jpg"
+   },
+   "sources": [
+    "input",
+    "media.reverse_image_links",
+    "media.hashes",
+    "media.signature",
+    "media.exif"
+   ],
+   "tags": [],
+   "first_seen": 1798193883.7867448,
+   "last_seen": 1798193883.9210727,
+   "trust": "analyst",
+   "relations": [
+    {
+     "id": "bbceafd4d42144e6c902cde3",
+     "src": "image:c2pa_altered.jpg",
+     "dst": "image:c2pa_signed.jpg",
+     "kind": "links_to",
+     "source": "media.hashes",
+     "attrs": {
+      "distance": 0,
+      "role": "looks_alike"
+     },
+     "ts": 1798193884.553486
+    }
+   ],
+   "evidence": [],
+   "notes": []
+  },
+  "c2pa_signed.jpg": {
+   "id": "image:c2pa_signed.jpg",
+   "type": "image",
+   "value": "c2pa_signed.jpg",
+   "attrs": {
+    "c2pa": {
+     "actions": [
+      "c2pa.created"
+     ],
+     "common_name": "Example Camera",
+     "failures": [
+      "signingCredential.untrusted"
+     ],
+     "list_date": "2026-12-25",
+     "reason": "not_listed",
+     "result": "unknown_signer",
+     "signer": "Example Press",
+     "source_types": [
+      "digitalCapture"
+     ],
+     "title": "scene.jpg",
+     "tool": "Example Camera App 2.1"
+    },
+    "path": "/cases/c/files/c2pa_signed.jpg"
+   },
+   "sources": [
+    "input",
+    "media.reverse_image_links",
+    "media.hashes",
+    "media.exif",
+    "media.signature"
+   ],
+   "tags": [],
+   "first_seen": 1798193884.4210494,
+   "last_seen": 1798193884.5530813,
+   "trust": "analyst",
+   "relations": [
+    {
+     "id": "bbceafd4d42144e6c902cde3",
+     "src": "image:c2pa_altered.jpg",
+     "dst": "image:c2pa_signed.jpg",
+     "kind": "links_to",
+     "source": "media.hashes",
+     "attrs": {
+      "distance": 0,
+      "role": "looks_alike"
+     },
+     "ts": 1798193884.553486
+    }
+   ],
+   "evidence": [],
+   "notes": []
+  },
+  "sign.png": {
+   "id": "image:sign.png",
+   "type": "image",
+   "value": "sign.png",
+   "attrs": {
+    "c2pa": {
+     "result": "none"
+    },
+    "code_count": 1,
+    "codes": [
+     {
+      "format": "QR",
+      "kind": "url",
+      "text": "https://example.org/menu?t=12"
+     }
+    ],
+    "ocr_confidence": 95,
+    "ocr_langs_used": [
+     "eng",
+     "kor"
+    ],
+    "ocr_languages": "eng+kor",
+    "ocr_text": "HARBOUR CAFE\nOpen 9 to 18",
+    "ocr_words": 6,
+    "path": "/cases/c/files/sign.png"
+   },
+   "sources": [
+    "input",
+    "media.reverse_image_links",
+    "media.hashes",
+    "media.exif",
+    "media.signature",
+    "media.codes",
+    "media.ocr"
+   ],
+   "tags": [],
+   "first_seen": 1798193886.2828765,
+   "last_seen": 1798193886.5696926,
+   "trust": "analyst",
+   "relations": [
+    {
+     "id": "86a2bb09aeb1438f2bd403a9",
+     "src": "image:sign.png",
+     "dst": "url:https://example.org/menu?t=12",
+     "kind": "mentions",
+     "source": "media.codes",
+     "attrs": {
+      "format": "QR",
+      "found_in": "sign.png",
+      "via": "code"
+     },
+     "ts": 1798193886.5144458
+    },
+    {
+     "id": "5122184f1fe6d404390c284d",
+     "src": "image:cafe.mp4 @ 00:00:03.200",
+     "dst": "image:sign.png",
+     "kind": "links_to",
+     "source": "media.frames",
+     "attrs": {
+      "distance": 0,
+      "role": "looks_alike"
+     },
+     "ts": 1798193890.5601506
+    },
+    {
+     "id": "ebc960fe399139cbfa2253b2",
+     "src": "image:cafe.mp4 @ 00:00:03.700",
+     "dst": "image:sign.png",
+     "kind": "links_to",
+     "source": "media.frames",
+     "attrs": {
+      "distance": 0,
+      "role": "looks_alike"
+     },
+     "ts": 1798193890.56181
+    },
+    {
+     "id": "fc16701a4b43f7720f18703d",
+     "src": "image:cafe.mp4 @ 00:00:04.100",
+     "dst": "image:sign.png",
+     "kind": "links_to",
+     "source": "media.frames",
+     "attrs": {
+      "distance": 0,
+      "role": "looks_alike"
+     },
+     "ts": 1798193890.5628746
+    },
+    {
+     "id": "4ed89c184fa9e14ed3eee2ae",
+     "src": "image:cafe.mp4 @ 00:00:04.800",
+     "dst": "image:sign.png",
+     "kind": "links_to",
+     "source": "media.frames",
+     "attrs": {
+      "distance": 0,
+      "role": "looks_alike"
+     },
+     "ts": 1798193890.563128
+    },
+    {
+     "id": "e9913c192df66bbdf084f029",
+     "src": "image:cafe.mp4 @ 00:00:05.300",
+     "dst": "image:sign.png",
+     "kind": "links_to",
+     "source": "media.frames",
+     "attrs": {
+      "distance": 0,
+      "role": "looks_alike"
+     },
+     "ts": 1798193890.5633414
+    }
+   ],
+   "evidence": [],
+   "notes": []
+  },
+  "cafe.mp4": {
+   "id": "file:cafe.mp4",
+   "type": "file",
+   "value": "cafe.mp4",
+   "attrs": {
+    "c2pa": {
+     "result": "none"
+    },
+    "frame_count": 12,
+    "frame_times": [
+     "00:00:00.000",
+     "00:00:00.400",
+     "00:00:00.900",
+     "00:00:01.400",
+     "00:00:01.700",
+     "00:00:02.200",
+     "00:00:02.700",
+     "00:00:03.200",
+     "00:00:03.700",
+     "00:00:04.100",
+     "00:00:04.800",
+     "00:00:05.300"
+    ],
+    "path": "/cases/c/files/cafe.mp4"
+   },
+   "sources": [
+    "input",
+    "media.hashes",
+    "media.exif",
+    "media.signature",
+    "media.frames"
+   ],
+   "tags": [],
+   "first_seen": 1798193889.6381707,
+   "last_seen": 1798193890.5480466,
+   "trust": "analyst",
+   "relations": [
+    {
+     "id": "aa38b800297c1e0561020960",
+     "src": "image:cafe.mp4 @ 00:00:00.000",
+     "dst": "file:cafe.mp4",
+     "kind": "derived_from",
+     "source": "media.frames",
+     "attrs": {
+      "role": "video_frame",
+      "time_code": "00:00:00.000"
+     },
+     "ts": 1798193890.549852
+    },
+    {
+     "id": "248f9bd3a1a618756a35b16f",
+     "src": "image:cafe.mp4 @ 00:00:00.400",
+     "dst": "file:cafe.mp4",
+     "kind": "derived_from",
+     "source": "media.frames",
+     "attrs": {
+      "role": "video_frame",
+      "time_code": "00:00:00.400"
+     },
+     "ts": 1798193890.552353
+    },
+    {
+     "id": "664c4e99a57a0ba71b839a06",
+     "src": "image:cafe.mp4 @ 00:00:00.900",
+     "dst": "file:cafe.mp4",
+     "kind": "derived_from",
+     "source": "media.frames",
+     "attrs": {
+      "role": "video_frame",
+      "time_code": "00:00:00.900"
+     },
+     "ts": 1798193890.5534036
+    },
+    {
+     "id": "0e5461d75e66d5063da55427",
+     "src": "image:cafe.mp4 @ 00:00:01.400",
+     "dst": "file:cafe.mp4",
+     "kind": "derived_from",
+     "source": "media.frames",
+     "attrs": {
+      "role": "video_frame",
+      "time_code": "00:00:01.400"
+     },
+     "ts": 1798193890.5549614
+    },
+    {
+     "id": "36f2507151941afa6a801680",
+     "src": "image:cafe.mp4 @ 00:00:01.700",
+     "dst": "file:cafe.mp4",
+     "kind": "derived_from",
+     "source": "media.frames",
+     "attrs": {
+      "role": "video_frame",
+      "time_code": "00:00:01.700"
+     },
+     "ts": 1798193890.556584
+    },
+    {
+     "id": "e2357a708d9ad2fe0cff9680",
+     "src": "image:cafe.mp4 @ 00:00:02.200",
+     "dst": "file:cafe.mp4",
+     "kind": "derived_from",
+     "source": "media.frames",
+     "attrs": {
+      "role": "video_frame",
+      "time_code": "00:00:02.200"
+     },
+     "ts": 1798193890.5581832
+    },
+    {
+     "id": "0ca0d544448e9bed2a49cb4f",
+     "src": "image:cafe.mp4 @ 00:00:02.700",
+     "dst": "file:cafe.mp4",
+     "kind": "derived_from",
+     "source": "media.frames",
+     "attrs": {
+      "role": "video_frame",
+      "time_code": "00:00:02.700"
+     },
+     "ts": 1798193890.5591633
+    },
+    {
+     "id": "987cd49396b5e66abda930e6",
+     "src": "image:cafe.mp4 @ 00:00:03.200",
+     "dst": "file:cafe.mp4",
+     "kind": "derived_from",
+     "source": "media.frames",
+     "attrs": {
+      "role": "video_frame",
+      "time_code": "00:00:03.200"
+     },
+     "ts": 1798193890.560115
+    },
+    {
+     "id": "95025505d7e06ba532376db9",
+     "src": "image:cafe.mp4 @ 00:00:03.700",
+     "dst": "file:cafe.mp4",
+     "kind": "derived_from",
+     "source": "media.frames",
+     "attrs": {
+      "role": "video_frame",
+      "time_code": "00:00:03.700"
+     },
+     "ts": 1798193890.561774
+    },
+    {
+     "id": "e1385c71db4828c6ff29b0dd",
+     "src": "image:cafe.mp4 @ 00:00:04.100",
+     "dst": "file:cafe.mp4",
+     "kind": "derived_from",
+     "source": "media.frames",
+     "attrs": {
+      "role": "video_frame",
+      "time_code": "00:00:04.100"
+     },
+     "ts": 1798193890.5628333
+    },
+    {
+     "id": "266ea4e07af988c033df123c",
+     "src": "image:cafe.mp4 @ 00:00:04.800",
+     "dst": "file:cafe.mp4",
+     "kind": "derived_from",
+     "source": "media.frames",
+     "attrs": {
+      "role": "video_frame",
+      "time_code": "00:00:04.800"
+     },
+     "ts": 1798193890.5631046
+    },
+    {
+     "id": "35db62335773fa165f8ec63c",
+     "src": "image:cafe.mp4 @ 00:00:05.300",
+     "dst": "file:cafe.mp4",
+     "kind": "derived_from",
+     "source": "media.frames",
+     "attrs": {
+      "role": "video_frame",
+      "time_code": "00:00:05.300"
+     },
+     "ts": 1798193890.5633173
+    }
+   ],
+   "evidence": [],
+   "notes": []
+  },
+  "forwarded.jpg": {
+   "id": "image:forwarded.jpg",
+   "type": "image",
+   "value": "forwarded.jpg",
+   "attrs": {
+    "c2pa": {
+     "result": "none"
+    },
+    "path": "/cases/c/files/forwarded.jpg"
+   },
+   "sources": [
+    "input",
+    "media.reverse_image_links",
+    "media.hashes",
+    "media.signature",
+    "media.exif"
+   ],
+   "tags": [],
+   "first_seen": 1798193888.4929879,
+   "last_seen": 1798193888.7011645,
+   "trust": "analyst",
+   "relations": [
+    {
+     "id": "c7303098d074cc3e8221dd14",
+     "src": "image:forwarded.jpg",
+     "dst": "image:original.jpg",
+     "kind": "links_to",
+     "source": "media.hashes",
+     "attrs": {
+      "distance": 1,
+      "role": "looks_alike"
+     },
+     "ts": 1798193888.6180484
+    }
+   ],
+   "evidence": [],
+   "notes": []
+  }
+ },
+ "imported": {
+  "qr_otp.png": {
+   "id": "image:qr_otp.png",
+   "type": "image",
+   "value": "qr_otp.png",
+   "attrs": {
+    "c2pa": {
+     "checked_here": false,
+     "result": "none"
+    },
+    "checked_here": false,
+    "code_count": 1,
+    "codes": [
+     {
+      "checked_here": false,
+      "format": "QR",
+      "kind": "two_factor",
+      "withheld": true
+     }
+    ],
+    "from_sender": [
+     "c2pa",
+     "code_count",
+     "codes",
+     "codes_evidence",
+     "dhash",
+     "evidence",
+     "exif",
+     "has_gps",
+     "md5",
+     "reverse_image_links",
+     "sha1"
+    ],
+    "path": "/cases/c/files/qr_otp.png"
+   },
+   "sources": [
+    "input",
+    "media.reverse_image_links",
+    "media.hashes",
+    "media.exif",
+    "media.codes",
+    "media.signature"
+   ],
+   "tags": [],
+   "first_seen": 1798193881.728439,
+   "last_seen": 1798193881.9086711,
+   "trust": "untrusted",
+   "relations": [],
+   "evidence": [],
+   "notes": []
+  },
+  "qr_wifi.png": {
+   "id": "image:qr_wifi.png",
+   "type": "image",
+   "value": "qr_wifi.png",
+   "attrs": {
+    "c2pa": {
+     "checked_here": false,
+     "result": "none"
+    },
+    "checked_here": false,
+    "code_count": 1,
+    "codes": [
+     {
+      "checked_here": false,
+      "format": "QR",
+      "kind": "wifi",
+      "network": "Cafe;Net",
+      "security": "WPA"
+     }
+    ],
+    "from_sender": [
+     "c2pa",
+     "code_count",
+     "codes",
+     "codes_evidence",
+     "dhash",
+     "evidence",
+     "exif",
+     "has_gps",
+     "md5",
+     "reverse_image_links",
+     "sha1"
+    ],
+    "path": "/cases/c/files/qr_wifi.png"
+   },
+   "sources": [
+    "input",
+    "media.reverse_image_links",
+    "media.hashes",
+    "media.exif",
+    "media.codes",
+    "media.signature"
+   ],
+   "tags": [],
+   "first_seen": 1798193882.4309042,
+   "last_seen": 1798193882.592915,
+   "trust": "untrusted",
+   "relations": [],
+   "evidence": [],
+   "notes": []
+  },
+  "c2pa_altered.jpg": {
+   "id": "image:c2pa_altered.jpg",
+   "type": "image",
+   "value": "c2pa_altered.jpg",
+   "attrs": {
+    "c2pa": {
+     "actions": [
+      "c2pa.created"
+     ],
+     "checked_here": false,
+     "common_name": "Example Camera",
+     "failures": [
+      "assertion.dataHash.mismatch",
+      "signingCredential.untrusted"
+     ],
+     "list_date": "2026-12-25",
+     "result": "altered",
+     "signer": "Example Press",
+     "source_types": [
+      "digitalCapture"
+     ],
+     "title": "scene.jpg",
+     "tool": "Example Camera App 2.1"
+    },
+    "checked_here": false,
+    "from_sender": [
+     "c2pa",
+     "dhash",
+     "evidence",
+     "exif",
+     "has_gps",
+     "md5",
+     "reverse_image_links",
+     "sha1"
+    ],
+    "path": "/cases/c/files/c2pa_altered.jpg"
+   },
+   "sources": [
+    "input",
+    "media.reverse_image_links",
+    "media.hashes",
+    "media.signature",
+    "media.exif"
+   ],
+   "tags": [],
+   "first_seen": 1798193883.7867448,
+   "last_seen": 1798193883.9210727,
+   "trust": "untrusted",
+   "relations": [
+    {
+     "id": "bbceafd4d42144e6c902cde3",
+     "src": "image:c2pa_altered.jpg",
+     "dst": "image:c2pa_signed.jpg",
+     "kind": "links_to",
+     "source": "media.hashes",
+     "attrs": {
+      "checked_here": false,
+      "distance": 0,
+      "role": "looks_alike"
+     },
+     "ts": 1798193884.553486
+    }
+   ],
+   "evidence": [],
+   "notes": []
+  },
+  "c2pa_signed.jpg": {
+   "id": "image:c2pa_signed.jpg",
+   "type": "image",
+   "value": "c2pa_signed.jpg",
+   "attrs": {
+    "c2pa": {
+     "actions": [
+      "c2pa.created"
+     ],
+     "checked_here": false,
+     "common_name": "Example Camera",
+     "failures": [
+      "signingCredential.untrusted"
+     ],
+     "list_date": "2026-12-25",
+     "reason": "not_listed",
+     "result": "unknown_signer",
+     "signer": "Example Press",
+     "source_types": [
+      "digitalCapture"
+     ],
+     "title": "scene.jpg",
+     "tool": "Example Camera App 2.1"
+    },
+    "checked_here": false,
+    "from_sender": [
+     "c2pa",
+     "dhash",
+     "evidence",
+     "exif",
+     "has_gps",
+     "md5",
+     "reverse_image_links",
+     "sha1"
+    ],
+    "path": "/cases/c/files/c2pa_signed.jpg"
+   },
+   "sources": [
+    "input",
+    "media.reverse_image_links",
+    "media.hashes",
+    "media.exif",
+    "media.signature"
+   ],
+   "tags": [],
+   "first_seen": 1798193884.4210494,
+   "last_seen": 1798193884.5530813,
+   "trust": "untrusted",
+   "relations": [
+    {
+     "id": "bbceafd4d42144e6c902cde3",
+     "src": "image:c2pa_altered.jpg",
+     "dst": "image:c2pa_signed.jpg",
+     "kind": "links_to",
+     "source": "media.hashes",
+     "attrs": {
+      "checked_here": false,
+      "distance": 0,
+      "role": "looks_alike"
+     },
+     "ts": 1798193884.553486
+    }
+   ],
+   "evidence": [],
+   "notes": []
+  }
+ },
+ "run_altered": [
+  {
+   "kind": "started",
+   "run_id": "12439d43ba6649969a08ab8730d06fa7",
+   "module": "",
+   "data": {
+    "entity": {
+     "id": "image:c2pa_altered.jpg",
+     "type": "image",
+     "value": "c2pa_altered.jpg",
+     "attrs": {
+      "path": "/cases/c/files/c2pa_altered.jpg",
+      "sha256": "74193825fe7d49605740d26249f6547746b0ee18b065c00ced4ff334bf5859aa"
+     },
+     "sources": [
+      "input"
+     ],
+     "tags": [],
+     "first_seen": 1798193883.7867448,
+     "last_seen": 1798193883.786745,
+     "trust": "analyst"
+    },
+    "level_max": "passive",
+    "modules": [
+     "media.codes",
+     "media.exif",
+     "media.hashes",
+     "media.ocr",
+     "media.reverse_image_links",
+     "media.signature"
+    ],
+    "input": "/cases/c/files/c2pa_altered.jpg"
+   },
+   "ts": 1798193883.7889967
+  },
+  {
+   "kind": "module_started",
+   "run_id": "12439d43ba6649969a08ab8730d06fa7",
+   "module": "media.codes",
+   "data": {
+    "level": "passive",
+    "timeout": 300
+   },
+   "ts": 1798193883.7933962
+  },
+  {
+   "kind": "module_started",
+   "run_id": "12439d43ba6649969a08ab8730d06fa7",
+   "module": "media.exif",
+   "data": {
+    "level": "passive",
+    "timeout": 120
+   },
+   "ts": 1798193883.7937157
+  },
+  {
+   "kind": "module_started",
+   "run_id": "12439d43ba6649969a08ab8730d06fa7",
+   "module": "media.hashes",
+   "data": {
+    "level": "passive",
+    "timeout": 300
+   },
+   "ts": 1798193883.793804
+  },
+  {
+   "kind": "module_started",
+   "run_id": "12439d43ba6649969a08ab8730d06fa7",
+   "module": "media.ocr",
+   "data": {
+    "level": "passive",
+    "timeout": 400
+   },
+   "ts": 1798193883.793862
+  },
+  {
+   "kind": "module_started",
+   "run_id": "12439d43ba6649969a08ab8730d06fa7",
+   "module": "media.reverse_image_links",
+   "data": {
+    "level": "passive",
+    "timeout": 5
+   },
+   "ts": 1798193883.7939148
+  },
+  {
+   "kind": "module_finished",
+   "run_id": "12439d43ba6649969a08ab8730d06fa7",
+   "module": "media.reverse_image_links",
+   "data": {
+    "findings": 1,
+    "seconds": 0,
+    "outcome": "found",
+    "notes": []
+   },
+   "ts": 1798193883.7941313
+  },
+  {
+   "kind": "module_started",
+   "run_id": "12439d43ba6649969a08ab8730d06fa7",
+   "module": "media.signature",
+   "data": {
+    "level": "passive",
+    "timeout": 120
+   },
+   "ts": 1798193883.7941973
+  },
+  {
+   "kind": "log",
+   "run_id": "12439d43ba6649969a08ab8730d06fa7",
+   "module": "media.exif",
+   "data": {
+    "level": "info",
+    "message": "run_bin exiftool"
+   },
+   "ts": 1798193883.8057573
+  },
+  {
+   "kind": "log",
+   "run_id": "12439d43ba6649969a08ab8730d06fa7",
+   "module": "media.codes",
+   "data": {
+    "level": "info",
+    "message": "run_bin ffmpeg"
+   },
+   "ts": 1798193883.8067944
+  },
+  {
+   "kind": "log",
+   "run_id": "12439d43ba6649969a08ab8730d06fa7",
+   "module": "media.signature",
+   "data": {
+    "level": "info",
+    "message": "run_bin osint-c2pa"
+   },
+   "ts": 1798193883.8067982
+  },
+  {
+   "kind": "log",
+   "run_id": "12439d43ba6649969a08ab8730d06fa7",
+   "module": "media.ocr",
+   "data": {
+    "level": "info",
+    "message": "run_bin tesseract"
+   },
+   "ts": 1798193883.8277588
+  },
+  {
+   "kind": "log",
+   "run_id": "12439d43ba6649969a08ab8730d06fa7",
+   "module": "media.hashes",
+   "data": {
+    "level": "info",
+    "message": "run_bin ffmpeg"
+   },
+   "ts": 1798193883.8278017
+  },
+  {
+   "kind": "log",
+   "run_id": "12439d43ba6649969a08ab8730d06fa7",
+   "module": "media.ocr",
+   "data": {
+    "level": "info",
+    "message": "run_bin ffmpeg"
+   },
+   "ts": 1798193883.8381376
+  },
+  {
+   "kind": "log",
+   "run_id": "12439d43ba6649969a08ab8730d06fa7",
+   "module": "media.codes",
+   "data": {
+    "level": "info",
+    "message": "run_bin osint-codes"
+   },
+   "ts": 1798193883.8902023
+  },
+  {
+   "kind": "module_finished",
+   "run_id": "12439d43ba6649969a08ab8730d06fa7",
+   "module": "media.hashes",
+   "data": {
+    "findings": 8,
+    "seconds": 0.112,
+    "outcome": "found",
+    "notes": []
+   },
+   "ts": 1798193883.902411
+  },
+  {
+   "kind": "log",
+   "run_id": "12439d43ba6649969a08ab8730d06fa7",
+   "module": "media.signature",
+   "data": {
+    "level": "warning",
+    "message": "the file does not match its signature: it was changed or damaged after Example Press is said to have signed it",
+    "code": "c2pa_altered"
+   },
+   "ts": 1798193883.9169495
+  },
+  {
+   "kind": "entity",
+   "run_id": "12439d43ba6649969a08ab8730d06fa7",
+   "module": "media.signature",
+   "data": {
+    "id": "image:c2pa_altered.jpg",
+    "type": "image",
+    "value": "c2pa_altered.jpg",
+    "attrs": {
+     "c2pa": {
+      "result": "altered",
+      "signer": "Example Press",
+      "common_name": "Example Camera",
+      "tool": "Example Camera App 2.1",
+      "title": "scene.jpg",
+      "actions": [
+       "c2pa.created"
+      ],
+      "source_types": [
+       "digitalCapture"
+      ],
+      "failures": [
+       "assertion.dataHash.mismatch",
+       "signingCredential.untrusted"
+      ],
+      "list_date": "2026-12-25"
+     }
+    },
+    "sources": [
+     "input",
+     "media.reverse_image_links",
+     "media.hashes",
+     "media.signature"
+    ],
+    "tags": [],
+    "first_seen": 1798193883.7867448,
+    "last_seen": 1798193883.916736,
+    "trust": "analyst"
+   },
+   "ts": 1798193883.9170907
+  },
+  {
+   "kind": "module_finished",
+   "run_id": "12439d43ba6649969a08ab8730d06fa7",
+   "module": "media.signature",
+   "data": {
+    "findings": 3,
+    "seconds": 0.124,
+    "outcome": "found",
+    "notes": [
+     {
+      "level": "warning",
+      "message": "the file does not match its signature: it was changed or damaged after Example Press is said to have signed it",
+      "code": "c2pa_altered"
+     }
+    ]
+   },
+   "ts": 1798193883.917182
+  },
+  {
+   "kind": "module_finished",
+   "run_id": "12439d43ba6649969a08ab8730d06fa7",
+   "module": "media.exif",
+   "data": {
+    "findings": 2,
+    "seconds": 0.131,
+    "outcome": "found",
+    "notes": []
+   },
+   "ts": 1798193883.921807
+  },
+  {
+   "kind": "log",
+   "run_id": "12439d43ba6649969a08ab8730d06fa7",
+   "module": "media.codes",
+   "data": {
+    "level": "info",
+    "message": "no readable code found. A small, blurred or covered code can be missed",
+    "code": "no_codes"
+   },
+   "ts": 1798193883.946817
+  },
+  {
+   "kind": "module_finished",
+   "run_id": "12439d43ba6649969a08ab8730d06fa7",
+   "module": "media.codes",
+   "data": {
+    "findings": 1,
+    "seconds": 0.157,
+    "outcome": "nothing",
+    "notes": [
+     {
+      "level": "info",
+      "message": "no readable code found. A small, blurred or covered code can be missed",
+      "code": "no_codes"
+     }
+    ]
+   },
+   "ts": 1798193883.9470232
+  },
+  {
+   "kind": "log",
+   "run_id": "12439d43ba6649969a08ab8730d06fa7",
+   "module": "media.ocr",
+   "data": {
+    "level": "info",
+    "message": "run_bin tesseract"
+   },
+   "ts": 1798193883.9648979
+  },
+  {
+   "kind": "log",
+   "run_id": "12439d43ba6649969a08ab8730d06fa7",
+   "module": "media.ocr",
+   "data": {
+    "level": "info",
+    "message": "run_bin tesseract"
+   },
+   "ts": 1798193884.1849859
+  },
+  {
+   "kind": "log",
+   "run_id": "12439d43ba6649969a08ab8730d06fa7",
+   "module": "media.ocr",
+   "data": {
+    "level": "info",
+    "message": "no readable text found",
+    "code": "no_text"
+   },
+   "ts": 1798193884.402104
+  },
+  {
+   "kind": "module_finished",
+   "run_id": "12439d43ba6649969a08ab8730d06fa7",
+   "module": "media.ocr",
+   "data": {
+    "findings": 1,
+    "seconds": 0.61,
+    "outcome": "nothing",
+    "notes": [
+     {
+      "level": "info",
+      "message": "no readable text found",
+      "code": "no_text"
+     }
+    ]
+   },
+   "ts": 1798193884.4023695
+  },
+  {
+   "kind": "finished",
+   "run_id": "12439d43ba6649969a08ab8730d06fa7",
+   "module": "",
+   "data": {
+    "status": "ok",
+    "modules": 6,
+    "errors": 0,
+    "skipped": 0,
+    "entities": 3,
+    "relations": 3,
+    "evidence": 2
+   },
+   "ts": 1798193884.4023795
+  }
+ ],
+ "findings": [
+  {
+   "id": "25ec87acfce263b3",
+   "severity": "check",
+   "kind": "signature_altered",
+   "params": {
+    "file": "c2pa_altered.jpg",
+    "signer": "Example Press",
+    "tool": "Example Camera App 2.1",
+    "list_date": "2026-12-25"
+   },
+   "entity_id": "image:c2pa_altered.jpg",
+   "module": "media.signature",
+   "evidence": [
+    "19fc3dd629f727ed00677ef5a5b0755cf06636ad4a40415fe278232d5b2c1869"
+   ],
+   "status": "open"
+  },
+  {
+   "id": "a4cc08ec843e907d",
+   "severity": "check",
+   "kind": "code_secret",
+   "params": {
+    "file": "qr_otp.png",
+    "format": "QR",
+    "content": "two_factor"
+   },
+   "entity_id": "image:qr_otp.png",
+   "module": "media.codes",
+   "evidence": [
+    "10ddbb5bfca0b0f6d623bc2b9688093bfb02f715e9a2cb0beb6e4422b0e43a06"
+   ],
+   "status": "open"
+  },
+  {
+   "id": "c583d08b7583dbd2",
+   "severity": "info",
+   "kind": "signature_unknown",
+   "params": {
+    "file": "c2pa_signed.jpg",
+    "signer": "Example Press",
+    "tool": "Example Camera App 2.1",
+    "reason": "not_listed",
+    "list_date": "2026-12-25"
+   },
+   "entity_id": "image:c2pa_signed.jpg",
+   "module": "media.signature",
+   "evidence": [
+    "0147bb45ff55bccd40d234bac418d3c516cff3ab0c0aec333234bbf73e4c09dd"
+   ],
+   "status": "open"
+  },
+  {
+   "id": "d09fbc1685b0c96f",
+   "severity": "info",
+   "kind": "code",
+   "params": {
+    "file": "market-poster.jpg",
+    "format": "QR",
+    "content": "url",
+    "text": "https://example.org/menu?t=12"
+   },
+   "entity_id": "image:market-poster.jpg",
+   "module": "media.codes",
+   "evidence": [
+    "9ba8c7f062cd36908393a2feb95e1b093e837246bf0ab0c3628d29da47064348"
+   ],
+   "status": "open"
+  },
+  {
+   "id": "c734646909c8e358",
+   "severity": "info",
+   "kind": "video_frames",
+   "params": {
+    "file": "cafe.mp4",
+    "count": 12,
+    "times": [
+     "0:00",
+     "0:00.4",
+     "0:00.9",
+     "0:01.4",
+     "0:01.7",
+     "0:02.2",
+     "0:02.7",
+     "0:03.2",
+     "0:03.7",
+     "0:04.1",
+     "0:04.8",
+     "0:05.3"
+    ]
+   },
+   "entity_id": "file:cafe.mp4",
+   "module": "media.frames",
+   "evidence": [
+    "6a0764fc143e0a6c52a64ee6da178f518067091587af707a4b2e4a6e722d85a7",
+    "c95a5bfd864317b02e5e36c24d3cb9e2e2a15a20b40aa708869969098b341f4f",
+    "c3bafac419d7232814d8fab7b94f5e4d8434da05b752f60d812f8b8496a6e3d2",
+    "1a0a086ffc5bba515a88ab5458faae6f0bd79df95ae1e331265e23b162cd5092",
+    "f55a8277d252e7b4221bfae3ee017fae23d912260013f42dcd6a3da439fa4f81",
+    "90e13051662ba0a888f03352aed496d1e9a442d85e56cf879160c9b5c974a6c4",
+    "ef64ff9fccdba7e41c35a607b9361145bf8e6da81998e69ca039ad91892a3da8",
+    "ab68a72ad1a1326fb655aad09dfe03b9900b2657c1980434bdd9574ef6a48b13",
+    "f5e90839763b007e3b42ec8e9efb9ee04b42200fb9869f6edcd27ea9ef71169f",
+    "3bfdbcffe54cd176ad44fecd560d8b27ee0269ca809f210df1a8af29e7ffe57b",
+    "58ed087e7df2cd6ea74d474e41bc7334bfbe274916d14ebe3aa307a9e802edfb",
+    "58ed087e7df2cd6ea74d474e41bc7334bfbe274916d14ebe3aa307a9e802edfb",
+    "58ed087e7df2cd6ea74d474e41bc7334bfbe274916d14ebe3aa307a9e802edfb"
+   ],
+   "status": "open"
+  },
+  {
+   "id": "5dbd29fd4221b183",
+   "severity": "info",
+   "kind": "looks_alike",
+   "params": {
+    "file": "c2pa_altered.jpg",
+    "other": "c2pa_signed.jpg",
+    "other_id": "image:c2pa_signed.jpg",
+    "distance": 0
+   },
+   "entity_id": "image:c2pa_altered.jpg",
+   "module": "media.hashes",
+   "evidence": [],
+   "status": "open"
+  },
+  {
+   "id": "873155bd6eae8210",
+   "severity": "info",
+   "kind": "taken",
+   "params": {
+    "file": "unsigned.jpg",
+    "time": "2022-11-07 14:20",
+    "zone": "-08:00",
+    "value": "2022-11-07 14:20 (-08:00)"
+   },
+   "entity_id": "image:unsigned.jpg",
+   "module": "media.exif",
+   "evidence": [
+    "18e225a81233ab486158ad4c6dbe3eff5891f383b027917ed3aa804ac096614f"
+   ],
+   "status": "open"
+  },
+  {
+   "id": "413f12332c4ae977",
+   "severity": "info",
+   "kind": "ocr_text",
+   "params": {
+    "file": "jpn.png",
+    "text": "10:00 20:00",
+    "confidence": 94
+   },
+   "entity_id": "image:jpn.png",
+   "module": "media.ocr",
+   "evidence": [
+    "8206b7c1593e269e178a6538c29aa06cc995378dcec3cd5d7df50363f9bb448c"
+   ],
+   "status": "open"
+  },
+  {
+   "id": "87a7d1a8d1e421d1",
+   "severity": "info",
+   "kind": "edited_with",
+   "params": {
+    "file": "unsigned.jpg",
+    "tool": "Adobe Photoshop 24.1 (20221029.m.1946 73a94a1)  (Macintosh)",
+    "date": "2022:11:07 14:20:44"
+   },
+   "entity_id": "image:unsigned.jpg",
+   "module": "media.exif",
+   "evidence": [
+    "18e225a81233ab486158ad4c6dbe3eff5891f383b027917ed3aa804ac096614f"
+   ],
+   "status": "open"
+  }
+ ],
+ "imported_findings": [
+  {
+   "id": "25ec87acfce263b3",
+   "severity": "check",
+   "kind": "signature_altered",
+   "params": {
+    "file": "c2pa_altered.jpg",
+    "signer": "Example Press",
+    "tool": "Example Camera App 2.1",
+    "list_date": "2026-12-25",
+    "checked_here": false
+   },
+   "entity_id": "image:c2pa_altered.jpg",
+   "module": "media.signature",
+   "evidence": [
+    "19fc3dd629f727ed00677ef5a5b0755cf06636ad4a40415fe278232d5b2c1869"
+   ],
+   "status": "open"
+  },
+  {
+   "id": "a4cc08ec843e907d",
+   "severity": "check",
+   "kind": "code_secret",
+   "params": {
+    "file": "qr_otp.png",
+    "format": "QR",
+    "content": "two_factor",
+    "checked_here": false
+   },
+   "entity_id": "image:qr_otp.png",
+   "module": "media.codes",
+   "evidence": [
+    "10ddbb5bfca0b0f6d623bc2b9688093bfb02f715e9a2cb0beb6e4422b0e43a06"
+   ],
+   "status": "open"
+  },
+  {
+   "id": "c583d08b7583dbd2",
+   "severity": "info",
+   "kind": "signature_unknown",
+   "params": {
+    "file": "c2pa_signed.jpg",
+    "signer": "Example Press",
+    "tool": "Example Camera App 2.1",
+    "reason": "not_listed",
+    "list_date": "2026-12-25",
+    "checked_here": false
+   },
+   "entity_id": "image:c2pa_signed.jpg",
+   "module": "media.signature",
+   "evidence": [
+    "0147bb45ff55bccd40d234bac418d3c516cff3ab0c0aec333234bbf73e4c09dd"
+   ],
+   "status": "open"
+  },
+  {
+   "id": "d09fbc1685b0c96f",
+   "severity": "info",
+   "kind": "code",
+   "params": {
+    "file": "market-poster.jpg",
+    "format": "QR",
+    "content": "url",
+    "text": "https://example.org/menu?t=12",
+    "checked_here": false
+   },
+   "entity_id": "image:market-poster.jpg",
+   "module": "media.codes",
+   "evidence": [
+    "9ba8c7f062cd36908393a2feb95e1b093e837246bf0ab0c3628d29da47064348"
+   ],
+   "status": "open"
+  },
+  {
+   "id": "c734646909c8e358",
+   "severity": "info",
+   "kind": "video_frames",
+   "params": {
+    "file": "cafe.mp4",
+    "count": 12,
+    "times": [
+     "0:00",
+     "0:00.4",
+     "0:00.9",
+     "0:01.4",
+     "0:01.7",
+     "0:02.2",
+     "0:02.7",
+     "0:03.2",
+     "0:03.7",
+     "0:04.1",
+     "0:04.8",
+     "0:05.3"
+    ],
+    "checked_here": false
+   },
+   "entity_id": "file:cafe.mp4",
+   "module": "media.frames",
+   "evidence": [
+    "6a0764fc143e0a6c52a64ee6da178f518067091587af707a4b2e4a6e722d85a7",
+    "c95a5bfd864317b02e5e36c24d3cb9e2e2a15a20b40aa708869969098b341f4f",
+    "c3bafac419d7232814d8fab7b94f5e4d8434da05b752f60d812f8b8496a6e3d2",
+    "1a0a086ffc5bba515a88ab5458faae6f0bd79df95ae1e331265e23b162cd5092",
+    "f55a8277d252e7b4221bfae3ee017fae23d912260013f42dcd6a3da439fa4f81",
+    "90e13051662ba0a888f03352aed496d1e9a442d85e56cf879160c9b5c974a6c4",
+    "ef64ff9fccdba7e41c35a607b9361145bf8e6da81998e69ca039ad91892a3da8",
+    "ab68a72ad1a1326fb655aad09dfe03b9900b2657c1980434bdd9574ef6a48b13",
+    "f5e90839763b007e3b42ec8e9efb9ee04b42200fb9869f6edcd27ea9ef71169f",
+    "3bfdbcffe54cd176ad44fecd560d8b27ee0269ca809f210df1a8af29e7ffe57b",
+    "58ed087e7df2cd6ea74d474e41bc7334bfbe274916d14ebe3aa307a9e802edfb",
+    "58ed087e7df2cd6ea74d474e41bc7334bfbe274916d14ebe3aa307a9e802edfb",
+    "58ed087e7df2cd6ea74d474e41bc7334bfbe274916d14ebe3aa307a9e802edfb"
+   ],
+   "status": "open"
+  },
+  {
+   "id": "5dbd29fd4221b183",
+   "severity": "info",
+   "kind": "looks_alike",
+   "params": {
+    "file": "c2pa_altered.jpg",
+    "other": "c2pa_signed.jpg",
+    "other_id": "image:c2pa_signed.jpg",
+    "distance": 0,
+    "checked_here": false
+   },
+   "entity_id": "image:c2pa_altered.jpg",
+   "module": "media.hashes",
+   "evidence": [],
+   "status": "open"
+  },
+  {
+   "id": "873155bd6eae8210",
+   "severity": "info",
+   "kind": "taken",
+   "params": {
+    "file": "unsigned.jpg",
+    "time": "2022-11-07 14:20",
+    "zone": "-08:00",
+    "value": "2022-11-07 14:20 (-08:00)",
+    "checked_here": false
+   },
+   "entity_id": "image:unsigned.jpg",
+   "module": "media.exif",
+   "evidence": [
+    "18e225a81233ab486158ad4c6dbe3eff5891f383b027917ed3aa804ac096614f"
+   ],
+   "status": "open"
+  },
+  {
+   "id": "413f12332c4ae977",
+   "severity": "info",
+   "kind": "ocr_text",
+   "params": {
+    "file": "jpn.png",
+    "text": "10:00 20:00",
+    "confidence": 94,
+    "checked_here": false
+   },
+   "entity_id": "image:jpn.png",
+   "module": "media.ocr",
+   "evidence": [
+    "8206b7c1593e269e178a6538c29aa06cc995378dcec3cd5d7df50363f9bb448c"
+   ],
+   "status": "open"
+  },
+  {
+   "id": "87a7d1a8d1e421d1",
+   "severity": "info",
+   "kind": "edited_with",
+   "params": {
+    "file": "unsigned.jpg",
+    "tool": "Adobe Photoshop 24.1 (20221029.m.1946 73a94a1)  (Macintosh)",
+    "date": "2022:11:07 14:20:44",
+    "checked_here": false
+   },
+   "entity_id": "image:unsigned.jpg",
+   "module": "media.exif",
+   "evidence": [
+    "18e225a81233ab486158ad4c6dbe3eff5891f383b027917ed3aa804ac096614f"
+   ],
+   "status": "open"
+  }
+ ]
+}

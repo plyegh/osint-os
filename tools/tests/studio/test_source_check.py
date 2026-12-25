@@ -2,14 +2,19 @@
 from __future__ import annotations
 
 import asyncio
+import subprocess
+import sys
 import time
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from osint_os.config import user_state_dir
 from osint_os.core import ocr_langs
+from osint_os.core import sources as source_check
 from osint_os.core.entities import Entity
+from osint_os.core.fsutil import ensure_private_dir
 from osint_os.core.module import Module
 from osint_os.studio import server as srv
 from osint_os.studio import system
@@ -78,6 +83,40 @@ def test_one_at_a_time_and_stop(client, monkeypatch) -> None:
     assert client.post("/api/sources/check", headers=AUTH, json={"names": ["test.quick"]}).status_code == 202
     assert client.delete("/api/sources/check", headers=AUTH).status_code == 204     # nothing to stop: fine
     assert client.delete("/api/sources/check", headers=AUTH).status_code == 204
+
+
+def test_the_mode_waits_for_a_check_of_another_program(client, monkeypatch) -> None:
+    """A check that was started in a terminal holds the lock file; Studio does not know of it otherwise."""
+    done = []
+    monkeypatch.setattr(system, "set_net_mode", lambda mode: done.append(mode) or {"mode": mode})
+    state = ensure_private_dir(user_state_dir())
+    other = subprocess.Popen(
+        [sys.executable, "-c", "import sys; from pathlib import Path\n"
+         "from osint_os.core.watch import only_one\n"
+         "with only_one(Path(sys.argv[1]), sys.argv[2]) as free:\n"
+         "    print(free, flush=True); sys.stdin.read()", str(state), source_check._LOCK],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        assert other.stdout.readline() == "True\n"
+        r = client.post("/api/system/net", headers=AUTH, json={"mode": "tor", "confirm": True})
+        assert r.status_code == 409 and r.json()["code"] == "check_running" and not done
+    finally:
+        other.communicate()
+    r = client.post("/api/system/net", headers=AUTH, json={"mode": "tor", "confirm": True})
+    assert r.status_code == 200 and done == ["tor"]
+
+
+def test_no_check_starts_while_the_mode_changes(client, monkeypatch) -> None:
+    seen = []
+
+    def change(mode):
+        with pytest.raises(source_check.CheckRunning), source_check.no_check():
+            pass
+        seen.append(mode)
+        return {"mode": mode}
+    monkeypatch.setattr(system, "set_net_mode", change)
+    assert client.post("/api/system/net", headers=AUTH, json={"mode": "tor", "confirm": True}).is_success
+    assert seen == ["tor"]
 
 
 def test_bad_requests(client) -> None:

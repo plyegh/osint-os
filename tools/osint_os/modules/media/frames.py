@@ -13,6 +13,7 @@ evenly spread. Each is a JPEG in the evidence store and an ``image`` item ``<vid
 from __future__ import annotations
 
 import asyncio
+import math
 import re
 from collections.abc import AsyncIterator, Sequence
 from statistics import median
@@ -23,11 +24,12 @@ from ...core.module import BinResult, Context, Module, ModuleError
 from ._common import mk, opt_int, rel, warn
 from ._files import input_path, read_all
 from ._notes import say
-from ._picture import DHASH_SCALE, HEIGHT, WIDTH, alike, dhash, known_pictures
+from ._picture import DHASH_SCALE, HEIGHT, WIDTH, alike, container, dhash, known_pictures, one_at_a_time
 
 DEFAULT_MAX = 512 * 1024**2
 DEFAULT_FRAMES, MAX_FRAMES = 12, 40
 MAX_PIXELS = 40_000_000         # one frame; 8K video has 33 million
+LARGE_VIDEO = 128 << 20         # memory of the decoder above which videos and large pictures take turns
 MAX_SAMPLES = 1500
 MIN_STEP = 0.2                  # seconds between two samples
 SIDE = 32                       # a sample is 32x32 grey
@@ -37,33 +39,16 @@ EDGE = 2560                     # longest edge of a saved frame
 #: decoders of ffmpeg that may be opened, whatever the file asks for
 DECODERS = ("h264,hevc,av1,libdav1d,vp8,vp9,mpeg4,mpeg1video,mpeg2video,mjpeg,h263,msmpeg4,wmv2,wmv3,vc1,"
             "prores")
-_NOT_VIDEO = (b"M4A ", b"M4B ", b"heic", b"heix", b"heim", b"heis", b"mif1", b"msf1", b"avif", b"avis")
-_SHOWINFO = re.compile(rb"^\[Parsed_showinfo_\d+ @ 0x[0-9a-f]+\] n: *(\d+) +pts: *\S+ +pts_time:"
-                       rb"(-?[0-9.]{1,20}|nan)\b", re.MULTILINE)
-# Lines of ffmpeg about its input. Names and titles from the file are indented further than these.
-_STREAM = re.compile(rb"^  Stream #0:\d{1,3}[^\n]{0,40}?: Video: (\w{1,30})[^\n]{0,300}?, "
-                     rb"(\d{1,6})x(\d{1,6})\b", re.MULTILINE)
-_DURATION = re.compile(rb"^  Duration: (\d{1,4}):(\d\d):(\d\d\.\d{1,3})", re.MULTILINE)
-
-
-def container(head: bytes) -> str | None:
-    """Demuxer of ffmpeg for the first bytes of a video, or None. No playlists: they name other files."""
-    if head[4:8] == b"ftyp":
-        return None if head[8:12] in _NOT_VIDEO else "mov"
-    if head[4:8] in (b"moov", b"mdat", b"wide", b"free", b"skip"):
-        return "mov"
-    if head[:4] == b"\x1aE\xdf\xa3":
-        return "matroska"
-    if head[:4] == b"RIFF" and head[8:12] == b"AVI ":
-        return "avi"
-    if head[:4] == b"\0\0\x01\xba":
-        return "mpeg"
-    if head[:16] == bytes.fromhex("3026b2758e66cf11a6d900aa0062ce6c"):
-        return "asf"
-    if len(head) >= 389 and 0x47 in (head[0], head[4]) and (        # packets of 188 bytes, or 192 (cameras)
-            head[0] == head[188] == head[376] or head[4] == head[196] == head[388]):
-        return "mpegts"
-    return None
+# Nothing that ffmpeg says about its input is read: titles and languages of a file can hold line breaks and
+# imitate every line. ``-loglevel quiet`` keeps them out; what is read comes from two writers that get numbers
+# only. The filter prints the time of each picture that goes through (all metadata is deleted before), the
+# muxer ``framecrc`` a head with the size and one line per packet.
+_TELL_TIME = (r"metadata=mode=delete,metadata=mode=add:key=osint:value=1,"
+              r"metadata=mode=print:key=osint:direct=1:file=pipe\\:2")
+_TIME = re.compile(rb"frame:(\d{1,9}) +pts:\S{1,24} +pts_time:"
+                   rb"(-?\d{1,12}(?:\.\d{1,9})?(?:e[+-]\d\d)?|\w{1,8})\nosint=1\n")
+_HEAD = re.compile(rb"#(tb|codec_id|dimensions) 0: ([\w./-]{1,40})\n")
+_PACKET = re.compile(rb"^0, *-?\d{1,20}, *(-?\d{1,18}), *(\d{1,12}),", re.MULTILINE)
 
 
 def time_code(seconds: float) -> str:
@@ -71,14 +56,33 @@ def time_code(seconds: float) -> str:
     return f"{ms // 3_600_000:02d}:{ms // 60_000 % 60:02d}:{ms // 1000 % 60:02d}.{ms % 1000:03d}"
 
 
-def times(stderr: bytes, count: int) -> list[float]:
-    """Seconds of the first ``count`` pictures from the lines of the filter ``showinfo``."""
+def times(told: bytes, count: int) -> list[float]:
+    """Seconds of the first ``count`` pictures from what the filter printed (``_TELL_TIME``). It is read up to
+    the first thing that does not belong there."""
     out: list[float] = []
-    for i, t in _SHOWINFO.findall(stderr)[:count]:
-        if int(i) != len(out) or t.count(b".") > 1:
-            break
-        out.append(float(t) if t != b"nan" else 0.0)
+    pos = 0
+    while len(out) < count and (m := _TIME.match(told, pos)) and int(m[1]) == len(out):
+        try:
+            seconds = float(m[2])
+        except ValueError:              # NOPTS
+            seconds = 0.0
+        out.append(seconds if math.isfinite(seconds) else 0.0)
+        pos = m.end()
     return out
+
+
+def track(listing: bytes) -> dict[str, Any] | None:
+    """Size, codec and duration from the list of packets that the muxer ``framecrc`` wrote."""
+    head = dict(_HEAD.findall(listing[:4000]))
+    size = re.fullmatch(rb"(\d{1,6})x(\d{1,6})", head.get(b"dimensions", b""))
+    base = re.fullmatch(rb"(\d{1,10})/(\d{1,10})", head.get(b"tb", b""))
+    if not size or not base or not int(base[2]):
+        return None
+    ends = [int(pts) + int(length) for pts, length in _PACKET.findall(listing)]
+    seconds = max(ends, default=0) * int(base[1]) / int(base[2])
+    return {"width": int(size[1]), "height": int(size[2]),
+            "codec": head.get(b"codec_id", b"").decode("ascii", "replace"),
+            "duration": round(seconds, 3) if 0 < seconds < 1e8 else None}
 
 
 def choose(samples: Sequence[bytes], at: Sequence[float], want: int) -> list[int]:
@@ -133,45 +137,48 @@ class Frames(Module):
     timeout = 600.0
     catalog_refs = ()
 
+    _pixels = 0                 # of one picture of the video
+
     @staticmethod
     def _input(demuxer: str) -> list[str]:
         return ["-protocol_whitelist", "file,pipe", "-format_whitelist", demuxer,
                 "-codec_whitelist", DECODERS, "-max_pixels", str(MAX_PIXELS), "-f", demuxer]
 
     async def _probe(self, ctx: Context, demuxer: str, data: bytes) -> dict[str, Any]:
-        """Size, codec and duration from what ffmpeg says about its input. Not ffprobe: that one refuses the
-        file when the decoder of its sound is not on our list."""
+        """Size, codec and duration, from a copy of the picture track that is only counted. Not ffprobe: that
+        one refuses the file when the decoder of its sound is not on our list."""
         res = await ctx.run_bin(
-            ["ffmpeg", "-nostdin", "-hide_banner", "-nostats", *self._input(demuxer), "-i", "input",
-             "-map", "0:V:0", "-c", "copy", "-frames:v", "1", "-f", "null", "-"],
-            timeout=40.0, network=False, workdir_files={"input": data})
-        if res.timed_out:
+            ["ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-loglevel", "quiet", *self._input(demuxer),
+             "-i", "input", "-map", "0:V:0", "-map_metadata", "-1", "-c", "copy", "-bitexact",
+             "-f", "framecrc", "pipe:1"],
+            timeout=60.0, network=False, workdir_files={"input": data})
+        meta = track(res.stdout)
+        if res.timed_out and not meta:
             raise ModuleError("reading the video took too long", code="timeout")
-        stream = _STREAM.search(res.stderr)
-        if res.returncode != 0 or not stream:
+        if not meta or not res.timed_out and res.returncode != 0:
             raise ModuleError("no readable video track in this file; it is damaged, or it holds only sound",
                               code="bad_input")
-        w, h = int(stream[2]), int(stream[3])
-        if w * h > MAX_PIXELS:
-            raise ModuleError(f"the video is too large ({w}x{h})", code="bad_input")
-        t = _DURATION.search(res.stderr)
-        duration = int(t[1]) * 3600 + int(t[2]) * 60 + float(t[3]) if t else 0.0
-        return {"width": w, "height": h, "codec": stream[1].decode("ascii"), "duration": duration or None}
+        if not 0 < meta["width"] * meta["height"] <= MAX_PIXELS:
+            raise ModuleError(f"the video is too large ({meta['width']}x{meta['height']})", code="bad_input")
+        return meta
 
     async def _pass(self, ctx: Context, demuxer: str, data: bytes, keys: bool, chain: str, out: list[str],
                     timeout: float) -> BinResult:
-        return await ctx.run_bin(
-            ["ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-loglevel", "info", "-threads", "4",
-             *(["-skip_frame", "nokey"] if keys else []), *self._input(demuxer), "-i", "input",
-             "-map", "0:V:0", "-an", "-sn", "-dn", "-map_metadata", "-1", "-vf", chain,
-             "-fps_mode", "passthrough", *out, "pipe:1"],
-            timeout=timeout, network=False, workdir_files={"input": data})
+        # a decoder keeps up to 16 pictures and some more for each thread; up to full HD that is little
+        size = self._pixels * 3 // 2 * 20
+        async with one_at_a_time(size if size > LARGE_VIDEO else 0):
+            return await ctx.run_bin(
+                ["ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-loglevel", "quiet", "-threads", "4",
+                 *(["-skip_frame", "nokey"] if keys else []), *self._input(demuxer), "-i", "input",
+                 "-map", "0:V:0", "-an", "-sn", "-dn", "-map_metadata", "-1", "-vf", chain,
+                 "-fps_mode", "passthrough", *out, "pipe:1"],
+                timeout=timeout, network=False, workdir_files={"input": data})
 
     async def _samples(self, ctx: Context, demuxer: str, data: bytes, keys: bool, step: str, timeout: float
                        ) -> tuple[list[bytes], list[float], bool]:
         size = SIDE * SIDE
         res = await self._pass(ctx, demuxer, data, keys,
-                               f"{step},scale={SIDE}:{SIDE}:flags=area,format=gray,showinfo=checksum=0",
+                               f"{step},scale={SIDE}:{SIDE}:flags=area,format=gray,{_TELL_TIME}",
                                ["-frames:v", str(MAX_SAMPLES), "-f", "rawvideo"], timeout)
         got = [res.stdout[i:i + size] for i in range(0, len(res.stdout) - size + 1, size)]
         at = times(res.stderr, len(got))
@@ -188,7 +195,7 @@ class Frames(Module):
             res = await self._pass(
                 ctx, demuxer, data, keys,
                 f"{step},select='{which}',scale=w='min(iw,{EDGE})':h='min(ih,{EDGE})'"
-                ":force_original_aspect_ratio=decrease,format=yuvj420p,showinfo=checksum=0",
+                f":force_original_aspect_ratio=decrease,format=yuvj420p,{_TELL_TIME}",
                 ["-frames:v", str(len(rest)), "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "2",
                  "-bitexact"], 180.0)
             got = split_jpegs(res.stdout)
@@ -238,6 +245,7 @@ class Frames(Module):
             raise ModuleError(f"the video is too large ({size} bytes > {max_bytes})", code="bad_input")
         data = await asyncio.to_thread(read_all, path, max_bytes)
         meta = await self._probe(ctx, demuxer, data)
+        self._pixels = meta["width"] * meta["height"]
         gap = max(MIN_STEP, (meta["duration"] or 0) / (MAX_SAMPLES - 1))
         # times without a value (NaN) are let through; the number of samples is limited all the same
         step = f"select='isnan(t)+isnan(prev_selected_t)+gte(t-prev_selected_t\\,{gap:.4f})'"

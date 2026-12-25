@@ -85,7 +85,8 @@ done
 loose=()
 for f in /proc/sys/net/ipv4/conf/*/rp_filter; do
 	i="${f%/rp_filter}"; i="${i##*/}"
-	[ "$(cat "$f" 2>/dev/null)" != 0 ] || loose+=("$i=$(cat "$f" 2>/dev/null)")
+	v="$(cat "$f" 2>/dev/null)"
+	[[ "$v" == [12] ]] || loose+=("$i=${v:-unreadable}")
 done
 if [ "${#loose[@]}" -eq 0 ]; then
 	pass sysctl.rp_filter_interfaces "on for every interface (strict check: firewall.rpf)"

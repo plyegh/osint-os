@@ -3,7 +3,7 @@ import logoMark from '../../../os/overlay/includes.chroot/usr/share/osint-os/bra
 import { useT } from '../lib/i18n.js';
 import { moduleTitle } from '../lib/modules.js';
 import { PAGE_IDS } from '../lib/place.js';
-import { elapsed, inputName } from '../lib/run.js';
+import { elapsed, runName } from '../lib/run.js';
 import { middle } from '../lib/safe.js';
 import { caseLabel } from './Cases.jsx';
 import { LevelBadge, StateIcon } from './common.jsx';
@@ -100,7 +100,7 @@ export function RunStrip({ run, queue, modules, onSkip, onStop }) {
     <div className="run-strip">
       <span className="spinner" aria-hidden="true" />
       {many && <strong>{t('run.file', queue)}</strong>}
-      <span className="run-input">{middle(inputName(run.input), 40)}</span>
+      <span className="run-input">{middle(runName(run), 40)}</span>
       <span className="muted">{doing}</span>
       <progress max="100" value={pct} aria-label={t('status.running', { done: run.modules_done, total: run.modules_total })} />
       <span className="mono small elapsed">{elapsed(now - run.started)}</span>

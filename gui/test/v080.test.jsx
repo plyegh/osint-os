@@ -166,7 +166,7 @@ describe('source check', () => {
     await es.send('sources_started', { names: ['infra.a', 'infra.b'] });
     expect(view.host.querySelector('[data-source="infra.a"]').textContent).toContain('Asking now');
     await es.send('source_checked', src('infra.a', 'changed', 'changed_form', { detail: `odd (${EVIL})` }), 'infra.a');
-    expect(view.host.querySelector('[role=status]').textContent).toBe('1 of 2 asked');
+    expect(view.host.querySelector('[role=status]').textContent).toBe('1 of 2 done');
     expect(view.host.textContent).toContain('Answers differently than expected');
     expect(view.host.textContent).toContain(EVIL);
     expect(view.host.querySelector('img')).toBeNull();
@@ -231,7 +231,7 @@ describe('codes, signature, frames, looks alike', () => {
   };
   it('shows what a code holds as text only, never as a link or button, and never a secret', async () => {
     const codes = [{ format: 'QR', kind: 'url', text: 'https://evil.example/\u202Egpj.exe' }, { format: 'QR', kind: 'text', text: EVIL, cut: true },
-      { format: 'QR', kind: 'two_factor', secret: true, text: 'otpauth://totp/x?secret=ABC' }, { format: 'QR', kind: 'wifi', network: 'Cafe', security: 'WPA' }, { format: 'X', kind: '__proto__', text: 'q' }, 'junk'];
+      { format: 'QR', kind: 'two_factor', withheld: true, text: 'otpauth://totp/x?secret=ABC' }, { format: 'QR', kind: 'wifi', network: 'Cafe', security: 'WPA' }, { format: 'X', kind: '__proto__', text: 'q' }, 'junk'];
     await show({ id: 'image:a.png', type: 'image', value: 'a.png', attrs: { codes } });
     const box = view.host.querySelector('.codes');
     expect(box.querySelectorAll('li')).toHaveLength(5);
@@ -261,7 +261,7 @@ describe('codes, signature, frames, looks alike', () => {
     const relations = [frame('00:01:02.500', 1), frame('00:00:03.000', 2), frame('00:00:03.400', 3), { id: 4, kind: 'mentions', src: 'file:v.mp4', dst: 'url:https://a.example', attrs: {} }];
     await show({ id: 'file:v.mp4', type: 'file', value: 'v.mp4', relations }, { onSelect });
     const frames = [...view.host.querySelectorAll('.frame')];
-    expect(frames.map((b) => b.getAttribute('aria-label'))).toEqual(['Picture at 3.000', 'Picture at 3.400', 'Picture at 1:02'].map((x) => x.replace('at 3.', 'at 0:03.')));
+    expect(frames.map((b) => b.getAttribute('aria-label'))).toEqual(['Picture at 0:03.0', 'Picture at 0:03.4', 'Picture at 1:02.5']);
     expect(frames[2].querySelector('img').getAttribute('src')).toBe('/api/cases/c/thumbnails/image%3Av.mp4%20%40%2000%3A01%3A02.500');
     await click(frames[2]);
     expect(onSelect).toHaveBeenCalledWith('image:v.mp4 @ 00:01:02.500');
@@ -284,7 +284,7 @@ describe('codes, signature, frames, looks alike', () => {
     const group = view.host.querySelector('.rel-group').textContent;
     expect(group).toContain('looks alike');
     expect(group).not.toContain('points to this item');
-    expect(group).toContain('(difference 4 of 64)');
+    expect(group).toContain('(4 of 64 coarse points differ)');
     expect(group).toContain('does not mean that it is the same picture');
     await view.done();
     await show({ id: 'image:b.png', type: 'image', value: 'b.png', relations: [link('4<b>')] }, {}, 'ko');

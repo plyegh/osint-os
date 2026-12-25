@@ -61,7 +61,7 @@ run() {
 			while [ $# -gt 0 ]; do
 				case "$1" in
 					-s) sim=1 ;; -o) shift ;; -*) ;;
-					install|purge|update|autoremove) what=$1 ;; *) n="${1##*/}"; names="$names ${n%%_*}" ;;
+					install|purge|remove|update|autoremove) what=$1 ;; *) n="${1##*/}"; names="$names ${n%%_*}" ;;
 				esac
 				shift
 			done
@@ -69,7 +69,7 @@ run() {
 				if [ "$sim$what" = 1purge ]; then echo "Purg $n [1]"; sed -n "s/^\(.*\) needs $n\$/Purg \1 [1]/p" "$H/needs"
 				elif [ "$sim$what" = 1install ]; then echo "Inst $n (1 Kali)"
 					if [ "$n" = new-lang ]; then cat "$H/also-deb" 2>/dev/null || true; else cat "$H/also" 2>/dev/null || true; fi
-				elif [ "$what" = purge ]; then grep -qsx "$n" "$H/killed" && rm "$H/killed"; sed -i "/^$n\$/d" "$P"
+				elif [ "$what" = purge ] || [ "$what" = remove ]; then grep -qsx "$n" "$H/killed" && rm "$H/killed"; sed -i "/^$n\$/d" "$P"
 				elif [ "$what" = install ]; then echo "$n" >> "$P"; fi
 			done ;;
 		install-tool)
@@ -143,6 +143,7 @@ MIGRATE = """set -euo pipefail
 case "$1" in
 	files) echo etc/migrated.conf ;;
 	wanted) echo 'panel-tool: it is in a panel' ;;
+	settings) echo 'ia32-emulation: i386' ;;
 	apply) cat '{root}/etc/migrated.conf' > /dev/null; echo new > '{root}/etc/migrated.conf' ;;
 esac
 """

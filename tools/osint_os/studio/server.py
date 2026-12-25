@@ -606,8 +606,12 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
             raise _err(409, "stop running investigations before changing the network mode")
         if studio.source_checks.active():
             raise _err(409, "stop the source check before changing the network mode")
-        with _mapped_errors():
-            res = system.set_net_mode(body.mode)
+        try:        # the lock also knows of a check that was started in a terminal, and keeps new ones out
+            with _mapped_errors(), source_check.no_check():
+                res = system.set_net_mode(body.mode)
+        except source_check.CheckRunning as e:
+            raise CodedError(409, "wait for the source check to end before changing the network mode",
+                             "check_running") from e
         studio.system.invalidate()
         return res
 

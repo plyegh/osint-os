@@ -506,6 +506,9 @@ lock (`installer/locks/osint-codes.txt`, `osint-c2pa.txt`); these are the two fi
 - Left out: `requests`, `certifi`, `toml`, `cryptography`. `import c2pa` and reading a file load none of them; only its command `download-artifacts` does,
   which is not linked (`installer/requirements/osint-c2pa.excludes.txt`).
 - The Rust library contains an HTTP client. It is switched off in the settings of our program, and the sandbox has no network.
+- Data inside the app: the C2PA trust lists (c2pa-org/conformance-public at commit b61d41392d10, CC-BY-4.0; SHA-256 in `modules/media/c2pa_trust/source.json`) and
+  the English and Korean word lists for wallet recovery phrases (out of the wheel mnemonic 0.21, MIT, sha256 `72dc9de16ec5ef47287237b9b6943da11647a03fe7cf1f139fc3d7c4a7439288`;
+  the program in it is not used). No advisory for mnemonic in OSV, the Debian tracker or KEV.
 - Installed: osint-codes 2.1 MB, osint-c2pa 25 MB (`du`, amd64).
 
 | Kali package | sha256 (signed Kali index) | CVE |

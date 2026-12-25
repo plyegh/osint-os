@@ -152,7 +152,7 @@ p,.text{orphans:3;widows:3}
 <table>
 <thead><tr><th style="width:9%">{{ t.number }}</th><th>{{ t.file }}</th><th style="width:34%">{{ t.source }}</th><th style="width:17%">{{ t.retrieved }}</th></tr></thead>
 <tbody>
-{% for ev in evidence %}<tr><th>{{ ev.number }}</th><td>{{ about(ev.entity_ids)|thing or "–" }}<br><span class="tag">{{ ev.content_type }} · {{ ev.size|size }}</span><code class="sha">SHA-256 {{ ev.sha256 }}</code></td><td>{{ title(ev.module) }}{% if ev.url %}<br><code>{{ ev.url|short(500) }}</code>{% endif %}</td><td>{{ ev.retrieved_at|when }}</td></tr>
+{% for ev in evidence %}<tr><th>{{ ev.number }}</th><td>{{ about(ev.entity_ids)[:max_items]|map("thing")|join(", ") or "–" }}{% if about(ev.entity_ids)|length > max_items %} {{ fill("more", n=about(ev.entity_ids)|length - max_items) }}{% endif %}<br><span class="tag">{{ ev.content_type }} · {{ ev.size|size }}</span><code class="sha">SHA-256 {{ ev.sha256 }}</code></td><td>{{ title(ev.module) }}{% if ev.url %}<br><code>{{ ev.url|short(500) }}</code>{% endif %}</td><td>{{ ev.retrieved_at|when }}</td></tr>
 {% endfor %}
 </tbody></table>
 {% else %}

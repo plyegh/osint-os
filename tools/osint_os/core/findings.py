@@ -17,6 +17,9 @@ from collections.abc import Callable, Iterator
 from itertools import count
 from typing import TYPE_CHECKING, Any
 
+from ._report_modules import REASONS, SECRETS
+from .store import CHECKED_HERE, from_sender
+
 if TYPE_CHECKING:
     from .case import Case
 
@@ -125,6 +128,16 @@ def _hidden(attrs: dict[str, Any], value: str) -> tuple[list[str], str, str] | N
             "info" if stray else "check")
 
 
+def short_time(code: Any) -> str:
+    """"00:00:04.100" as "0:04.1"."""
+    m = re.fullmatch(r"(\d{2,4}):(\d\d):(\d\d)(?:\.(\d{1,3}))?", str(code)[:40])
+    if m is None:
+        return _clip(code, 20)
+    part = (m[4] or "").rstrip("0")
+    head = f"{int(m[1])}:{m[2]}" if int(m[1]) else str(int(m[2]))
+    return f"{head}:{m[3]}" + (f".{part}" if part else "")
+
+
 def _fid(kind: str, about: str, key: str) -> str:
     return hashlib.sha256(f"{kind}\0{about}\0{key}".encode()).hexdigest()[:16]
 
@@ -161,9 +174,18 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
             saved[eid, ev["module"]].append(ev["sha256"])
     out: list[dict[str, Any]] = []
 
+    relations = store.relations()
+    pictures: dict[str, list[str]] = defaultdict(list)      # video -> evidence of the pictures taken from it
+    for r in relations:
+        if r["kind"] == "derived_from" and r["attrs"].get("role") == "video_frame":
+            pictures[r["dst"]] += saved[r["src"], "media.frames"]
+    theirs = {eid: names for eid, e in entities.items() if (names := from_sender(e["attrs"]))}
+
     def add(kind: str, severity: str, entity_id: str, module: str, params: dict[str, Any], *, key: str = "",
             subject: str | None = None, evidence: list[str] | None = None) -> str:
         fid = _fid(kind, entity_id if subject is None else subject, key)
+        if BASIS.get(kind) in theirs.get(entity_id, ()):
+            params["checked_here"] = False          # what an imported case says
         out.append({"id": fid, "severity": severity, "kind": kind, "params": params, "entity_id": entity_id,
                     "module": module, "evidence": saved[entity_id, module] if evidence is None else evidence,
                     "status": status.get(fid, "open")})
@@ -183,9 +205,14 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
             groups[e["type"]].append(e)
         text_module = "media.ocr" if a.get("ocr_text") else "media.document_text"
         text_ev = [a["text_evidence"]] if isinstance(a.get("text_evidence"), str) else None
+        _picture(name, a, lambda kind, severity, module, params, key="", evidence=None, eid=eid: add(
+            kind, severity, eid, module, params, key=key, evidence=evidence), saved[eid, "media.frames"],
+            pictures.get(eid, []))
         if ai := _dict(a.get("ai_generated")):
+            checked = _dict(a.get("c2pa")).get("result") in ("valid", "unknown_signer", "altered")
             add("ai_generated", "check", eid, "media.exif", {
-                "file": name, **{k: _clip(ai[k]) for k in ("tool", "source_type", "basis") if ai.get(k)}})
+                "file": name, **({"signature": "checked"} if checked else {}),
+                **{k: _clip(ai[k]) for k in ("tool", "source_type", "basis") if ai.get(k)}})
         if a.get("type_mismatch"):
             add("type_mismatch", "check", eid, "media.exif",
                 {"file": name, "detail": _clip(a["type_mismatch"])})
@@ -243,7 +270,7 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
                 "file": name, "tool": _clip(tool, 200),
                 **({"date": _clip(exif["ModifyDate"], 80)} if exif.get("ModifyDate") else {})})
 
-    for r in store.relations():
+    for r in relations:
         src, dst = entities.get(r["src"]), entities.get(r["dst"])
         if not src or not dst:
             continue
@@ -260,6 +287,13 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
                 "input": _clip(src["value"]), "score": m.get("score"), **p, "candidate_id": dst["id"]},
                 key=key,
                 evidence=[sha] if isinstance(sha, str) else [])
+        if r["kind"] == "links_to" and r["attrs"].get("role") == "looks_alike":
+            far = r["attrs"].get("distance")
+            add("looks_alike", "info", src["id"], r["source"], {
+                "file": _clip(src["value"]), "other": _clip(dst["value"]), "other_id": dst["id"],
+                "distance": far if type(far) is int and 0 <= far <= 64 else None,
+                **({"checked_here": False} if r["attrs"].get(CHECKED_HERE) is False else {})}, key=dst["id"],
+                evidence=[x for i in (src["id"], dst["id"]) for x in saved[i, "media.frames"]])
         if r["kind"] != "located_at":
             continue
         if src["type"] in ("file", "image") and dst["type"] == "geo":
@@ -277,6 +311,37 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
                 members[fid] = [e["id"] for e in some]
     order = {k: i for i, k in enumerate(KINDS)}
     return sorted(out, key=lambda f: (f["severity"] != "check", order[f["kind"]], f["entity_id"])), members
+
+
+def _picture(name: str, attrs: dict[str, Any], add: Callable[..., Any], overview: list[str],
+             frames: list[str]) -> None:
+    """What media.signature, media.codes and media.frames found in one file. No signature is no finding."""
+    sig = _dict(attrs.get("c2pa"))
+    if kind := {"altered": "signature_altered", "unknown_signer": "signature_unknown",
+                "valid": "signature_valid"}.get(str(sig.get("result"))):
+        p = {k: _clip(sig[k], 200) for k in ("signer", "tool", "reason", "list_date") if sig.get(k)}
+        revoked = p.get("reason") in ("revoked", "invalid")
+        add(kind, "check" if kind == "signature_altered" or revoked else "info", "media.signature",
+            {"file": name, **p}, key="\0".join((p.get("signer", ""), p.get("reason", ""))))
+    for c in [x for x in map(_dict, _list(attrs.get("codes"))) if x][:MAX_PER_ENTITY]:
+        what, form = _clip(c.get("kind", ""), 40), _clip(c.get("format", "?"), 40)
+        sha = attrs.get("codes_evidence")
+        evidence = [sha] if isinstance(sha, str) else None
+        if c.get("withheld") is True:
+            add("code_secret", "check", "media.codes", {"file": name, "format": form, "content": what},
+                f"{form}\0{what}", evidence)
+            continue
+        shown = c.get("network") if what == "wifi" else c.get("text")
+        shown = _clip(shown, 300) if isinstance(shown, str) else ""
+        add("code", "check" if c.get("hidden_characters") is True else "info", "media.codes", {
+            "file": name, "format": form, "content": what, "text": shown}, f"{form}\0{what}\0{shown}",
+            evidence)
+    times = [x for x in _list(attrs.get("frame_times")) if isinstance(x, str)]
+    if times:
+        n = attrs.get("frame_count")
+        add("video_frames", "info", "media.frames", {
+            "file": name, "count": n if type(n) is int and 0 < n < 10_000 else len(times),
+            "times": [short_time(x) for x in sorted(times)[:40]]}, "", [*overview, *frames])
 
 
 def _delisted(check: dict[str, Any], label: str, ref: str) -> bool:
@@ -320,6 +385,10 @@ def set_status(case: Case, finding_id: str, status: str, actor: str) -> dict[str
 
 # ---------------------------------------------------------------- words for the CLI and the report
 KINDS: dict[str, tuple[str, str]] = {       # in display order: kind -> (en, ko)
+    "signature_altered": (
+        "Warning: {file} does not match its signature. It was changed or damaged after {signer} is said to "
+        "have signed it",
+        "주의: {file} 파일이 서명과 맞지 않음. {signer}이(가) 서명했다고 적힌 뒤에 바뀌었거나 손상됨"),
     "sanctions_candidate": (
         "{input}: possible match on the {list} sanctions list ({date_words}), check it: {matched_name} "
         "(no. {ref}, similarity {score}/100)",
@@ -335,8 +404,10 @@ KINDS: dict[str, tuple[str, str]] = {       # in display order: kind -> (en, ko)
                          "{file}: 위조나 피싱이 의심되는 메일: {signs}"),
     "dangerous_attachment": ("{file} carries the attachment {name} ({flags}); do not open it",
                              "{file}: 위험할 수 있는 첨부 파일 {name} ({flags}). 열지 마세요"),
-    "ai_generated": ("{file} says it was made by AI ({tool}; signature not checked)",
-                     "{file}: AI로 만든 이미지로 표시돼 있음 ({tool}, 서명은 확인하지 않음)"),
+    "code_secret": ("{file} holds a code ({format}) with a secret: {content_words}. Its content was not kept",
+                    "{file}: 코드({format})에 비밀 정보가 있음: {content_words}. 내용은 저장하지 않음"),
+    "ai_generated": ("{file} says it was made by AI ({tool}{signature_words})",
+                     "{file}: AI로 만든 이미지로 표시돼 있음 ({tool}{signature_words})"),
     "type_mismatch": ("{file}: the file type does not match its name ({detail})",
                       "{file}: 파일 형식이 이름과 다름 ({detail})"),
     "hidden_text": ("{value} contains invisible characters {characters} {text}",
@@ -344,6 +415,22 @@ KINDS: dict[str, tuple[str, str]] = {       # in display order: kind -> (en, ko)
     "disposable_email": ("{email} is a throw-away e-mail address", "{email}: 일회용 이메일 주소"),
     "module_failed": ("{module} did not finish on {input}: {message}",
                       "{module}: {input} 확인을 끝내지 못함: {message}"),
+    "signature_valid": (
+        "{file} is signed by {signer} with {tool} and unchanged since. That says who signed, not that the "
+        "scene is true (list of known signers of {list_date})",
+        "{file}: {signer}이(가) {tool}(으)로 서명했고 그 뒤로 바뀌지 않음. 누가 서명했는지 알려 줄 뿐, "
+        "장면이 사실이라는 뜻은 아님 (서명자 목록 {list_date})"),
+    "signature_unknown": (
+        "{file} is signed and unchanged since, but the signer is not known: {signer_words}. The name "
+        "{signer} is only what the file says",
+        "{file}: 서명이 있고 그 뒤로 바뀌지 않았지만 서명자를 확인할 수 없음: {signer_words}. "
+        "{signer}(이)라는 이름은 파일에 적힌 것일 뿐임"),
+    "code": ("{file} holds a code ({format}, {content_words}): {text}",
+             "{file} 속 코드 ({format}, {content_words}): {text}"),
+    "video_frames": ("{count} pictures were taken from the video {file}, at {times}",
+                     "동영상 {file}에서 장면 {count}개를 뽑음. 시각: {times}"),
+    "looks_alike": ("{file} looks like {other} (distance {distance} of 64). Compare the two yourself",
+                    "{file}: {other}와(과) 비슷해 보임 (차이 64 중 {distance}). 두 사진을 직접 비교할 것"),
     "location": ("{file} was taken at {lat}, {lon} according to its metadata",
                  "{file}: 메타데이터에 적힌 촬영 위치 {lat}, {lon}"),
     "taken": ("{file} was taken at {value} by the camera's clock, according to its metadata",
@@ -358,6 +445,22 @@ KINDS: dict[str, tuple[str, str]] = {       # in display order: kind -> (en, ko)
 }
 
 
+# The attribute behind a finding: when it came with an imported case, the finding says so.
+BASIS = {"signature_altered": "c2pa", "signature_valid": "c2pa", "signature_unknown": "c2pa", "code": "codes",
+         "code_secret": "codes",  # nosec B105
+         "video_frames": "frame_times", "ai_generated": "ai_generated",
+         "type_mismatch": "type_mismatch", "email_suspicious": "email", "dangerous_attachment": "email",
+         "document_field": "fields", "ocr_text": "ocr_text", "date": "dates", "taken": "exif",
+         "edited_with": "exif"}
+NOT_HERE = (" (from the sender of the case, not checked here)",
+            " (케이스를 보낸 쪽의 결과, 여기서 확인하지 않음)")
+CODE_KINDS: dict[str, tuple[str, str]] = {
+    "url": ("web address", "웹 주소"), "text": ("text", "글"), "contact": ("contact", "연락처"),
+    "email": ("e-mail", "이메일"), "phone": ("phone number", "전화번호"),
+    "message": ("message", "문자 메시지"),
+    "geo": ("place", "위치"), "wifi": ("Wi-Fi network", "Wi-Fi 네트워크"), "product": ("product", "상품"),
+    "crypto": ("crypto address", "암호화폐 주소"), "binary": ("data, not a text", "글이 아닌 데이터"),
+}
 LIST_REASONS: dict[str, tuple[str, str]] = {        # why a list was not checked
     "missing": ("no copy on this computer", "이 컴퓨터에 명단이 없음"),
     "damaged": ("the copy on this computer is damaged", "이 컴퓨터의 명단이 손상됨"),
@@ -401,7 +504,7 @@ def describe(f: dict[str, Any], lang: str = "en") -> str:
     p = dict(f["params"])
     p["tool"] = p.get("tool") or ("unknown tool" if lang != "ko" else "도구 알 수 없음")
     p["readings"] = "(= " + " / ".join(p["readings"]) + ")" if len(p.get("readings") or []) > 1 else ""
-    for k in ("characters", "values", "lists"):
+    for k in ("characters", "values", "lists", "times"):
         p[k] = ", ".join(p.get(k) or [])
     ko = lang == "ko"
     p["reason_words"] = LIST_REASONS.get(p.get("reason", ""), ("", ""))[ko]
@@ -415,4 +518,11 @@ def describe(f: dict[str, Any], lang: str = "en") -> str:
         p["age_words"] = f"{days}일 지남" if ko else f"{days} days old"
     p["signs"] = "; ".join(_fill(SIGNS[x["code"]][ko], x) for x in p.get("signs") or [])
     p["flags"] = ", ".join(ATTACHMENT_FLAGS[x][ko] for x in p.get("flags") or [])
-    return " ".join(_fill(KINDS[f["kind"]][ko], p).split())
+    p["content_words"] = (CODE_KINDS | SECRETS).get(p.get("content", ""), CODE_KINDS["text"])[ko]
+    p["signer_words"] = REASONS.get(p.get("reason", ""), REASONS["not_listed"])[ko]
+    unsigned = ("; signature not checked", ", 서명은 확인하지 않음")
+    p["signature_words"] = "" if p.get("signature") else unsigned[ko]
+    if f["kind"] in ("signature_altered", "signature_valid", "signature_unknown"):
+        p["signer"] = p.get("signer") or "?"
+    said = " ".join(_fill(KINDS[f["kind"]][ko], p).split())
+    return said + (NOT_HERE[ko] if p.get("checked_here") is False else "")

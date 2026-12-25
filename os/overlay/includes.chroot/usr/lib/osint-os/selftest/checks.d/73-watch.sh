@@ -146,7 +146,7 @@ if [ "$session" -eq 0 ]; then
 	skip tools.watch "no session of $U"
 	exit 0
 fi
-only=(exiftool)
+only=(exiftool osint-codes osint-c2pa)
 ! selftest_boot || only=()
 props=()
 while IFS= read -r l; do
@@ -169,8 +169,11 @@ fi
 # osint-watch is an allow-list: a denial is a gap in it or an attack (see apparmor.osint_denials).
 if is_root; then
 	journalctl --sync 2>/dev/null || true
-	den="$(journalctl -k -b --no-pager -o cat 2>/dev/null | grep 'apparmor="DENIED"' | grep 'profile="osint-watch"' | sort -u)"
-	if [ -z "$den" ]; then
+	klog="$(kernel_log)" || klog=""
+	den="$(grep 'apparmor="DENIED"' <<<"$klog" | grep 'profile="osint-watch"' | sort -u)"
+	if [ -z "$klog" ]; then
+		fail apparmor.watch_denials "the kernel log cannot be read: denials would not be noticed"
+	elif [ -z "$den" ]; then
 		pass apparmor.watch_denials "no AppArmor denials for osint-watch, external programs included"
 	else
 		fail apparmor.watch_denials "$(wc -l <<<"$den") denial(s), first: $(head -n1 <<<"$den" | grep -oE '(operation|profile|name|requested_mask)="[^"]*"' | tr '\n' ' ')"

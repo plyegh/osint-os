@@ -4,10 +4,10 @@
 #   installer/ci/iso-size.sh <iso> [<record>]
 #
 # <record> (default: <iso without .iso>.size.txt) gets "bytes=", "mb=" (1 MB = 1,000,000 bytes) and "limit_mb=", also
-# when the ISO is too large. 0.7.0 had 1,545 MB (docs/releases/0.8.0.md). Raise MAX_ISO_MB only with a reason in the
-# release notes: people download the ISO over slow lines.
+# when the ISO is too large. The limit is the budget in docs/releases/0.8.0.md (the size of 0.7.0). Raise MAX_ISO_MB only
+# with a reason in the release notes: people download the ISO over slow lines.
 set -euo pipefail
-readonly MAX_ISO_MB=1560
+readonly MAX_ISO_MB=1545
 
 iso="${1:?usage: iso-size.sh <iso> [<record>]}"
 record="${2:-${iso%.iso}.size.txt}"

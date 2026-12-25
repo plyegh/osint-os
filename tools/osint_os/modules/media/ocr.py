@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import asyncio
 import re
-import struct
 from collections.abc import AsyncIterator, Mapping
 
 from ...core.detect import mask_sensitive
@@ -26,8 +25,9 @@ from ...core.entities import Entity, Finding
 from ...core.module import BinResult, Context, Module, ModuleError
 from ._common import clip, dedupe, info, mk, opt, opt_int, warn
 from ._files import input_path, read_all, safe_suffix
-from ._notes import say
-from ._picture import picture_kind
+from ._notes import SECRETS, say
+from ._picture import TooBig, check_size, fixed_size, image_size, one_at_a_time, picture_kind
+from ._secrets import without_secrets
 from ._textscan import TYPES, dates, findings
 
 DEFAULT_MAX = 256 * 1024**2
@@ -44,105 +44,7 @@ RESCALE_OUTSIDE = (1000, 3000)
 MAX_EDGE = 4000         # longest edge tesseract gets when the picture can be rescaled
 MAX_PIXELS = 200_000_000
 MAX_PIXELS_FIXED = 40_000_000   # formats we do not rescale (one A4 page at 600 dpi is 35 million)
-MAX_TIFF_PAGES = 20
 SPARSE_BELOW = 5        # fewer words than this in page mode: retry as scattered text (signs, photos)
-
-
-def _total(pages: list[tuple[int, int]]) -> tuple[int, int] | None:
-    """Largest width, and the height that gives the pixels of all pages or frames together."""
-    if not pages:
-        return None
-    width = max(w for w, _ in pages)
-    return width, -(-sum(w * h for w, h in pages) // width)
-
-
-def _gif_size(data: bytes) -> tuple[int, int] | None:
-    """All frames of a GIF: a frame may be larger than the logical screen in the file header."""
-    pos = 13 + (3 << (data[10] & 7) + 1 if data[10] & 0x80 else 0)
-    frames: list[tuple[int, int]] = []
-    while pos + 10 <= len(data) and data[pos] in (0x21, 0x2C):
-        if data[pos] == 0x2C:
-            w, h, flags = struct.unpack("<HHB", data[pos + 5:pos + 10])
-            if not w or not h:
-                return None
-            frames.append((w, h))
-            pos += 11 + (3 << (flags & 7) + 1 if flags & 0x80 else 0)
-        else:
-            pos += 2
-        while pos < len(data) and data[pos]:        # sub-blocks up to the terminator
-            pos += 1 + data[pos]
-        pos += 1
-    return _total(frames)
-
-
-def _tiff_size(data: bytes) -> tuple[int, int] | None:
-    """All pages of a classic TIFF."""
-    order = "<" if data[:2] == b"II" else ">"
-    if len(data) < 8 or struct.unpack(order + "H", data[2:4])[0] != 42:
-        return None                         # BigTIFF is not read
-    pos = struct.unpack(order + "I", data[4:8])[0]
-    pages: list[tuple[int, int]] = []
-    while pos:
-        if len(pages) >= MAX_TIFF_PAGES or not 8 <= pos <= len(data) - 2:
-            return None
-        count = struct.unpack(order + "H", data[pos:pos + 2])[0]
-        end = pos + 2 + 12 * count
-        if end + 4 > len(data):
-            return None
-        dims = {}
-        for i in range(pos + 2, end, 12):
-            tag, kind = struct.unpack(order + "HH", data[i:i + 4])
-            if tag in (256, 257) and kind in (3, 4):        # SHORT or LONG
-                raw = data[i + 8:i + 10] if kind == 3 else data[i + 8:i + 12]
-                dims[tag] = max(dims.get(tag, 0), int.from_bytes(raw, "little" if order == "<" else "big"))
-        if not dims.get(256) or not dims.get(257):
-            return None
-        pages.append((dims[256], dims[257]))
-        pos = struct.unpack(order + "I", data[end:end + 4])[0]
-    return _total(pages)
-
-
-def fixed_size(data: bytes) -> tuple[int, int] | None:
-    """(width, height) of a GIF, BMP, WebP or TIFF from its header; None when it cannot be read."""
-    if data[:6] in (b"GIF87a", b"GIF89a") and len(data) >= 13:
-        return _gif_size(data)
-    if data[:2] == b"BM" and len(data) >= 26 and data[14:18] != b"\x0c\0\0\0":
-        w, h = struct.unpack("<ii", data[18:26])
-        return abs(w), abs(h)
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP" and len(data) >= 30:
-        kind = data[12:16]
-        if kind == b"VP8X":
-            return 1 + int.from_bytes(data[24:27], "little"), 1 + int.from_bytes(data[27:30], "little")
-        if kind == b"VP8 " and data[23:26] == b"\x9d\x01\x2a":
-            w, h = struct.unpack("<HH", data[26:30])
-            return w & 0x3FFF, h & 0x3FFF
-        if kind == b"VP8L" and data[20] == 0x2F:
-            bits = int.from_bytes(data[21:25], "little")
-            return 1 + (bits & 0x3FFF), 1 + (bits >> 14 & 0x3FFF)
-        return None
-    return _tiff_size(data) if data[:2] in (b"II", b"MM") else None
-
-
-def image_size(data: bytes) -> tuple[int, int] | None:
-    """(width, height) of a JPEG or PNG from its header; None for anything else."""
-    if data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR" and len(data) >= 24:
-        w, h = struct.unpack(">II", data[16:24])
-        return w, h
-    if data[:3] != b"\xff\xd8\xff":
-        return None
-    pos = 2
-    for _ in range(1000):
-        if pos + 9 > len(data) or data[pos] != 0xFF:
-            return None
-        marker = data[pos + 1]
-        if marker == 0xFF:              # fill byte
-            pos += 1
-            continue
-        if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
-            h, w = struct.unpack(">HH", data[pos + 5:pos + 9])
-            return w, h
-        pos += 2 + max(2, int.from_bytes(data[pos + 2:pos + 4], "big"))
-    return None
 
 
 def _spaceless(c: str) -> bool:
@@ -208,7 +110,7 @@ class Ocr(Module):
     level = "passive"
     hosts = ()
     requires_bins = ("tesseract", "ffmpeg")
-    timeout = 320.0
+    timeout = 400.0
     catalog_refs = ()
 
     async def _languages(self, ctx: Context) -> tuple[str, list[str]]:
@@ -241,18 +143,19 @@ class Ocr(Module):
             return fname, data
         if RESCALE_OUTSIDE[0] <= max(size) <= RESCALE_OUTSIDE[1]:
             return fname, data
-        if size[0] * size[1] > MAX_PIXELS:
-            raise ModuleError(f"picture too large for OCR ({size[0]}x{size[1]})", code="bad_input")
+        need = check_size(data, "png" if data.startswith(b"\x89PNG") else "jpeg")
         kind = ("png_pipe", "png") if data.startswith(b"\x89PNG") else ("jpeg_pipe", "mjpeg")
         edge = max(size)
         target = LARGE_EDGE if edge > LARGE_EDGE else min(SMALL_EDGE, edge * MAX_ENLARGE)
         w, h = (max(1, round(x * target / edge)) for x in size)
-        res = await ctx.run_bin(
-            ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file,pipe",
-             "-max_pixels", str(MAX_PIXELS), "-f", kind[0], "-c:v", kind[1], "-i", fname, "-frames:v", "1",
-             "-vf", f"scale={w}:{h}:flags=lanczos", "-pix_fmt", "gray",
-             "-f", "image2pipe", "-c:v", "png", "pipe:1"],
-            timeout=40.0, network=False, workdir_files={fname: data})
+        async with one_at_a_time(need):
+            res = await ctx.run_bin(
+                ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1",
+                 "-filter_threads", "1", "-protocol_whitelist", "file,pipe", "-max_pixels", str(MAX_PIXELS),
+                 "-f", kind[0], "-c:v", kind[1], "-i", fname, "-frames:v", "1",
+                 "-vf", f"scale={w}:{h}:flags=lanczos", "-pix_fmt", "gray",
+                 "-f", "image2pipe", "-c:v", "png", "pipe:1"],
+                timeout=40.0, network=False, workdir_files={fname: data})
         if res.timed_out or res.returncode != 0 or not res.stdout.startswith(b"\x89PNG"):
             if edge > MAX_EDGE:
                 raise ModuleError("could not reduce the picture; it is damaged or too large for OCR",
@@ -263,8 +166,10 @@ class Ocr(Module):
 
     async def _tesseract(self, ctx: Context, fname: str, data: bytes, langs: str, psm: str,
                          timeout: float) -> BinResult:
-        res = await ctx.run_bin(["tesseract", fname, "stdout", "-l", langs, "--psm", psm, "tsv"],
-                                timeout=timeout, network=False, workdir_files={fname: data})
+        size = image_size(data) or fixed_size(data) or (0, 0)
+        async with one_at_a_time(size[0] * size[1] * 3):        # 0.7 GB for 36 million pixels
+            res = await ctx.run_bin(["tesseract", fname, "stdout", "-l", langs, "--psm", psm, "tsv"],
+                                    timeout=timeout, network=False, workdir_files={fname: data})
         if res.timed_out:
             raise ModuleError("tesseract timed out", code="timeout")
         if res.returncode != 0:
@@ -289,7 +194,11 @@ class Ocr(Module):
         langs, missing = await self._languages(ctx)
         if missing:
             yield say("ocr_lang_missing", warning=True, langs=", ".join(missing))
-        fname, data = await self._rescale(ctx, "input" + suffix, data)
+        try:
+            fname, data = await self._rescale(ctx, "input" + suffix, data)
+        except TooBig as e:
+            yield e.note
+            return
         best = ("", 0, 0.0)
         for psm, limit in (("3", 130.0), ("11", 60.0)):
             try:
@@ -307,14 +216,24 @@ class Ocr(Module):
                 break
         text, words, conf = best
         if not words:
-            yield info("no readable text found in this picture", "no_result")
+            yield say("no_text")
+            if entity.attrs.get("ocr_text") and (upd := mk(entity.type, entity.value, n)):  # of an import
+                upd.attrs.update(ocr_text="", ocr_words=0)
+                yield upd
             return
+        # What is left out is left out everywhere: numbers of persons and cards, keys, passwords, phrases
+        text, kinds = without_secrets(mask_sensitive(text), "[…]")
+        for kind in kinds:
+            yield say("text_secret", warning=True, kind=SECRETS[kind][0])
         ev = await ctx.save_evidence(text.encode("utf-8"), content_type="text/plain",
                                      note=f"{n}: recognised text ({langs})", entity_ids=[entity.id])
         yield ev
-        text = mask_sensitive(text)         # identity and card numbers stay in the evidence file only
+        if entity.attrs.get("ocr_langs_used") and (upd := mk(entity.type, entity.value, n)):
+            upd.attrs["ocr_langs_used"] = None      # lists are put together; these are of the last run only
+            yield upd
         upd = mk(entity.type, entity.value, n, text_evidence=ev.sha256, ocr_text=clip(text, 2000),
-                 ocr_words=words, ocr_confidence=round(conf), ocr_languages=langs, dates=dates(text))
+                 ocr_words=words, ocr_confidence=round(conf), ocr_languages=langs,
+                 ocr_langs_used=langs.split("+"), dates=dates(text))
         if upd:
             yield upd
         for f in findings(entity, text, n, ev.sha256):

@@ -22,6 +22,7 @@ from osint_os import api, cli
 from osint_os.core import audit, importer, schema
 from osint_os.core.case import Case
 from osint_os.core.entities import Entity, Evidence, Relation
+from osint_os.core.findings import describe
 from osint_os.core.importer import ImportRefused
 
 pytestmark = pytest.mark.skipif(shutil.which("zstd") is None, reason="zstd binary missing")
@@ -149,6 +150,8 @@ def test_round_trip(tmp_path: Path) -> None:
             ea, eb = a.entities(), b.entities()
             for x in (*ea, *eb):
                 x["attrs"].pop("path", None)
+                x["attrs"].pop("checked_here", None)
+                x["attrs"].pop("from_sender", None)
                 x.pop("trust")
             assert ea == eb and len(eb) == 6
             assert a.relations() == b.relations() and len(b.relations()) == 1
@@ -802,3 +805,40 @@ def test_draft_of_the_report_and_guide_ticks_stay_with_the_sender(tmp_path: Path
         assert c.report_draft() == report_options.default()
         last = c.audit()[-1]["params"]["not_taken_over"]
         assert {"report draft", "guide ticks"} <= set(last)
+
+
+# ------------------------------------------------------------------ what the sender found (contract: checked_here)
+def test_results_of_the_sender_are_marked_until_the_module_ran_here(tmp_path: Path) -> None:
+    sig = {"result": "valid", "signer": "Example News", "checked_here": True}
+    code = {"format": "QR", "kind": "url", "text": "https://example.org/"}
+    with Case.create(tmp_path / "other", "src") as a:
+        for name in ("a.jpg", "b.jpg"):
+            a.store.upsert_entity(Entity("image", name, attrs={
+                "c2pa": sig, "codes": [code], "code_count": 1, "dhash": "0123456789abcdef", "checked_here": True,
+                "from_sender": []}))
+        a.store.upsert_relation(Relation("image:a.jpg", "image:b.jpg", "links_to", "media.hashes",
+                                         {"role": "looks_alike", "distance": 0, "checked_here": True}))
+        a.store.upsert_entity(Entity("domain", "example.com", attrs={"n": 1}))
+        out = a.export(tmp_path / "a.tar.zst")
+    with api.import_case(out, name="copy", actor="cli") as b:
+        got = b.entity("image:a.jpg")["attrs"]
+        assert got["checked_here"] is False and got["c2pa"]["checked_here"] is False
+        assert got["codes"] == [{**code, "checked_here": False}]
+        assert got["from_sender"] == ["c2pa", "code_count", "codes", "dhash"]
+        assert b.relations()[0]["attrs"]["checked_here"] is False
+        assert "checked_here" not in b.entity("domain:example.com")["attrs"]
+        said = [f for f in b.findings() if f["kind"] in ("signature_valid", "code", "looks_alike")]
+        assert len(said) == 5 and all(f["params"]["checked_here"] is False for f in said)
+        assert all("not checked here" in describe(f) and "여기서 확인하지 않음" in describe(f, "ko") for f in said)
+
+        b.store.upsert_entity(Entity("image", "a.jpg", attrs={"codes": [code], "code_count": 1}))
+        got = b.entity("image:a.jpg")["attrs"]
+        assert got["codes"] == [code] and "checked_here" not in got        # its own result, once
+        assert got["from_sender"] == ["c2pa", "dhash"] and got["c2pa"]["checked_here"] is False
+        b.store.upsert_entity(Entity("image", "a.jpg", attrs={"c2pa": {"result": "altered"}, "dhash": None}))
+        got = b.entity("image:a.jpg")["attrs"]
+        assert got["c2pa"] == {"result": "altered"} and "from_sender" not in got
+        kinds = {(f["kind"], f["params"].get("checked_here")) for f in b.findings()
+                 if f["entity_id"] == "image:a.jpg" and f["kind"] != "looks_alike"}
+        assert ("signature_altered", None) in kinds and ("code", None) in kinds
+        assert "signature_valid" not in {k for k, _ in kinds}

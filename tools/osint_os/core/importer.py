@@ -12,7 +12,8 @@ Not taken over: the permission for outside AI services, approvals (an approved o
 this computer), the scope, the "analyst" mark (it lets an AI client send the name to DNS servers), local
 paths, reports (web pages; make them again) and the draft of the next one, the ticks in the guides, the
 schedule of watches. Notes are marked as the sender's
-(``imported:`` before the author). The audit log is taken over as it is,
+(``imported:`` before the author), results about files and pictures too (``from_sender``, store.py), until the
+module that makes them runs here. The audit log is taken over as it is,
 its chain would break otherwise; the chain proves that nothing was changed after the fact, not who wrote it.
 """
 from __future__ import annotations
@@ -43,7 +44,7 @@ from .export import allowed_name
 from .findings import SEEN_KEY, STATUS_KEY, STATUSES
 from .fsutil import ensure_private_dir, private_umask
 from .schema import MIGRATIONS, _split, migrate
-from .store import _JSON_LIMIT, Store, _dumps
+from .store import _JSON_LIMIT, CHECKED_HERE, FILE_FACTS, FROM_SENDER, PARTS, Store, _dumps
 
 MAX_TOTAL = 16 << 30            # unpacked
 MAX_FILE = 2 << 30
@@ -405,6 +406,19 @@ def _results(rows: Any) -> None:
                 raise _Bad("broken results")
 
 
+def _sent(attrs: dict[str, Any]) -> dict[str, Any]:
+    """The attributes of a file or picture, marked as results of the sender (store.py)."""
+    a = {k: v for k, v in attrs.items() if k not in (FROM_SENDER, CHECKED_HERE)}
+    for part in PARTS:
+        if isinstance(v := a.get(part), dict):
+            a[part] = {**v, CHECKED_HERE: False}
+        elif isinstance(v, list):
+            a[part] = [{**x, CHECKED_HERE: False} if isinstance(x, dict) else x for x in v]
+    if names := sorted(a.keys() - FILE_FACTS):
+        a |= {FROM_SENDER: names, CHECKED_HERE: False}
+    return a
+
+
 class _Rows:
     """Checks the rows of the foreign database and writes them to ours."""
 
@@ -476,6 +490,8 @@ class _Rows:
             is_file = a.pop("path", None) is not None and type_ in ("file", "image")
             if is_file and (sha := a.get("sha256")) and isinstance(sha, str) and sha in self.added:
                 a["path"] = self.added[sha]
+            if type_ in ("file", "image"):
+                a = _sent(a)
             ent = Entity(type_, value)
             self.names[eid] = ent.value if type_ in ("file", "image") else ""
             self.insert("entities", eid, type_, ent.value, _dumps(a), _dumps(_texts(sources)),
@@ -486,6 +502,9 @@ class _Rows:
                 "relations", "id, src, dst, kind, source, attrs_json, ts"):
             rel = Relation(_text(src), _text(dst), _text(kind, 40), _text(source, 200), _json(attrs, dict),
                            _time(ts))
+            rel.attrs.pop(CHECKED_HERE, None)
+            if rel.attrs.get("role") == "looks_alike":
+                rel.attrs[CHECKED_HERE] = False
             if rel.id != rid or src not in self.names or dst not in self.names:
                 raise InvalidEntity(f"relation {_show(rid)} does not fit its ends")
             self.insert("relations", rid, src, dst, kind, source, _dumps(rel.attrs), rel.ts)

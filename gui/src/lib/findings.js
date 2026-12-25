@@ -1,19 +1,22 @@
 // Sentences for key findings (contract C5): the engine sends `kind` + `params`, the words live in
 // i18n. `params` are UNTRUSTED text: only ever put into plain strings here.
 import { fileDate, listDate } from './attrs.js';
+import { codeKind, signerReason } from './media.js';
 import { moduleTitle } from './modules.js';
 import { errorCode } from './run.js';
 import { middle, visible } from './safe.js';
 import { typeLabel } from './visual.js';
 
-const GROUP = { location: 'place', date: 'date', document_field: 'text', ocr_text: 'text', contacts: 'contact',
+const GROUP = { location: 'place', date: 'date', document_field: 'text', ocr_text: 'text', contacts: 'contact', signature_altered: 'file', signature_valid: 'file', signature_unknown: 'file', video_frames: 'file', looks_alike: 'file', code_secret: 'text',
   sanctions_candidate: 'match', list_outdated: 'match', list_missing: 'match', list_left_out: 'match', disposable_email: 'contact', email_suspicious: 'file', dangerous_attachment: 'file', ai_generated: 'file', type_mismatch: 'file', edited_with: 'file', hidden_text: 'text', module_failed: '' };
-const ICON = { location: 'geo', date: 'keyword', taken: 'image', document_field: 'file', ocr_text: 'image', contacts: 'email', edited_with: 'file' };
+const ICON = { location: 'geo', date: 'keyword', taken: 'image', document_field: 'file', ocr_text: 'image', contacts: 'email', edited_with: 'file', code: 'image', looks_alike: 'image', signature_valid: 'file', signature_unknown: 'file', video_frames: 'file' };
 export const LISTS_COMMAND = 'osint data update sanctions';
 const FIELD = { place: 'place', date: 'date', contact: 'contact' };
 export const findingGroup = (f) => (f.kind === 'document_field' && FIELD[f.params?.group]) || (GROUP[f.kind] ?? 'text');
+// what the sender of an imported case says about a signature or a code is not repeated as a result of ours
+const notShown = (f) => f.params?.checked_here === false && /^(signature_|code)/.test(f.kind);
 // about the lists, not about the subject: there is nothing to confirm
-export const noVerdict = (f) => ['module_failed', 'list_missing', 'list_left_out', 'list_outdated'].includes(f.kind);
+export const noVerdict = (f) => ['module_failed', 'list_missing', 'list_left_out', 'list_outdated'].includes(f.kind) || notShown(f);
 export const isOpenCheck = (f) => f.severity === 'check' && f.status === 'open';
 
 // codes of core/findings.py; anything else is left out
@@ -39,7 +42,23 @@ export function describeFinding(f, { t, lang, nodes, modules }) {
   const item = middle(entityName(f.entity_id, nodes), 60);
   const sub = item ? [item] : [];
   const out = (title, extra = [], value = '') => ({ title, sub: [...sub, ...extra.filter(Boolean)], value, icon: ICON[f.kind] || 'keyword' });
+  if (notShown(f)) return { ...out(t(f.kind.startsWith('code') ? 'finding.code.theirs' : 'sig.title'), [t('media.fromSender')]), theirs: true };
   switch (f.kind) {
+    case 'signature_altered':
+      return out(t('finding.signature_altered'), [t('finding.signature_altered.sub'), str(p.signer) ? t('sig.altered.name', { name: str(p.signer) }) : '']);
+    case 'signature_valid':
+      return out(t('finding.signature_valid', { name: str(p.signer) || '?' }), [t('finding.signature_valid.sub')]);
+    case 'signature_unknown':
+      return out(t('finding.signature_unknown', { name: str(p.signer) || '?' }), [signerReason(p.reason, t)]);
+    case 'code':
+      return out(t('finding.code', { kind: t(`codes.kind.${codeKind(p.content)}`), text: str(p.text, 240) }), [str(p.format, 40)]);
+    case 'code_secret':
+      return out(t('codes.secret', { kind: t(`codes.kind.${codeKind(p.content, true)}`) }), [str(p.format, 40)]);
+    case 'video_frames':
+      return out(t('frames.title', { n: str(p.count, 10) || '?' }), [t('finding.video_frames.sub')]);
+    case 'looks_alike':
+      return out(t('finding.looks_alike', { name: middle(str(p.other), 60) || '?' }), [Number.isInteger(p.distance) ? t('alike.distance', { n: p.distance }).replace(/^\(|\)$/g, '') : '',
+        t('finding.looks_alike.sub')]);
     case 'sanctions_candidate':        // a candidate, never an identification (contract D2)
       return out(t('finding.sanctions_candidate', { name: str(p.matched_name) || '?' }), [
         t('finding.sanctions_candidate.sub', { list: str(p.list, 40) || '?', date: str(listDate(p, t), 60) || '?', ref: str(p.ref, 60) || '?', score: str(p.score, 10) || '?' }),
@@ -61,7 +80,7 @@ export function describeFinding(f, { t, lang, nodes, modules }) {
       return out(t('finding.dangerous_attachment', { name: str(p.name, 120) || '?' }),
         [(Array.isArray(p.flags) ? p.flags : []).filter((x) => FLAGS.includes(x)).map((x) => t(`finding.flag.${x}`)).join(', ')]);
     case 'ai_generated':
-      return out(t('finding.ai_generated'), [t(str(p.tool) ? 'finding.ai_generated.sub' : 'finding.ai_generated.subUnknown', { tool: str(p.tool), basis: str(p.basis) || '?' })]);
+      return out(t('finding.ai_generated'), [t(str(p.tool) ? 'finding.ai_generated.sub' : 'finding.ai_generated.subUnknown', { tool: str(p.tool), basis: str(p.basis) || '?' }) + (p.signature === 'checked' ? '' : t('finding.ai_generated.unchecked'))]);
     case 'type_mismatch':
       return out(t('finding.type_mismatch'), [str(p.detail)]);
     case 'module_failed': {

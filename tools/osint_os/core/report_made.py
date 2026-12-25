@@ -4,7 +4,8 @@ report itself, and so does loading every module for its title.
 ``_report_html.py`` and ``_report_md.py`` are what Jinja makes of ``templates/report.*.j2``. They name the
 template (SHA-256) and the version of Jinja they come from; when either is another one now, the template is
 read as before. ``_report_modules.py`` has the titles and levels of the modules; one that is not in it is
-looked up in the registry. After a change of a template or a module: ``python -m osint_os.core.report_made``.
+looked up in the registry. It also has what the media modules say, in English and Korean. After a change
+of a template, a module or ``modules/media/_notes.py``: ``python -m osint_os.core.report_made``.
 """
 from __future__ import annotations
 
@@ -47,7 +48,12 @@ def modules() -> str:
     from .registry import default_registry
     from .report import _facts
     rows = "".join(f"    {name!r}: {_facts(cls)!r},\n" for name, cls in sorted(default_registry().items()))
-    return f"{_HEAD}FACTS: dict[str, tuple[str, str, str]] = {{\n{rows}}}\n"
+    out = f"{_HEAD}FACTS: dict[str, tuple[str, str, str]] = {{\n{rows}}}\n"
+    from ..modules.media import _notes
+    for name in ("NOTES", "SECRETS", "REASONS"):
+        words = "".join(f"    {k!r}: {v!r},\n" for k, v in getattr(_notes, name).items())
+        out += f"{name}: dict[str, tuple[str, str]] = {{\n{words}}}\n"
+    return out
 
 
 def made() -> dict[str, str]:

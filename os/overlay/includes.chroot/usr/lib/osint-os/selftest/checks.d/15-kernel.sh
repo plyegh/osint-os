@@ -20,13 +20,14 @@ if [ "$(uname -m)" = aarch64 ]; then
 		"mitigations=auto,nosmt" ssbd=force-on random.trust_cpu=off random.trust_bootloader=off)
 fi
 
+read -r -a cmdline </proc/cmdline
 # An installed system that its owner set up for 32-bit programs keeps them (update to 0.8.0).
-if [ -n "$(dpkg --print-foreign-architectures 2>/dev/null)" ]; then
+if [ -n "$(dpkg --print-foreign-architectures 2>/dev/null)" ] && [[ " ${cmdline[*]} " != *" ia32_emulation=0 "* ]]; then
 	for i in "${!params[@]}"; do [ "${params[$i]}" != ia32_emulation=0 ] || unset "params[$i]"; done
-	info kernel.ia32 "32-bit programs are possible: packages of another architecture are allowed (dpkg --print-foreign-architectures)"
+	why="$(kept_reason ia32-emulation)" || why="packages of another architecture are allowed (dpkg --print-foreign-architectures)"
+	info kernel.ia32 "32-bit programs are possible: ${why}"
 fi
 
-read -r -a cmdline </proc/cmdline
 for p in "${params[@]}"; do
 	found=0
 	for t in "${cmdline[@]}"; do
@@ -91,7 +92,7 @@ needed_flag_present() {
 	esac
 }
 VD=/sys/devices/system/cpu/vulnerabilities
-if [ -d "$VD" ]; then
+if [ -n "$(ls -A "$VD" 2>/dev/null)" ]; then
 	for f in "$VD"/*; do
 		[ -r "$f" ] || continue
 		v="$(basename "$f")"

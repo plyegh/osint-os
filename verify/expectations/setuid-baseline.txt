@@ -27,5 +27,6 @@
 #                         CVE-2022-40284); users with sudo can still mount NTFS. Fix: dpkg-statoverride.
 #   /usr/bin/{chfn,chsh,gpasswd,newgrp}, /usr/lib/openssh/ssh-keysign — set-uid bit removed in 0.8.0 with
 #                         dpkg-statoverride (hook 0905): the user of this system never needs them
-#   /usr/bin/{crontab,dotlockfile,plocate} — packages removed in 0.8.0
+#   /usr/bin/{crontab,dotlockfile,plocate} — packages removed in 0.8.0. The self-test accepts them (INFO) on an updated
+#                         system that kept the package; never in an image
 # The same list is in the self-test (checks.d/52-rights.sh); verify/tests/test_expectations.py compares them.

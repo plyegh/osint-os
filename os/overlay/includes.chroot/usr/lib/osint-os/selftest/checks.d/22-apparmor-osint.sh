@@ -59,7 +59,7 @@ fi
 
 # Kernel log after the helper runs above (their denials count) and BEFORE the aa-exec probes
 # below (which only hit quiet deny rules anyway).
-klog="$(journalctl -k -b --no-pager -o cat 2>/dev/null || dmesg 2>/dev/null || true)"
+klog="$(kernel_log)" || klog=""
 
 for p in "${PROFILES[@]}"; do
 	if grep -qx "$p (enforce)" "$pf"; then
@@ -324,17 +324,20 @@ fi
 # ---- denials of the allow-list profiles ---------------------------------------------------------
 # These profiles list everything the helpers need, so a denial is a bug in the profile or an
 # attack; both are failures (a denied bind() kept Tor from starting in 0.2.0 and 0.3.0). 73-watch.sh looks at
-# osint-watch once more after it started the programs of the daily check (apparmor.watch_denials).
+# osint-watch once more after it started the programs of the daily check (apparmor.watch_denials), 95-tools.sh at
+# osint-parser (apparmor.parser_denials).
 klog+="
-$(journalctl -k -b --no-pager -o cat 2>/dev/null | tail -n 4000 || true)"
+$(kernel_log | tail -n 4000)"
 den="$(printf '%s\n' "$klog" | grep 'apparmor="DENIED"' \
-	| grep -E 'profile="osint-(net|lan-prefixes|gatewayd|watch)' || true)"
-if [ -z "$den" ]; then
-	pass apparmor.osint_denials "no AppArmor denials for osint-net, osint-lan-prefixes, osint-gatewayd (AI gateway) and osint-watch (daily check) this boot"
+	| grep -E 'profile="osint-(net|lan-prefixes|gatewayd|watch|parser)' || true)"
+if [ -z "${klog//[[:space:]]/}" ]; then
+	fail apparmor.osint_denials "the kernel log cannot be read: denials would not be noticed"
+elif [ -z "$den" ]; then
+	pass apparmor.osint_denials "no AppArmor denials for osint-net, osint-lan-prefixes, osint-gatewayd (AI gateway), osint-watch (daily check) and osint-parser (codes, signatures) this boot"
 else
 	den="$(printf '%s\n' "$den" | sort -u)"
 	n="$(printf '%s\n' "$den" | wc -l)"
 	first="$(printf '%s\n' "$den" | head -n1 | grep -oE '(operation|profile|name|requested_mask)="[^"]*"' | tr '\n' ' ')"
-	fail apparmor.osint_denials "${n} denial(s) this boot (osint-net, osint-lan-prefixes, osint-gatewayd or osint-watch), first: ${first}"
+	fail apparmor.osint_denials "${n} denial(s) this boot (osint-net, osint-lan-prefixes, osint-gatewayd, osint-watch or osint-parser), first: ${first}"
 fi
 exit 0

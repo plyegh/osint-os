@@ -33,6 +33,34 @@ def _dumps(obj: Any) -> str:
     return s
 
 
+#: Attributes that say where a result comes from. ``from_sender``: names of the attributes that came with an
+#: imported case and that no module of this computer has given since. ``checked_here``: False while no module
+#: at all has given one; also inside each result of ``PARTS`` until the module that makes it has run.
+FROM_SENDER, CHECKED_HERE = "from_sender", "checked_here"
+PARTS = ("c2pa", "codes")
+FILE_FACTS = frozenset({"path", "sha256", "size", "source_url"})        # known without any check
+
+
+def from_sender(attrs: dict[str, Any]) -> frozenset[str]:
+    names = attrs.get(FROM_SENDER)
+    return frozenset(x for x in names if isinstance(x, str)) if isinstance(names, list) else frozenset()
+
+
+def _made_here(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
+    """``old`` without what is now known from this computer: it is replaced, not merged."""
+    theirs = from_sender(old)
+    if not theirs or not new:
+        return old
+    out = {k: v for k, v in old.items() if k not in theirs or k not in new}
+    if left := sorted(theirs - new.keys()):
+        out[FROM_SENDER] = left
+    else:
+        out.pop(FROM_SENDER)
+    if not left or new.keys() - FILE_FACTS:
+        out.pop(CHECKED_HERE, None)
+    return out
+
+
 def _union(a: list[Any], b: list[Any]) -> list[Any]:
     out, seen = [], set()
     for item in [*a, *b]:
@@ -193,7 +221,7 @@ class Store:
         else:
             old = _entity_row(row)
             d = {"id": eid, "type": ent.type, "value": old["value"],
-                 "attrs": merge_attrs(old["attrs"], dict(ent.attrs)),
+                 "attrs": merge_attrs(_made_here(old["attrs"], ent.attrs), dict(ent.attrs)),
                  "sources": _union(old["sources"], list(ent.sources)),
                  "tags": _union(old["tags"], list(ent.tags)),
                  "first_seen": min(old["first_seen"], ent.first_seen),
@@ -248,6 +276,7 @@ class Store:
             d = rel.to_dict()
             if row is not None:
                 old = _relation_row(row)
+                old["attrs"].pop(CHECKED_HERE, None)
                 d.update(source=old["source"] or rel.source,
                          attrs=merge_attrs(old["attrs"], dict(rel.attrs)), ts=max(old["ts"], rel.ts))
             c.execute(
@@ -312,6 +341,10 @@ class Store:
         rows = self._q("SELECT e.* FROM evidence e JOIN evidence_links l USING (sha256)"
                        " WHERE l.entity_id = ? ORDER BY e.retrieved_at", (entity_id,))
         return [self._evidence_row(r) for r in rows]
+
+    def first_seen(self) -> dict[str, float]:
+        """entity id -> when it was added."""
+        return dict(self._q("SELECT id, first_seen FROM entities"))      # type: ignore[arg-type]
 
     def picture_hashes(self) -> dict[str, str]:
         """entity id -> ``dhash`` of the pictures of this case (contract M4)."""

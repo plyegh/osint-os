@@ -11,7 +11,8 @@
 #      (migrate.sh; see installer/update/migrations/README), and out of the external tools the Python
 #      packages that their new hash lock no longer has. New tools (new-tools.txt) come with their wheels
 #   3. packages that the release dropped: only names in the reviewed remove.txt, simulated first. "unused" ones
-#      stay where the owner of the machine installed them, or something that uses them
+#      stay where the owner of the machine installed them, or something that uses them; the self-test finds in
+#      /var/lib/osint-os/kept-packages which ones and why
 # Never touched: ~/cases, settings, API keys, network mode, disk encryption, user accounts.
 # Files under /etc that the owner of the machine changed are kept and reported.
 #
@@ -40,6 +41,7 @@ readonly INSTALL_TOOL=/usr/lib/osint-os/install-tool
 readonly NET_LIB=/usr/lib/osint-os/net-lib.sh
 readonly MANIFESTS=/var/lib/osint-os/manifests
 readonly BACKUP=/var/lib/osint-os/update-backup
+readonly KEPT=/var/lib/osint-os/kept-packages
 readonly SUDOERS_SUMS=/usr/lib/osint-os/selftest/sudoers.sha256
 
 die() { printf 'osint-os-update: %s\n' "$*" >&2; exit 2; }
@@ -229,6 +231,16 @@ if [ -e "$BACKUP/complete" ]; then
 fi
 rm -rf -- "$BACKUP"
 
+# take_away <names>: "remove" leaves the files in /etc that the owner of the machine changed or that hold passwords;
+# "purge" only for what the release had to drop ("remove NAME")
+take_away() {
+	local p dropped=() others=()
+	for p in "$@"; do
+		if [[ " ${removals[*]} " == *" $p "* ]]; then dropped+=("$p"); else others+=("$p"); fi
+	done
+	if [ "${#others[@]}" -gt 0 ]; then "${APT[@]}" -y --allow-remove-essential remove "${others[@]}" >/dev/null || return 1; fi
+	if [ "${#dropped[@]}" -gt 0 ]; then "${APT[@]}" -y --allow-remove-essential purge "${dropped[@]}" >/dev/null || return 1; fi
+}
 # finish_removal: apt was killed in step 3. "dpkg --configure -a" does not finish a package that was half removed.
 finish_removal() {
 	local half names
@@ -240,7 +252,7 @@ finish_removal() {
 		| sort -u | comm -12 - <(printf '%s\n' "$names"))
 	[ "${#half[@]}" -gt 0 ] || return 0
 	[ -z "$(comm -13 <(printf '%s\n' "$names") <(planned "${half[@]}"))" ] || return 0
-	"${APT[@]}" -y --allow-remove-essential purge "${half[@]}" >/dev/null || true
+	take_away "${half[@]}" || true
 }
 
 cur="$(version)" || die "the installed app does not start"
@@ -331,21 +343,38 @@ outside() { comm -23 - <(printf '%s\n' "${idle[@]}" "${removals[@]}" | sort -u);
 # idle_libraries: only those that apt itself calls unneeded AND the reviewed list names
 idle_libraries() { [ "${#orphans[@]}" -eq 0 ] || comm -12 <(printf '%s\n' "${orphans[@]}" | sort -u) <(unneeded_now); }
 
+# note_kept: "NAME: REASON" for the self-test, which must not call a fault what stays here on purpose. NAME is a package
+# or one of the settings of migrate.sh. The file is there on every updated system, also when it is empty. What an
+# earlier update kept counts as long as it is installed.
+note_kept() {
+	local all line name
+	all="$(migrate settings)" && all+=$'\n'"$(printf '%s\n' "${stays[@]}")" || return 1
+	while IFS= read -r line; do
+		name="${line%%:*}"
+		[[ $'\n'"$all" != *$'\n'"$name: "* ]] || continue
+		if [[ "$name" =~ ^(ia32-emulation|debian-archive-keys)$ ]] || installed "$name"; then all+=$'\n'"$line"; fi
+	done < <([ ! -f "$KEPT" ] || cat "$KEPT")
+	rm -f -- "$KEPT.new"
+	tr -cd '[:print:]\n' <<<"$all" | cut -c1-200 | sed '/^$/d' | sort > "$KEPT.new" && chmod 0644 "$KEPT.new" \
+		&& mv -fT -- "$KEPT.new" "$KEPT"
+}
+
 # remove_packages: step 3, also reached when the bundle runs again on a finished system.
 remove_packages() {
 	plan_removal && plan_unused || { echo "osint-os-update: $why" >&2; return 1; }
+	note_kept || { echo "osint-os-update: cannot write $KEPT" >&2; return 1; }
 	if [ "${#going[@]}" -gt 0 ] || [ "${#idle[@]}" -gt 0 ]; then
 		say "removing packages that $new no longer ships"
 		migrate before-removal || return 1
 		keep_rest "${going[@]}" "${idle[@]}" || return 1
-		"${APT[@]}" -y --allow-remove-essential purge "${going[@]}" "${idle[@]}" >/dev/null || return 1
+		take_away "${idle[@]}" "${going[@]}" || return 1
 		migrate after-removal || return 1
 	fi
 	local unneeded
 	mapfile -t unneeded < <(idle_libraries)
 	if [ "${#unneeded[@]}" -gt 0 ]; then
 		if [ -z "$(comm -13 <(printf '%s\n' "${unneeded[@]}") <(planned "${unneeded[@]}"))" ]; then
-			"${APT[@]}" -y purge "${unneeded[@]}" >/dev/null || return 1
+			take_away "${unneeded[@]}" || return 1
 		else
 			echo "note: some unneeded libraries stay installed; see: apt-get -s autoremove"
 		fi
@@ -357,7 +386,12 @@ if [ "$cur" = "$new" ]; then
 	[ "$(bi git_commit "$SHARE/BUILDINFO")" = "$(bi git_commit)" ] || die "$new is installed, but from another build"
 	plan_removal && plan_unused || die "$why"
 	left="$(idle_libraries)"
-	if [ "${#going[@]}" -eq 0 ] && [ "${#idle[@]}" -eq 0 ] && [ -z "$left" ]; then echo "OSINT OS $new is already installed; nothing to do"; exit 0; fi
+	if [ "${#going[@]}" -eq 0 ] && [ "${#idle[@]}" -eq 0 ] && [ -z "$left" ]; then
+		# a power cut may have come between the removal and these two
+		[ "$CHECK" -eq 1 ] || { migrate after-removal && note_kept; } || unfinished
+		echo "OSINT OS $new is already installed; nothing to do"
+		exit 0
+	fi
 	list "still to be removed:" "${going[@]}" "${idle[@]}" ${left:+"${left//$'\n'/ }"}
 	[ "$CHECK" -eq 0 ] || exit 0
 	remove_packages || unfinished

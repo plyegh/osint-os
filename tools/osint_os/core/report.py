@@ -21,21 +21,24 @@ import datetime as dt
 import hashlib
 import io
 import json
+import math
 import re
 import time
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import jinja2
 
 from .. import __version__
+from ._report_modules import NOTES, REASONS, SECRETS
 from .entities import ENTITY_TYPES
 from .findings import SUBJECT_VERDICTS, describe
 from .fsutil import write_private
 from .report_made import template
 from .report_options import APPENDICES, MASKS, SECTIONS, merged
+from .store import CHECKED_HERE, FROM_SENDER, PARTS, from_sender
 from .watch import role_of
 
 if TYPE_CHECKING:
@@ -48,11 +51,14 @@ _MAX_CELL = 500
 _MAX_FACTS = 4000               # characters of the attributes of one item in appendix A
 MAX_CHANGES = 500               # shown; all of them are in the JSON report
 MASK_SECONDS = 300.0            # hiding takes longer: no report
+MAX_ITEMS = 50                  # named beside one evidence file
 MAX_INPUTS = 5                  # named in one line of "could not be checked"
 # Findings that say what was not looked at: they are section 3, not 2.
 GAPS = frozenset({"module_failed", "list_missing", "list_left_out"})
 # A run was made for nothing here, but a finding (or a later run) says so better.
 _SAID_BY_A_FINDING = frozenset({"list_missing", "list_damaged", "list_unsupported", "name_too_common"})
+_HOME = re.compile(r"\bfile:/{1,3}(?:[^/\s]+/)*|"
+                   r"(?<![\w.:/-])/(?:home|Users|root|media|mnt|tmp|run/media)/(?:[^/\s]+/)*")
 _GENERATED = re.compile(r"case-[0-9]{8}-[0-9]+")
 _PART = frozenset({"partial", "incomplete"})
 
@@ -236,6 +242,9 @@ WORDS: dict[str, tuple[str, str]] = {
     "missing_evidence": ("Evidence files that were not in the archive: {n}",
                          "가져온 파일에 들어 있지 않던 근거 파일: {n}개"),
     "from_sender": ("from the sender of the archive", "보낸 쪽의 메모"),
+    "sent": ("from the sender, not checked here", "보낸 쪽의 결과, 여기서 확인하지 않음"),
+    "role_looks_alike": ("looks alike", "비슷해 보임"),
+    "role_video_frame": ("picture from the video", "동영상 속 장면"),
     "role_registrar": ("registrar", "등록 기관"), "role_registrant": ("registrant", "등록자"),
     "role_abuse": ("abuse contact", "신고 연락처"),
 }
@@ -283,6 +292,45 @@ def _details(t: dict[str, Any], lang: str) -> str:
 def _when(ts: Any) -> str:
     """For a column that says UTC in its head."""
     return iso(ts)[:16]
+
+
+def note_text(code: str, message: str, ko: bool) -> str:
+    """What a module noted, in the language of the report. Only the English text is kept with a run: the
+    values in it are found again with its template (modules/media/_notes.py)."""
+    if not ko or code not in NOTES:
+        return message
+    english, korean = NOTES[code]
+    names = re.findall(r"\{(\w+)\}", english)
+    m = re.fullmatch("(.*?)".join(map(re.escape, re.split(r"\{\w+\}", english))), message, re.DOTALL)
+    words = {en: own for en, own in (*SECRETS.values(), *REASONS.values())}
+    values = {k: words.get(v, v) for k, v in zip(names, m.groups(), strict=True)} if m else {}
+    return re.sub(r"\{(\w+)\}", lambda x: values.get(x[1], "…"), korean)
+
+
+def _without_paths(case: Case, runs: list[dict[str, Any]]) -> Callable[[Any], Any]:
+    """For what a report takes from the run log: the name of a file stays, where it lies on this computer does
+    not. The folder often has the name of a person."""
+    given = [Path(r["input"]).parent for r in runs if r["input"].startswith("/")]
+    roots = sorted({f"{p}/" for p in (case.path / "files", case.path, case.path.parent, Path.home(), *given)
+                    if len(p.parts) > 1}, key=len, reverse=True)
+    known = re.compile(rf"(?<![\w.:/-])(?:{'|'.join(map(re.escape, roots))})") if roots else _HOME
+
+    def clean(v: Any) -> Any:
+        if isinstance(v, str):
+            return _HOME.sub("", known.sub("", v)) if "/" in v else v
+        if isinstance(v, dict):
+            return {k: clean(x) for k, x in v.items()}
+        return [clean(x) for x in v] if isinstance(v, list) else v
+    return clean
+
+
+def _input_name(text: str, entity_id: str | None) -> str:
+    """What a run was about: of a file its name, however it was given."""
+    type_, _, value = (entity_id or "").partition(":")
+    if type_ in ("file", "image") or text == entity_id:
+        return value
+    return text.rstrip("/").rpartition("/")[2] if text.startswith(("/", "./", "../", "~/", "file:")) \
+        and not text.startswith("///") else text
 
 
 def _size(n: Any) -> str:
@@ -345,6 +393,12 @@ def facts(attrs: Any, numbers: Mapping[str, int], limit: int = _MAX_FACTS) -> li
     return out
 
 
+def _unmarked(v: Any) -> Any:
+    if isinstance(v, list):
+        return [_unmarked(x) for x in v]
+    return {k: x for k, x in v.items() if k != CHECKED_HERE} if isinstance(v, dict) else v
+
+
 def e_numbers(shas: Iterable[str], numbers: Mapping[str, int]) -> str:
     """"E1-E3, E7" for the evidence of a finding."""
     runs: list[list[int]] = []
@@ -399,9 +453,10 @@ def _unchecked(findings: list[dict[str, Any]], runs: list[dict[str, Any]],
     stopped: dict[str, str] = {}
     for r in runs:
         about = r["entity_id"] or r["input"]
+        name = _input_name(r["input"], r["entity_id"])
         stopped.pop(about, None)
         if r["status"] in ("cancelled", "interrupted"):
-            stopped[about] = r["input"]
+            stopped[about] = name
         for x in r["results"]:
             notes = [n for n in x.get("notes") or [] if isinstance(n, dict)]
             codes = [str(n.get("code") or "") for n in notes]
@@ -412,8 +467,9 @@ def _unchecked(findings: list[dict[str, Any]], runs: list[dict[str, Any]],
                 why = ["partial"]
             else:
                 why = []
-            message = str(next((n.get("message") for n in notes if n.get("message")), ""))
-            last[about, str(x.get("module", ""))] = (r["input"], message, why)
+            message = str(next((n["message"] for n in sorted(notes, key=lambda n: n.get("code") != code)
+                                if n.get("message")), ""))
+            last[about, str(x.get("module", ""))] = (name, message, why)
     for (_, module), (text, message, why) in last.items():
         for code in why:
             rows[module, code, "" if code in WHY and code != "error" else message][text] = None
@@ -429,10 +485,12 @@ def _unchecked(findings: list[dict[str, Any]], runs: list[dict[str, Any]],
 
 
 def _rank(f: dict[str, Any]) -> int:
-    """Whom it is about comes first, then the rest in the order of the findings."""
+    """A file that was changed after it was signed comes first, then whom it is about,
+    then the rest in the order of the findings."""
     p = f["params"]
-    return 0 if f["kind"] == "document_field" and p.get("group") == "person" else \
-        1 if f["kind"] == "contacts" and p.get("type") == "person" else 2
+    return 0 if f["kind"] == "signature_altered" else \
+        1 if f["kind"] == "document_field" and p.get("group") == "person" else \
+        2 if f["kind"] == "contacts" and p.get("type") == "person" else 3
 
 
 def _said_twice(rows: list[dict[str, Any]]) -> set[str]:
@@ -525,6 +583,10 @@ def report_data(case: Case, lang: str = "en", options: Mapping[str, Any] | None 
                                                             "unchecked"} \
         else []
     findings.sort(key=lambda f: (f["status"] != "confirmed", _rank(f)))
+    clean = _without_paths(case, case.store.runs())
+    for f in findings:
+        if f["kind"] == "module_failed":
+            f["params"] = clean(f["params"])
     s = case.settings
     data: dict[str, Any] = {
         "report": {**opts, "title": opts["title"] or s["title"] or case.name,
@@ -543,7 +605,9 @@ def report_data(case: Case, lang: str = "en", options: Mapping[str, Any] | None 
     data["counts"]["audit_entries"] = data["audit"]["entries"]
     if parts & {"unchecked", "method"}:
         runs = case.store.runs()
-        data["unchecked"] = _unchecked(findings, runs, case.watches())
+        data["unchecked"] = clean(_unchecked(findings, runs, case.watches()))
+        for u in data["unchecked"]:
+            u["message"] = note_text(u["code"], u["message"], lang == "ko")
         data["method"] = _method(case, runs)
         del runs
     if "notes" in parts:
@@ -555,13 +619,19 @@ def report_data(case: Case, lang: str = "en", options: Mapping[str, Any] | None 
     if parts & {"evidence", "findings",
                 "values"}:      # the numbers never change: evidence is only ever added
         data["evidence"] = [{"number": f"E{n}", **e} for n, e in enumerate(case.evidence(), 1)]
+        if any(len(e["entity_ids"]) > 1 for e in data["evidence"]):
+            added = case.store.first_seen()
+            for e in data["evidence"]:
+                e["entity_ids"].sort(key=lambda i: (added.get(i, math.inf), i))
     if "evidence" in parts:
         data["files"] = [{"name": e["value"], "sha256": e["attrs"]["sha256"], "size": e["attrs"].get("size"),
                           "first_seen": e["first_seen"]}
                          for t in ("file", "image") for e in case.entities(type=t, limit=1_000_000)
                          if isinstance(e["attrs"].get("sha256"), str)]
     if "log" in parts:
-        data["timeline"] = case.timeline()
+        inputs = {r["id"]: r["entity_id"] for r in case.store.runs()}
+        data["timeline"] = [clean(t | {"input": _input_name(t["input"], inputs.get(t["run_id"]))}
+                                  if t["kind"] == "run" else t) for t in case.timeline()]
     if "values" in parts:
         by_type: dict[str, list[dict[str, Any]]] = {}
         for e in case.entities(limit=1_000_000):        # sorted by type
@@ -669,6 +739,13 @@ def render(case: Case, fmt: str, lang: str = "en", options: Mapping[str, Any] | 
     def why(row: dict[str, Any]) -> str:
         return ours(WHY[row["code"]][ko]) if row["code"] in WHY else ""
 
+    def shown_facts(attrs: dict[str, Any]) -> list[tuple[str, str]]:
+        """What came with an imported case, and was not checked here, is said once and by name."""
+        theirs = sorted(from_sender(attrs))
+        own = {k: v for k, v in attrs.items() if k not in (FROM_SENDER, CHECKED_HERE)}
+        own |= {k: _unmarked(own[k]) for k in PARTS if k in own}
+        return ([(WORDS["sent"][ko], ", ".join(theirs))] if theirs else []) + facts(own, numbers)
+
     known = {m["module"]: m["title_ko"] if ko and m["title_ko"] else m["title"]
              for m in data.get("method", {}).get("modules", ())}
 
@@ -699,10 +776,9 @@ def render(case: Case, fmt: str, lang: str = "en", options: Mapping[str, Any] | 
     for piece in tpl.generate(
             **data, t=t, lang=lang, fill=fill, gone_text=gone_text, role_text=role_text, role_of=role_of,
             why=why, title=title, confirmed=confirmed, opened=opened, gaps=gaps, max_inputs=MAX_INPUTS,
-            cited=lambda shas: ours(e_numbers(shas, numbers)), facts=lambda a: facts(a, numbers),
+            cited=lambda shas: ours(e_numbers(shas, numbers)), facts=shown_facts, max_items=MAX_ITEMS,
             type_name=lambda x: ours(TYPES[x][ko]) if x in TYPES else x,
-            about=lambda ids: next((i for i in ids if i.startswith(("file:", "image:"))), ids[0] if ids
-                                   else ""),
+            about=lambda ids: [i for i in ids if i.startswith(("file:", "image:"))] or ids,
             masked=ours(WORDS["masked"][ko].format(what=hidden, example=label)), limits=ours(limits)):
         out.write(piece.encode("utf-8"))
     return out.getvalue()

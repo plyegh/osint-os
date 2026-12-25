@@ -6,21 +6,31 @@ The engine itself never decodes a picture. What comes back is raw grey pixels of
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import re
-from collections.abc import Callable, Iterator, Mapping
+import struct
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping
+from weakref import WeakKeyDictionary
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, ModuleError
 from ._common import rel
-from ._notes import say
+from ._notes import say, text
 
 MAX_BYTES = 256 * 1024**2
 MAX_PIXELS = 200_000_000
+MAX_TIFF_PAGES = 20
+MAX_DECODED = 768 << 20         # width x height x bytes per pixel of a picture; the decoder needs a bit more
+SMALL = 48 << 20                # decoded pictures up to this size do not wait for each other
 #: format -> (demuxer, decoder) of ffmpeg
 KINDS = {"jpeg": ("jpeg_pipe", "mjpeg"), "png": ("png_pipe", "png"), "webp": ("webp_pipe", "webp"),
          "gif": ("gif", "gif"), "bmp": ("bmp_pipe", "bmp"), "tiff": ("tiff_pipe", "tiff")}
 _WHITE = ("format=yuva444p,split[a][b];[a]drawbox=color=white:t=fill:replace=1[w];"
           "[w][b]overlay=format=yuv444,format=gray")
+
+
+_NOT_VIDEO = (b"M4A ", b"M4B ", b"heic", b"heix", b"heim", b"heis", b"mif1", b"msf1", b"avif", b"avis")
 
 
 def picture_kind(data: bytes) -> str | None:
@@ -43,18 +53,194 @@ def picture_kind(data: bytes) -> str | None:
     return None
 
 
+def container(head: bytes) -> str | None:
+    """Demuxer of ffmpeg for the first bytes of a video, or None. No playlists: they name other files."""
+    if head[4:8] == b"ftyp":
+        return None if head[8:12] in _NOT_VIDEO else "mov"
+    if head[4:8] in (b"moov", b"mdat", b"wide", b"free", b"skip"):
+        return "mov"
+    if head[:4] == b"\x1aE\xdf\xa3":
+        return "matroska"
+    if head[:4] == b"RIFF" and head[8:12] == b"AVI ":
+        return "avi"
+    if head[:4] == b"\0\0\x01\xba":
+        return "mpeg"
+    if head[:16] == bytes.fromhex("3026b2758e66cf11a6d900aa0062ce6c"):
+        return "asf"
+    if len(head) >= 389 and 0x47 in (head[0], head[4]) and (        # packets of 188 bytes, or 192 (cameras)
+            head[0] == head[188] == head[376] or head[4] == head[196] == head[388]):
+        return "mpegts"
+    return None
+
+
+def _total(pages: list[tuple[int, int]]) -> tuple[int, int] | None:
+    """Largest width, and the height that gives the pixels of all pages or frames together."""
+    if not pages:
+        return None
+    width = max(w for w, _ in pages)
+    return width, -(-sum(w * h for w, h in pages) // width)
+
+
+def _gif_size(data: bytes) -> tuple[int, int] | None:
+    """All frames of a GIF: a frame may be larger than the logical screen in the file header."""
+    pos = 13 + (3 << (data[10] & 7) + 1 if data[10] & 0x80 else 0)
+    frames: list[tuple[int, int]] = []
+    while pos + 10 <= len(data) and data[pos] in (0x21, 0x2C):
+        if data[pos] == 0x2C:
+            w, h, flags = struct.unpack("<HHB", data[pos + 5:pos + 10])
+            if not w or not h:
+                return None
+            frames.append((w, h))
+            pos += 11 + (3 << (flags & 7) + 1 if flags & 0x80 else 0)
+        else:
+            pos += 2
+        while pos < len(data) and data[pos]:        # sub-blocks up to the terminator
+            pos += 1 + data[pos]
+        pos += 1
+    return _total(frames)
+
+
+def _tiff_size(data: bytes) -> tuple[int, int] | None:
+    """All pages of a classic TIFF."""
+    order = "<" if data[:2] == b"II" else ">"
+    if len(data) < 8 or struct.unpack(order + "H", data[2:4])[0] != 42:
+        return None                         # BigTIFF is not read
+    pos = struct.unpack(order + "I", data[4:8])[0]
+    pages: list[tuple[int, int]] = []
+    while pos:
+        if len(pages) >= MAX_TIFF_PAGES or not 8 <= pos <= len(data) - 2:
+            return None
+        count = struct.unpack(order + "H", data[pos:pos + 2])[0]
+        end = pos + 2 + 12 * count
+        if end + 4 > len(data):
+            return None
+        dims = {}
+        for i in range(pos + 2, end, 12):
+            tag, kind = struct.unpack(order + "HH", data[i:i + 4])
+            if tag in (256, 257) and kind in (3, 4):        # SHORT or LONG
+                raw = data[i + 8:i + 10] if kind == 3 else data[i + 8:i + 12]
+                dims[tag] = max(dims.get(tag, 0), int.from_bytes(raw, "little" if order == "<" else "big"))
+        if not dims.get(256) or not dims.get(257):
+            return None
+        pages.append((dims[256], dims[257]))
+        pos = struct.unpack(order + "I", data[end:end + 4])[0]
+    return _total(pages)
+
+
+def fixed_size(data: bytes) -> tuple[int, int] | None:
+    """(width, height) of a GIF, BMP, WebP or TIFF from its header; None when it cannot be read."""
+    if data[:6] in (b"GIF87a", b"GIF89a") and len(data) >= 13:
+        return _gif_size(data)
+    if data[:2] == b"BM" and len(data) >= 26 and data[14:18] != b"\x0c\0\0\0":
+        w, h = struct.unpack("<ii", data[18:26])
+        return abs(w), abs(h)
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP" and len(data) >= 30:
+        kind = data[12:16]
+        if kind == b"VP8X":
+            return 1 + int.from_bytes(data[24:27], "little"), 1 + int.from_bytes(data[27:30], "little")
+        if kind == b"VP8 " and data[23:26] == b"\x9d\x01\x2a":
+            w, h = struct.unpack("<HH", data[26:30])
+            return w & 0x3FFF, h & 0x3FFF
+        if kind == b"VP8L" and data[20] == 0x2F:
+            bits = int.from_bytes(data[21:25], "little")
+            return 1 + (bits & 0x3FFF), 1 + (bits >> 14 & 0x3FFF)
+        return None
+    return _tiff_size(data) if data[:2] in (b"II", b"MM") else None
+
+
+def image_size(data: bytes) -> tuple[int, int] | None:
+    """(width, height) of a JPEG or PNG from its header; None for anything else."""
+    if data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR" and len(data) >= 24:
+        w, h = struct.unpack(">II", data[16:24])
+        return w, h
+    if data[:3] != b"\xff\xd8\xff":
+        return None
+    pos = 2
+    for _ in range(1000):
+        if pos + 9 > len(data) or data[pos] != 0xFF:
+            return None
+        marker = data[pos + 1]
+        if marker == 0xFF:              # fill byte
+            pos += 1
+            continue
+        if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            h, w = struct.unpack(">HH", data[pos + 5:pos + 9])
+            return w, h
+        pos += 2 + max(2, int.from_bytes(data[pos + 2:pos + 4], "big"))
+    return None
+
+
+class TooBig(ModuleError):
+    """The picture would need more memory than one picture may have. ``note``: what to tell the person."""
+
+    def __init__(self, width: int, height: int, need: int) -> None:
+        values = {"size": f"{width}x{height}", "need": need >> 20, "most": MAX_DECODED >> 20}
+        super().__init__(text("picture_too_big", **values), code="bad_input")
+        self.note = say("picture_too_big", warning=True, **values)
+
+
+def _pixel_bytes(data: bytes, kind: str) -> int:
+    """What one pixel takes in the memory of the decoder, at most."""
+    if kind == "png":
+        return {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(data[25], 4) * (2 if data[24] == 16 else 1) if len(
+            data) > 25 else 8
+    if kind == "jpeg":
+        return 9 if _progressive(data) else 3       # progressive: all coefficients are kept until the end
+    return {"webp": 4, "bmp": 4, "gif": 9, "tiff": 8}.get(kind, 8)
+
+
+def _progressive(data: bytes) -> bool:
+    pos = 2
+    for _ in range(1000):
+        if pos + 4 > len(data) or data[pos] != 0xFF:
+            return True                 # cannot be read: the larger number
+        marker = data[pos + 1]
+        if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            return marker not in (0xC0, 0xC1)
+        pos += 1 if marker == 0xFF else 2 + max(2, int.from_bytes(data[pos + 2:pos + 4], "big"))
+    return True
+
+
+def check_size(data: bytes, kind: str) -> int:
+    """Bytes of the decoded picture going by its head, or ``TooBig``. A head that cannot be read counts as
+    ``MAX_DECODED``; the memory limit of the sandbox holds in any case."""
+    size = image_size(data) or fixed_size(data)
+    if size is None:
+        return MAX_DECODED
+    need = size[0] * size[1] * _pixel_bytes(data, kind)
+    if need > MAX_DECODED:
+        raise TooBig(*size, need)
+    return need
+
+
+_turns: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = WeakKeyDictionary()
+
+
+@contextlib.asynccontextmanager
+async def one_at_a_time(size: int) -> AsyncIterator[None]:
+    """Decoders that need ``size`` bytes take turns, over all modules and runs of this process, unless it is
+    little: several modules look at the same picture at once, and each would decode it."""
+    if size < SMALL:
+        yield
+        return
+    async with _turns.setdefault(asyncio.get_running_loop(), asyncio.Lock()):
+        yield
+
+
 async def grey(ctx: Context, data: bytes, kind: str, scale: str, fmt: str, timeout: float = 40.0) -> bytes:
     """First picture of ``data`` in 8-bit grey, on white where it is transparent. ``scale`` is our own
     constant; ``fmt`` is ``pgm`` or ``rawvideo``."""
     demuxer, decoder = KINDS[kind]
     see_through = kind in ("png", "webp", "gif")
     out = ["-f", "image2pipe", "-c:v", "pgm"] if fmt == "pgm" else ["-f", "rawvideo"]
-    res = await ctx.run_bin(
-        ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1",
-         "-protocol_whitelist", "file,pipe", "-max_pixels", str(MAX_PIXELS), "-f", demuxer, "-c:v", decoder,
-         "-i", "input", "-frames:v", "1", "-vf", f"{scale},{_WHITE if see_through else 'format=gray'}",
-         "-pix_fmt", "gray", *out, "pipe:1"],
-        timeout=timeout, network=False, workdir_files={"input": data})
+    async with one_at_a_time(check_size(data, kind)):
+        res = await ctx.run_bin(
+            ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1",
+             "-filter_threads", "1", "-protocol_whitelist", "file,pipe", "-max_pixels", str(MAX_PIXELS),
+             "-f", demuxer, "-c:v", decoder, "-i", "input", "-frames:v", "1",
+             "-vf", f"{scale},{_WHITE if see_through else 'format=gray'}", "-pix_fmt", "gray", *out,
+             "pipe:1"],
+            timeout=timeout, network=False, workdir_files={"input": data})
     if res.timed_out:
         raise ModuleError("decoding the picture took too long", code="timeout")
     if res.returncode != 0 or not res.stdout:

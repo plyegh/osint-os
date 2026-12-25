@@ -315,7 +315,7 @@ export function OcrLanguages({ chosen, onChange }) {
   const gone = all ? chosen.filter((id) => !on.includes(id)) : [];
   const toggle = (id) => onChange(on.includes(id) ? on.filter((x) => x !== id) : [...on, id]);
   return (
-    <fieldset className="ocr-langs" aria-describedby="ocr-hint">
+    <fieldset id="ocr-langs" className="ocr-langs" aria-describedby="ocr-hint" tabIndex={-1}>
       <legend>{t('ocr.title')}</legend>
       {failed && <p className="inline-error">{t('ocr.failed')}</p>}
       {all && !here.length && <p className="muted">{t('ocr.none')}</p>}
@@ -323,10 +323,11 @@ export function OcrLanguages({ chosen, onChange }) {
         const checked = on.includes(l.id);
         return (
           <label key={l.id} className="check">
-            <input type="checkbox" checked={checked} disabled={checked ? on.length === 1 : on.length >= MAX_OCR_LANGS} onChange={() => toggle(l.id)} /> {name(l)}
+            <input type="checkbox" checked={checked} disabled={checked ? on.length === 1 : on.length >= MAX_OCR_LANGS} aria-describedby={checked && on.length === 1 ? 'ocr-last' : undefined} onChange={() => toggle(l.id)} /> {name(l)}
           </label>
         );
       })}
+      {on.length === 1 && <p id="ocr-last" className="small">{t('ocr.last', { name: name(here.find((l) => l.id === on[0])) })}</p>}
       <p id="ocr-hint" className="muted small">{t('ocr.hint', { n: MAX_OCR_LANGS })}</p>
       {gone.length > 0 && <p className="warn-text small">{t('ocr.gone', { names: gone.map((id) => name(all.find((l) => l.id === id) || { id })).join(', ') })}</p>}
     </fieldset>

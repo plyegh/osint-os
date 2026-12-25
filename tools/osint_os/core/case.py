@@ -372,16 +372,21 @@ class Case:
 
     def frame_path(self, entity: Mapping[str, Any]) -> Path | None:
         """The stored picture of a frame that ``media.frames`` took out of a video. Such an item has no file
-        of its own; what its attributes say is believed only as far as the evidence of this case agrees."""
-        sha = entity["attrs"].get("evidence")
-        if entity["type"] != "image" or entity["attrs"].get("path") or not isinstance(sha, str):
+        of its own. It is found by the evidence of this case, never by an attribute: every module that looks
+        at the frame writes some of those, and an imported case can say anything."""
+        if entity["type"] != "image" or entity["attrs"].get("path"):
             return None
-        ev = self.store.get_evidence(sha)
-        if ev is None or ev["module"] != "media.frames" or entity["id"] not in ev["entity_ids"]:
-            return None
-        root, path = (self.path / "evidence").resolve(), self.files.path_for(sha)
-        inside = path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(root)
-        return path if inside else None
+        root = (self.path / "evidence").resolve()
+        for ev in reversed(self.store.evidence(entity["id"])):          # the newest first
+            if ev["module"] != "media.frames" or ev["content_type"] != "image/jpeg":
+                continue
+            path = self.files.path_for(ev["sha256"])
+            if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(root):
+                continue
+            with path.open("rb") as fh:
+                if fh.read(3) == b"\xff\xd8\xff":
+                    return path
+        return None
 
     def evidence_path(self, sha256: str) -> Path:
         path = self.files.path_for(sha256)
@@ -453,7 +458,7 @@ class Case:
             raise LookupError(f"no entity {entity_id!r}")
         attrs = dict(d["attrs"])
         if allow_local_files and (frame := self.frame_path(d)):
-            attrs["path"] = str(frame)
+            attrs |= {"path": str(frame), "sha256": frame.name}
         if not allow_local_files:
             attrs.pop("path", None)     # AI callers never make modules read local files
         elif attrs.get("sha256") and os.path.isfile(attrs.get("path") or ""):

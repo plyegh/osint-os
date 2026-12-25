@@ -72,15 +72,22 @@ class Thumbnails:
 
     @staticmethod
     async def _render(data: bytes) -> bytes:
+        from ..modules.media._picture import TooBig, check_size, one_at_a_time
         png = data.startswith(b"\x89PNG")
         demuxer, decoder = ("png_pipe", "png") if png else ("jpeg_pipe", "mjpeg")
-        res = await run_sandboxed(
-            ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1",
-             "-protocol_whitelist", "file,pipe", "-max_pixels", str(MAX_PIXELS),
-             "-f", demuxer, "-c:v", decoder, "-i", "input", "-frames:v", "1", "-map_metadata", "-1", "-vf",
-             f"scale='min({EDGE},iw)':'min({EDGE},ih)':force_original_aspect_ratio=decrease:flags=area",
-             "-pix_fmt", "rgb24", "-f", "image2pipe", "-c:v", "png", "pipe:1"],
-            allowed_bins=("ffmpeg",), timeout=20.0, network=False, workdir_files={"input": data})
+        try:
+            need = check_size(data, "png" if png else "jpeg")
+        except TooBig as e:
+            raise NoThumbnail("too big for a preview") from e
+        async with one_at_a_time(need):
+            res = await run_sandboxed(
+                ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1",
+                 "-protocol_whitelist", "file,pipe", "-max_pixels", str(MAX_PIXELS),
+                 "-f", demuxer, "-c:v", decoder, "-i", "input", "-frames:v", "1", "-map_metadata", "-1",
+                 "-vf",
+                 f"scale='min({EDGE},iw)':'min({EDGE},ih)':force_original_aspect_ratio=decrease:flags=area",
+                 "-pix_fmt", "rgb24", "-f", "image2pipe", "-c:v", "png", "pipe:1"],
+                allowed_bins=("ffmpeg",), timeout=20.0, network=False, workdir_files={"input": data})
         size = image_size(res.stdout) if res.stdout.startswith(b"\x89PNG") else None
         if res.timed_out or res.returncode != 0 or size is None or max(size) > EDGE \
                 or len(res.stdout) > MAX_OUTPUT:

@@ -18,7 +18,7 @@ import stat
 import time
 import uuid
 from collections import Counter
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, quote_plus
 
@@ -39,6 +39,7 @@ BAD = frozenset({"changed", "unreachable", "limited"})
 ACTORS = frozenset({"cli", "gui"})
 MAX_SECONDS = 90.0          # for one source, when the module itself allows more
 MAX_FILE = 1 << 20
+_END_OF_TIME = 253402300800.0      # year 10000
 _FILE, _LOCK = "sources.json", ".sources.lock"
 # Code -> (state, what a person reads). ``changed_form`` and ``moved`` add the words of the module.
 WHY: dict[str, tuple[str, str]] = {
@@ -70,6 +71,16 @@ class CheckRunning(RuntimeError):
     """A source check is going on already, here or in another program of this user."""
 
 
+@contextlib.contextmanager
+def no_check() -> Iterator[None]:
+    """No source check is going on inside, in no program of this user; ``CheckRunning`` when there is one."""
+    from .watch import only_one
+    with only_one(ensure_private_dir(user_state_dir()), _LOCK) as free:
+        if not free:
+            raise CheckRunning("a source check is running already")
+        yield
+
+
 def sources(registry: Mapping[str, type[Module]] | None = None) -> dict[str, type[Module]]:
     """The modules that ask somebody else, by name."""
     reg = registry if registry is not None else default_registry()
@@ -98,9 +109,13 @@ def _load() -> dict[str, dict[str, Any]]:
             return {}
     out = {}
     for name, r in rows:
-        if isinstance(r, dict) and r.get("code") in WHY and isinstance(r.get("detail"), str) \
-                and type(r.get("ms")) is int and type(r.get("at")) in (int, float):
-            out[name] = _row(name, r["code"], r["detail"][:400], r["ms"], float(r["at"]))
+        if not isinstance(r, dict) or not isinstance(r.get("detail"), str):
+            continue
+        code, ms, at = r.get("code"), r.get("ms"), r.get("at")
+        if isinstance(code, str) and code in WHY and type(ms) is int and 0 <= ms < 10**9 \
+                and type(at) in (int, float) and 0 <= at < _END_OF_TIME:        # NaN is in no range
+            detail = "".join(c for c in r["detail"][:400].translate(INVISIBLE) if c.isprintable())
+            out[name] = _row(name, code, detail, ms, float(at))
     return out
 
 
@@ -267,16 +282,13 @@ async def check(names: list[str] | None = None, *, actor: str,
     if unknown := [n for n in names or () if n not in known]:
         raise LookupError(f"no such source: {', '.join(unknown)[:300]} (see `osint sources check`)")
     from .secrets_store import lookup_secret
-    from .watch import only_one
     chosen = [known[n] for n in dict.fromkeys(names or known)]
     run_id, counts = uuid.uuid4().hex, Counter[str]()
 
     def event(kind: str, module: str = "", **data: Any) -> RunEvent:
         return RunEvent(kind=kind, run_id=run_id, module=module, data=data, ts=time.time())
 
-    with only_one(ensure_private_dir(user_state_dir()), _LOCK) as free:
-        if not free:
-            raise CheckRunning("a source check is running already")
+    with no_check():
         yield event("sources_started", names=[c.name for c in chosen])
         for cls in chosen:
             # read each time: the network mode can change while the check runs

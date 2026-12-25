@@ -19,6 +19,11 @@ NOTES: dict[str, tuple[str, str]] = {
     "picture_heic": (
         "HEIC and AVIF pictures cannot be read here; save the picture as JPEG or PNG first",
         "HEIC와 AVIF 사진은 여기서 읽을 수 없어요. 먼저 JPEG나 PNG로 저장하세요"),
+    "picture_too_big": (
+        "the picture is too big to be opened here ({size} pixels, {need} MB of memory; at most {most} MB). "
+        "Save a smaller copy and add that",
+        "사진이 너무 커서 여기서 열 수 없어요 ({size} 픽셀, 메모리 {need}MB 필요, 최대 {most}MB). "
+        "크기를 줄여 저장한 사본을 추가하세요"),
     "no_codes": (
         "no readable code found. A small, blurred or covered code can be missed",
         "읽을 수 있는 코드가 없어요. 작거나 흐리거나 가려진 코드는 놓칠 수 있어요"),
@@ -80,6 +85,12 @@ NOTES: dict[str, tuple[str, str]] = {
     "looks_alike": (
         "looks alike: {other} (distance {distance} of 64). Compare the two pictures yourself",
         "비슷해 보이는 사진: {other} (차이 64 중 {distance}). 두 사진을 직접 비교하세요"),
+    "no_text": (
+        "no readable text found",
+        "읽을 수 있는 글자를 찾지 못했어요"),
+    "text_secret": (
+        "the text in the picture holds a secret ({kind}); that part was not kept",
+        "사진 속 글자에 비밀 정보가 있어요 ({kind}). 그 부분은 저장하지 않았어요"),
     "ocr_lang_missing": (
         "these languages are not installed for text recognition: {langs}",
         "글자 인식에 쓸 언어가 설치되어 있지 않아요: {langs}"),
@@ -91,6 +102,7 @@ SECRETS: dict[str, tuple[str, str]] = {
     "private_key": ("private key", "개인 키"),
     "possible_key": ("possibly a private key", "개인 키일 수 있음"),
     "recovery_phrase": ("recovery phrase of a wallet", "지갑 복구 문구"),
+    "password": ("password, or an address with a password", "비밀번호 또는 비밀번호가 든 주소"),
     "login": ("login or device link", "로그인 또는 기기 연결"),
     "token": ("access token", "접근 토큰"),
     "esim": ("activation code of a SIM", "eSIM 활성화 코드"),

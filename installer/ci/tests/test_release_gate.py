@@ -179,8 +179,8 @@ def test_shipped_false_positive_list_parses():
 
 
 @pytest.mark.parametrize(("size", "mb", "ok"), [
-    (1_545_285_632, "1545.2", True), (1_560_000_000, "1560.0", True),
-    (1_560_000_001, "1560.0", False), (1_865_248_768, "1865.2", False)])
+    (1_463_000_000, "1463.0", True), (1_545_000_000, "1545.0", True),
+    (1_545_000_001, "1545.0", False), (1_865_248_768, "1865.2", False)])
 def test_iso_size_is_recorded_and_limited(tmp_path, size, mb, ok):
     iso = tmp_path / "osint-os-1.0-amd64.iso"
     with iso.open("wb") as f:
@@ -189,4 +189,4 @@ def test_iso_size_is_recorded_and_limited(tmp_path, size, mb, ok):
                        check=False)
     assert (r.returncode == 0) is ok
     record = (tmp_path / "osint-os-1.0-amd64.size.txt").read_text()
-    assert f"bytes={size}\nmb={mb}\nlimit_mb=1560\n" == record
+    assert f"bytes={size}\nmb={mb}\nlimit_mb=1545\n" == record
