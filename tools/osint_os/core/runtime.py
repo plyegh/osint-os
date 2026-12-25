@@ -138,7 +138,7 @@ class Runtime:
         self.store.start_run(run_id, actor, input_text, entity.id, lvl, names)
         self.store.audit_append(actor, "run.start", {"run_id": run_id, "input": input_text[:1000],
                                                      "entity": entity.id, "level_max": lvl,
-                                                     "modules": names})
+                                                     "modules": names, "net": self._net()})
         stats: dict[str, Any] = {"modules": len(selected), "errors": 0, "skipped": 0, "entities": 0,
                                  "relations": 0, "evidence": 0}
         self._evidence_seen = set()
@@ -219,6 +219,12 @@ class Runtime:
             self.store.finish_run(run_id, status, {**stats, **about, "results": self._results})
             self.store.audit_append(actor, "run.finish", {"run_id": run_id, "status": status, **stats},
                                     "ok" if status == "ok" else status)
+
+    def _net(self) -> str:
+        """How this run reaches the network; the report says so."""
+        if self.config.net_mode == "tor" or self.config.proxy_kind == "tor":
+            return "tor"
+        return "proxy" if self.config.proxy else "direct"
 
     def _unrunnable(self, cls: type[Module], lvl: Level) -> tuple[str, str, str] | None:
         if LEVEL_ORDER[cls.level] > LEVEL_ORDER[lvl]:

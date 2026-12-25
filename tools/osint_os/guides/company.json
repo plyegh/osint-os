@@ -1,0 +1,152 @@
+{
+  "id": "company",
+  "title": {
+    "en": "Is this company real?",
+    "ko": "이 회사는 믿을 만할까요?"
+  },
+  "about": {
+    "en": "Check that a company exists, that the offer really comes from it, and what is known about it.",
+    "ko": "회사가 실제로 있는지, 그 제안이 정말 그 회사에서 온 것인지, 알려진 내용은 무엇인지 확인해요."
+  },
+  "warning": {
+    "en": "If you have already paid and suspect fraud, call your bank first and then the police: 112 in Korea, elsewhere your local emergency number.",
+    "ko": "이미 돈을 보냈는데 사기가 의심되면 먼저 은행에 연락하고 바로 경찰에 신고하세요. 한국은 112, 다른 나라는 현지 긴급 전화번호예요."
+  },
+  "start_types": [
+    "organization",
+    "domain",
+    "person"
+  ],
+  "steps": [
+    {
+      "id": "collect",
+      "title": {
+        "en": "Write down what they told you",
+        "ko": "상대가 알려 준 정보 적기"
+      },
+      "help": {
+        "en": "Copy the full legal name, registration number, address, website, phone and bank account name from the contract or website. These are claims so far. A company that will not give its registration number is a warning sign.",
+        "ko": "계약서나 홈페이지에 있는 정식 상호, 사업자등록번호, 주소, 홈페이지, 전화번호, 예금주를 옮겨 적으세요. 아직은 상대의 말일 뿐이에요. 사업자등록번호를 알려 주지 않으려 하면 조심하세요."
+      },
+      "action": {
+        "kind": "note"
+      }
+    },
+    {
+      "id": "registers",
+      "title": {
+        "en": "Look in the official registers",
+        "ko": "공식 등록 정보 확인하기"
+      },
+      "help": {
+        "en": "Open the register links and search by number, because names repeat. In Korea the tax office site Hometax shows whether a business number is active, and DART holds the filings of listed and other larger companies. Many small honest firms are not in DART or GLEIF.",
+        "ko": "만들어진 링크에서 등록 정보를 찾으세요. 상호는 겹칠 수 있으니 번호로 찾는 게 좋아요. 한국 회사는 국세청 홈택스에서 사업자등록번호로 영업 중인지 볼 수 있어요. DART에는 상장사처럼 공시 의무가 있는 회사의 자료가 있어요. 작은 회사는 멀쩡해도 DART나 GLEIF에 없는 경우가 많아요."
+      },
+      "action": {
+        "kind": "run",
+        "type": "organization",
+        "modules": [
+          "infra.org_registry_links",
+          "infra.gleif",
+          "media.korea_links"
+        ]
+      }
+    },
+    {
+      "id": "match",
+      "title": {
+        "en": "Compare the register with the claims",
+        "ko": "등록 정보와 주장 비교하기"
+      },
+      "help": {
+        "en": "Name, number, address and state must fit together. Being registered only shows that a company exists; fraudsters use the names and numbers of real companies. So check that the person writing to you belongs to it.",
+        "ko": "상호, 번호, 주소, 영업 상태가 서로 맞는지 보세요. 등록돼 있다는 것은 회사가 있다는 뜻일 뿐이에요. 사기꾼이 진짜 회사의 이름과 번호를 빌려 쓰기도 해요. 그래서 연락한 사람이 정말 그 회사 사람인지도 확인해야 해요."
+      },
+      "action": {
+        "kind": "findings"
+      }
+    },
+    {
+      "id": "domain",
+      "title": {
+        "en": "Check the website address",
+        "ko": "홈페이지 주소 확인하기"
+      },
+      "help": {
+        "en": "Look at when the address was first registered and which certificates it has. A company that says it is 20 years old with an address from last month needs an explanation. A changed or updated date can be a mere renewal, and owner names are often hidden for everybody.",
+        "ko": "주소를 처음 등록한 날짜와 인증서 기록을 보세요. 20년 된 회사라는데 주소를 지난달에 만들었다면 이유를 따져 봐야 해요. 변경일은 기간을 연장한 날짜일 수 있어요. 소유자 이름은 원래 가려져 있는 경우가 많아요."
+      },
+      "action": {
+        "kind": "run",
+        "type": "domain",
+        "modules": [
+          "infra.rdap",
+          "infra.certspotter"
+        ]
+      }
+    },
+    {
+      "id": "lists",
+      "title": {
+        "en": "Check the sanctions lists",
+        "ko": "제재 명단 확인하기"
+      },
+      "help": {
+        "en": "This compares the name with the OFAC, UN and UK lists on this computer. A similar name is only a candidate: compare country, address and dates. No match is no all-clear, and a missing or old list is shown as not checked.",
+        "ko": "이 컴퓨터에 받아 둔 미국 OFAC, 유엔, 영국 명단과 이름을 비교해요. 이름이 비슷한 항목은 후보일 뿐이에요. 국가, 주소, 날짜까지 비교하세요. 일치하는 항목이 없다고 안심할 수는 없어요. 명단이 없거나 오래됐다면 먼저 새로 받으세요."
+      },
+      "action": {
+        "kind": "run",
+        "type": "organization",
+        "modules": [
+          "person.sanctions"
+        ]
+      }
+    },
+    {
+      "id": "news",
+      "title": {
+        "en": "Look for news and court or consumer reports",
+        "ko": "뉴스와 피해 사례 찾기"
+      },
+      "help": {
+        "en": "Search the name together with words such as fraud, bankruptcy or refund. The GDELT search covers three months only. One angry review means little; several independent reports of the same trick mean a lot. Watch for companies with the same name.",
+        "ko": "회사 이름에 사기, 부도, 환불 같은 말을 붙여 찾아보세요. GDELT 검색은 최근 3개월 뉴스만 다뤄요. 화난 후기 하나로는 알 수 없어요. 서로 모르는 여러 사람이 같은 수법을 말한다면 눈여겨보세요. 이름만 같은 다른 회사가 아닌지도 보세요."
+      },
+      "action": {
+        "kind": "run",
+        "type": "organization",
+        "modules": [
+          "infra.gdelt_news",
+          "person.wikidata",
+          "media.korea_links"
+        ]
+      }
+    },
+    {
+      "id": "call-back",
+      "title": {
+        "en": "Confirm over a way you found yourself",
+        "ko": "직접 찾은 번호로 확인하기"
+      },
+      "help": {
+        "en": "Before you pay or sign, use the main number from the official register or a source you trust, never the number in the message. If the company does not know the offer, treat it as fraud. Do not pretend to be someone else.",
+        "ko": "돈을 보내거나 계약하기 전에 공식 등록 정보나 믿을 만한 곳에서 찾은 대표번호로 확인하세요. 받은 메시지에 적힌 번호는 쓰지 마세요. 회사가 그 제안을 모른다고 하면 사기로 보세요. 확인할 때 다른 사람인 척하지는 마세요."
+      }
+    },
+    {
+      "id": "conclude",
+      "title": {
+        "en": "Sum up what is proven",
+        "ko": "확인된 내용 정리하기"
+      },
+      "help": {
+        "en": "Separate what an official register shows, what only the company says, and what could not be checked. Write 'no bad signs found', not 'safe'.",
+        "ko": "공식 기록으로 확인한 것, 회사가 말한 것, 확인하지 못한 것을 나눠 적으세요. '안전하다'가 아니라 '문제가 될 점을 찾지 못했다'고 쓰는 게 정확해요."
+      },
+      "action": {
+        "kind": "report"
+      }
+    }
+  ]
+}

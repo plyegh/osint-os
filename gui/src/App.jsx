@@ -9,7 +9,7 @@ import { MapView } from './components/Map.jsx';
 import { Inspector } from './components/Inspector.jsx';
 import { ActiveAuthorisation, defaultChecked, ModuleList, modulesForType, RunButton, runPlan } from './components/Modules.jsx';
 import { OmniInput } from './components/Omni.jsx';
-import { EvidencePage, ReportsPage, TimelinePage } from './components/Pages.jsx';
+import { EvidencePage, TimelinePage } from './components/Pages.jsx';
 import { RunLogView } from './components/RunLog.jsx';
 import { RunResults } from './components/RunResults.jsx';
 import { SettingsPage } from './components/Settings.jsx';
@@ -20,9 +20,16 @@ import { api, onAuthLost, path, uploadFile } from './lib/api.js';
 import { isOpenCheck } from './lib/findings.js';
 import { I18nContext, translate, useT } from './lib/i18n.js';
 import { hintKey } from './lib/input.js';
+import { lazyPage } from './lib/lazy.jsx';
+import { parsePlace, placeHash } from './lib/place.js';
 import { inputName, mergeRuns, newRun, reduceRun, runNotice, totals } from './lib/run.js';
 import { formatDay, middle, suggestTitle, visible } from './lib/safe.js';
 import { LEVEL_ORDER } from './lib/visual.js';
+
+// loaded when they are opened for the first time
+const GuidesPage = lazyPage(() => import('./components/Guides.jsx').then((m) => m.GuidesPage));
+const ToolsPage = lazyPage(() => import('./components/Tools.jsx').then((m) => m.ToolsPage));
+const ReportsPage = lazyPage(() => import('./components/Report.jsx').then((m) => m.ReportsPage));
 
 const emptyGraph = () => ({ nodes: new Map(), edges: new Map(), reset: true });
 const VIEWS = [['findings', 'find.view'], ['graph', 'graph.view'], ['map', 'map.view'], ['table', 'table.view'], ['log', 'log.view']];
@@ -30,21 +37,17 @@ const VIEWS = [['findings', 'find.view'], ['graph', 'graph.view'], ['map', 'map.
 const roomForDetails = () => window.innerWidth >= 1280;
 const isTyping = (el) => el && (['input', 'textarea', 'select'].includes(el.tagName.toLowerCase()) || el.isContentEditable);
 
-/** route '' = nothing asked for: the case list, or the start screen while there are no cases. */
-function parseHash() {
-  if (!window.location.hash) return { route: '', sub: '' };
-  const [, route = 'cases', sub = ''] = window.location.hash.split('/');
-  return { route: PAGES.some(([p]) => p === route) ? route : 'cases', sub };
-}
+const NEEDS_CASE = ['evidence', 'timeline', 'reports'];
+const ADDRESS_AFTER = 400;         // WebKit refuses more than 100 changes of the address in 30 s
 
 export default function App() {
   const [prefs, setPrefsState] = useState({ lang: 'en', theme: 'dark', reduceMotion: false, utc: false, ceilings: {}, lastCase: null, phoneCountry: null });
-  const [loc, setLoc] = useState(parseHash);
+  const [loc, setLoc] = useState(() => parsePlace(window.location.hash));
   const [sessionLost, setSessionLost] = useState(false);
   const [version, setVersion] = useState('');
   const [cases, setCases] = useState([]);
   const [casesState, setCasesState] = useState({ loading: true, error: null });
-  const [caseName, setCaseName] = useState(null);
+  const [caseName, setCaseName] = useState(loc.case);
   const [prefsRead, setPrefsRead] = useState(false);
   const [caseInfo, setCaseInfo] = useState(null);
   const [system, setSystem] = useState(null);
@@ -74,7 +77,9 @@ export default function App() {
   const [newWatch, setNewWatch] = useState(null);    // its box takes the focus: the button that opened the dialog is gone
   const [showKeys, setShowKeys] = useState(false);
   const [announce, setAnnounce] = useState('');
-  const [evidenceFocus, setEvidenceFocus] = useState(null);
+  const [evidenceFocus, setEvidenceFocus] = useState(loc.route === 'evidence' ? loc.item : null);
+  const [guide, setGuide] = useState(null);          // {id, title, step}: the guide whose step led away from the guides page
+  const [toolWord, setToolWord] = useState('');      // what a guide searches for on the tools page
 
   const omniRef = useRef(null);
   const fileRef = useRef(null);
@@ -91,6 +96,9 @@ export default function App() {
   const starting = useRef(false);
   const stopAll = useRef(false);
   const dockBody = useRef(null);
+  const pageBody = useRef(null);
+  const back = useRef(loc.case ? loc : null);          // the view and item to open again once their case is read
+  const address = useRef(window.location.hash);       // as this page knows it
   const announceAt = useRef(0);
   const announceAcc = useRef({ n: 0, errors: 0 });
 
@@ -128,7 +136,14 @@ export default function App() {
   // ------------------------------------------------------------------ bootstrap
   useEffect(() => onAuthLost(() => setSessionLost(true)), []);
   useEffect(() => {
-    const onHash = () => setLoc(parseHash());
+    const onHash = () => {
+      address.current = window.location.hash;
+      const p = parsePlace(address.current);
+      setLoc(p);
+      if (p.case && p.case !== caseRef.current) { back.current = p; setCaseName(p.case); return; }
+      if (p.view) setView(p.view);
+      if (p.route === 'evidence') { if (p.item) setEvidenceFocus(p.item); } else if (p.item) setSelected(p.item);
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
@@ -169,7 +184,7 @@ export default function App() {
 
   useEffect(() => {
     api.get('/api/health').then((h) => setVersion(h.version)).catch(() => {});
-    api.get('/api/prefs').then((p) => { setPrefsState((cur) => ({ ...cur, ...p })); if (p.lastCase) setCaseName(p.lastCase); }).catch(() => {}).finally(() => setPrefsRead(true));
+    api.get('/api/prefs').then((p) => { setPrefsState((cur) => ({ ...cur, ...p })); if (p.lastCase && !loc.case) setCaseName(p.lastCase); }).catch(() => {}).finally(() => setPrefsRead(true));
     loadCases();
     loadSystem();
     loadModules();
@@ -188,9 +203,15 @@ export default function App() {
       ]);
       const nodes = new Map(ents.map((e) => [e.id, e]));
       const edges = new Map(g.edges.map(({ data: d }) => [d.id, { id: d.id, src: d.source, dst: d.target, kind: d.kind, role: d.role }]));
-      if (caseRef.current === name) setGraph({ nodes, edges, reset });
+      if (caseRef.current !== name) return;
+      setGraph({ nodes, edges, reset });
+      const item = back.current?.case === name && back.current.route !== 'evidence' && back.current.item;
+      if (reset) back.current = null;
+      if (reset && item && nodes.has(item)) { setSelected(item); setDock({ open: true, tab: 'inspector' }); }
     } catch {
-      if (caseRef.current === name) setGraph(emptyGraph());
+      if (caseRef.current !== name) return;
+      back.current = null;
+      setGraph(emptyGraph());
     }
   }, []);
 
@@ -200,23 +221,25 @@ export default function App() {
     pending.current.nodes = [];
     pending.current.edges = [];
     setSelected(null);
-    setView('findings');
+    setView((back.current?.case === caseName && back.current.view) || 'findings');
     setTiles(false);
     if (curRun.current?.case !== caseName) setResults([]);
     setCaseInfo(null);
     setGraph(emptyGraph());
-    if (!caseName) return;
+    if (!caseName) { back.current = null; return; }
     api.get(path.case(caseName)).then((info) => { if (caseRef.current === caseName) setCaseInfo(info); })
       .catch(() => { if (caseRef.current === caseName) setCaseName(null); });
     loadGraph(caseName, true);
   }, [caseName, loadGraph]);
   useEffect(() => { if (dockBody.current) dockBody.current.scrollTop = 0; }, [selected]);
 
-  const go = useCallback((route, sub = '') => { window.location.hash = `#/${route}${sub ? `/${sub}` : ''}`; }, []);
-  const openCase = useCallback((name) => {
+  const go = useCallback((route, sub = '') => { window.location.hash = placeHash({ route, sub, case: caseRef.current }); }, []);
+  /** `stay`: do not leave the page, for example a guide that needed a case. */
+  const openCase = useCallback((name, stay = false) => {
+    caseRef.current = name;            // the address is written before the next render
     setCaseName(name);
     setPrefs({ lastCase: name });
-    if (!name) return;
+    if (!name || stay) return;
     go('investigate');
     // the button that was pressed is gone with its page: the keyboard goes on in the case
     setTimeout(() => { if (document.activeElement === document.body) document.getElementById('main')?.focus(); }, 50);
@@ -447,7 +470,7 @@ export default function App() {
     const onKey = (e) => {
       const typing = isTyping(document.activeElement);
       if ((e.key === 'k' && e.ctrlKey) || (e.key === '/' && !typing)) { e.preventDefault(); omniRef.current?.focus(); return; }
-      if (e.altKey && /^[1-6]$/.test(e.key)) { e.preventDefault(); go(PAGES[Number(e.key) - 1][0]); return; }
+      if (e.altKey && /^[1-9]$/.test(e.key)) { e.preventDefault(); go(PAGES[Number(e.key) - 1][0]); return; }
       if (e.ctrlKey && e.shiftKey && (e.key === 'A' || e.key === 'a')) { e.preventDefault(); focusQueue(); return; }
       if (e.ctrlKey && (e.key === 'j' || e.key === 'J')) { e.preventDefault(); setDock((d) => ({ open: !(d.open && d.tab === 'ai'), tab: 'ai' })); return; }
       if (e.ctrlKey && (e.key === 'i' || e.key === 'I')) { e.preventDefault(); setDock((d) => ({ open: !(d.open && d.tab === 'inspector'), tab: 'inspector' })); return; }
@@ -483,6 +506,39 @@ export default function App() {
   const closeNotice = () => setNotice(null);
   const chooseType = () => { omniRef.current?.fill(notice?.input || '', true); closeNotice(); };
 
+  const news = watches.list.reduce((n, w) => n + (w.unseen || 0), 0);
+  const asked = loc.route || (casesState.loading || casesState.error || cases.length ? 'cases' : 'start');
+  const route = caseName ? asked : NEEDS_CASE.includes(asked) ? 'cases' : asked === 'investigate' ? 'start' : asked;
+
+  // the address always says where we are, so that the shell can come back here (contract G4)
+  const item = route === 'evidence' ? evidenceFocus : route === 'investigate' ? selected : null;
+  useEffect(() => {
+    if (!prefsRead || back.current) return undefined;            // still going to the place of the address
+    const id = setTimeout(() => {
+      if (window.location.hash !== address.current) return;      // on the way to another page
+      const next = placeHash({ route, sub: loc.sub, case: caseName, view: route === 'investigate' ? view : null, item });
+      if (next === address.current) return;
+      try {
+        window.history.replaceState(null, '', next);
+        address.current = window.location.hash;
+      } catch { /* too many changes: the next one writes it */ }
+    }, ADDRESS_AFTER);
+    return () => clearTimeout(id);
+  }, [prefsRead, route, loc.sub, caseName, view, item, graph]);
+
+  useEffect(() => { if (pageBody.current) pageBody.current.scrollTop = 0; }, [route, loc.sub]);
+
+  /** The place a step of a guide points to. Nothing starts there by itself. */
+  const guideAction = (g, action, step) => {
+    if (action.kind === 'add_file') fileRef.current?.click();
+    else if (action.kind === 'run') omniRef.current?.choose([action.type], action.modules);
+    else if (action.kind === 'tools') { setToolWord(action.q || ''); go('tools', action.group); }
+    else if (action.kind === 'findings') { setView('findings'); setTiles(false); go('investigate'); }
+    else if (action.kind === 'report') go('reports');
+    setGuide({ id: g.id, title: g.title, step });
+  };
+  const changed = () => { loadGraph(caseName, false); setDataVersion((v) => v + 1); };
+
   // ------------------------------------------------------------------ render
   if (sessionLost) {
     return (
@@ -491,13 +547,11 @@ export default function App() {
       </I18nContext.Provider>
     );
   }
-  const news = watches.list.reduce((n, w) => n + (w.unseen || 0), 0);
   const hasPlaces = [...graph.nodes.values()].some((n) => n.type === 'geo');
   const openChecks = (findings.list || []).filter(isOpenCheck).length;
-  const asked = loc.route || (casesState.loading || casesState.error || cases.length ? 'cases' : 'investigate');
-  const route = ['evidence', 'timeline', 'reports'].includes(asked) && !caseName ? 'cases' : asked;
   const emptyCase = caseInfo?.counts?.entities === 0 && !graph.nodes.size && findings.list?.length === 0 && !live;
-  const start = <StartScreen onChoose={(types) => omniRef.current?.choose(types)} onPickFile={() => fileRef.current?.click()} busy={adding} />;
+  const caseTitleNow = caseInfo ? caseLabel(caseInfo, cases, t) : '';
+  const start = <StartScreen onGuide={(id) => go('guides', id)} onChoose={(types) => omniRef.current?.choose(types)} onPickFile={() => fileRef.current?.click()} busy={adding} />;
 
   return (
     <I18nContext.Provider value={i18n}>
@@ -506,6 +560,7 @@ export default function App() {
         <TopBar cases={cases} caseName={caseName} onCase={openCase} onNewCase={() => setNewCase({ title: '' })}
           omni={<OmniInput ref={omniRef} modules={modules} modulesError={modulesError} reloadModules={loadModules}
             ceiling={ceiling} onRun={onOmniRun} onOpenExternal={setExtUrl}
+            hasCase={!!caseName} onCaseSettings={() => { go('settings', 'case'); setTimeout(() => document.querySelector('input[name="ceiling"]:checked')?.focus(), 100); }} onNewCase={() => setNewCase({ title: '', stay: true })}
             phoneCountry={prefs.phoneCountry} onPhoneCountry={(c) => setPrefs({ phoneCountry: c })} />}
           addFiles={<AddFilesButton pickRef={fileRef} onFiles={(files) => addFiles(files)} busy={adding} disabled={live} />}
           netMode={netMode} status={status} pending={pendingCount} onApprovals={focusQueue}
@@ -516,7 +571,12 @@ export default function App() {
           <RunStrip run={run} queue={queue} modules={modules} onSkip={cancelRun} onStop={stopRun} />
           {notice && notice.case === caseName && <RunNotice notice={notice} busy={live} onClose={closeNotice} onChooseType={chooseType}
             onRetry={() => startRuns(notice.case, notice.jobs)} onNetwork={() => go('settings', 'network')} />}
-          <div className="main-scroll">
+          {guide && route !== 'guides' && (
+            <div className="guide-line"><span className="guide-line-title">{t('guide.following', { title: guide.title })}</span>
+              <button type="button" className="btn secondary small" onClick={() => go('guides', guide.id)}>{t('guide.back')}</button>
+              <button type="button" className="btn ghost icon-btn" aria-label={t('guide.leave')} onClick={() => setGuide(null)}>×</button></div>
+          )}
+          <div className="main-scroll" ref={pageBody}>
           {route === 'cases' && <CasesPage cases={cases} {...casesState} onOpen={openCase} onNew={() => setNewCase({ title: '' })}
             onImported={async ({ name, imported, before }) => {
               await loadCases();
@@ -526,7 +586,16 @@ export default function App() {
                 before?.length > 0 && t('imported.again', { names: before.slice(0, 3).map((x) => middle(x, 40)).join(', ') })].filter(Boolean).join(' '),
               lost || before?.length ? 'warn' : 'ok', 'import');
             }} onRetry={loadCases} utc={prefs.utc} />}
-          {route === 'investigate' && !caseName && prefsRead && start}
+          {route === 'start' && prefsRead && <StartScreen onGuide={(id) => go('guides', id)} onChoose={(types) => omniRef.current?.choose(types)}
+            onPickFile={() => fileRef.current?.click()} busy={adding}
+            saves={!caseName ? t('start.savesNew') : caseInfo ? t('start.saves', { title: middle(caseTitleNow, 60) }) : ''} />}
+          {route === 'guides' && <GuidesPage id={loc.sub} backTo={guide?.id === loc.sub ? guide.step : null} caseName={caseName} caseTitle={caseTitleNow} nodes={graph.nodes} selected={selected}
+            onOpen={(id) => go('guides', id)} onAction={guideAction} onNoted={changed} toast={toast}
+            onNewCase={(title) => setNewCase({ title: suggestTitle(title), stay: true })} />}
+          {route === 'tools' && <ToolsPage group={loc.sub} onGroup={(sub) => setLoc((l) => ({ ...l, sub }))} word={toolWord} onWord={setToolWord}
+            modules={modules} modulesError={modulesError} ceiling={ceiling} caseName={caseName} caseTitle={caseTitleNow}
+            onRun={(types, mods) => omniRef.current?.choose(types, mods)} onPickFile={() => fileRef.current?.click()} busy={adding || live}
+            onOpenExternal={setExtUrl} onNewCase={() => setNewCase({ title: '', stay: true })} onAdded={changed} toast={toast} />}
           {route === 'investigate' && caseName && (
             <div className="investigate">
               <div className="view-switch" role="tablist" aria-label={t('nav.investigate')}>
@@ -553,12 +622,14 @@ export default function App() {
                 version={dataVersion} modules={modules} utc={prefs.utc} imported={caseInfo?.imported} />}
             </div>
           )}
-          {route === 'evidence' && <EvidencePage caseName={caseName} version={dataVersion} modules={modules} focusSha={evidenceFocus}
+          {route === 'evidence' && <EvidencePage caseName={caseName} version={dataVersion} modules={modules} focusSha={evidenceFocus} onFocus={setEvidenceFocus}
             onSelectEntity={(id) => { selectEntity(id); go('investigate'); }} onOpenExternal={setExtUrl} utc={prefs.utc} imported={caseInfo?.imported} />}
           {route === 'timeline' && <TimelinePage caseName={caseName} imported={caseInfo?.imported} version={dataVersion} modules={modules} utc={prefs.utc}
             tab={loc.sub} setTab={(tab) => go('timeline', tab)} graph={graph} watches={watches} busy={live} onRun={(w) => runWatch(caseName, w)} onSeen={watches.reload}
             onSelect={(id) => { selectEntity(id); go('investigate'); }} onSettings={() => go('settings', 'watch')} />}
-          {route === 'reports' && <ReportsPage caseName={caseName} imported={caseInfo?.imported} hasPlaces={hasPlaces} utc={prefs.utc} />}
+          {route === 'reports' && <ReportsPage key={caseName} caseName={caseName} caseTitle={caseTitleNow} findings={findings.list}
+            onKept={(saved) => toast(t(saved ? 'rep.draft.saved' : 'rep.draft.kept'), saved ? 'ok' : 'error', 'draft')}
+            onFindings={() => { setView('findings'); setTiles(false); go('investigate'); }} imported={caseInfo?.imported} hasPlaces={hasPlaces} utc={prefs.utc} />}
           {route === 'settings' && <SettingsPage section={loc.sub} setSection={(s) => go('settings', s)} system={system}
             systemError={systemError} refreshSystem={loadSystem} caseInfo={caseInfo}
             onCaseSaved={(info) => { setCaseInfo(info); loadCases(); }} prefs={prefs} setPrefs={setPrefs} ceiling={ceiling}
@@ -604,7 +675,7 @@ export default function App() {
           const files = newCase.pendingFiles;
           setNewCase(null);
           await loadCases();
-          openCase(name);
+          openCase(name, newCase.stay);
           if (pend) startRun(name, pend);
           else if (files) addFiles(files, name);
         }} />}
@@ -676,7 +747,7 @@ function PivotDialog({ entityId, node, modules, ceiling, onClose, onRun }) {
 
 function ShortcutSheet({ onClose }) {
   const { t } = useT();
-  const rows = [['/ · Ctrl+K', 'keys.omni'], ['Enter', 'keys.enter'], ['Ctrl+Enter', 'keys.run'], ['Esc', 'keys.esc'], ['Alt+1 … Alt+6', 'keys.pages'],
+  const rows = [['/ · Ctrl+K', 'keys.omni'], ['Enter', 'keys.enter'], ['Ctrl+Enter', 'keys.run'], ['Esc', 'keys.esc'], ['Alt+1 … Alt+9', 'keys.pages'],
     ['Ctrl+J', 'keys.ai'], ['Ctrl+I', 'keys.insp'], ['Ctrl+Shift+A', 'keys.queue'], ['F · + · − · L · H', 'keys.graph'],
     ['P', 'keys.pivot'], ['?', 'keys.help']];
   return (

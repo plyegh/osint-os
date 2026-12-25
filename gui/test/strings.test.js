@@ -3,10 +3,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { STRINGS, translate } from '../src/lib/i18n.js';
+import '../src/lib/strings-pages.js';
 
 const SRC = join(process.cwd(), 'src');
 const files = (dir, ext) => readdirSync(dir, { recursive: true }).map((f) => join(dir, String(f))).filter((f) => ext.test(f));
-const code = files(SRC, /\.jsx?$/).filter((f) => !f.endsWith('i18n.js')).map((f) => readFileSync(f, 'utf8')).join('\n');
+const code = files(SRC, /\.jsx?$/).filter((f) => !/(i18n|strings-pages)\.js$/.test(f)).map((f) => readFileSync(f, 'utf8')).join('\n');
 // `err.code.${x}`, `sec.${x}`: keys built from a prefix
 const prefixes = [...code.matchAll(/`([a-z][\w-]*\.[\w.-]*)\$\{/g)].map((m) => m[1]);
 

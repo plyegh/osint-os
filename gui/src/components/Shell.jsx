@@ -2,15 +2,14 @@ import { useEffect, useState } from 'react';
 import logoMark from '../../../os/overlay/includes.chroot/usr/share/osint-os/branding/logo-mark.svg';
 import { useT } from '../lib/i18n.js';
 import { moduleTitle } from '../lib/modules.js';
+import { PAGE_IDS } from '../lib/place.js';
 import { elapsed, inputName } from '../lib/run.js';
 import { middle } from '../lib/safe.js';
 import { caseLabel } from './Cases.jsx';
 import { LevelBadge, StateIcon } from './common.jsx';
 
-export const PAGES = [
-  ['cases', '▣', 'Alt+1'], ['investigate', '◎', 'Alt+2'], ['evidence', '▤', 'Alt+3'],
-  ['timeline', '≡', 'Alt+4'], ['reports', '▧', 'Alt+5'], ['settings', '⚙', 'Alt+6'],
-];
+const GLYPHS = { start: '⌂', cases: '▣', investigate: '◎', guides: '☑\uFE0E', tools: '⚒\uFE0E', evidence: '▤', timeline: '≡', reports: '▧', settings: '⚙' };
+export const PAGES = PAGE_IDS.map((id, i) => [id, GLYPHS[id], `Alt+${i + 1}`]);
 
 /** `status`: {state: ok|attention|problem|unknown|loading, n: items to do}. */
 export function TopBar({ cases, caseName, onCase, onNewCase, omni, addFiles, netMode, status, pending, onApprovals,
@@ -59,7 +58,7 @@ export function NavRail({ route, go, hasCase, news = 0 }) {
     <nav className="navrail" aria-label={t('nav.label')}>
       <ul>
         {PAGES.map(([id, glyph, keys]) => {
-          const needsCase = !['cases', 'investigate', 'settings'].includes(id);
+          const needsCase = ['investigate', 'evidence', 'timeline', 'reports'].includes(id);
           return (
             <li key={id}>
               <button type="button" className={`nav-item ${route === id ? 'active' : ''}`} onClick={() => (id === 'timeline' && news ? go(id, 'changes') : go(id))}

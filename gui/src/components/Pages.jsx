@@ -4,8 +4,7 @@ import { useT } from '../lib/i18n.js';
 import { useLoad } from '../lib/load.js';
 import { moduleTitle } from '../lib/modules.js';
 import { formatSize, formatTs, middle, shortHash, visible } from '../lib/safe.js';
-import { ActorBadge, EmptyState, EntityChip, EntityIcon, HashText, ImportedNote } from './common.jsx';
-import { ExportSection } from './Export.jsx';
+import { ActorBadge, EmptyState, EntityChip, EntityIcon, ImportedNote } from './common.jsx';
 import { RunHistory } from './RunLog.jsx';
 import { ChangesView } from './Watch.jsx';
 
@@ -23,7 +22,7 @@ function DownloadLink({ href, children }) {
   return <a className="btn secondary small" href={href} download rel="noopener noreferrer">{children}</a>;
 }
 
-export function EvidencePage({ caseName, version, focusSha, modules, onSelectEntity, onOpenExternal, utc, imported }) {
+export function EvidencePage({ caseName, version, focusSha, onFocus, modules, onSelectEntity, onOpenExternal, utc, imported }) {
   const { t, lang } = useT();
   const { data, error, loading } = useLoad(`/api/cases/${encodeURIComponent(caseName)}/evidence`, [version]);
   const [sel, setSel] = useState(focusSha || null);
@@ -59,7 +58,7 @@ export function EvidencePage({ caseName, version, focusSha, modules, onSelectEnt
                 const item = evidenceItem(e);
                 return (
                   <tr key={e.sha256} className={sel === e.sha256 ? 'selected' : ''} aria-selected={sel === e.sha256}>
-                    <td><button type="button" className="link-btn" onClick={() => setSel(e.sha256)} title={visible(item?.value || e.url)}>
+                    <td><button type="button" className="link-btn" onClick={() => { setSel(e.sha256); onFocus?.(e.sha256); }} title={visible(item?.value || e.url)}>
                       {item && <EntityIcon type={item.type} size={14} />} {middle(item?.value || e.url || e.note || '—', 44)}</button></td>
                     <td className="small">{visible(moduleTitle(e.module, lang, modules))}</td>
                     <td className="small nowrap">{formatSize(e.size)}</td>
@@ -157,55 +156,5 @@ function AuditLog({ caseName, version, utc, imported }) {
         </tbody>
       </table>
     </>
-  );
-}
-
-export function ReportsPage({ caseName, hasPlaces, utc, imported }) {
-  const { t, lang } = useT();
-  const [fmt, setFmt] = useState('html');
-  const [st, setSt] = useState({ state: 'idle' });
-  const [n, setN] = useState(0);
-  const prev = useLoad(`/api/cases/${encodeURIComponent(caseName)}/reports`, [n]);
-  const run = async () => {
-    setSt({ state: 'busy' });
-    try {
-      const r = await api.post(`/api/cases/${encodeURIComponent(caseName)}/report?lang=${lang}`, { format: fmt });
-      setSt({ state: 'ok', r });
-      setN((x) => x + 1);
-    } catch (e) {
-      setSt({ state: 'error', msg: e.message });
-    }
-  };
-  return (
-    <div className="page page-narrow">
-      <h1>{t('rep.title')}</h1>
-      <ImportedNote imported={imported} utc={utc} />
-      <h2 className="first">{t('rep.one')}</h2>
-      <p className="muted">{t('rep.hint')}</p>
-      <fieldset className="radio-row">
-        <legend>{t('rep.format')}</legend>
-        {[['html', 'HTML'], ['md', 'Markdown'], ['json', 'JSON']].map(([v, label]) => (
-          <label key={v} className="radio"><input type="radio" name="fmt" value={v} checked={fmt === v} onChange={() => setFmt(v)} /> {label}</label>
-        ))}
-      </fieldset>
-      <button type="button" className="btn primary" onClick={run} disabled={st.state === 'busy'}>{t('rep.export')}</button>
-      {st.state === 'busy' && <p role="status">{t('rep.building')}</p>}
-      {st.state === 'error' && <p className="inline-error" role="alert">{t('rep.failed', { msg: visible(st.msg) })}</p>}
-      {st.state === 'ok' && (
-        <div className="banner ok" role="status">
-          <p>{t('rep.saved', { path: visible(st.r.path) })} · {formatSize(st.r.size)}</p>
-          <p>SHA-256 <HashText sha={st.r.sha256} /></p>
-          <DownloadLink href={st.r.url}>{t('ev.save')}</DownloadLink>
-        </div>
-      )}
-      {prev.data?.length > 0 && <details className="previous"><summary>{t('rep.previous')} ({prev.data.length})</summary><ul className="plain">
-        {(prev.data || []).slice().reverse().map((r) => (
-          <li key={r.name} className="row"><span className="mono">{visible(r.name)}</span>
-            <span className="muted small">{formatSize(r.size)} · {formatTs(r.mtime, utc)}</span>
-            <DownloadLink href={`/api/cases/${encodeURIComponent(caseName)}/reports/${encodeURIComponent(r.name)}`}>{t('ev.save')}</DownloadLink></li>
-        ))}
-      </ul></details>}
-      <ExportSection caseName={caseName} hasPlaces={hasPlaces} />
-    </div>
   );
 }

@@ -33,6 +33,10 @@ export const path = {
   changes: (c) => `/api/cases/${enc(c)}/changes`,
   changesSeen: (c) => `/api/cases/${enc(c)}/changes/seen`,
   exports: (c) => `/api/cases/${enc(c)}/exports`,
+  guides: (c) => `/api/cases/${enc(c)}/guides`,
+  guideStep: (c, guide, step) => `/api/cases/${enc(c)}/guides/${enc(guide)}/${enc(step)}`,
+  reportDraft: (c) => `/api/cases/${enc(c)}/report/draft`,
+  entities: (c) => `/api/cases/${enc(c)}/entities`,
   evidence: (c, sha) => `/api/cases/${enc(c)}/evidence/${enc(sha)}`,
   runEvents: (c, run) => `/api/cases/${enc(c)}/runs/${enc(run)}/events`,
 };

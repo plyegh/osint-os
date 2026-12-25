@@ -8,7 +8,7 @@ import { typeLabel } from './visual.js';
 
 const GROUP = { location: 'place', date: 'date', document_field: 'text', ocr_text: 'text', contacts: 'contact',
   sanctions_candidate: 'match', list_outdated: 'match', list_missing: 'match', list_left_out: 'match', disposable_email: 'contact', email_suspicious: 'file', dangerous_attachment: 'file', ai_generated: 'file', type_mismatch: 'file', edited_with: 'file', hidden_text: 'text', module_failed: '' };
-const ICON = { location: 'geo', date: 'keyword', document_field: 'file', ocr_text: 'image', contacts: 'email', edited_with: 'file' };
+const ICON = { location: 'geo', date: 'keyword', taken: 'image', document_field: 'file', ocr_text: 'image', contacts: 'email', edited_with: 'file' };
 export const LISTS_COMMAND = 'osint data update sanctions';
 const FIELD = { place: 'place', date: 'date', contact: 'contact' };
 export const findingGroup = (f) => (f.kind === 'document_field' && FIELD[f.params?.group]) || (GROUP[f.kind] ?? 'text');
@@ -61,7 +61,7 @@ export function describeFinding(f, { t, lang, nodes, modules }) {
       return out(t('finding.dangerous_attachment', { name: str(p.name, 120) || '?' }),
         [(Array.isArray(p.flags) ? p.flags : []).filter((x) => FLAGS.includes(x)).map((x) => t(`finding.flag.${x}`)).join(', ')]);
     case 'ai_generated':
-      return out(t('finding.ai_generated'), [t('finding.ai_generated.sub', { tool: str(p.tool) || '?', basis: str(p.basis) || '?' })]);
+      return out(t('finding.ai_generated'), [t(str(p.tool) ? 'finding.ai_generated.sub' : 'finding.ai_generated.subUnknown', { tool: str(p.tool), basis: str(p.basis) || '?' })]);
     case 'type_mismatch':
       return out(t('finding.type_mismatch'), [str(p.detail)]);
     case 'module_failed': {
@@ -75,6 +75,8 @@ export function describeFinding(f, { t, lang, nodes, modules }) {
       return out(t('finding.disposable_email', { value: str(p.email) || item }));
     case 'location':
       return { ...out(t('finding.location', { value: [str(p.lat), str(p.lon)].filter(Boolean).join(', ') })), sub: [str(p.file, 60)].filter(Boolean) };
+    case 'taken':
+      return { ...out(t('finding.taken', { value: str(p.value) || str(p.time) })), sub: [str(p.file, 60)].filter(Boolean) };
     case 'document_field':
       return out(t('finding.document_field', { label: str(p.label, 80), value: str(p.value) }), [], str(p.value, 200));
     case 'ocr_text':

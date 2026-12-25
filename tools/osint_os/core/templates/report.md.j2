@@ -1,74 +1,203 @@
 {#- Every {{ expression }} is rendered as an inert code span by report.md_code (finalize), except
-    the template's own words (t.*, MdSafe). -#}
-# {{ t.report }} — {{ case.title or case.name }}
-
-> **{{ t.untrusted }}**
-
-## {{ t.findings }}
-
-{% if findings %}{{ t.findings_note }}
-
-| {{ t.kind }} | {{ t.finding }} | {{ t.status }} | {{ t.evidence }} |
-|---|---|---|---|
-{% for f in findings %}| {{ t.to_check if f.severity == "check" else t.info }} | {{ f.text }} | {{ f.status_text }} | {{ f.evidence|join(" ") }} |
-{% endfor %}{% else %}_{{ t.no_findings }}_
-{% endif %}
-## {{ t.notes }}
-
-{% if notes %}| {{ t.time }} | {{ t.about }} | {{ t.note }} |
+    the template's own words (t.*, MdSafe) and the investigator's texts (|prose: marks escaped). -#}
+{% macro inputs(items) %}{{ items[:max_inputs]|join(", ") }}{% if items|length > max_inputs %} {{ fill("more", n=items|length - max_inputs) }}{% endif %}{% endmacro %}
+{% macro findings_table(rows, open) %}
+| {{ t.finding }} | {{ t.status }} | {{ t.evidence }} |
 |---|---|---|
-{% for n in notes %}| {{ n.ts|iso }} | {{ n.entity_id }}{% if n.actor.startswith("imported:") %} ({{ t.from_sender }}){% endif %} | {{ n.text|whole }} |
-{% endfor %}{% else %}_{{ t.no_notes }}_
-{% endif %}
-## {{ t.summary }}
-
-| {{ t.field }} | {{ t.value }} |
-|---|---|
-| {{ t.name }} | {{ case.name }} |
-| {{ t.title }} | {{ case.title }} |
-{% if imported %}| {{ t.imported }} | {{ fill("imported_note", date=date(imported.at)) }}{% if imported.missing_evidence %} {{ fill("missing_evidence", n=imported.missing_evidence) }}{% endif %} |
-{% endif %}| {{ t.description }} | {{ case.description }} |
-| {{ t.created }} | {{ case.created|iso }} |
-| {{ t.llm }} | {{ t.yes if case.allow_external_llm else t.no }} |
-| {{ t.counts }} | {{ counts.entities }} / {{ counts.relations }} / {{ counts.evidence }} / {{ counts.runs }} |
-| {{ t.audit }} | **{{ t.verified if audit.ok else t.broken }}** {{ audit.message }} |
-
-## {{ t.scope }}
-
-{% for s in scope %}- {{ s }}
-{% else %}_{{ t.no_scope }}_
+{% for f in rows %}
+| {{ f.text }} | {% if open %}{{ t.to_check if f.severity == "check" else t.info }}, {% endif %}{{ f.status_text }} | {{ cited(f.evidence) }} |
 {% endfor %}
-## {{ t.entities }}
+{% endmacro %}
+# {{ report.title|prose }}
+
+{% if report.author %}
+**{{ t.author }}:** {{ report.author|prose }}  
+{% endif %}
+**{{ t.date }}:** {{ report.date|ours }}  
+**{{ t.case }}:** {{ case.name|prose }}
+
+{% if report.mask %}
+> **{{ masked }}** {{ limits }}
+
+{% endif %}
+> {{ t.untrusted }}
+
+{% if imported %}
+> **{{ t.imported }}.** {{ fill("imported_note", date=imported.at|iso) }}{% if imported.missing_evidence %} {{ fill("missing_evidence", n=imported.missing_evidence) }}{% endif %}
+
+
+{% endif %}
+{% for part in report.sections %}
+## {{ loop.index }}. {{ t[part] }}
+
+{% if part == "summary" %}
+{{ report.summary.strip()|prose if report.summary.strip() else t.no_summary }}
+
+{% if case.description.strip() %}
+### {{ t.about_case }}
+
+{{ case.description.strip()|prose }}
+
+{% endif %}
+{% elif part == "findings" %}
+{% if confirmed %}
+### {{ t.confirmed_part }}
+
+{{ findings_table(confirmed, false)|ours }}
+{% elif opened %}
+{{ t.none_confirmed }}
+
+{% endif %}
+{% if opened %}
+### {{ t.open_part }}
+
+{{ t.open_note }}
+
+{{ findings_table(opened, true)|ours }}
+{% endif %}
+{% if not confirmed and not opened %}
+{{ t.no_findings }}
+
+{% endif %}
+{% elif part == "unchecked" %}
+{% if gaps or unchecked %}
+{{ t.unchecked_note }}
+
+{% for f in gaps %}
+- {{ f.text }}
+{% endfor %}
+{% if gaps %}
+
+{% endif %}
+{% if unchecked %}
+| {{ t.check_name }} | {{ t.reason }} | {{ t.inputs }} |
+|---|---|---|
+{% for u in unchecked %}
+| {{ title(u.module) if u.module else "" }} | {{ why(u) }}{% if u.message %} {{ u.message|short }}{% endif %} | {{ inputs(u.inputs)|ours }} |
+{% endfor %}
+
+{% endif %}
+{% else %}
+{{ t.no_unchecked }}
+
+{% endif %}
+{% elif part == "notes" %}
+{% for n in notes %}
+**{{ n.ts|when }} UTC** · {{ n.entity_id|thing }}{% if n.actor.startswith("imported:") %} · {{ t.from_sender }}{% endif %}
+
+
+{{ n.text|prose }}
+
+{% else %}
+{{ t.no_notes }}
+
+{% endfor %}
+{% elif part == "changes" %}
+{% if changes %}
+{{ t.changes_note }}{% if counts.changes > changes|length %} {{ fill("changes_cut", n=changes|length, all=counts.changes) }}{% endif %}
+
+
+| {{ t.time }} | {{ t.about }} | {{ t.change }} | {{ t.check_name }} |
+|---|---|---|---|
+{% for c in changes %}
+| {{ c.ts|when }} | {{ c.entity_id|thing }} | {% if c.kind == "changed" %}{{ t.changed }}: {{ c.subject|thing if c.subject != c.entity_id else "" }} {{ c.attr }}: {{ c.old|short }} → {{ c.new|short }}{% else %}{{ t[c.kind] }}: {{ c.subject|thing }}{% if c.role_detail %} ({{ role_text(c.role_detail) }}){% endif %}{% endif %} | {{ title(c.module) }} |
+{% endfor %}
+
+{% else %}
+{{ t.no_changes if watched else t.not_watched }}
+
+{% endif %}
+{% elif part == "evidence" %}
+{% if evidence %}
+{{ t.evidence_note }}
+
+| {{ t.number }} | {{ t.file }} | SHA-256 | {{ t.size }} | {{ t.retrieved }} | {{ t.source }} |
+|---|---|---|---|---|---|
+{% for ev in evidence %}
+| {{ ev.number|ours }} | {{ about(ev.entity_ids)|thing }} {{ ev.content_type }} | {{ ev.sha256 }} | {{ ev.size|size }} | {{ ev.retrieved_at|when }} | {{ title(ev.module) }} {{ ev.url }} |
+{% endfor %}
+
+{% else %}
+{{ t.no_evidence }}
+
+{% endif %}
+{% if files %}
+### {{ t.files }}
+
+| {{ t.file }} | SHA-256 | {{ t.size }} | {{ t.first_seen }} |
+|---|---|---|---|
+{% for f in files %}
+| {{ f.name }} | {{ f.sha256 }} | {{ f.size|size if f.size else "" }} | {{ f.first_seen|when }} |
+{% endfor %}
+
+{% endif %}
+{% elif part == "method" %}
+- **{{ t.runs }}:** {{ method.runs }}
+{% if method.first %}
+- **{{ t.period }}:** {{ method.first|when }} – {{ method.last|when }}
+- **{{ t.network }}:** {% for k, n in method.network.items() %}{% if not loop.first %}, {% endif %}{{ fill("net_" ~ k, n=n) }}{% endfor %}
+
+{% endif %}
+- **{{ t.scope }}:** {{ scope|join(", ") if scope else t.no_scope }}
+- **{{ t.llm }}:** {{ t.llm_yes if case.allow_external_llm else t.llm_no }}
+- **{{ t.engine }}:** {{ generated.engine }}
+- **{{ t.audit }}:** {% if audit.ok %}{{ fill("audit_ok", n=audit.entries) }}{% else %}**{{ t.audit_bad }}** {{ audit.message }}{% endif %}
+
+
+{% if method.modules %}
+| {{ t.check_name }} | {{ t.level }} | {{ t.times }} |
+|---|---|---|
+{% for m in method.modules %}
+| {{ title(m.module) }} {{ m.module }} | {{ t["level_" ~ m.level] }} | {{ m.runs }} |
+{% endfor %}
+
+{% else %}
+{{ t.no_modules }}
+
+{% endif %}
+{% endif %}
+{% endfor %}
+{% for part in report.appendix %}
+## {{ t[part] }}
+
+{% if part == "values" %}
 {% for type, items in entities_by_type.items() %}
-### {{ MdSafe(type) }} ({{ items|length }})
+### {{ type_name(type) }} ({{ items|length }})
 
 | {{ t.value }} | {{ t.trust }} | {{ t.sources }} | {{ t.last_seen }} | {{ t.attributes }} |
 |---|---|---|---|---|
-{% for e in items %}| {{ e.value }}{% if e.id in gone %} ({{ gone_text(e.id) }}){% endif %} | {{ e.trust }} | {{ e.sources|join(", ") }} | {{ e.last_seen|iso }} | {{ e.attrs if e.attrs else "" }} |
-{% endfor %}{% else %}
-_{{ t.no_entities }}_
+{% for e in items %}
+| {{ e.value }}{% if e.id in gone %} ({{ gone_text(e.id) }}){% endif %} | {{ t.analyst if e.trust == "analyst" else t.untrusted_by }} | {{ e.sources|join(", ") }} | {{ e.last_seen|iso }} | {% for k, v in facts(e.attrs) %}{% if k %}{{ k ~ ": " ~ v }} {% else %}{{ t.cut }}{% endif %}{% endfor %} |
 {% endfor %}
-## {{ t.relations }}
 
-{% if relations %}| {{ t.source }} | {{ t.kind }} | {{ t.target }} | {{ t.module }} |
+{% else %}
+{{ t.no_entities }}
+
+{% endfor %}
+### {{ t.relations }}
+
+{% if relations %}
+| {{ t.from }} | {{ t.kind }} | {{ t.to }} | {{ t.source }} |
 |---|---|---|---|
-{% for r in relations %}| {{ r.src }} | {{ r.kind }}{% if role_text(r) %} ({{ role_text(r) }}){% endif %} | {{ r.dst }}{% if r.id in gone %} ({{ gone_text(r.id) }}){% endif %} | {{ r.source }} |
-{% endfor %}{% else %}_{{ t.no_relations }}_
-{% endif %}
-## {{ t.evidence }}
+{% for r in relations %}
+| {{ r.src|thing }} | {{ r.kind }}{% if role_of(r.attrs) %} ({{ role_text(role_of(r.attrs)) }}){% endif %} | {{ r.dst|thing }}{% if r.id in gone %} ({{ gone_text(r.id) }}){% endif %} | {{ r.source }} |
+{% endfor %}
 
-{% if evidence %}| SHA-256 | URL | {{ t.type }} | {{ t.size }} | {{ t.retrieved }} |
-|---|---|---|---|---|
-{% for ev in evidence %}| {{ ev.sha256 }} | {{ ev.url }} | {{ ev.content_type }} | {{ ev.size }} | {{ ev.retrieved_at|iso }} |
-{% endfor %}{% else %}_{{ t.no_evidence }}_
-{% endif %}
-## {{ t.timeline }}
+{% else %}
+{{ t.no_relations }}
 
-{% if timeline %}| {{ t.time }} | {{ t.event }} | {{ t.details }} |
+{% endif %}
+{% else %}
+{% if timeline %}
+| {{ t.time }} | {{ t.event }} | {{ t.details }} |
 |---|---|---|
-{% for x in timeline %}| {{ x.ts|iso }} | {{ x.kind }} | {{ x|details }} |
-{% endfor %}{% else %}_{{ t.no_timeline }}_
-{% endif %}
-## {{ t.generation }}
+{% for x in timeline %}
+| {{ x.ts|iso }} | {{ x.kind }} | {{ x|details }} |
+{% endfor %}
 
-{{ t.generated }} {{ generated.at }} · {{ generated.engine }}.
+{% else %}
+{{ t.no_timeline }}
+
+{% endif %}
+{% endif %}
+{% endfor %}

@@ -5,7 +5,7 @@ merged entity of the case. Only what the module really knows is compared, and on
 baseline: a module that failed or was skipped says nothing, and one that saw a part names what is incomplete
 (``LogEvent.about``), which is left out. An offline resolver or a blocked page also looks like an answer with
 nothing in it: only the second one in a row is believed, whatever failed in between. The same holds for one
-address of a pool that DNS shows in turns (``Module.rotating``).
+address of a pool that DNS shows in turns (``Module.rotating``). Of a large pool only another network is said.
 Everything compared here comes from outside and is untrusted: sizes are capped, nothing is interpreted.
 """
 from __future__ import annotations
@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import fcntl
 import hashlib
+import ipaddress
 import json
 import os
 import shutil
@@ -54,7 +55,8 @@ _COMPLETE = frozenset({"list_outdated", "list_unsupported"})
 NO_ANSWER = frozenset({"offline", "timeout", "rate_limited"})
 EMPTY = "empty_answer"      # a source that gave something before gives nothing at all, for the first time
 WHOLE = "*"                 # among the holes of an answer: it is not known what is missing
-POOL = 3                    # checks in which an address that was called gone had come back: they take turns
+POOL = 3                    # checks in which an address that was called gone had come back, or in which there
+                            # were never-seen ones for the second time in a row: they take turns
 _NO_ID = "\t"               # joins the parts of a relation; entity ids never hold a tab
 
 
@@ -516,7 +518,8 @@ def _keep(store: Store, registry: Mapping[str, type[Module]], watch: Mapping[str
                                              found=found, waiting=waiting)
             if pool:
                 more.append({"module": m, **_reason("changing_pool", (
-                    "it shows its addresses in turns: only new ones are said, not that one is gone"))})
+                    "it shows its addresses in turns: only one of another network is said, not that one is "
+                    "gone"))})
             if first:
                 baseline.append(m)
             if forgotten:
@@ -591,6 +594,17 @@ def _rotates(item: str, types: frozenset[str], input_id: str) -> bool:
     return any(e.partition(":")[0] in types for e in ends)
 
 
+def _network(item: str, types: frozenset[str], input_id: str) -> str:
+    """The larger block (/16, or /32 with IPv6) of an address that takes turns; "" when it is not one."""
+    for e in item.split(_NO_ID)[::2]:
+        type_, _, value = e.partition(":")
+        if type_ == "ip" and type_ in types and e != input_id:
+            with contextlib.suppress(ValueError):
+                ip = ipaddress.ip_address(value)
+                return str(ipaddress.ip_network((ip, 16 if ip.version == 4 else 32), strict=False))
+    return ""
+
+
 def _update(c: sqlite3.Connection, watch: Mapping[str, Any], cls: type[Module], new: Items, *,
             holes: set[str], sure: bool, found: list[tuple[str, Change]],
             waiting: list[str]) -> tuple[bool, int, bool]:
@@ -611,7 +625,9 @@ def _update(c: sqlite3.Connection, watch: Mapping[str, Any], cls: type[Module], 
         if n > 1:
             left.add(item)
             continue
-        old[item] = json.loads(attrs)
+        # what an older version still compared is not gone
+        old[item] = {k: v for k, v in json.loads(attrs).items()
+                     if not any(x == "*" or f"{k}.".startswith(f"{x}.") for x in cls.volatile_attrs)}
         if n:
             missed.add(item)
 
@@ -637,13 +653,18 @@ def _update(c: sqlite3.Connection, watch: Mapping[str, Any], cls: type[Module], 
         if WHOLE in lacked:         # the first look was incomplete: what it lacked is not new
             diff = [d for d in diff if d[0] != "added"]
         pool = returned >= POOL and not sure
-        back = left & new.keys()
+        back, again = left & new.keys(), False
         if pool:
-            diff = [d for d in diff if not (d[0] == "added" and d[1] in back)]
+            seen = {_network(k, cls.rotating, input_id) for k in left | old.keys()} - {""}
+            diff = [d for d in diff if not (d[0] == "added" and (
+                d[1] in back or _network(d[1], cls.rotating, input_id) in seen))]
         if history:
             new = {k: {**old.get(k, {}), **v} for k, v in new.items()}
         else:
             away = [k for k in old if k not in new]
+            took_turns = {k in missed for k in away if turns(k)}
+            if len(took_turns) == 2 and any(turns(k) and k not in old and k not in left for k in new):
+                again = True        # one answer after the other has other addresses
             wait = set() if sure else {k for k in away if turns(k) and (pool or k not in missed)}
             note_missed([k for k in away if k in wait], 0 if pool else 1)
             if not pool:
@@ -655,7 +676,7 @@ def _update(c: sqlite3.Connection, watch: Mapping[str, Any], cls: type[Module], 
         write = {k: v for k, v in new.items() if k not in old or old[k] != v or (k in missed and k in shown)}
         c.execute("UPDATE watch_modules SET holes_json = ?, returned = ? WHERE watch_id = ? AND module = ?",
                   (_canon(sorted(holes if WHOLE in lacked else lacked & holes)),
-                   0 if sure else returned + bool(back), *key))
+                   0 if sure else returned + (bool(back) or again), *key))
         found += [(module, d) for d in diff]
     c.executemany("INSERT INTO watch_items(watch_id, module, item, attrs_json) VALUES (?,?,?,?)"
                   " ON CONFLICT(watch_id, module, item) DO UPDATE SET attrs_json = excluded.attrs_json,"

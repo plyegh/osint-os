@@ -1,0 +1,158 @@
+{
+  "id": "website",
+  "title": {
+    "en": "Who is behind this website?",
+    "ko": "이 웹사이트는 누가 운영할까요?"
+  },
+  "about": {
+    "en": "Find out how old a website is, who runs it, where it is hosted and what it used to show, without visiting it at first.",
+    "ko": "웹사이트가 언제 생겼고 누가 어디에서 운영하는지, 예전에는 어떤 모습이었는지 알아봐요. 처음에는 사이트에 접속하지 않고 확인해요."
+  },
+  "warning": {
+    "en": "Do not sign in, order or type anything into the site you are checking. If it looks like a phishing site, use the guide for suspicious messages and do not open it.",
+    "ko": "확인하려는 사이트에 로그인하거나 주문하거나 정보를 입력하지 마세요. 피싱 사이트로 보이면 열지 마세요. 그럴 때는 ‘이 메시지, 피싱일까요?’ 가이드를 따라 확인하세요."
+  },
+  "start_types": [
+    "domain",
+    "url",
+    "ip"
+  ],
+  "steps": [
+    {
+      "id": "address",
+      "title": {
+        "en": "Read the address carefully",
+        "ko": "주소부터 꼼꼼히 읽기"
+      },
+      "help": {
+        "en": "The part that counts is the end of the host name: in login.bank.example.com it is example.com. With endings such as co.kr, include the word before them. Look for swapped letters, extra words and unusual endings. The lock sign only means that the connection is encrypted, not that the site is honest.",
+        "ko": "주소에서 중요한 부분은 맨 앞이 아니라 호스트 이름의 끝이에요. login.bank.example.com이라면 진짜 주인은 example.com이에요. co.kr처럼 두 부분으로 끝나면 그 앞의 이름까지 함께 보세요. 글자가 바뀌었거나 낱말이 더 붙었는지 보세요. 자물쇠 표시는 연결이 암호화됐다는 뜻일 뿐, 믿을 수 있는 사이트라는 뜻은 아니에요."
+      },
+      "action": {
+        "kind": "note"
+      }
+    },
+    {
+      "id": "registration",
+      "title": {
+        "en": "Look up the registration",
+        "ko": "등록 정보 조회하기"
+      },
+      "help": {
+        "en": "Note the first registration date, the registrar and the contact for complaints. The date of the last change can be a renewal. The first date can also restart when an expired address is bought again, so an old company can have a young address.",
+        "ko": "처음 등록한 날짜, 등록 업체, 신고 연락처를 확인하세요. 마지막 변경일은 기간을 연장한 날짜일 수 있어요. 만료된 주소를 다른 사람이 다시 사면 등록일도 새로 시작돼요. 소유자가 가려져 있는 일은 흔해요. 그것만으로 의심하지는 마세요."
+      },
+      "action": {
+        "kind": "run",
+        "type": "domain",
+        "modules": [
+          "infra.rdap"
+        ]
+      }
+    },
+    {
+      "id": "certificates",
+      "title": {
+        "en": "Find other names of the site",
+        "ko": "관련된 다른 주소 찾기"
+      },
+      "help": {
+        "en": "Certificate logs show names such as shop.example.com and when they first got a certificate. A name in the log may never have been online. Names that share one certificate can be customers of the same service, not the same owner.",
+        "ko": "인증서 기록에서 shop.example.com 같은 하위 주소와 인증서를 처음 받은 때를 볼 수 있어요. 기록에 있어도 실제로 운영한 적이 없는 주소일 수 있어요. 인증서 하나를 함께 쓴다고 주인이 같은 것도 아니에요. 같은 서비스를 쓰는 고객들일 수 있거든요."
+      },
+      "action": {
+        "kind": "run",
+        "type": "domain",
+        "modules": [
+          "infra.certspotter",
+          "infra.crtsh"
+        ]
+      }
+    },
+    {
+      "id": "history",
+      "title": {
+        "en": "See what the site used to be",
+        "ko": "예전 모습 확인하기"
+      },
+      "help": {
+        "en": "Open copies from different years and look for changed owners, names and contact pages. The parts of one saved page can be from different dates. No copy does not mean that the page did not exist.",
+        "ko": "연도별로 저장된 모습을 열어 운영자, 이름, 연락처가 바뀌었는지 보세요. 저장된 한 페이지 안에도 날짜가 다른 부분이 섞여 있을 수 있어요. 저장된 기록이 없어도 페이지는 있었을 수 있어요."
+      },
+      "action": {
+        "kind": "run",
+        "type": "domain",
+        "modules": [
+          "infra.wayback",
+          "media.field_links"
+        ]
+      }
+    },
+    {
+      "id": "hosting",
+      "title": {
+        "en": "See where it is hosted",
+        "ko": "어디에서 운영되는지 보기"
+      },
+      "help": {
+        "en": "Look at the DNS records and at earlier scans by others. Thousands of unrelated sites share one address at big hosts, and behind a service such as Cloudflare you see that service, not the real server. Country of the server is not country of the owner.",
+        "ko": "DNS 기록과 다른 사람들이 남긴 검사 기록을 보세요. 큰 호스팅 업체에서는 서로 관계없는 사이트 수천 개가 IP 하나를 같이 써요. Cloudflare 같은 서비스를 쓰면 진짜 서버 대신 그 서비스가 보여요. 서버가 있는 나라와 운영자의 나라는 다를 수 있어요."
+      },
+      "action": {
+        "kind": "run",
+        "type": "domain",
+        "modules": [
+          "infra.dns",
+          "infra.urlscan",
+          "infra.otx_pdns"
+        ]
+      }
+    },
+    {
+      "id": "visit",
+      "title": {
+        "en": "Visit it only if you need to",
+        "ko": "꼭 필요할 때만 접속하기"
+      },
+      "help": {
+        "en": "This asks the site itself for its start page, so its owner can see a visit from your network address. Skip it for sites that look like fraud. Missing security settings show little care, not bad intent. First allow contact with the target in the settings of the case.",
+        "ko": "이 단계는 사이트에 직접 접속해서 첫 페이지를 읽어요. 그래서 운영자가 접속 기록과 네트워크 주소를 볼 수 있어요. 사기로 의심되는 사이트라면 건너뛰세요. 보안 설정이 부족하다면 관리가 허술한 거예요. 나쁜 의도가 있다는 증거는 아니에요. 먼저 설정의 케이스 항목에서 허용 범위를 ‘대상에 접속’으로 바꿔야 해요."
+      },
+      "action": {
+        "kind": "run",
+        "type": "domain",
+        "modules": [
+          "infra.http_fingerprint"
+        ]
+      }
+    },
+    {
+      "id": "owner",
+      "title": {
+        "en": "Decide who is behind it",
+        "ko": "운영자가 누구인지 판단하기"
+      },
+      "help": {
+        "en": "Look for two independent signs of the same owner, such as a company number on the site that the register links to this site. A name in the imprint, a copied design or the same host alone is not enough.",
+        "ko": "같은 운영자를 가리키는 근거를 두 가지 이상 찾으세요. 예를 들어 사이트에 적힌 사업자등록번호의 공식 기록에 이 사이트 주소가 나오면 좋은 근거예요. 사이트에 적힌 이름, 비슷한 디자인, 같은 호스팅 업체 가운데 하나만으로는 부족해요."
+      },
+      "action": {
+        "kind": "findings"
+      }
+    },
+    {
+      "id": "conclude",
+      "title": {
+        "en": "Write the result with dates",
+        "ko": "날짜와 함께 결과 정리하기"
+      },
+      "help": {
+        "en": "Say what was true on the day you looked, because websites change quickly. List what stayed unknown, above all the owner if you found only hints.",
+        "ko": "웹사이트는 금방 바뀌니 언제 확인한 내용인지 함께 적으세요. 운영자를 짐작하는 단서만 있다면, 누구인지 확인하지 못했다고 분명히 적으세요."
+      },
+      "action": {
+        "kind": "report"
+      }
+    }
+  ]
+}

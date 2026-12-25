@@ -41,6 +41,7 @@ for t in "${targets[@]}"; do
 		*) in="installer/requirements/${t}.in" ;;
 	esac
 	[ -f "installer/requirements/${t}.overrides.txt" ] && extra+=(--override "installer/requirements/${t}.overrides.txt")
+	[ -f "installer/requirements/${t}.excludes.txt" ] && extra+=(--excludes "installer/requirements/${t}.excludes.txt")
 	if [ "$CHECK" -eq 1 ]; then
 		# Resolve against the versions already pinned: stale = the input no longer agrees with the lock.
 		cp "installer/locks/${t}.txt" "$tmp/${t}.txt"

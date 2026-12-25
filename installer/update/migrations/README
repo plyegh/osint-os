@@ -1,4 +1,5 @@
-One directory per release that changed more than overlay files and the app:
+One directory per release that changed more than overlay files, the app, and packages that an external tool no longer
+needs (apply.sh uninstalls what is not in the new lock of a tool):
 
   <version>/migrate.sh   effects of changed build hooks on an installed system. bash, called by apply.sh:
                            check            before anything changes; exit != 0 stops the update

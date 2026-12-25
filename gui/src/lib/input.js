@@ -8,7 +8,7 @@ const inside = (v, max) => Math.abs(Number(v)) <= max;
 
 const FITS = {
   aircraft: (v) => /^(?:(?:icao|hex)\s*:?\s*)?[0-9a-f]{6}$/i.test(v),
-  vessel: (v) => /^(?:mmsi\s*:?\s*)?[0-9]{9}$/i.test(v) || imoOk(/^imo\s*:?\s*([0-9]{7})$/i.exec(v)?.[1] || '0000001'),
+  vessel: (v) => /^(?:mmsi\s*:?\s*)?[0-9]{9}$/i.test(v) || imoOk(/^(?:imo\s*:?\s*)?([0-9]{7})$/i.exec(v)?.[1] || '0000001'),
   geo: (v) => { const m = /^(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)$/.exec(v); return !!m && inside(m[1], 90) && inside(m[2], 180); },
   ip: () => false,                       // recognition knows every valid address
   netblock: (v) => /^[\d.]+(\/\d{1,2})?$/.test(v) || /^[0-9a-f:.]*:[0-9a-f:.]*(\/\d{1,3})?$/i.test(v),
@@ -25,6 +25,19 @@ const FITS = {
 export function misfit(type, text, cands = []) {
   const v = String(text).replace(ZERO_WIDTH, '').normalize('NFC').trim();
   return !!FITS[type] && !cands.some((c) => c.type === type) && !FITS[type](v);
+}
+
+/** The text as the engine wants it for this type: an IMO number may be typed as its 7 digits alone. */
+export const asType = (type, text) => (type === 'vessel' && /^[0-9]{7}$/.test(text) ? `imo:${text}` : text);
+
+/** The host of a pasted address, for a check that wants a domain; '' when there is none. */
+export function hostOf(type, text) {
+  const v = String(text).replace(ZERO_WIDTH, '').trim();
+  if (type !== 'domain' || !(/^https?:\/\//i.test(v) || /^[^\s/@]+\.[^\s/@]+[/:?#]/.test(v))) return '';
+  try {
+    const host = new URL(/^https?:\/\//i.test(v) ? v : `https://${v}`).hostname;
+    return /^[\d.]+$|[[:]/.test(host) || !host.includes('.') ? '' : host;        // an IP address is no domain
+  } catch { return ''; }
 }
 
 /** The type a written prefix names ("imo:9074728"), also when the number behind it is wrong. */

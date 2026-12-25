@@ -10,7 +10,15 @@
       "source": "pypi",
       "status": "available",
       "requirements": "installer/locks/maigret.txt",
-      "overrides": [
+      "omitted": [
+        "beautifulsoup4",
+        "flask",
+        "html5lib",
+        "lxml",
+        "networkx",
+        "platformdirs",
+        "pyvis",
+        "reportlab",
         "soupsieve"
       ],
       "wheel_sha256": "70ab6801f401b5de81e4b08e0d406e6762fc456e0be38597723d115e23897ff5",
@@ -23,18 +31,16 @@
       "catalog_id": null,
       "passive": "passive (third-party sites, not the target's infrastructure)",
       "security_notes": [
-        "68 pinned wheels; soupsieve forced to 4.1.4 via installer/requirements/maigret.overrides.txt (maigret caps soupsieve<3.0, which has GHSA-6655-6qjp-jx7x and GHSA-mmhr-3c5m-f64f, High DoS on untrusted HTML)",
+        "35 pinned wheels (68 before 0.7.0): the web server, graph, PDF and HTML-parsing packages are left out (\"omitted\", installer/requirements/maigret.excludes.txt); maigret --web, --graph and --pdf do not work",
         "0.6.x auto-updates its site database from raw.githubusercontent.com every 24 h: disabled image-wide by /etc/maigret/settings.json {\"no_autoupdate\": true} (written by hook 0500); the person.maigret module should also pass --no-autoupdate (request to role 7)",
         "maigret also merges ./settings.json from the current directory: run it with a controlled cwd (engine sandbox does)",
-        "optional AI summary mode sends results to api.openai.com when an OpenAI key is configured: not used by OSINT OS",
-        "pulls jsonpickle (via pyvis, graph report only) and ipython: never load untrusted reports with them",
-        "web interface (maigret --web) binds a Flask server: not exposed by OSINT OS"
+        "optional AI summary mode sends results to api.openai.com when an OpenAI key is configured: not used by OSINT OS"
       ],
       "reviewed": {
         "by": "⑨ (pending ⑩)",
-        "date": "2026-12-09",
-        "osv": "clean (pip-audit PyPI+OSV over the full lock, 2026-12-09)",
-        "notes": "module person.maigret flags were verified against 0.5.0; re-verify against 0.6.7 (role 7)"
+        "date": "2026-12-25",
+        "osv": "clean (OSV and CISA KEV over the 35 pins, 2026-12-25)",
+        "notes": "person.maigret's flags run against 0.6.7 with and without the omitted packages: same accounts found"
       }
     },
     {

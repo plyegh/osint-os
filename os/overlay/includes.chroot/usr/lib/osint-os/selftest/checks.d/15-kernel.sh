@@ -116,3 +116,11 @@ if [ -n "$(ls -A /sys/class/iommu 2>/dev/null)" ]; then
 else
 	info kernel.iommu "no IOMMU exposed (common in VMs): DMA isolation inactive"
 fi
+
+# Secure Boot has to be off: GRUB and the kernel of the image are not signed (docs/INSTALL.md).
+sb="$(od -An -t u1 -j4 -N1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null | tr -d ' ')"
+case "$sb" in
+	1) info kernel.secure_boot "on" ;;
+	0) info kernel.secure_boot "off: somebody with access to the disk could change the files that start the system" ;;
+	*) info kernel.secure_boot "not available (BIOS start, or a virtual machine without it)" ;;
+esac

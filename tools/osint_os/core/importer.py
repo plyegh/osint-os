@@ -10,7 +10,8 @@ The archive is hostile input. Nothing in it is trusted:
 
 Not taken over: the permission for outside AI services, approvals (an approved one would open a door on
 this computer), the scope, the "analyst" mark (it lets an AI client send the name to DNS servers), local
-paths, reports (web pages; make them again), the schedule of watches. Notes are marked as the sender's
+paths, reports (web pages; make them again) and the draft of the next one, the ticks in the guides, the
+schedule of watches. Notes are marked as the sender's
 (``imported:`` before the author). The audit log is taken over as it is,
 its chain would break otherwise; the chain proves that nothing was changed after the fact, not who wrote it.
 """
@@ -544,6 +545,8 @@ class _Rows:
                 keep[key] = _text(v, 10_000)
             elif key == "created":
                 keep[key] = _time(v)
+            elif key in ("report", "guides"):       # the sender's text and author, the sender's work steps
+                continue
             elif kind + ":" in (STATUS_KEY, SEEN_KEY):
                 ok = v in STATUSES if kind + ":" == STATUS_KEY else v is None or isinstance(v, list) and all(
                     isinstance(x, str) for x in v)
@@ -644,6 +647,8 @@ def _look_at(conn: sqlite3.Connection, table: str, lo: int, hi: int) -> None:
 def _check_usable(case_dir: Path) -> None:
     """Draw every page once, a part at a time: attributes of a shape no module writes may break them."""
     from .report import render
+    from .report_options import APPENDICES, MASKS, SECTIONS
+    whole = {"sections": SECTIONS, "appendix": APPENDICES, "mask": MASKS}
     end = time.monotonic() + CHECK_SECONDS
     with Case(case_dir) as case:
         conn = case.store._conn
@@ -651,7 +656,7 @@ def _check_usable(case_dir: Path) -> None:
             for table in _SHOWN:
                 for lo, hi in list(_parts(conn, table)):
                     _look_at(conn, table, lo, hi)
-                    render(case, "html")
+                    render(case, "html", options=whole)
                     render(case, "json")
                     if time.monotonic() > end:
                         raise ImportRefused("too_large", "the case takes too long to show")
@@ -724,7 +729,7 @@ def _rebuild(fh: IO[bytes], size: int, tmp: Path, name: str | None, root: Path |
             "name": name, "from_case": top, "files": len(files), "database_sha256": files["case.db"],
             "archive_sha256": archive_sha256, "missing_evidence": missing,
             "not_taken_over": ["allow_external_llm", "approvals", "scope", "trust", "local paths",
-                               "reports", "watch schedule"]})
+                               "reports", "report draft", "guide ticks", "watch schedule"]})
     finally:
         store.close()
     _check_usable(case_dir)

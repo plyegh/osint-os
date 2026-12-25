@@ -1,0 +1,147 @@
+{
+  "id": "photo-place",
+  "title": {
+    "en": "Where was this photo taken?",
+    "ko": "이 사진은 어디서 찍었을까요?"
+  },
+  "about": {
+    "en": "Find the place in a photo: first what the file says, then what the picture shows, then a comparison on the map.",
+    "ko": "사진 속 장소를 찾아요. 파일에 적힌 정보, 사진에 보이는 단서, 지도 비교 순서로 확인해요."
+  },
+  "warning": {
+    "en": "Do not use this to find out where a person lives or stays without their knowledge. If a picture shows someone in danger, call the police first: 112 in Korea, elsewhere your local emergency number.",
+    "ko": "다른 사람이 살거나 머무는 곳을 몰래 알아내는 데 쓰지 마세요. 사진 속 사람이 위험해 보이면 먼저 경찰에 신고하세요. 한국은 112, 다른 나라는 현지 긴급 전화번호예요."
+  },
+  "start_types": [
+    "image",
+    "geo"
+  ],
+  "steps": [
+    {
+      "id": "add",
+      "title": {
+        "en": "Add the original photo",
+        "ko": "원본 사진 넣기"
+      },
+      "help": {
+        "en": "Add the file as it came from the camera or phone, if you can get it. Screenshots and many apps that send or show photos remove the position and the date, so missing details are normal and prove nothing.",
+        "ko": "가능하면 카메라나 휴대전화에서 바로 꺼낸 원본 파일을 넣으세요. 화면 캡처나 메신저, SNS를 거친 사진은 위치와 날짜가 지워진 경우가 많아요. 그래서 정보가 없다고 수상한 사진은 아니에요."
+      },
+      "action": {
+        "kind": "add_file"
+      }
+    },
+    {
+      "id": "read-findings",
+      "title": {
+        "en": "Read what the file says",
+        "ko": "파일에 적힌 정보 보기"
+      },
+      "help": {
+        "en": "Look for a position, a date, readable text and a note that the picture was made by AI. These details can be edited, and the camera clock can be wrong, so treat a position as a lead until the picture itself agrees with it.",
+        "ko": "촬영 위치, 날짜, 사진 속 글자, AI로 만들었다는 표시가 있는지 보세요. 이런 정보는 누구나 고칠 수 있어요. 카메라 시계가 틀렸을 수도 있어요. 사진에 보이는 모습과 맞아떨어지기 전까지는 단서로만 생각하세요."
+      },
+      "action": {
+        "kind": "findings"
+      }
+    },
+    {
+      "id": "clues",
+      "title": {
+        "en": "Write down what you see",
+        "ko": "눈에 보이는 단서 적기"
+      },
+      "help": {
+        "en": "Note signs, languages, phone numbers, road markings, plants, hills and the shape of buildings, before you look at a map. Good clues are ones that exist in few places; a chain store or a common car fits thousands.",
+        "ko": "지도를 열기 전에 간판, 언어, 전화번호, 도로 표시, 나무, 산 모양, 건물 생김새를 먼저 적어 두세요. 드문 단서일수록 쓸모가 있어요. 프랜차이즈 매장이나 흔한 차는 수천 곳에 들어맞아요."
+      },
+      "action": {
+        "kind": "note"
+      }
+    },
+    {
+      "id": "same-picture",
+      "title": {
+        "en": "Look for the same picture",
+        "ko": "같은 사진이 있는지 찾기"
+      },
+      "help": {
+        "en": "Search with the scenery, not with a face; cut people out first. A search service gets the picture you upload, so do not send private ones. A hit shows where the picture also appears, not where it was taken or who posted it first.",
+        "ko": "얼굴이 아니라 풍경으로 찾으세요. 사람은 먼저 잘라 내는 게 좋아요. 올린 사진은 검색 서비스로 넘어가니 사적인 사진은 올리지 마세요. 검색 결과는 같은 사진이 실린 곳을 보여 줘요. 찍은 장소나 처음 올라온 곳은 아닐 수 있어요."
+      },
+      "action": {
+        "kind": "tools",
+        "group": "photo",
+        "q": "reverse"
+      }
+    },
+    {
+      "id": "candidate",
+      "title": {
+        "en": "Look around a possible place",
+        "ko": "후보 장소 주변 살펴보기"
+      },
+      "help": {
+        "en": "Enter the coordinates of a possible place and compare the names nearby with your clues. OpenStreetMap is made by volunteers: a shop missing there may still exist, and a listed one may have closed.",
+        "ko": "후보 장소의 좌표를 넣고 주변 장소 이름을 적어 둔 단서와 비교하세요. OpenStreetMap은 자원봉사자들이 만드는 지도라서 실제로 있는 가게가 빠져 있거나, 문 닫은 가게가 남아 있을 수 있어요."
+      },
+      "action": {
+        "kind": "run",
+        "type": "geo",
+        "modules": [
+          "media.overpass",
+          "media.geo_links",
+          "media.korea_links"
+        ]
+      }
+    },
+    {
+      "id": "compare",
+      "title": {
+        "en": "Compare with street pictures",
+        "ko": "거리 사진과 비교하기"
+      },
+      "help": {
+        "en": "Stand at the same spot in street pictures and check at least three fixed things: roof lines, windows, poles, hills. One detail that cannot fit rules a place out; changed signs or paint do not. Check when the street picture was taken.",
+        "ko": "거리 사진에서 촬영자가 서 있던 자리를 찾으세요. 지붕선, 창문 배치, 전봇대, 산 능선처럼 잘 변하지 않는 것을 세 가지 이상 비교하세요. 도저히 맞을 수 없는 부분이 하나라도 있으면 그곳은 아니에요. 간판이나 페인트는 바뀔 수 있으니 거리 사진을 찍은 날짜도 확인하세요."
+      },
+      "action": {
+        "kind": "tools",
+        "group": "map",
+        "q": "street view"
+      }
+    },
+    {
+      "id": "sun",
+      "title": {
+        "en": "Check the time with the shadows",
+        "ko": "그림자로 시간 확인하기"
+      },
+      "help": {
+        "en": "Compare the direction of the shadows with the table for the place. It uses the date stored with the position, or today if there is none. The time zone of its hours is written above the table. Shadows support a time of day; two dates in a year have nearly the same sun, so they do not prove the date.",
+        "ko": "사진 속 그림자 방향을 그 장소의 시간별 표와 비교하세요. 좌표에 날짜가 있으면 그 날짜로, 없으면 오늘 날짜로 계산해요. 어느 시간대의 시각인지는 표 위에 적혀 있어요. 해의 위치가 거의 같은 날이 1년에 두 번 있어요. 그래서 그림자만으로 날짜를 확정할 수는 없어요."
+      },
+      "action": {
+        "kind": "run",
+        "type": "geo",
+        "modules": [
+          "media.sun"
+        ]
+      }
+    },
+    {
+      "id": "conclude",
+      "title": {
+        "en": "Say how sure you are",
+        "ko": "얼마나 확실한지 적기"
+      },
+      "help": {
+        "en": "Write the place, the details that match, and what does not fit or could not be checked. If two places fit equally well, name both.",
+        "ko": "찾은 장소와 함께 일치한 점, 맞지 않은 점, 확인하지 못한 점을 적으세요. 두 곳이 똑같이 그럴듯하면 둘 다 적는 게 맞아요."
+      },
+      "action": {
+        "kind": "report"
+      }
+    }
+  ]
+}

@@ -103,12 +103,12 @@ def _norm_aircraft(v: str) -> str:
 
 
 def _norm_vessel(v: str) -> str:
-    """``mmsi``: 9 digits, or ``imo:`` and 7 digits with a valid check digit."""
+    """``mmsi``: 9 digits, or an IMO number: 7 digits with a valid check digit, ``imo`` in front or not."""
     if m := re.fullmatch(r"(?i)(?:mmsi\s*:?\s*)?([0-9]{9})", v):
         return m[1]
-    m = re.fullmatch(r"(?i)imo\s*:?\s*([0-9]{7})", v)
+    m = re.fullmatch(r"(?i)(?:imo\s*:?\s*)?([0-9]{7})", v)
     if not m or sum(int(c) * w for c, w in zip(m[1][:6], range(7, 1, -1), strict=True)) % 10 != int(m[1][6]):
-        raise InvalidEntity(f"bad vessel (expected an MMSI of 9 digits or 'imo:' and 7 digits): {v!r}")
+        raise InvalidEntity(f"bad vessel (expected an MMSI of 9 digits or an IMO number of 7 digits): {v!r}")
     return f"imo:{m[1]}"
 
 

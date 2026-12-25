@@ -1,0 +1,5 @@
+# OSINT OS: a downloaded program entry (.desktop) must not become a panel button; it opens as text.
+[Desktop Entry]
+Type=Application
+Name=panel-desktop-handler
+Hidden=true

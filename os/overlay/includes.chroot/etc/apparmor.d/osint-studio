@@ -22,6 +22,8 @@
 #    and cannot write where it reads units (deny-persistence); the helper checks again before "on"
 #  * open-url PUx - Studio's "open externally": the wrapper re-checks http(s) and execs Firefox under
 #    osint-firefox instead of this profile (which may read case data)
+#  * prlimit Pix -> &osint-tool - the engine's external programs: this profile and "no X server" (osint-tool).
+#    Not "Px -> &": that looks for a profile of prlimit itself first, finds none and refuses the start
 # Everything else is inherited (ix): python, bwrap and the tools inside it, zenity, secret-tool.
 
 abi <abi/5.0>,
@@ -38,6 +40,7 @@ profile osint-studio /usr/local/bin/osint-studio flags=(attach_disconnected) {
   /usr/bin/sudo PUx,
   /usr/lib/osint-os/open-url PUx,
   /usr/lib/osint-os/watch-timer PUx,
+  /usr/bin/prlimit Pix -> &osint-tool,
 
   # the browser's live profile (cookies, sessions) and the AI agent's home
   deny @{HOME}/.mozilla/{,**} mrwlkx,

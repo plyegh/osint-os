@@ -2,4 +2,3 @@
 # One per line:  <advisory id> <package> <pinned version> <expires YYYY-MM-DD> <reason>
 # Only a lock that pins exactly package==version gets the ignore, and only until the expiry date.
 # An expired or malformed entry fails the audit. Every entry is also in docs/security/exceptions.md.
-GHSA-rr9w-vmjp-9cg9 pillow 13.0.0 2027-01-22 Moderate (CVSS4 AV:L/AC:H), no fixed release (published 2026-12-22). ImageMath divide/modulo with a -1 operand on an untrusted mode-I image crashes the process; pillow is a transitive dependency of maigret, and neither maigret nor our engine calls ImageMath. Approved by 박동준 2026-12-22.

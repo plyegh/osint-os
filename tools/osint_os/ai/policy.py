@@ -33,10 +33,12 @@ import re
 import time
 import tomllib
 from collections.abc import AsyncIterator, Callable, Mapping
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from ..core.detect import mask_all, sensitive_kind
+from ..core.report_options import MASKS, default
 from . import tools as T
 from .untrusted import clean_text, envelope
 
@@ -532,8 +534,14 @@ class PolicyGateway:
         return {"changes": rows, "watches": [{k: w[k] for k in keep} for w in case.watches()]}
 
     async def _t_report(self, actor: str, a: dict[str, Any], case: Any) -> Any:
-        path = await asyncio.to_thread(case.report, a.get("format", "md"))
-        return {"path": str(path), "bytes": path.stat().st_size}
+        # The draft is the investigator's: what is not finished yet does not go into a file that an AI asked
+        # for, and everything that can be hidden is, whatever the draft says.
+        options = {**default(), "mask": list(MASKS)}
+        path = await asyncio.to_thread(partial(case.report, a.get("format", "md"), options=options))
+        return {"path": str(path), "bytes": path.stat().st_size, "hidden": list(MASKS),
+                "note": "Without the investigator's title, author and summary; names, phone numbers and "
+                        "e-mail addresses are hidden. For another report the investigator uses OSINT "
+                        "Studio or `osint report`."}
 
     async def _t_request_active(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         level = a["level"]

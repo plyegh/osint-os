@@ -72,6 +72,28 @@ page:   /auth (static, own JS file): read fragment, history.replaceState('/auth'
 * The map is SVG path data inside the bundle (`gui/src/map/world.json`, made by `gui/scripts/make_world.py` from pinned,
   hashed files). There are no tiles; opening it sends no request besides loading its own script from 127.0.0.1.
 
+## The page process ends, compilers, tools page, report (0.7.0)
+
+* When WebKit's web process ends, the shell loads the page again and says so in its own bar (GTK, not the page). It keeps
+  only the part after `#` of an address of its own origin and path `/`, checked against a fixed set of characters, in
+  memory. `/auth#<code>` never matches. The third end within 120 s stops the attempts; [Try again] opens the start page.
+* `JSC_useFTLJIT=0` and `JSC_useWasm=0`: no FTL and no WebAssembly compilers in the web process. All of JIT off was the
+  goal, but the graph is not usable then. WebKitGTK 2.54.4, Xvfb, 4 CPUs, software rendering, one step of zooming (median):
+
+  | items | all compilers | without FTL, WebAssembly | `JSC_useJIT=0` |
+  |---|---|---|---|
+  | 50 | 17 ms | - | 79 ms |
+  | 300 | 31 ms | 65 ms | 1484 ms (layout about 40 s) |
+  | 800 | 69 ms | 108 ms | layout not done after 110 s |
+  | 1500 | 113 ms | 223 ms | not measured |
+
+  The map is fast in all of them. A cheaper graph layout is the way to `JSC_useJIT=0`; layout alone takes about 70 s
+  for 1500 items even with every compiler. So the baseline and DFG compilers still make code in the web process.
+* `POST /api/cases/{name}/entities` looks nothing up. The source address: http(s), no user name or password, no control,
+  invisible or space characters. `file` and `image` are refused, so a typed path is never read.
+* `GET /api/catalog` never holds restricted or dead items; texts and links in it are untrusted.
+* Report options: refusals never repeat the text (it may hold the summary). The answer names what was masked.
+
 ## Things that are deliberately *not* possible
 
 * No shortcut approves anything; no "approve all"; Approve is never auto-focused.

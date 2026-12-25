@@ -1,0 +1,18 @@
+# Not installed with maigret 0.6.7 (uv --excludes). person.maigret never reaches them; the same names stand in
+# tools.lock.json "omitted", so that the installer accepts their absence and nothing else's.
+# Before a new maigret version: remove this list, resolve, and check again what a real run imports
+# (python -X importtime; report.py imports xmind, jinja2 and dateutil at the top and pycountry in every run).
+# web interface (maigret --web)
+flask
+# graph and PDF reports (--graph, --pdf); reportlab brings pillow, pyvis brings ipython and jsonpickle
+networkx
+pyvis
+reportlab
+# in the metadata only: nothing in maigret or its libraries imports them
+html5lib
+lxml
+platformdirs
+# extraction of profile details from HTML, off in person.maigret (--no-extracting). Without it a search by hand
+# prints a warning for such a page and goes on
+beautifulsoup4
+soupsieve

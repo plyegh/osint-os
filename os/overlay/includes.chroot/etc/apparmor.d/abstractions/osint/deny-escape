@@ -15,6 +15,8 @@
   # XFCE terminal server and Thunar can start commands for D-Bus callers
   deny dbus send bus=session path=/org/xfce/Terminal5{,/**},
   deny dbus send bus=session path=/org/xfce/FileManager{,/**},
+  # desktop settings: a keyboard shortcut or a panel button is a command
+  deny dbus send bus=session path=/org/xfce/Xfconf member={SetProperty,ResetProperty},
   # set-uid / set-gid programs (verify/expectations/setuid-baseline.txt) except sudo, which
   # profiles handle themselves (deny or PUx); fewer paths to a set-uid 1-day (cf. PwnKit)
   deny /usr/bin/{su,pkexec,passwd,chfn,chsh,gpasswd,newgrp,chage,mount,umount,fusermount3,crontab,dotlockfile,plocate,ssh-agent} x,

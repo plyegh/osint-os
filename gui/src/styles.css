@@ -502,3 +502,77 @@ h2.first { margin-top: 0; }
 .import-error p { margin: var(--space-1) 0 0; color: var(--color-text-primary); }
 .nav-item { position: relative; }
 .nav-news { position: absolute; top: 2px; right: 6px; margin: 0; padding: 0 5px; border-radius: var(--radius-pill); background: var(--color-status-warning-subtle); font-weight: var(--font-weight-bold); }
+
+/* ---------- nine pages in the menu: 640 px of height hold them all, less makes them closer ---------- */
+.navrail { overflow-y: auto; scrollbar-width: none; }
+.navrail ul { padding: var(--space-1) 0; }
+@media (max-height: 639px) { .navrail .nav-item { padding: 2px 0; gap: 0; } }
+@media (max-height: 520px) { .navrail .nav-glyph { font-size: var(--font-size-sm); line-height: 1.2; } }
+
+/* ---------- guides (contract G1) ---------- */
+.start-guides { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-2) 0 0; }
+.guide-line { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-3); background: var(--color-accent-subtle); font-size: var(--font-size-sm); }
+.guide-line-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.guide-cards { list-style: none; margin: var(--space-4) 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-3); }
+.guide-card { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); text-align: left; font: inherit; color: var(--color-text-primary); cursor: pointer; padding: var(--space-3) var(--space-4); }
+.guide-card:hover { border-color: var(--color-border-strong); background: var(--color-bg-surface-3); }
+.guide-icons { display: flex; gap: var(--space-2); }
+.guide-about { flex: 1; }
+.guide-progress { display: inline-flex; align-items: center; gap: var(--space-2); }
+.guide-progress progress { appearance: none; width: 96px; height: 8px; border: 0; border-radius: var(--radius-pill); overflow: hidden; background: var(--color-border-default); }
+.guide-progress progress::-webkit-progress-bar { background: var(--color-border-default); }
+.guide-progress progress::-webkit-progress-value { background: var(--color-accent-default); }
+.guide { max-width: 860px; }
+.guide h1 { margin: var(--space-1) 0 var(--space-2); outline: none; }
+.guide-all { margin-left: calc(-1 * var(--space-2)); }
+.guide-warning { display: flex; gap: var(--space-2); }
+.guide-case { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin: var(--space-3) 0; }
+.guide-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.guide-step { display: flex; align-items: flex-start; gap: var(--space-3); background: var(--color-bg-surface-2); border: 1px solid var(--color-border-subtle); border-left: 3px solid var(--color-border-default); border-radius: var(--radius-md); padding: var(--space-3); }
+.guide-step.next { border-left-color: var(--color-accent-default); }
+.guide-step.done { border-left-color: var(--color-status-success); }
+.guide-step.done h2 { color: var(--color-text-secondary); }
+.guide-step input { width: 20px; height: 20px; margin: 2px 0 0; flex: none; accent-color: var(--color-accent-default); cursor: pointer; }
+.guide-step input:disabled { cursor: not-allowed; }
+.guide-step-text { flex: 1; min-width: 0; }
+.guide-step h2 { margin: 0 0 var(--space-1); font-size: var(--font-size-base); line-height: var(--font-line-base); }
+.guide-step h2 .small { font-weight: var(--font-weight-regular); }
+.guide-step p { margin: 0; }
+.guide-step > .btn { flex: none; }
+
+/* ---------- tools (contract G2) ---------- */
+.tools .search { max-width: 480px; }
+.chip-n { opacity: 0.8; }
+.tool-list { list-style: none; margin: 0 0 var(--space-2); padding: 0; }
+.tool-row { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--color-border-subtle); }
+.tool-row > .btn, .tool-row > .warn-chip, .tool-row > .entity-icon { flex: none; }
+.tool-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tool-text p { margin: 2px 0 0; }
+.tool-text > .int-badge, .tool-text > .gem-badge, .tool-text > .warn-chip, .tool-text > .level-badge { margin-left: var(--space-1); }
+.tool-actions { flex: none; display: flex; gap: var(--space-1); }
+.tools-ext-head { display: flex; align-items: baseline; gap: var(--space-2); }
+.tools-ext-head h2 { margin-bottom: var(--space-1); }
+.tools-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); }
+
+/* ---------- report (contract G3) ---------- */
+.report { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 0 var(--space-6); align-items: start; margin-bottom: var(--space-6); }
+.report-write { max-width: none; }
+.report-options fieldset { border: 0; padding: 0; margin: var(--space-3) 0 0; min-width: 0; }
+.report-options legend { padding: 0; color: var(--color-text-secondary); font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); }
+.report-options .check, .report-options .radio { margin: var(--space-1) 0; }
+.report-options .check input, .report-options .radio input { flex: none; }
+.report-options .check:has(:disabled) { cursor: not-allowed; opacity: 0.55; }
+.report-basis { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); padding: var(--space-2) var(--space-3); margin-top: var(--space-2); background: var(--color-bg-surface-2); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-md); font-size: var(--font-size-sm); }
+.report-create { margin-top: var(--space-4); }
+.report-done { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); margin-top: var(--space-3); }
+.report-done p, .report-done summary { margin-top: var(--space-1); color: var(--color-text-primary); }
+.report-done .btn { flex: none; }
+.draft-state { min-height: 28px; display: inline-flex; align-items: center; }
+
+/* ---------- sun and shadow in the details ---------- */
+.sun p { margin: var(--space-1) 0; }
+.sun-table { width: 100%; border-collapse: collapse; font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
+.sun-table th { text-align: left; font-weight: var(--font-weight-regular); color: var(--color-text-secondary); }
+.sun-table th, .sun-table td { padding: 2px var(--space-2) 2px 0; border-bottom: 1px solid var(--color-border-subtle); white-space: nowrap; }
+.guide-step h2:focus { outline: none; }
+.guide-step:has(h2:focus) { box-shadow: 0 0 0 2px var(--color-accent-default); }

@@ -1,0 +1,47 @@
+# vim:syntax=apparmor
+# OSINT OS (role 3): engrampa, the archive manager, with the unpackers it runs. ENFORCE. Rules and reasons:
+# abstractions/osint/opener. It unpacks only into folders the user sees: an archive with "../.zshrc" or an
+# autostart entry in it changes nothing. "Open" on a file in an archive starts our viewers inside this profile.
+
+abi <abi/5.0>,
+
+include <tunables/global>
+
+profile osint-archive /{usr/bin/engrampa,usr/libexec/engrampa-server} flags=(attach_disconnected) {
+  include <abstractions/osint/opener>
+
+  /usr/bin/engrampa ix,
+  /usr/libexec/engrampa/* ix,
+  /usr/bin/{7z,7za,7zr,p7zip,ar,arj,brotli,bsdtar,bunzip2,bzip2,cabextract,cpio,dpkg-deb,gunzip,gzip,isoinfo} ix,
+  /usr/bin/{lha,lrzip,lsar,lz4,lzip,lzma,lzop,rar,rpm2cpio,rzip,tar,unace,unalz,unar,uncompress} ix,
+  /usr/bin/{unlzma,unrar,unrar-free,unrar-nonfree,unsquashfs,unxz,unzip,unzstd,xz,zcat,zip,zstd} ix,
+  /usr/lib/7zip/* ix,
+  /usr/bin/{,ba,da}sh ix,
+  /usr/bin/{cat,cp,mv,rm,mkdir,tail,touch,grep,sed,readlink,realpath,env} ix,
+
+  # open a file of the archive
+  /usr/lib/@{multiarch}/glib-2.0/gio-launch-desktop ix,
+  /usr/local/bin/{atril,engrampa,mousepad,ristretto} ix,
+  /usr/lib/osint-os/open-file ix,
+  /usr/bin/{atril,ristretto,mousepad,gcr-viewer,zenity} ix,
+
+  # cases only through open-file, which shows one as /case/<name>
+  include <abstractions/osint/deny-casedata>
+  owner /case/** rwkl,
+
+  owner @{HOME}/[^.]** rwkl,
+  owner /{media,mnt}/** rwkl,
+  owner @{run}/media/** rwkl,
+  owner @{HOME}/.config/{engrampa,atril,ristretto,Mousepad,enchant}/{,**} rwkl,
+  owner @{HOME}/.local/share/{ristretto,Mousepad}/{,**} rwkl,
+
+  dbus bind bus=session name=org.{gnome,mate}.Engrampa,
+  dbus send bus=session path=/org/mate/atril/**,
+  dbus send bus=session path=/org/freedesktop/thumbnails/**,
+
+  signal (send, receive) peer=osint-archive,
+  ptrace (read) peer=osint-archive,
+
+  # Site-specific additions and overrides.
+  include if exists <local/osint-archive>
+}

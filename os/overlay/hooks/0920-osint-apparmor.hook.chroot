@@ -22,8 +22,10 @@ done
 
 # ---- OSINT OS profiles for our own components (HARDENING #47) ------------------------------
 # osint-net, osint-lan-prefixes, osint-gatewayd, osint-watch: allow-lists, enforce.
-# osint-studio, osint-firefox, osint-ai-agent, osint-fcitx5: "allow all" + deny rules (deny-list), enforce.
-OSINT_PROFILES="osint-net osint-lan-prefixes osint-gatewayd osint-watch osint-studio osint-firefox osint-ai-agent osint-fcitx5"
+# osint-studio, osint-firefox, osint-ai-agent, osint-fcitx5, osint-tool, osint-exiftool: "allow all" + deny rules (deny-list), enforce.
+# osint-viewer, osint-archive, osint-metadata, osint-thumbnailer: programs that open downloaded files (HARDENING #60), enforce.
+OSINT_PROFILES="osint-net osint-lan-prefixes osint-gatewayd osint-watch osint-studio osint-firefox osint-ai-agent osint-fcitx5
+osint-tool osint-exiftool osint-viewer osint-archive osint-metadata osint-thumbnailer"
 chown -R root:root /etc/apparmor.d/abstractions/osint
 chmod 0755 /etc/apparmor.d/abstractions/osint
 chmod 0644 /etc/apparmor.d/abstractions/osint/*

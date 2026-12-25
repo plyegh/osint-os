@@ -18,6 +18,7 @@ from osint_os.core.entities import Entity, LogEvent, Relation
 from osint_os.core.module import Module, ModuleError
 from osint_os.core.store import Store
 from osint_os.modules import REGISTRY
+from osint_os.modules.person.email_domain import EmailDomain
 
 DOM = "domain:example.com"
 SAYS: dict[str, list] = {}      # module name -> what it yields; an exception is raised
@@ -361,6 +362,65 @@ def test_an_address_that_comes_back_once_is_no_pool(case) -> None:
         assert step(case, w, [ent(f"ip:1.1.1.{ip}")], "test.pool")[0] == changes
     assert [x[:2] for x in said(case)] == [("added", "ip:1.1.1.2"), ("removed", "ip:1.1.1.1"),
                                            ("added", "ip:1.1.1.1"), ("removed", "ip:1.1.1.2")]
+
+
+def test_a_pool_that_never_shows_an_address_twice_becomes_quiet(case) -> None:
+    """Hundreds of addresses, two of them in each answer: every check gave new ones."""
+    w, n, loud = new(case, "test.pool"), iter(range(1, 255)), []
+
+    def look(*ips) -> dict:
+        SAYS["test.pool"] = [f for ip in ips for f in (ent(f"ip:{ip}"), rel(DOM, "resolves_to", f"ip:{ip}"))]
+        return check(case, w)
+    for _ in range(20):
+        d = look(f"9.9.{next(n)}.1", f"2001:db9:{next(n)}::1")
+        loud.append(d["changes"])
+    assert all(loud[1:5]) and sum(loud[5:]) == 0
+    assert [x["code"] for x in d["not_checked"]] == ["changing_pool"] and d["waiting"] == []
+    # another network is said, once
+    assert [look("9.9.250.1", "6.6.6.6")["changes"], look("6.6.7.7")["changes"]] == [1, 0]
+    assert said(case)[-1][:2] == ("added", "ip:6.6.6.6")
+
+
+def test_a_domain_that_moves_a_few_times_is_no_pool(case) -> None:
+    w = new(case, "test.pool")
+    for ip in "11223344555566667777":
+        SAYS["test.pool"] = [ent(f"ip:1.1.1.{ip}"), rel(DOM, "resolves_to", f"ip:1.1.1.{ip}")]
+        d = check(case, w)
+    assert d["not_checked"] == []
+    assert [x[1] for x in said(case) if x[0] == "added"] == [f"ip:1.1.1.{ip}" for ip in range(2, 8)]
+    assert [x[1] for x in said(case) if x[0] == "removed"] == [f"ip:1.1.1.{ip}" for ip in range(1, 7)]
+
+
+def test_an_attribute_that_became_volatile_is_not_gone(case, monkeypatch) -> None:
+    """The baseline comes from an older version, in which the attribute was still compared."""
+    w = new(case)
+    step(case, w, [ent(DOM, rank=1, info={"a": 1, "b": 2}), ent("ip:1.1.1.1", old=1)])
+    monkeypatch.setattr(Src, "volatile_attrs", (*Src.volatile_attrs, "info.b", "old"))
+    assert step(case, w, [ent(DOM, rank=1, info={"a": 1, "b": 3}), ent("ip:1.1.1.1", old=2)]) == (0, [])
+
+
+def test_the_mail_domain_module_goes_through_the_rule_for_empty_answers(case, monkeypatch) -> None:
+    monkeypatch.setattr(EmailDomain, "PAUSE", 0.0)
+    records = {("example.com", "MX"): ["10 mx.example.com."], ("example.com", "TXT"): ['"v=spf1 -all"']}
+    dns: dict = {}
+
+    async def resolve(self, name, rdtype):
+        return dns.get((name, rdtype), [])
+    monkeypatch.setattr("osint_os.core.net.PolicyDnsResolver.resolve", resolve)
+    case.registry = REGISTRY
+    case.store.upsert_entity(Entity("email", "a@example.com"))
+    w = case.add_watch("email:a@example.com", modules=["person.email_domain"], actor="cli")["id"]
+    dns.update(records)
+    assert check(case, w)["baseline"] == ["person.email_domain"]
+    dns.clear()
+    d = check(case, w)
+    assert d["changes"] == 0 and [x["code"] for x in d["not_checked"]] == ["empty_answer"]
+    dns.update(records)
+    assert check(case, w)["changes"] == 0
+    dns.clear()
+    check(case, w)
+    assert check(case, w)["changes"] > 0
+    assert ("removed", "domain:mx.example.com") in {x[:2] for x in said(case)}
 
 
 # ------------------------------------------------------------------------------ parts that are not known

@@ -195,8 +195,9 @@ def cmd_case(a: argparse.Namespace) -> int:
                 out_json({"name": c.name, "path": str(c.path), "missing_evidence": missing})
                 return EXIT_OK
             out(f"imported as case {c.name} ({c.path}); select it with: osint case use {c.name}")
-            out("not taken over: permission for outside AI services, approvals, scope, reports, schedule of "
-                "watches; local paths. Notes and verdicts in it are the sender's")
+            out("not taken over: permission for outside AI services, approvals, scope, reports and their "
+                "draft, ticks in guides, schedule of watches; local paths. Notes and verdicts in it are the "
+                "sender's")
             if missing:
                 err(f"WARNING: {missing} evidence file(s) of this case were not in the archive")
         return EXIT_OK
@@ -668,9 +669,93 @@ def cmd_graph(a: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+# --------------------------------------------------------------------------- guides
+def _guide_action(action: dict[str, Any] | None, lang: str) -> str:
+    """The command that fits a step; nothing is run."""
+    match action:
+        case {"kind": "add_file"}:
+            return "osint run ./FILE"
+        case {"kind": "run", "type": t}:
+            modules = f" -m {','.join(action['modules'])}" if "modules" in action else ""
+            direct = " --direct" if _guide_needs_direct(action) else ""
+            return f"osint run VALUE --type {t}{modules}{direct}"
+        case {"kind": "tools", "group": group}:
+            what = f"{group}, {action['q']}" if "q" in action else group
+            return (f"Studio, 도구 페이지 ({what})" if lang == "ko" else f"Studio, tools page ({what})")
+        case {"kind": "findings"}:
+            return "osint findings"
+        case {"kind": "note"}:
+            return "osint note ID TEXT"
+        case {"kind": "report"}:
+            return f"osint report --lang {lang}"
+    return ""
+
+
+def _guide_needs_direct(action: dict[str, Any]) -> bool:
+    from .modules import REGISTRY
+    return any(REGISTRY[m].level == "direct" for m in action.get("modules", []))
+
+
+def cmd_guide(a: argparse.Namespace) -> int:
+    from .core import guides
+    if {"list": a.id or a.step, "show": not a.id or a.step, "done": not a.id or not a.step}[a.action] or (
+            a.undo and a.action != "done"):
+        err("usage: osint guide [list] | show ID [--case C] | done ID STEP [--case C] [--undo]")
+        return EXIT_USAGE
+    if a.action == "list":
+        for g in guides.load():
+            g = guides.localized(g, a.lang)
+            out_json(g) if a.json else out(f"{g['id']:16} {g['title']}\n{'':16} {g['about']}")
+        return EXIT_OK
+    if a.action == "done":
+        with _open(a.case) as c:
+            guides.set_step(c, a.id, a.step, not a.undo, "cli")
+            ticks = guides.progress(c, a.id)
+        steps = guides.get(a.id)["steps"]
+        n = sum(t["done"] for t in ticks.values())
+        out_json({"guide": a.id, "step": a.step, "done": not a.undo}) if a.json else out(
+            f"{a.id}: {n}/{len(steps)}")
+        return EXIT_OK
+    g = guides.localized(guides.get(a.id), a.lang)
+    ticks = {}
+    if a.case:
+        with _open(a.case) as c:
+            ticks = guides.progress(c, a.id)
+    if a.json:
+        out_json({**g, "progress": ticks} if a.case else g)
+        return EXIT_OK
+    out(g["title"] + "\n" + g["about"])
+    if g["warning"]:
+        out(f"! {g['warning']}")
+    for i, s in enumerate(g["steps"], 1):
+        mark = f"[{'x' if ticks.get(s['id'], {}).get('done') else ' '}] " if a.case else ""
+        command = _guide_action(s["action"], a.lang)
+        out(f"\n{mark}{i}. {s['title']}  ({s['id']})\n   {s['help']}")
+        if command:
+            out(f"   > {command}")
+    return EXIT_OK
+
+
+def _report_options(a: argparse.Namespace) -> dict[str, Any]:
+    """The options that were given; the others come from the draft of the case."""
+    given: dict[str, Any] = {k: v for k in ("title", "author", "summary") if (v := getattr(a, k)) is not None}
+    if a.summary_file:
+        from .core.report_options import MAX_SUMMARY
+        with sys.stdin.buffer if a.summary_file == "-" else open(a.summary_file, "rb") as fh:
+            given["summary"] = fh.read(4 * MAX_SUMMARY + 1).decode("utf-8-sig")
+    for key, words in (("sections", a.section), ("appendix", a.appendix), ("mask", a.mask)):
+        if words is not None:
+            names = [w.strip() for x in words for w in x.split(",") if w.strip()]
+            given[key] = [] if names == ["none"] else names
+    return given
+
+
 def cmd_report(a: argparse.Namespace) -> int:
+    options = _report_options(a)
     with _open(a.case) as c:
-        out(str(c.report(a.format, out=Path(a.output) if a.output else None, lang=a.lang)))
+        out(str(c.report(a.format, out=Path(a.output) if a.output else None, lang=a.lang, options=options)))
+        if mask := {**c.report_draft(), **options}["mask"]:
+            err(f"hidden in this file: {', '.join(mask)}. Pictures and evidence files are not changed")
     return EXIT_OK
 
 
@@ -989,10 +1074,26 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = cmd("graph", cmd_graph, "export the case graph", case=True)
     sp.add_argument("--format", choices=["json", "dot"], default="json")
+    sp = cmd("guide", cmd_guide, "step-by-step guides (list / show ID / done ID STEP)", js=True, case=True)
+    sp.add_argument("action", nargs="?", choices=["list", "show", "done"], default="list")
+    sp.add_argument("id", nargs="?", help="the guide, e.g. photo-place")
+    sp.add_argument("step", nargs="?", help="done: the word in brackets behind the step")
+    sp.add_argument("--undo", action="store_true", help="done: take the tick back")
+    sp.add_argument("--lang", choices=["en", "ko"], default="en")
     sp = cmd("report", cmd_report, "write a case report", case=True)
     sp.add_argument("--format", choices=["html", "md", "json"], default="html")
     sp.add_argument("--lang", choices=["en", "ko"], default="en", help="language of the headings")
     sp.add_argument("-o", "--output", help="file to write")
+    sp.add_argument("--title", help="title (this and the following: default as saved in Studio)")
+    sp.add_argument("--author")
+    text = sp.add_mutually_exclusive_group()
+    text.add_argument("--summary", help="summary and conclusion, in your words")
+    text.add_argument("--summary-file", metavar="FILE", help="read the summary from a text file (- = stdin)")
+    sp.add_argument("--section", action="append", metavar="NAME", help="only these parts: summary, findings, "
+                    "unchecked, notes, changes, evidence, method (comma separated or repeated)")
+    sp.add_argument("--appendix", action="append", metavar="NAME", help="add: values, log; or none")
+    sp.add_argument("--mask", action="append", metavar="WHAT", help="hide in the file: phones, emails, "
+                    "names; or none. Pictures and evidence files are not changed")
 
     sp = cmd("approvals", cmd_approvals, "list / approve / deny AI requests", js=True, case=True)
     sp.add_argument("action", choices=["list", "approve", "deny"])

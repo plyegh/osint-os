@@ -84,6 +84,29 @@ def date_readings(text: str) -> list[str]:
     return out
 
 
+_TAKEN = re.compile(r"(\d{4})[:-](\d{2})[:-](\d{2})[ T](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?"
+                    r"\s?(Z|[+-]\d{2}:?\d{2})?")
+_ZONE = re.compile(r"([+-])(\d{2}):?(\d{2})")
+
+
+def taken_at(exif: dict[str, Any], *, picture: bool) -> tuple[str, str] | None:
+    """(time, offset) of the picture by the clock of the camera: ("2026-05-01 18:12", "+09:00").
+    The offset is "" when the file does not give it, and is never guessed."""
+    when = exif.get("DateTimeOriginal") or (exif.get("CreateDate") if picture else None)
+    m = _TAKEN.fullmatch(when.strip()) if isinstance(when, str) else None
+    if m is None:
+        return None
+    y, mo, d, h, mi, own = m.groups()
+    try:
+        dt.datetime(int(y), int(mo), int(d), int(h), int(mi))
+    except ValueError:                  # 0000:00:00: the camera did not know it
+        return None
+    given = exif.get("OffsetTimeOriginal") if exif.get("DateTimeOriginal") else None
+    zone = own or (given.strip() if isinstance(given, str) else "")
+    z = _ZONE.fullmatch("+00:00" if zone == "Z" else zone)
+    return f"{y}-{mo}-{d} {h}:{mi}", f"{z[1]}{z[2]}:{z[3]}" if z and int(z[2]) < 15 and int(z[3]) < 60 else ""
+
+
 def _hidden(attrs: dict[str, Any], value: str) -> tuple[list[str], str, str] | None:
     """(code points, what the invisible "tag" letters spell, severity) over the texts of an entity."""
     texts = [value, attrs.get("text"), attrs.get("ocr_text"), attrs.get("hidden_text"),
@@ -208,6 +231,11 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
                 "file": name, "date": _clip(d, 80), "readings": date_readings(str(d))},
                 key=str(d), evidence=text_ev)
         exif = _dict(a.get("exif"))
+        if when := taken_at(exif, picture=e["type"] == "image"):
+            time, zone = when
+            add("taken", "info", eid, "media.exif", {
+                "file": name, "time": time, "zone": zone, "value": f"{time} ({zone})" if zone else time},
+                key=f"{time}{zone}")
         tool = next((str(exif[k]) for k in ("CreatorTool", "Software") if exif.get(k)
                      and re.search(r"[^\W\d]{3}", str(exif[k]))), "")      # not a firmware version
         if tool:
@@ -318,6 +346,8 @@ KINDS: dict[str, tuple[str, str]] = {       # in display order: kind -> (en, ko)
                       "{module}: {input} 확인을 끝내지 못함: {message}"),
     "location": ("{file} was taken at {lat}, {lon} according to its metadata",
                  "{file}: 메타데이터에 적힌 촬영 위치 {lat}, {lon}"),
+    "taken": ("{file} was taken at {value} by the camera's clock, according to its metadata",
+              "{file}: 메타데이터에 적힌 촬영 시각 {value}"),
     "document_field": ("{label}: {value} ({file})", "{label}: {value} ({file})"),
     "ocr_text": ("Text in the picture {file}: {text}", "사진 속 글자 ({file}): {text}"),
     "date": ("Date {date} {readings} ({file})", "날짜 {date} {readings} ({file})"),

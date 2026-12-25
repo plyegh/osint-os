@@ -5,7 +5,7 @@ import App from '../src/App.jsx';
 import { FindingsView } from '../src/components/Findings.jsx';
 import { Inspector } from '../src/components/Inspector.jsx';
 import { OmniInput } from '../src/components/Omni.jsx';
-import { ReportsPage } from '../src/components/Pages.jsx';
+import { ReportsPage } from '../src/components/Report.jsx';
 import { RunLogView } from '../src/components/RunLog.jsx';
 import { RunResults } from '../src/components/RunResults.jsx';
 import { SourcesSection } from '../src/components/Settings.jsx';
@@ -180,10 +180,10 @@ describe('details of a candidate', () => {
 
 describe('a value that does not fit the type', () => {
   it('is known without asking the server', () => {
-    const bad = [['geo', '서울시청'], ['geo', '95, 10'], ['aircraft', 'HL7611'], ['aircraft', 'KE901'], ['vessel', 'imo:9074728'], ['vessel', '9074729'], ['ip', '1.2.3'], ['email', 'abc'],
+    const bad = [['geo', '서울시청'], ['geo', '95, 10'], ['aircraft', 'HL7611'], ['aircraft', 'KE901'], ['vessel', 'imo:9074728'], ['vessel', '9074728'], ['ip', '1.2.3'], ['email', 'abc'],
       ['phone', 'abc'], ['domain', '서울시청'], ['url', 'x y'], ['hash', 'zz'], ['asn', 'x'], ['netblock', 'x'], ['username', 'a b']];
     for (const [ty, v] of bad) expect([ty, v, misfit(ty, v, [{ type: 'keyword', value: v }])]).toEqual([ty, v, true]);
-    const good = [['geo', '37.5, 127'], ['aircraft', '71C0DE'], ['aircraft', 'icao: 71c0de'], ['vessel', 'IMO 9074729'], ['vessel', '440123456'], ['email', 'a@b.example'], ['phone', '010-1234-5678'],
+    const good = [['geo', '37.5, 127'], ['aircraft', '71C0DE'], ['aircraft', 'icao: 71c0de'], ['vessel', 'IMO 9074729'], ['vessel', '9074729'], ['vessel', '440123456'], ['email', 'a@b.example'], ['phone', '010-1234-5678'],
       ['domain', '한국.example'], ['url', 'a.example'], ['hash', 'ABCDEF12'], ['asn', 'AS1'], ['netblock', '10.0.0.0/8'], ['username', '@홍길동'], ['person', '?'], ['organization', '1'], ['crypto_address', 'x']];
     for (const [ty, v] of good) expect([ty, v, misfit(ty, v, [])]).toEqual([ty, v, false]);
     expect(misfit('ip', '::1', [{ type: 'ip', value: '::1' }])).toBe(false);

@@ -2,10 +2,11 @@ import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState }
 import { api } from '../lib/api.js';
 import { countries, defaultCountry, needsCountry } from '../lib/countries.js';
 import { useT } from '../lib/i18n.js';
-import { hintKey, misfit, prefixType } from '../lib/input.js';
+import { asType, hintKey, hostOf, misfit, prefixType } from '../lib/input.js';
+import { moduleTitle } from '../lib/modules.js';
 import { localPathType } from '../lib/run.js';
 import { visible } from '../lib/safe.js';
-import { ENTITY_TYPES, LEVEL_ORDER, typeLabel } from '../lib/visual.js';
+import { ENTITY_TYPES, LEVEL_ORDER, maxLevel, typeLabel } from '../lib/visual.js';
 import { EntityIcon, LevelBadge } from './common.jsx';
 import { ActiveAuthorisation, defaultChecked, ModuleList, modulesForType, RunButton, runPlan } from './Modules.jsx';
 
@@ -33,7 +34,7 @@ export function CountrySelect({ id, value, onChange }) {
 /** TopBar input: detect → type chip → suggestions → run. Enter starts indirect checks at once;
  *  anything that touches the target needs the run button (ux 14). */
 export const OmniInput = forwardRef(function OmniInput({ modules, modulesError, reloadModules, ceiling, onRun,
-  onOpenExternal, phoneCountry, onPhoneCountry }, ref) {
+  onOpenExternal, phoneCountry, onPhoneCountry, hasCase, onCaseSettings, onNewCase }, ref) {
   const { t, lang } = useT();
   const [text, setText] = useState('');
   const [det, setDet] = useState({ state: 'idle', cands: [], for: '' });
@@ -51,7 +52,7 @@ export const OmniInput = forwardRef(function OmniInput({ modules, modulesError, 
   const chipRef = useRef(null);
   const menuRef = useRef(null);
   const runRef = useRef(null);
-  const ran = useRef('');                             // the text of the last run
+  const ran = useRef({ text: '', type: null });       // the last run
 
   const query = text.trim();
   // an identity or payment number is never used unless a person chooses its type
@@ -62,6 +63,7 @@ export const OmniInput = forwardRef(function OmniInput({ modules, modulesError, 
   const kept = pickedHere || det.state !== 'error' ? wanted : null;      // an unchecked text drops the choice
   const type = !query ? (picked?.preset && picked.type) || null : sensitive ? null : kept || localPathType(query) || prefixType(query) || det.cands[0]?.type || (det.state === 'idle' || det.state === 'detecting' ? null : 'keyword');
   const bad = !!type && detected && localPathType(query) === null && misfit(type, query, det.cands);
+  const host = bad ? hostOf(type, query) : '';
   const country = phoneCountry || defaultCountry(lang);
 
   useEffect(() => {
@@ -88,10 +90,17 @@ export const OmniInput = forwardRef(function OmniInput({ modules, modulesError, 
   }, [type, open]);
 
   const list = useMemo(() => modulesForType(modules, type), [modules, type]);
-  const usual = useMemo(() => defaultChecked(list.filter((m) => LEVEL_ORDER[m.level] <= LEVEL_ORDER[ceiling])), [list, ceiling]);
+  const usual = useMemo(() => {
+    const allowed = list.filter((m) => LEVEL_ORDER[m.level] <= LEVEL_ORDER[ceiling]);
+    const asked = list.some((m) => picked?.modules?.includes(m.name));       // a tool or a guide named its checks
+    return asked ? new Set(allowed.filter((m) => m.available && picked.modules.includes(m.name)).map((m) => m.name)) : defaultChecked(allowed);
+  }, [list, ceiling, picked?.modules]);
+  // checks that a guide or the tools page asked for and that this case does not allow: said on top, never dropped silently
+  const blocked = list.filter((m) => m.available && picked?.modules?.includes(m.name) && LEVEL_ORDER[m.level] > LEVEL_ORDER[ceiling]);
+  const absent = list.filter((m) => !m.available && picked?.modules?.includes(m.name));
   const checked = chosen.list === list ? chosen.set : usual;
   const setChecked = (set) => setChosen({ list, set });
-  useEffect(() => { setAuthorised(false); setChosen({ list: null, set: null }); }, [list, ceiling]);
+  useEffect(() => { setAuthorised(false); setChosen({ list: null, set: null }); }, [list, ceiling, picked?.modules]);
   const plan = runPlan(list, checked);
   const phone = type === 'phone' && needsCountry(query);
 
@@ -111,14 +120,17 @@ export const OmniInput = forwardRef(function OmniInput({ modules, modulesError, 
       inputRef.current?.focus();
       if (chooseType) setMenu(true); else setOpen(true);
     },
-    /** A start tile: set the type and show an example. Text that was not used yet stays. */
-    choose: (types) => {
-      const keep = !!query && ran.current !== query;
+    /** A start tile: set the type and show an example. Text that was not used yet stays, and so does the value of the last
+     *  run when it has one of `types`: the next step of a guide is about the same thing. `modules`: only these checks. */
+    choose: (types, mods) => {
+      const again = !!query && ran.current.text === query && types.includes(ran.current.type);
+      const keep = again || (!!query && ran.current.text !== query);
       if (!keep) setText('');
-      setPicked(types.length ? { type: types[0], types, for: keep ? query : null, preset: true } : null);
+      setPicked(types.length ? { type: again ? ran.current.type : types[0], types, modules: mods, for: keep ? query : null, preset: true } : null);
       setMenu(false);
-      setOpen(keep);
+      setOpen(keep || (modules || []).some((m) => mods?.includes(m.name) && (!m.available || LEVEL_ORDER[m.level] > LEVEL_ORDER[ceiling])));
       inputRef.current?.focus();
+      if (again) inputRef.current?.select();          // typing replaces it
     },
   }));
 
@@ -127,12 +139,12 @@ export const OmniInput = forwardRef(function OmniInput({ modules, modulesError, 
   const run = () => {
     if (!query || !ready || bad || !plan.n || (plan.level === 'active' && !authorised)) return;
     const found = det.for === query ? det.cands.find((c) => c.type === type) : null;
-    const body = { input: found?.value || query, modules: plan.names, level: plan.level, authorised };
+    const body = { input: found?.value || asType(type, query), modules: plan.names, level: plan.level, authorised };
     // a file path is typed by the engine; so is a text that could not be checked here
     if (pickedHere || (detected && (picked || localPathType(query) === null))) body.type = type;
     if (phone) body.options = { phone_country: country };
     onRun(body);
-    ran.current = query;
+    ran.current = { text: query, type };
     setPicked((p) => p && { ...p, preset: false });
     setOpen(false);
     setMenu(false);
@@ -164,7 +176,9 @@ export const OmniInput = forwardRef(function OmniInput({ modules, modulesError, 
     const next = { ArrowDown: (i + 1) % items.length, ArrowUp: (i - 1 + items.length) % items.length, Home: 0, End: items.length - 1 }[e.key];
     items[next].focus();
   };
-  const show = open && !menu && !!query;
+  /** The host of the pasted address instead of the address, for the same checks. */
+  const useHost = () => { setPicked((p) => ({ ...p, type, for: host })); setText(host); setOpen(true); inputRef.current?.focus(); };
+  const show = open && !menu && (!!query || blocked.length > 0 || absent.length > 0);
   const example = !query && type && t(`ex.${type}`) !== `ex.${type}` ? t(`ex.${type}`) : '';
 
   return (
@@ -197,16 +211,20 @@ export const OmniInput = forwardRef(function OmniInput({ modules, modulesError, 
       )}
       {show && (
         <div className="popover suggestion-panel" role="dialog" aria-label={t('omni.label')}>
+          {blocked.length > 0 && !bad && <Blocked list={blocked} hasCase={hasCase} onCaseSettings={() => { setOpen(false); onCaseSettings(); }}
+            onNewCase={() => { setOpen(false); onNewCase(); }} />}
+          {absent.length > 0 && !bad && <p className="banner warn" role="status">{t('sugg.absent', { names: absent.map((m) => visible(moduleTitle(m.name, lang, [m]))).join(', ') })}</p>}
           {det.state === 'error' && <p className="inline-error">{t('omni.detectFailed')}</p>}
           {sensitive && <p className="banner warn">{t('omni.sensitive')} <button type="button" className="btn secondary small" onClick={() => setMenu(true)}>{t('omni.typeMenu')}</button></p>}
-          {bad && <p className="banner warn omni-hint" id="omni-hint" role="status"><span>{t(hintKey(type))}</span>
+          {bad && <p className="banner warn omni-hint" id="omni-hint" role="status"><span>{host ? t('omni.host', { host: visible(host) }) : t(hintKey(type))}</span>
+            {host && <button type="button" className="btn primary small" onClick={useHost}>{t('omni.useHost')}</button>}
             <button type="button" className="btn secondary small" onClick={() => setMenu(true)}>{t('run.chooseType')}</button></p>}
           {phone && !bad && <CountrySelect id="omni-country" value={country} onChange={onPhoneCountry} />}
-          {type && !bad && <ModuleList type={type} list={list} ceiling={ceiling} checked={checked} setChecked={setChecked}
+          {query && type && !bad && <ModuleList type={type} list={list} ceiling={ceiling} checked={checked} setChecked={setChecked}
             error={modulesError} onRetry={reloadModules} onChooseType={() => setMenu(true)} />}
           {!bad && <ActiveAuthorisation plan={plan} authorised={authorised} setAuthorised={setAuthorised} />}
-          {!bad && <CatalogList items={catalog} onOpenExternal={onOpenExternal} />}
-          {!bad && <div className="panel-footer">
+          {query && !bad && <CatalogList items={catalog} onOpenExternal={onOpenExternal} />}
+          {query && !bad && <div className="panel-footer">
             <span className="muted">{t('sugg.ceiling')} <LevelBadge level={ceiling} /></span>
             <RunButton plan={plan} onRun={run} busy={!ready || (plan.level === 'active' && !authorised)} buttonRef={runRef} />
           </div>}
@@ -215,6 +233,19 @@ export const OmniInput = forwardRef(function OmniInput({ modules, modulesError, 
     </div>
   );
 });
+
+/** Why the check of this step cannot be chosen here, and the way to allow it. */
+function Blocked({ list, hasCase, onCaseSettings, onNewCase }) {
+  const { t, lang } = useT();
+  const names = list.map((m) => visible(moduleTitle(m.name, lang, [m]))).join(', ');
+  const level = t(`level.${maxLevel(list.map((m) => m.level))}.word`);
+  return (
+    <div className="banner warn omni-hint" role="status">
+      <span>{t(hasCase ? 'sugg.blocked' : 'sugg.blockedNoCase', { names, level })}</span>
+      <button type="button" className="btn secondary small" onClick={hasCase ? onCaseSettings : onNewCase}>{t(hasCase ? 'sugg.toSettings' : 'top.newCase')}</button>
+    </div>
+  );
+}
 
 function CatalogList({ items, onOpenExternal }) {
   const { t } = useT();

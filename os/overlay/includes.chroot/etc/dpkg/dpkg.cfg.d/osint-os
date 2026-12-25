@@ -1,3 +1,11 @@
 # OSINT OS (role 3): never install this file of kali-defaults-desktop (hook 0915 removes it from the image): it puts
 # OffSec and Kali web links in the bookmarks bar of new Firefox profiles.
 path-exclude=/usr/share/firefox-esr/distribution/distribution.ini
+# File manager (HARDENING #60). Read or show a file outside the confined viewers: the "Image" page of the properties
+# (libexif) and "Set as wallpaper". A file manager or an editor as root would open downloaded files as root.
+# "Send to" mail and Bluetooth: neither is part of OSINT OS.
+path-exclude=/usr/lib/*/thunarx-3/thunar-apr.so
+path-exclude=/usr/lib/*/thunarx-3/thunar-wallpaper-plugin.so
+path-exclude=/usr/share/polkit-1/actions/org.xfce.thunar.policy
+path-exclude=/usr/share/polkit-1/actions/org.xfce.mousepad.policy
+path-exclude=/usr/share/Thunar/sendto/*

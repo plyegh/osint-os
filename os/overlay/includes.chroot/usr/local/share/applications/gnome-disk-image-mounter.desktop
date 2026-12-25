@@ -1,0 +1,5 @@
+# OSINT OS: a double click on a downloaded disk image must not mount it (the kernel would read its file system).
+[Desktop Entry]
+Type=Application
+Name=gnome-disk-image-mounter
+Hidden=true

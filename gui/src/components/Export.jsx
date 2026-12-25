@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, path } from '../lib/api.js';
 import { useT } from '../lib/i18n.js';
+import '../lib/strings-pages.js';
 import { formatSize, visible } from '../lib/safe.js';
 import { CommandLine } from './common.jsx';
 

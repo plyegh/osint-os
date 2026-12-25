@@ -1,0 +1,8 @@
+# OSINT OS: the certificate viewer sees only the case of the file it opens (usr/lib/osint-os/open-file).
+[Desktop Entry]
+Type=Application
+Name=Certificate viewer
+Name[ko]=인증서 보기
+Exec=/usr/lib/osint-os/open-file gcr-viewer %U
+Terminal=false
+NoDisplay=true

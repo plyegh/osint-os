@@ -40,6 +40,8 @@ _ENV_KEEP = ("HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE"
              "XDG_CACHE_HOME", "DBUS_SESSION_BUS_ADDRESS", "OSINT_CASES_DIR", "TZ")
 _CTRL = re.compile(r"[\x00-\x20\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]")
 _SAFE_NAME = re.compile(r"[^\w.-]")        # letters of every script; never control or direction characters
+_PLACE = re.compile(r"#/[A-Za-z0-9._~%/?&=:@+,!*'()-]*")      # what encodeURIComponent leaves, and separators
+CRASH_LIMIT, CRASH_WINDOW = 3, 120.0
 _CASE_PATH = re.compile(r"^/api/cases/([a-z0-9][a-z0-9._-]{0,63})/(?!exports/)")
 
 
@@ -183,6 +185,21 @@ def external_ok(uri: str) -> bool:
     return host not in ("127.0.0.1", "localhost", "::1")
 
 
+def kept_place(uri: str, origin: str) -> str:
+    """The part after ``#`` of a page of Studio itself ("" = none), opened again after a crash.
+    The address comes from the page, so nothing else of it is ever used, and /auth#<code> is no place."""
+    if not uri or len(uri) > MAX_URL or not uri.startswith(f"{origin}/#"):
+        return ""
+    place = uri[len(origin) + 1:]
+    return place if _PLACE.fullmatch(place) else ""
+
+
+def after_crash(earlier: list[float], now: float) -> tuple[list[float], bool]:
+    """(times to remember, load the page again?): the third crash within CRASH_WINDOW seconds ends it."""
+    times = [t for t in earlier if now - t < CRASH_WINDOW] + [now]
+    return times, len(times) < CRASH_LIMIT
+
+
 def display_url(uri: str) -> str:
     """Text for the native confirmation: visible escapes + punycode host."""
     u = urllib.parse.urlsplit(uri)
@@ -247,6 +264,13 @@ DIALOG_TEXT = {
            "known": "사진과 문서", "all": "모든 파일", "import": "케이스 가져오기",
            "import_ok": "가져오기", "archive": "케이스 전체 (.tar.zst)"},
 }
+CRASH_TEXT = {
+    "en": {"again": "The page stopped and was opened again where you were. Text you had not sent is lost.",
+           "stop": "The page stopped three times in a short while. Your cases are safe.",
+           "retry": "Try again"},
+    "ko": {"again": "화면이 멈춰서 보던 곳을 다시 열었어요. 보내지 않은 글은 사라졌어요.",
+           "stop": "화면이 짧은 시간에 세 번 멈췄어요. 케이스는 그대로 있어요.", "retry": "다시 시도"},
+}
 KNOWN_FILES = ("jpg", "jpeg", "png", "gif", "webp", "tif", "tiff", "bmp", "heic", "heif", "avif", "pdf",
                "txt", "csv", "tsv", "md", "json", "xml", "log", "srt", "vtt", "ics", "eml", "html", "htm",
                "doc", "docx", "odt", "hwp", "hwpx", "xls", "xlsx")
@@ -278,9 +302,18 @@ def software_rendering_env(environ: dict[str, str]) -> dict[str, str]:
     return {k: v for k, v in wanted.items() if k not in environ}
 
 
+def jit_env(environ: dict[str, str]) -> dict[str, str]:
+    """Less machine code made from the page: JavaScriptCore without its last optimising compiler (FTL) and
+    without WebAssembly (and so without its compilers BBQ and OMG); Studio uses no WebAssembly.
+
+    ``JSC_useJIT=0`` would switch all of them off, but then a graph of 300 items needs 40 s to be laid out and
+    1.5 s for each step of zooming (WebKitGTK 2.54.4, SECURITY.md). Values the user set are kept."""
+    return {k: "0" for k in ("JSC_useFTLJIT", "JSC_useWasm") if k not in environ}
+
+
 def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + WebKitGTK
     # must be set before WebKit is loaded: the web/network processes inherit it
-    os.environ.update(software_rendering_env(dict(os.environ)))
+    os.environ.update(software_rendering_env(dict(os.environ)) | jit_env(dict(os.environ)))
     import gi
 
     gi.require_version("Gdk", "3.0")
@@ -377,7 +410,13 @@ def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + Web
         win.set_size_request(min(1024, width), min(640, height))
         with contextlib.suppress(GLib.Error):
             win.set_icon_from_file(ICON)
-        win.add(view)
+        bar, bar_text = Gtk.InfoBar(no_show_all=True), Gtk.Label(wrap=True, xalign=0, visible=True)
+        bar.get_content_area().add(bar_text)
+        retry = bar.add_button("", Gtk.ResponseType.ACCEPT)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.pack_start(bar, False, False, 0)
+        box.pack_start(view, True, True, 0)
+        win.add(box)
         state["win"] = win
 
         pdt = WebKit2.PolicyDecisionType
@@ -477,8 +516,38 @@ def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + Web
                 request.cancel()
             return True
 
+        crashes: list[float] = []
+        place = ""                                     # in memory only
+
+        def on_uri(*_: object) -> None:
+            nonlocal place
+            place = kept_place(view.get_uri() or "", origin) or place
+
         def on_crash(_v: WebKit2.WebView, _reason: object) -> None:
-            view.load_uri(f"{origin}/")                # cookie survives in the ephemeral session
+            nonlocal crashes
+            crashes, again = after_crash(crashes, time.monotonic())
+            text = CRASH_TEXT[ui_language()]
+            bar.set_message_type(Gtk.MessageType.INFO if again else Gtk.MessageType.ERROR)
+            bar_text.set_text(text["again" if again else "stop"])
+            retry.set_label(text["retry"])
+            retry.set_visible(not again)
+            bar.set_show_close_button(again)
+            bar.show()
+            if again:
+                view.load_uri(f"{origin}/{place}")     # cookie survives in the ephemeral session
+            else:
+                retry.grab_focus()
+
+        def on_bar(_b: Gtk.InfoBar, response: object) -> None:
+            nonlocal place
+            bar.hide()
+            if response == Gtk.ResponseType.ACCEPT:    # the place itself may be what stops the page
+                crashes.clear()
+                place = ""
+                view.load_uri(f"{origin}/")
+
+        bar.connect("response", on_bar)
+        view.connect("notify::uri", on_uri)
 
         view.connect("decide-policy", decide)
         view.connect("permission-request", deny_permission)

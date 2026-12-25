@@ -105,7 +105,9 @@ TOOLS: dict[str, dict[str, Any]] = {
         }, ["case"]),
     },
     "report": {
-        "description": "Generate a case report file (md, html or json) for the investigator.",
+        "description": ("Generate a case report file (md, html or json) for the investigator. Names, phone "
+                        "numbers and e-mail addresses in it are hidden, and the summary the investigator is "
+                        "still writing is left out."),
         "input_schema": _obj({"case": _case, "format": {"type": "string", "enum": ["md", "html", "json"]}},
                              ["case"]),
     },

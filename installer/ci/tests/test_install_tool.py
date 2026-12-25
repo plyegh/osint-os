@@ -29,14 +29,16 @@ def _sha(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
 
 
-def make_wheel(dest: pathlib.Path, version: str = "1.0.0", msg: str = "demo ok") -> pathlib.Path:
+def make_wheel(dest: pathlib.Path, version: str = "1.0.0", msg: str = "demo ok",
+               requires: tuple[str, ...] = ()) -> pathlib.Path:
     """A minimal valid pure-Python wheel with one console script (built offline)."""
     import base64
 
     files = {
         "demotool/__init__.py": f"def main():\n    print({msg!r})\n".encode(),
         f"demo_tool-{version}.dist-info/METADATA":
-            f"Metadata-Version: 2.1\nName: demo-tool\nVersion: {version}\n".encode(),
+            (f"Metadata-Version: 2.1\nName: demo-tool\nVersion: {version}\n"
+             + "".join(f"Requires-Dist: {r}\n" for r in requires)).encode(),
         f"demo_tool-{version}.dist-info/WHEEL":
             b"Wheel-Version: 1.0\nGenerator: osint-os-test\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
         f"demo_tool-{version}.dist-info/entry_points.txt":
@@ -171,6 +173,20 @@ def test_python_local_wheels_install_verify_remove(root):
     assert not root.tool_dir("demo-tool").exists()
     assert not root.wrapper("demo-tool").exists()
     assert not (root.path / "var/lib/osint-os/manifests/tool-demo-tool.sha256").exists()
+
+
+def test_python_only_omitted_packages_may_be_missing(root):
+    whl = make_wheel(root.wheels, requires=("flask[async]>=3", "not.needed"))
+    root.write_req(_sha(whl.read_bytes()))
+    r = it(root, "--offline", str(root.wheels), "demo-tool")
+    assert r.returncode != 0 and "requires flask, which is not installed" in r.stderr
+    root.set_tool(root.tools[0] | {"omitted": ["flask"]})
+    r = it(root, "--offline", str(root.wheels), "demo-tool")
+    assert r.returncode != 0 and "requires flask" not in r.stderr and "requires not-needed" in r.stderr
+    root.set_tool(root.tools[0] | {"omitted": ["flask", "not-needed"]})
+    r = it(root, "--offline", str(root.wheels), "demo-tool")
+    assert r.returncode == 0, r.stderr
+    assert run_wrapper(root, "demo-tool") == "demo ok"
 
 
 def test_python_hash_mismatch_refused_previous_intact(root):

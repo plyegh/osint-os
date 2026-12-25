@@ -7,6 +7,7 @@ import pytest
 
 from osint_os import __version__, cli
 from osint_os.core import system_cmds
+from osint_os.core.entities import Entity
 
 from . import dummies
 
@@ -235,3 +236,30 @@ def test_help_says_what_the_actions_do(capsys, command: str, words: list[str]) -
         cli.main([command, "--help"])
     text = capsys.readouterr().out
     assert all(w in text for w in words)
+
+
+def test_report_options(capsys, isolated_env, monkeypatch) -> None:
+    import io
+    assert run(capsys, "case", "new", "rep")[0] == 0
+    with cli._open(None) as c:
+        c.store.upsert_entity(Entity("person", "Jane Roe"))
+        c.save_report_draft({"title": "Saved title", "author": "Saved Author"})
+    out_file = isolated_env / "r.html"
+    text = isolated_env / "s.txt"
+    text.write_text("\ufeffJane Roe was seen.\n두 번째 줄", encoding="utf-8")
+    rc, out, err = run(capsys, "report", "-o", str(out_file), "--author", "Me", "--summary-file", str(text),
+                       "--section", "summary,method", "--appendix", "log", "--mask", "names", "--mask",
+                       "phones")
+    page = out_file.read_text()
+    assert rc == 0 and out.strip() == str(out_file) and "hidden in this file: names, phones" in err
+    assert "Saved title" in page and "Me</dd>" in page and "[name 1] was seen.\n두 번째 줄" in page
+    assert "Jane" not in page and "Appendix B" in page
+    assert "Appendix A" not in page and "Key findings" not in page
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(b"from a pipe")))
+    assert run(capsys, "report", "-o", str(out_file), "--summary-file", "-", "--mask", "none")[0] == 0
+    assert "from a pipe" in out_file.read_text()
+    with cli._open(None) as c:              # what is given on the command line is for this one file
+        assert c.report_draft()["author"] == "Saved Author" and c.report_draft()["summary"] == ""
+    for bad in (["--section", "nope"], ["--mask", "faces"], ["--appendix", "x"], ["--title", "x" * 121]):
+        assert run(capsys, "report", *bad)[0] == 1
+    assert run(capsys, "report", "--summary-file", str(isolated_env / "none.txt"))[0] == 2

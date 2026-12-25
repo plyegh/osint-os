@@ -20,6 +20,15 @@
   no file:// access; navigation policy allows only the backend origin, external links open in
   Firefox via `xdg-open` after a confirmation.
 
+## Place in the address (0.7.0, G4)
+The part after `#` holds the whole place, so that it survives a crash of the page process:
+`#/<page>[/<sub>][?case=<case>&view=<findings|graph|map|table|log>&item=<entity id>]`, every value through `encodeURIComponent`.
+Studio keeps it up to date (`history.replaceState` is enough) and opens what it says at the start; a case or an item that is not there
+is ignored without a message. The page treats it as untrusted: it selects, it never starts anything.
+The shell keeps the last place in memory only, and only for its own origin and path `/` (nothing else of the address, never `/auth#`).
+When the page process ends the shell loads `/` + this place again and says so in its own bar above the page: the page has nothing to show.
+The third end within two minutes: it stops and shows a message with [Try again], which opens the start page (the place may be the cause).
+
 ## REST (JSON)
 ```
 GET  /api/health                       -> {"ok":true,"version":...}
@@ -48,7 +57,29 @@ POST /api/cases/{name}/pivot {entity_id, modules?, level_max} -> {run_id}
 GET  /api/cases/{name}/graph | /entities?type=&q= | /entities/{id} | /evidence | /timeline | /audit
 GET  /api/cases/{name}/evidence/{sha256}                    -> download
 GET  /api/cases/{name}/thumbnails/{entity_id}               -> small picture re-encoded in the no-network sandbox
-POST /api/cases/{name}/report?lang=en|ko {format}           -> {path, url}
+GET  /api/cases/{name}/report/draft                         -> {title, author, summary, sections, appendix, mask}   (what was saved, with the defaults filled in)
+PUT  /api/cases/{name}/report/draft {title?, author?, summary?, sections?, appendix?, mask?} -> 204; a key that is left out keeps its value
+     sections: of summary findings unchecked notes changes evidence method; appendix: of values log; mask: of phones emails names. Anything else -> 422
+POST /api/cases/{name}/report?lang=en|ko {format: html|md|json, options?: as the draft} -> {path, url, name, size, sha256, masked}
+     `options` go over the saved draft: a key that is left out has the value of the draft. They are not saved.
+     422 {detail, code: "bad_options"} when the engine refuses a value that passed the first check
+     `masked`: the kinds that were hidden (of phones emails names), [] = nothing. Pictures and evidence files are never masked: Studio must say so
+GET  /api/guides?lang=en|ko                                 -> [{id, title, about, warning, start_types, steps: [{id, title, help, action}]}]
+     title, about, help: text in `lang`; `warning`: text | null; `action`: null or one of {kind: add_file} {kind: run, type, modules?}
+     {kind: tools, group, q?} {kind: findings} {kind: note} {kind: report}. An action only opens the place, filled in; it starts nothing
+GET  /api/cases/{name}/guides                               -> {<guide>: {<step>: {done, ts}}}; a guide without a tick may be missing
+PUT  /api/cases/{name}/guides/{guide}/{step} {done}         -> 204; 404 for an unknown guide or step
+GET  /api/catalog?q=&group=&free=&no_signup=&kind=&types=&offset=0&limit=60 (<= 200) -> {total, items, groups, types, ignored, none}   (`none`: why nothing is shown: policy|no_tool; catalog.md)
+     items: [{id, name, url, description, category, subcategory, kind, input_types, flags, github, integration}], untrusted text of others.
+     `flags` can hold paid, registration, hidden-gem. `integration.module`: Studio has it built in; `url` opens only through the question for Firefox
+     groups: {id: count} for all ten, in the order to show, counted with every other filter but without `group`:
+     photo map people domain company contact crypto archive transport other. `total` = matches in the chosen group, or in all
+     kind: web|github|extension|bot|other; types: entity types with commas between them, a tool that takes any of them matches
+     `free` / `no_signup` leave out what the source list marks as paid / needing an account: Studio must not promise more than "not marked"
+POST /api/cases/{name}/entities {type, value, note?, source_url?} -> 201 {id}   (something the investigator found; trust `analyst`)
+     422 {detail, code: "bad_value", type}: the value does not fit; `file` and `image` too (use /files)
+     422 {detail, code: "bad_source_url"}: only http(s), no user name or password. A known item is kept and gets the note.
+     The address is in `attrs.source_url` and is the last line of the note, so that it is in the report
 GET    /api/cases/{name}/watches            -> [{id, entity_id, modules, every, created, last_run, last_run_id, unseen, not_checked, waiting}]
 GET    /api/cases/{name}/watches/sources?entity_id= -> [{module, resolves_target, chosen, part, why}]   (case.watch_sources, api.md)
      Studio lists them all, the left out ones with the reason, and says that DNS lookups can be noticed when a chosen one has `resolves_target`,

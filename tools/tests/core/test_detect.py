@@ -191,3 +191,10 @@ def test_transport_needs_a_prefix(text, want) -> None:
 @pytest.mark.parametrize("text", ["71be10", "440123456", "9074729", "imo:9074728", "mmsi:12345678", "facade"])
 def test_bare_numbers_are_no_aircraft_or_vessel(text) -> None:
     assert not {c["type"] for c in detect(text)} & {"aircraft", "vessel"}
+
+
+def test_seven_digits_are_a_ship_only_when_the_type_says_so() -> None:
+    assert typed_value("vessel", "9074729") == typed_value("vessel", "IMO 9074729") == "imo:9074729"
+    with pytest.raises(InvalidEntity):
+        typed_value("vessel", "9074728")                    # wrong check digit
+    assert "vessel" not in [c["type"] for c in detect("9074729")]

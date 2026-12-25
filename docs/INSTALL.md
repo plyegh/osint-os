@@ -110,7 +110,7 @@ install from this ISO, easy or manual, gets the hardening listed above
 
 When a release has an update bundle (`osint-os-update-<version>.tar.gz`), an installed system goes to
 that version without a new ISO: cases, settings and API keys stay. A bundle updates
-exactly one version (0.5.0 to 0.6.0); after skipping releases, apply the bundles one after the other.
+exactly one version (0.6.0 to 0.7.0); after skipping releases, apply the bundles one after the other.
 
 1. Take a VM snapshot, if your VM program has them.
 2. Download the bundle inside the VM. Copy its SHA-256 from the release page.
@@ -141,9 +141,12 @@ What it does:
 * puts the old version back if a step fails, also after a power cut (run the same command again; libraries
   that Kali upgraded together with a new package stay upgraded). Old packages are removed last, when the
   new version is complete and verified; if only that fails, run the command again;
+* if the old version cannot be put back completely (for example, the disk is full), it says so and keeps its backup:
+  free some space and run the same command again. Keep the downloaded bundle until the update is finished;
+* stops when Kali would change the Python version together with a new package: then use the new ISO;
 * refuses live sessions (use the new ISO), other versions, and older versions.
 
-Download: nothing for 0.4.0 to 0.5.0 and 0.5.0 to 0.6.0, about 35 MB for 0.3.0 to 0.4.0 (23 MB package lists, 12 MB packages; 0.2.0 to 0.3.0 needed
+Download: nothing for 0.4.0 to 0.5.0 and the versions after it, about 35 MB for 0.3.0 to 0.4.0 (23 MB package lists, 12 MB packages; 0.2.0 to 0.3.0 needed
 about 85 MB, 75 MB of it package lists). A bundle without new packages needs no network at all.
 
 ## 6. Live session instead of installing

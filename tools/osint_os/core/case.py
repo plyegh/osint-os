@@ -497,11 +497,25 @@ class Case:
         watch.mark_seen(self.store, up_to, watch_id)
 
     # ----------------------------------------------------------------- outputs
-    def report(self, fmt: str = "html", *, out: Path | None = None, lang: str = "en") -> Path:
+    def report(self, fmt: str = "html", *, out: Path | None = None, lang: str = "en",
+               options: Mapping[str, Any] | None = None) -> Path:
+        """Write a report. ``options``: ``{title, author, summary, sections[], appendix[], mask[]}``; a key
+        that is left out has the value of the draft. Unknown keys and values: ValueError."""
         from .report import write_report
-        path = write_report(self, fmt, out, lang)
-        self.store.audit_append("system", "report.generate", {"format": fmt, "path": str(path)})
+        path, facts = write_report(self, fmt, out, lang, options)
+        self.store.audit_append("system", "report.generate", {"format": fmt, "path": str(path), **facts})
         return path
+
+    def report_draft(self) -> dict[str, Any]:
+        """The options of the next report, complete: also the keys that nobody has set yet."""
+        from . import report_options
+        return report_options.draft(self.store)
+
+    def save_report_draft(self, options: Mapping[str, Any]) -> None:
+        """A key that is left out keeps its value. Not in the audit log: it is written while the investigator
+        types. What was handed over is there: ``report.generate`` has the options and the SHA-256."""
+        from . import report_options
+        report_options.save(self.store, options)
 
     def export(self, out: Path) -> Path:
         from .export import export_case

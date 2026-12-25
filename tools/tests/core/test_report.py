@@ -8,8 +8,9 @@ import pytest
 
 from osint_os.core.case import Case
 from osint_os.core.entities import Entity, Evidence, Relation
-from osint_os.core.report import md_code
+from osint_os.core.report import md_code, md_prose, render
 
+ALL = {"appendix": ["values", "log"]}
 EVIL = ('<script>alert(1)</script>[click](javascript:alert(2)) ![x](http://evil.test/p.png) '
         '<img src=x onerror=alert(3)> | `tick` ``two``\n# heading')
 
@@ -31,6 +32,8 @@ def case(tmp_path: Path, cfg) -> Case:
 
 
 def test_html_escapes_everything(case: Case) -> None:
+    case.save_report_draft({"author": EVIL[:100], "summary": EVIL, "title": EVIL[:100], **ALL})
+    case.add_note("domain:example.com", EVIL, "cli")
     html = case.report("html").read_text()
     assert "<script" not in html.lower()
     assert "<img" not in html.lower()
@@ -38,7 +41,7 @@ def test_html_escapes_everything(case: Case) -> None:
     assert "<a " not in html and "href" not in html
     assert "Content-Security-Policy" in html and "default-src 'none'" in html
     assert re.search(r"<link|<iframe|<object|src=\"http", html) is None
-    assert "VERIFIED" in html
+    assert "complete and unchanged" in html
 
 
 def _outside_code_spans(md: str) -> str:
@@ -46,14 +49,18 @@ def _outside_code_spans(md: str) -> str:
 
 
 def test_markdown_neutralises_injection(case: Case) -> None:
+    case.save_report_draft({"author": EVIL[:100], "summary": EVIL, "title": EVIL[:100], **ALL})
+    case.add_note("domain:example.com", EVIL + " www.evil.test a@evil.test\n\n    code\n1. x\n- y\n===",
+                  "cli")
     md = case.report("md").read_text()
     rest = _outside_code_spans(md)
-    for bad in ("<script", "<img", "](", "![", "javascript:"):
+    for bad in ("<", "](", "![", "javascript:", "evil.test", "\n1. x", "\n- y", "\n===", "\n    code"):
         assert bad not in rest, bad
     # untrusted multi-line value cannot start a heading
     assert "\n# heading" not in md
     # table structure intact: untrusted pipes are escaped
-    row = next(line for line in md.splitlines() if line.startswith("| `") and "alert(1)" in line)
+    row = next(line for line in md.splitlines() if line.startswith("| `") and "alert(1)" in line
+               and "program" in line)
     assert len(re.findall(r"(?<!\\)\|", row)) == 6     # 5 cells -> 6 unescaped pipes
 
 
@@ -112,15 +119,15 @@ def _watched(case: Case) -> None:
      "보낸 쪽의 메모", "근거 파일: 3개")])
 def test_marks(case: Case, lang: str, gone: str, role: str, again: str, sender: str, missing: str) -> None:
     import html
-    before = case.report("html", lang=lang).read_text()
+    before = case.report("html", lang=lang, options=ALL).read_text()
     assert "registrar" not in before and sender not in before
     _watched(case)
-    page = case.report("html", lang=lang, out=case.path / "a.html").read_text()
+    page = case.report("html", lang=lang, out=case.path / "a.html", options=ALL).read_text()
     assert "<i>" not in page
     page = html.unescape(page)
-    assert page.count(gone) == 2 and f"registered_by ({role})" in page and again in page
+    assert page.count(gone) == 2 and f"registered by ({role})" in page and again in page
     assert page.count(sender) == 1 and missing in page
-    md = case.report("md", lang=lang, out=case.path / "a.md").read_text()
+    md = case.report("md", lang=lang, out=case.path / "a.md", options=ALL).read_text()
     row = next(x for x in md.splitlines() if "Old" in x and "Z" in x and x.startswith("| ` Old"))
     assert len(re.findall(r"(?<!\\)\|", row)) == 6 and "<i>" not in _outside_code_spans(md)
     plain = md.replace("`", "").replace("\\|", "|").replace("  ", " ")
@@ -132,3 +139,296 @@ def test_json_marks(case: Case) -> None:
     data = json.loads(case.report("json").read_text())
     assert data["gone"]["organization:Old | <b>"] == {"since": 86400.0, "module": "m|<i>", "watch_id": 1}
     assert len(data["gone"]) == 2 and data["imported"]["missing_evidence"] == 3
+
+
+# ------------------------------------------------------------------ options, draft, order
+def test_draft_and_options(case: Case) -> None:
+    from osint_os.core.report_options import SECTIONS
+    d = case.report_draft()
+    assert d == {"title": "", "author": "", "summary": "", "sections": list(SECTIONS), "appendix": [],
+                 "mask": []}
+    case.save_report_draft({"title": " A\u202e  title ", "summary": "one\r\ntwo", "mask": ["names", "phones",
+                                                            "names"]})
+    d = case.report_draft()
+    assert d["title"] == "A title" and d["summary"] == "one\ntwo" and d["mask"] == ["phones", "names"]
+    case.save_report_draft({"author": "Me"})            # what is left out stays
+    assert case.report_draft() == {**d, "author": "Me"}
+    # a caller that knows nothing of the mask does not write in full what was to be hidden
+    data = json.loads(case.report("json", options={"title": "Other"}).read_text())
+    assert data["report"]["mask"] == ["phones", "names"] and data["report"]["title"] == "Other"
+    assert case.report("md").name.startswith("report-")         # the case may be called after the person
+    entry = case.audit()[-1]
+    assert entry["action"] == "report.generate" and entry["params"]["mask"] == ["phones", "names"]
+    assert re.fullmatch("[0-9a-f]{64}", entry["params"]["sha256"])
+    assert "Me" not in str(entry) and "report" not in case.settings
+
+
+@pytest.mark.parametrize("bad", [
+    {"x": 1}, {"sections": ["nope"]}, {"sections": "summary"}, {"appendix": ["summary"]}, {"mask": ["faces"]},
+    {"mask": [["phones"]]}, {"mask": None}, {"title": 1}, {"title": "x" * 121}, {"summary": "x" * 100_001},
+    {"summary": "\ud800"}, [], "title"])
+def test_bad_options(case: Case, bad) -> None:
+    for call in (lambda: case.report("html", options=bad), lambda: case.save_report_draft(bad)):
+        with pytest.raises(ValueError):
+            call()
+    assert case.report_draft()["summary"] == ""
+
+
+def test_order_and_numbers(case: Case) -> None:
+    s = case.store
+    s.upsert_entity(Entity("image", "a.png", trust="analyst", attrs={
+        "sha256": "ab" * 32, "path": "/home/me/secret/a.png", "ai_generated": {"tool": "T1"},
+        "type_mismatch": "odd"}))
+    sha, size = case.files.put(b"exif")
+    s.add_evidence(Evidence(sha256=sha, module="media.exif", size=size, entity_ids=["image:a.png"]))
+    s.start_run("r1", "cli", "a.png", "image:a.png", "passive", ["media.ocr", "media.exif"])
+    s.audit_append("cli", "run.start", {"run_id": "r1", "net": "tor"})
+    s.audit_append("cli", "module.error", {"run_id": "r1", "module": "media.ocr", "code": "timeout",
+                                           "message": "t"})
+    s.finish_run("r1", "partial", {"results": [
+        {"module": "media.ocr", "outcome": "failed", "code": "timeout", "notes": []},
+        {"module": "media.exif", "outcome": "found", "code": "", "notes": []},
+        {"module": "infra.shodan_host", "outcome": "not_checked", "code": "needs_key", "notes": []}]})
+    rows = {f["kind"]: f for f in case.findings()}
+    case.set_finding_status(rows["type_mismatch"]["id"], "confirmed", "cli")
+    page = case.report("html", options={"summary": "My conclusion", "author": "Me"}).read_text()
+    marks = ["Me</dd>", "1. Summary and conclusion", "My conclusion", "2. Key findings", "Confirmed by",
+             "does not match its name", "Not confirmed</h3>", "made by AI", "3. What could not",
+             "4. Analyst notes",
+             "5. What changed", "6. Evidence", "Files examined", "7. Method", "no network used (1)"]
+    at = [page.index(m) for m in marks]
+    assert at == sorted(at)
+    assert re.search(r"made by AI.*?<td>(E\d)</td>", page, re.DOTALL)
+    cut = page[page.index("3. What could not"):page.index("4. Analyst")]
+    assert "took too long" in cut and "needs an access key" in cut and "a.png" in cut
+    assert "Appendix" not in page and "/home/me" not in page
+    n = next(e["number"] for e in json.loads(case.report("json").read_text())["evidence"]
+             if e["sha256"] == sha)
+    assert f"<th>{n}</th>" in page
+    few = case.report("html", options={"sections": ["method", "summary"]}).read_text()
+    assert "1. Summary" in few and "2. Method" in few and "Key findings" not in few
+    case.set_finding_status(rows["ai_generated"]["id"], "rejected", "cli")
+    for fmt in ("html", "md", "json"):
+        assert "made by AI" not in case.report(fmt).read_text()
+    data = json.loads(case.report("json", options={"sections": []}).read_text())        # always complete
+    assert {"findings", "unchecked", "notes", "changes", "evidence", "method", "entities_by_type",
+            "timeline"} <= set(data)
+    assert "/home/me" not in str(data)
+
+
+def test_a_check_that_worked_later_is_not_a_gap(case: Case) -> None:
+    for run, outcome in (("r1", "not_checked"), ("r2", "nothing")):
+        case.store.start_run(run, "cli", "example.com", "domain:example.com", "passive",
+                             ["infra.shodan_host"])
+        case.store.finish_run(run, "ok", {"results": [{"module": "infra.shodan_host", "outcome": outcome,
+                                                       "code": "needs_key" if run == "r1" else "",
+                                                       "notes": []}]})
+    assert json.loads(case.report("json").read_text())["unchecked"] == []
+    case.store.start_run("r3", "cli", "example.com", "domain:example.com", "passive", [])
+    case.store.finish_run("r3", "cancelled", {})
+    assert json.loads(case.report("json").read_text())["unchecked"] == [
+        {"module": "", "code": "stopped", "message": "", "inputs": ["example.com"]}]
+
+
+@pytest.mark.parametrize("text, shown", [
+    ("7 May 2024. It's (nearly) 50%, demo-ko", "7 May 2024\\. It's (nearly) 50%, demo-ko"),
+    ("[a](b) ![a](b)", "\\[a\\]\\(b) \\!\\[a\\]\\(b)"), ("\\[a](b)", "\\\\\\[a\\]\\(b)"),
+    ("<b> &lt;b&gt;", "&lt;b&gt; &amp;lt;b&amp;gt;"), ("# a\n- a\n1. a", "\\# a  \n\\- a  \n1\\. a"),
+    ("a\n===\n---", "a  \n\\===  \n\\---"), ("`a` | ~~~ ***", "\\`a\\` \\| \\~\\~\\~ \\*\\*\\*"),
+    ("see http://a.test, a@b.test", "see ` http://a.test, ` ` a@b.test `"), ("WWW.a.test", "` WWW.a.test `"),
+    ("javascript:a", "javascript\\:a"), ("    code\n\n\tx", "code\n\nx")])
+def test_md_prose(text: str, shown: str) -> None:
+    assert md_prose(text) == shown
+
+
+# ------------------------------------------------------------------ hidden parts
+SECRETS = ("김민수", "minsu_k", "kim.minsu", "10-1234-5678", "1012345678", "10 1234 5678")
+
+
+@pytest.fixture
+def private(tmp_path: Path, cfg) -> Case:
+    """The same four subjects in every place that a report is made of, each written differently."""
+    import hashlib
+    from urllib.parse import quote
+    c = Case.create(tmp_path / "cases", "minsu_k", title="김민수 사건", description="김 민 수, 010-1234-5678",
+                    scope=["example.com"], config=cfg)
+    s = c.store
+    mail = "kim.minsu@example.com"
+    img = Entity("image", "김민수_01012345678.jpg", trust="analyst", attrs={
+        "sha256": "ab" * 32, "path": "/home/minsu_k/김민수.jpg", "ocr_text": "전화 010 1234 5678 김민수씨",
+        "text_evidence": "cd" * 32, "fields": {"성명": "김민수", "김민수 연락처": "+82 (0)10-1234-5678"},
+        "exif": {"Artist": "Minsu_K", "CreatorTool": "kim.minsu%40example.com"}, "type_mismatch": "김민수"})
+    acc = Entity("account", "https://x.com/minsu_k", attrs={
+        "url": "https://x.com/minsu_k", "phone": 821012345678,
+        "avatar": hashlib.md5(mail.encode()).hexdigest(),
+        "names": [{"minsu_k": "김민수"}]}, sources=["person.x", "김민수"], tags=["김민수"])
+    known = [Entity("person", "김민수"), Entity("username", "minsu_k"), Entity("phone", "+821012345678"),
+             Entity("email", mail)]
+    for e in (img, acc, *known, Entity("domain", "example.com")):
+        s.upsert_entity(e)
+    for e in known:
+        s.upsert_relation(Relation(acc.id, e.id, "mentions", "김민수", {"role": "김민수"}))
+        s.add_note(e.id, f"{e.value} KIM.MINSU@EXAMPLE.COM 0082-10-1234-5678 @minsu_k", "imported:김민수")
+    sha, size = c.files.put(b"x")
+    s.add_evidence(Evidence(sha, "person.x",
+                            f"https://a.test/{quote('김민수')}?q=kim.minsu%2540example.com&t=%2B821012345678",
+                            "text/html; name=김민수", size, 5.0, [img.id, acc.id], "minsu_k"))
+    s.start_run("r1", "mcp:minsu_k", "김민수", "person:김민수", "passive", ["person.maigret"])
+    s.audit_append("cli", "module.error", {"run_id": "r1", "module": "person.maigret", "code": "error",
+                                           "message": "no answer for minsu_k (kim.minsu@exam…"})
+    s.finish_run("r1", "partial", {"results": [{"module": "person.gitxray", "outcome": "not_checked",
+                                                "code": "",
+                                                "notes": [{"level": "warning", "message": "김민수?",
+                                                           "code": ""}]}]})
+    with s.tx() as t:
+        t.execute("INSERT INTO watches(entity_id, modules_json, every, created, not_checked_json) VALUES ("
+                  "'phone:+821012345678', '[\"person.phone\"]', 'manual', 1, ?)", (json.dumps(
+                      [{"module": "person.phone", "code": "zz", "message": "010-1234-5678"}]),))
+        t.execute("INSERT INTO changes(watch_id, entity_id, run_id, ts, module, kind, subject, attr, "
+                  "old_json,"
+                  " new_json) VALUES (1,'person:김민수','r1',9,'person.x','changed','username:minsu_k "
+                  "-has_account-> "
+                  "account:https://x.com/minsu_k','김민수.tel','\"010-1234-5678\"','{\"a\":\"kim.minsu@example.com\"}')")
+        t.execute("INSERT INTO changes(watch_id, entity_id, run_id, ts, module, kind, subject) VALUES"
+                  " (1,'person:김민수','r1',99999999999,'person.x','removed','account:https://x.com/minsu_k')")
+    c.save_report_draft({"title": "김민수 보고서", "author": "Author", "appendix": ["values", "log"],
+                         "summary": "김민수씨(010.1234.5678)는 kim.minsu (at) example (dot) com 을 썼다. "
+                                    "민수 김.",
+                         "mask": ["phones", "emails", "names"]})
+    yield c
+    c.close()
+
+
+@pytest.mark.parametrize("fmt", ["html", "md", "json"])
+@pytest.mark.parametrize("lang", ["en", "ko"])
+def test_nothing_hidden_is_left_in_the_file(private: Case, fmt: str, lang: str) -> None:
+    import hashlib
+    import html
+    from urllib.parse import unquote
+    path = private.report(fmt, lang=lang)
+    raw = path.read_text()
+    text = unquote(unquote(html.unescape(raw))).lower()
+    # without what stands between letters: a form that was split would show here
+    small = re.sub(r"[\W_]+", "", text)
+    assert "김민수" not in small and "민수김" not in small and "minsu" not in small
+    assert "1012345678" not in small
+    assert hashlib.md5(b"kim.minsu@example.com").hexdigest() not in text
+    ids = [r["id"] for r in private.relations()] + [f["id"] for f in private.findings()]
+    assert not [i for i in ids if i in raw]             # hashes of the values: a guess could be checked
+    assert "minsu" not in path.name and ("(가림)" if lang == "ko" else "(hidden)") in raw.replace("\\", "")
+    label = "[이름 1]" if lang == "ko" else "[name 1]"
+    assert label in raw.replace("\\", "") and "ab" * 32 in raw and "Author" in raw
+    if fmt == "json":
+        data = json.loads(raw)
+        ends = {e["id"] for es in data["entities_by_type"].values() for e in es}
+        assert all({r["src"], r["dst"]} <= ends for r in data["relations"])        # still one graph
+        assert set(data["gone"]) <= ends | {r["id"] for r in data["relations"]} and data["gone"]
+        assert data["evidence"][0]["sha256"] == private.evidence()[0]["sha256"]
+        assert set(data["entities_by_type"]) == {"account", "domain", "email", "image", "person", "phone",
+                                                 "username"}
+    else:
+        first = raw[:raw.index("1. ")]
+        assert ("일부를 가렸습니다" if lang == "ko" else "Parts of this report are hidden") in first
+        assert ("사진과 근거 파일은 가리지 않았습니다" if lang == "ko"
+                else "Pictures and evidence files are not changed") in first
+
+
+def test_only_what_was_asked_for_is_hidden(private: Case) -> None:
+    text = private.report("json", options={"mask": ["phones"]}).read_text()
+    assert "1012345678" not in re.sub(r"\W", "",
+                                      text) and "김민수" in text and "kim.minsu@example.com" in text
+    plain = private.report("html", options={"mask": []})
+    assert plain.name.startswith("minsu_k-") and "hidden" not in plain.read_text().split("<header>")[1][:900]
+
+
+def test_hiding_changes_no_other_word(case: Case) -> None:
+    """A case without such items: the report is the same with and without, but for the name of its folder."""
+    def lines(mask: list[str]) -> list[str]:
+        options = {"title": "T", "appendix": ["values", "log"], "mask": mask}
+        body = render(case, "html", options=options).decode()
+        return [x for x in body.splitlines() if 'class="hidden"' not in x and "<dt>Case</dt>" not in x]
+    assert lines([]) == lines(["phones", "emails", "names"])
+
+
+def test_people_first_nothing_twice(case: Case) -> None:
+    s = case.store
+    s.upsert_entity(Entity("file", "form.pdf", trust="analyst", attrs={
+        "dates": ["2024-05-01", "2023-01-02"], "fields": {
+            "날짜": "2024-05-01", "연락처": "010-1234-5678", "이메일": "kim@example.org",
+            "이름": "한가람"}}))
+    for e in (Entity("phone", "+821012345678", sources=["m"]),
+              Entity("email", "kim@example.org", sources=["m"]),
+              Entity("email", "other@example.org", sources=["m"])):
+        s.upsert_entity(e)
+    for f in case.findings():
+        if f["kind"] == "document_field":
+            case.set_finding_status(f["id"], "confirmed", "cli")
+    page = case.report("html", lang="ko").read_text()
+    sure, rest = page[page.index("조사자가 확인한 것"):].split("확인되지 않은 것", 1)
+    others = ("2024-05-01", "010-1234-5678", "kim@example.org")
+    assert sure.index("한가람") < min(map(sure.index, others))
+    rest = rest[:rest.index("3. ")]
+    assert "전화번호 1개" not in rest and "날짜 2024-05-01" not in rest and "날짜 2023-01-02" in rest
+    assert "이메일 2개" in rest                 # one of them is nowhere else
+    kinds = [f["kind"] for f in json.loads(case.report("json").read_text())["findings"]]
+    assert kinds.count("contacts") == 2 and kinds.count("date") == 2       # JSON has them all
+
+
+def test_a_longer_value_in_a_field_hides_no_other(case: Case) -> None:
+    s = case.store
+    s.upsert_entity(Entity("file", "form.pdf", trust="analyst", attrs={
+        "dates": ["1월 2일", "1 May 2024", "3 May 2024"], "fields": {
+            "날짜": "11월 2일", "Date": "11 May 2024, 3 May 2024.", "이름": "한가람",
+            "연락처": "jkim@example.org, https://a.example.com, 011-1234-5678"}}))
+    for e in (Entity("email", "kim@example.org", sources=["m"]),
+              Entity("phone", "+821012345678", sources=["m"])):
+        s.upsert_entity(e)
+    page = case.report("md", lang="ko").read_text().replace("\\", "")
+    page = page[page.index("확인되지 않은 것"):page.index("## 3")]
+    for value in ("이메일 1개", "전화번호 1개", "날짜 1월 2일", "날짜 1 May 2024"):
+        assert value in page, value
+    assert "날짜 3 May 2024" not in page
+
+
+def test_network_words(case: Case) -> None:
+    def run(name: str, module: str, outcome: str = "found") -> None:
+        case.store.start_run(name, "cli", "example.com", "domain:example.com", "passive", [module])
+        case.store.audit_append("cli", "run.start", {"run_id": name, "net": "direct"})
+        case.store.finish_run(name, "ok", {"results": [{"module": module, "outcome": outcome, "code": "",
+                                                        "notes": []}]})
+    run("r1", "media.exif")
+    assert "네트워크를 쓰지 않음(1회)" in case.report("html", lang="ko").read_text()
+    run("r2", "infra.dns")
+    run("r3", "infra.shodan_host", "not_checked")
+    run("r4", "no.such_module")
+    assert json.loads(case.report("json").read_text())["method"]["network"] == {"direct": 2, "none": 2}
+
+
+@pytest.mark.parametrize("mask, there, not_there", [
+    (["names"], ["케이스에 인물이나 사용자명, 계정으로 추가한 이름",
+                "성 없이 적은 이름",
+                "가리지 않기로 한 것: 전화번호, 이메일 주소."],
+     ["흔하지 않은 형식"]),
+    (["phones", "emails"], ["흔하지 않은 형식", "가리지 않기로 한 것: 이름."], ["성 없이 적은 이름"]),
+    (["phones", "emails", "names"], ["성 없이 적은 이름", "흔하지 않은 형식"], ["가리지 않기로 한 것"])])
+def test_first_page_says_what_is_covered(case: Case, mask, there, not_there) -> None:
+    for fmt in ("html", "md"):
+        first = case.report(fmt, lang="ko", options={"mask": mask}).read_text().split("1. 요약")[0]
+        assert all(x in first for x in ("사진과 근거 파일은 가리지 않았습니다", *there))
+        assert not any(x in first for x in not_there)
+
+
+def test_time_is_up_means_no_file(private: Case, monkeypatch, tmp_path: Path, capsys) -> None:
+    from osint_os.core import redact, report
+    for seconds in (0.0, -1.0):
+        monkeypatch.setattr(report, "MASK_SECONDS", seconds)
+        for fmt in ("html", "md", "json"):
+            with pytest.raises(redact.MaskTimeout, match="no file was written") as e:
+                private.report(fmt, out=tmp_path / f"r.{fmt}")
+            assert e.value.code == "mask_timeout"
+            with pytest.raises(redact.MaskTimeout):
+                private.report(fmt)
+    assert not list(tmp_path.glob("r.*")) and not list((private.path / "reports").iterdir())
+    assert all(a["action"] != "report.generate" for a in private.audit())
+    monkeypatch.setattr(report, "MASK_SECONDS", 300.0)
+    assert private.report("md").exists()

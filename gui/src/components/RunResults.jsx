@@ -35,7 +35,7 @@ function grouped(all) {
   return [...out.values()];
 }
 
-function CheckLine({ c, modules, onSelect }) {
+function CheckLine({ c, input, modules, onSelect }) {
   const { t, lang } = useT();
   const rank = (x) => (x.candidate ? 2 : x.type === 'geo' ? 1 : 0);
   const items = [...c.items].sort((a, b) => rank(b) - rank(a)).slice(0, SHOWN);
@@ -46,11 +46,11 @@ function CheckLine({ c, modules, onSelect }) {
       <StateIcon state={c.incomplete || maybe ? 'attention' : ICON[c.state]} />
       <span className="result-line">
         <span className="result-name">{c.modules.map((m) => moduleTitle(m, lang, modules)).join(', ')}</span>
-        <span className={c.incomplete ? 'warn-text' : 'muted'}> · {words}{c.code ? ` (${t(`err.code.${errorCode(c.code)}`)})` : ''}</span>
+        <span className={c.incomplete ? 'warn-text' : 'muted'}> · {c.state === 'facts' && input ? <button type="button" className="link-btn underlined" onClick={() => onSelect(input)}>{words}</button> : words}{c.code ? ` (${t(`err.code.${errorCode(c.code)}`)})` : ''}</span>
         {items.map((x) => (
           <button key={x.id} type="button" className="link-btn" onClick={() => onSelect(x.id)}>
             <EntityIcon type={x.type} size={14} /><span className="sr-only">{typeLabel(x.type, lang)}: </span>{middle(x.value, 36)}
-            {x.time && <span className="muted">({fileDate(x.time)} UTC)</span>}</button>
+            {fileDate(x.time) && <span className="muted"> · {fileDate(x.time)}</span>}</button>
         ))}
         {c.n > items.length && <span className="muted"> +{c.n - items.length}</span>}
         <Notes notes={c.notes} quiet={c.state === 'found' || c.state === 'facts'} />
@@ -63,7 +63,7 @@ function CheckLine({ c, modules, onSelect }) {
 /** What every check of the last run came to (X4), without opening the run log. */
 export function RunResults({ runs, modules, onSelect, onClose }) {
   const { t } = useT();
-  const list = (run) => <ul className="plain result-lines">{grouped(checkResults(run)).map((c) => <CheckLine key={c.module} c={c} modules={modules} onSelect={onSelect} />)}</ul>;
+  const list = (run) => <ul className="plain result-lines">{grouped(checkResults(run)).map((c) => <CheckLine key={c.module} c={c} input={run.entity?.id} modules={modules} onSelect={onSelect} />)}</ul>;
   const shown = runs.filter((r) => Object.keys(r.checks).length);
   if (!shown.length) return null;
   return (

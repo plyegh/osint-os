@@ -139,3 +139,24 @@ def test_exif_time_needs_a_zone():
     assert _taken({"DateTimeOriginal": "2024:06:01 12:00:00", "OffsetTimeOriginal": "+09:00"}) \
         == "2024:06:01 12:00:00+09:00"
     assert _taken({"DateTimeOriginal": "2024:06:01 12:00:00"}) is None
+
+
+@pytest.mark.parametrize("text", [
+    "2026년 11월 28일", "2026년11월28일", "26년 11월 28일", "2026.11.28", "2026. 11. 28",
+    "2026/11/28", "2026-11-28",
+    "11월 28일", "2월 29일"])
+def test_korean_dates_stay_as_written(text: str) -> None:
+    assert ts.dates(f"실종일은 {text} 오후 6시예요") == [text]
+
+
+@pytest.mark.parametrize("text", [
+    "v2026.11.28", "버전 2026.11.28", "2026.11.28.1", "192.168.11.28", "2,026.11.28원", "010-2026-1128",
+    "02-2026-1128", "2026.13.40",
+    "2월 30일", "13월 1일", "3월 5일간", "12-34-5678", "1,999. 10. 20", "2026.11.2800"])
+def test_no_date_in_other_numbers(text: str) -> None:
+    assert ts.dates(f"값: {text} 끝") == []
+
+
+def test_fields_with_korean_labels_and_colons() -> None:
+    got = ts.fields("성명：한가람\n이름:한도윤\n성 별 ： 여\n오전 10:30\n오전 10：30\n홈페이지://x")
+    assert got == {"성명": "한가람", "이름": "한도윤", "성별": "여"}

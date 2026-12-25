@@ -21,17 +21,18 @@ Design principles, in priority order:
 
 ```
 OSINT Studio
-├── Cases (dashboard, wireframes/02)     Alt+1   GET /api/cases
+├── Cases (dashboard, wireframes/02)            GET /api/cases
 │   └── New case dialog                          POST /api/cases
-├── Investigate  (per case)              Alt+2
+├── Investigate  (per case)
 │   ├── Omni input → detect → suggest → run      /api/detect, /api/suggest, POST …/runs
 │   ├── Graph view | Table view (same data)      …/graph, …/entities
 │   └── Inspector (right dock tab)               …/entities/{id}
-├── Evidence     (per case)              Alt+3   …/evidence, …/evidence/{sha256}
-├── Timeline & audit (per case)          Alt+4   …/timeline, …/audit
-├── Reports      (per case)              Alt+5   POST …/report
+├── Evidence     (per case)                     …/evidence, …/evidence/{sha256}
+├── Timeline & audit (per case)                 …/timeline, …/audit
+├── Reports      (per case)                     POST …/report
 ├── AI panel (right dock tab, any page)  Ctrl+J  /api/ai/*, /api/approvals
-└── Settings                             Alt+6
+├── Start, Guides, Tools (0.7.0, docs/releases/0.7.0.md)
+└── Settings
     ├── Security status                          GET /api/system
     ├── Network (Direct / Tor / Tor-strict)
     ├── AI providers & keys                      /api/ai/providers, /api/ai/keys/{p}
@@ -378,7 +379,7 @@ behind "Copy details"); API 401/403 → full-page "Session expired — restart S
 | `/` or `Ctrl+K` | focus Omni input (Ctrl+K also lists commands when input is empty) |
 | `Ctrl+Enter` | run with the checked modules |
 | `Esc` | close popover/dialog · Deny focused approval · stop focus trap |
-| `Alt+1 … Alt+6` | Cases · Investigate · Evidence · Timeline · Reports · Settings |
+| `Alt+1 … Alt+9` | the menu from top to bottom: Start · Cases · Investigate · Guides · Tools · Evidence · Timeline · Report · Settings |
 | `Ctrl+J` | toggle AI panel · `Ctrl+I` toggle Inspector |
 | `Ctrl+Shift+A` | jump to the approval queue (focuses **Deny** of the first card) |
 | `F` / `+` / `-` / `L` / `H` | graph: fit · zoom in · zoom out · re-layout · hide selected |

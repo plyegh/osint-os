@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, path } from '../lib/api.js';
-import { facts, fingerprints, nextLinks } from '../lib/attrs.js';
+import { facts, fingerprints, nextLinks, sunTable } from '../lib/attrs.js';
 import { defaultCountry } from '../lib/countries.js';
 import { useT } from '../lib/i18n.js';
 import { moduleTitle } from '../lib/modules.js';
@@ -32,6 +32,27 @@ function LinkButtons({ links, onOpen }) {
     <div className="link-buttons">
       {links.map((l) => <button key={l.url} type="button" className="btn secondary small" onClick={() => onOpen(l.url)}>{visible(l.label)}{l.manual ? ` (${t('insp.typeIt')})` : ''}…</button>)}
     </div>
+  );
+}
+
+/** Sun and shadow through the day at this place (media.sun): what a shadow in a picture is compared with. */
+function SunTable({ sun }) {
+  const { t } = useT();
+  const dir = (d) => t('sun.dir', { dir: t(`dir.${d.dir}`), deg: d.deg });
+  const at = sun.at;
+  return (
+    <section className="sun" aria-labelledby="sun-h">
+      <h3 id="sun-h">{t('sun.title')}</h3>
+      <p>{t(sun.today ? 'sun.today' : 'sun.day', { date: sun.date })} <span className="muted small">{t(sun.guessed ? 'sun.zoneGuessed' : 'sun.zone', { zone: sun.zone })}</span></p>
+      {at && <p className="sun-at">{at.up ? t('sun.at', { time: at.time, sun: dir(at.sun), height: at.height }) : t('sun.atDown', { time: at.time })}
+        {at.shadow && ` ${t('sun.atShadow', { shadow: dir(at.shadow), length: at.length })}`}</p>}
+      {sun.rows.length === 0 ? <p className="muted">{t('sun.never')}</p> : (
+        <table className="sun-table"><thead><tr>{['time', 'sun', 'height', 'shadow', 'length'].map((k) => <th key={k} scope="col">{t(`sun.col.${k}`)}</th>)}</tr></thead>
+          <tbody>{sun.rows.map((r) => (
+            <tr key={r.time}><th scope="row">{r.time}</th><td>{dir(r.sun)}</td><td>{r.height}°</td><td>{r.shadow ? dir(r.shadow) : '—'}</td>
+              <td>{r.length ? t('sun.times', { n: r.length }) : '—'}</td></tr>))}</tbody></table>)}
+      <p className="muted small">{t('sun.hint')}</p>
+    </section>
   );
 }
 
@@ -93,6 +114,8 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
   const idn = ent.type === 'domain' || ent.type === 'email' ? idnInfo(ent.type === 'email' ? ent.value.split('@').pop() : ent.value) : null;
   const known = facts(ent, t, lang);
   const warn = warnings(ent, t);
+  const sun = ent.type === 'geo' ? sunTable(ent) : null;
+  const more = Object.keys(attrs).some((k) => !k.endsWith('_links') && k !== 'catalog_tools');
   const { links, tools } = nextLinks(attrs);
   const prints = fingerprints(attrs);
   const evidence = [...new Map((ent.evidence || []).map((e) => [e.sha256, e])).values()];
@@ -142,8 +165,8 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
       {noCountry && <PhoneCountry ent={ent} phoneCountry={phoneCountry} onCountry={onPhoneCountry} onRun={onRun} busy={busy} />}
       {ent.type === 'image' && attrs.path && <Thumbnail src={path.thumbnail(caseName, ent.id)} name={visible(ent.value)} />}
 
-      <h3>{t('insp.attrs')} {known.length > 0 && <TrustBadge trust="untrusted" />}</h3>
-      {known.length === 0 ? <p className="muted">{t('insp.nothing')}</p> : (
+      {(known.length > 0 || !sun) && <h3>{t('insp.attrs')} {known.length > 0 && <TrustBadge trust="untrusted" />}</h3>}
+      {known.length === 0 ? !sun && <p className="muted">{t(more ? 'insp.onlyRaw' : 'insp.nothing')}</p> : (
         <table className="attrs"><tbody>
           {known.map((f) => (
             <tr key={f.key || f.label}><th scope="row" className="muted">{f.key ? t(`fact.${f.key}`) : visible(f.label)}</th>
@@ -151,6 +174,7 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
           ))}
         </tbody></table>
       )}
+      {sun && <SunTable sun={sun} />}
 
       {(links.length > 0 || tools.length > 0 || attrs.reverse_image_links?.note) && (
         <>
