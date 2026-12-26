@@ -7,6 +7,9 @@
 #    out, and its other steps install by name from /pool only what the copied system lacks (boot loader,
 #    cryptsetup, lvm2). The boot loader packages stay. Fails if the live system has other kernel packages.
 # 2. The installer's kernel is the same file as the live kernel: hard links, which xorriso stores once.
+# 3. live-build lists every package that a hook added in filesystem.packages-remove, and the installer removes
+#    those from the new system, with all that needs them. Ours stays: without osint-no-ghostscript apt takes
+#    the document viewer along.
 set -euo pipefail
 export LC_ALL=C
 die() { echo "E: [osint-iso] $*" >&2; exit 1; }
@@ -74,4 +77,11 @@ for f in install/vmlinuz install/gtk/vmlinuz; do
 	if cmp -s "$live" "$f"; then ln -f "$live" "$f"
 	else echo "W: [osint-iso] $f is another kernel than the live one: both stay" >&2; fi
 done
+# ---- 3. what the installer would remove ------------------------------------------------------------
+remove=live/filesystem.packages-remove
+if [ -e "$remove" ]; then
+	other="$(grep -vxF osint-no-ghostscript "$remove" || true)"
+	[ -z "$other" ] || die "the installer would remove: $(tr '\n' ' ' <<<"$other")"
+	rm -- "$remove"
+fi
 echo "I: [osint-iso] $gone kernel packages left out of /pool"
