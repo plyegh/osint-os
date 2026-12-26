@@ -58,6 +58,7 @@ fi
 # on-link prefix (also global IPv6) is denied. Filled by lan-prefixes (NM dispatcher + timer).
 if nft list set inet osint lan6_onlink >/dev/null 2>&1 && nft list set inet osint lan4_onlink >/dev/null 2>&1; then
 	uncovered=()
+	addrs="$(ip -o addr show 2>/dev/null)" && [ -n "$addrs" ] || uncovered+=("unknown: ip gives no addresses")      # lo always has one
 	while read -r _ dev fam addr _; do
 		dev="${dev%%@*}"
 		[ "$dev" != lo ] || continue
@@ -123,6 +124,8 @@ fi
 want="$(head -c 16 /run/osint-os/net-mode 2>/dev/null | tr -cd 'a-z-')"
 if [ "$want" = tor-strict ] && ! chain_has mode_policy 'tor-strict'; then
 	fail firewall.mode_consistent "net-mode is tor-strict but the firewall does not enforce it (run: sudo /usr/lib/osint-os/osint-net tor strict)"
+elif [ -z "$want" ]; then
+	fail firewall.mode_consistent "the requested mode is unknown (/run/osint-os/net-mode)"
 elif [ "$want" != tor-strict ] && chain_has mode_policy 'tor-strict'; then
 	warn firewall.mode_consistent "firewall is tor-strict but net-mode says '${want:-missing}'"
 else
@@ -167,10 +170,33 @@ if [[ "$req" == *" osint-net-boot.service "* && "$aft" == *" nftables.service "*
 else
 	fail firewall.nm_guard "NetworkManager would start without a loaded firewall (drop-ins changed?)"
 fi
+# The same for interfaces in /etc/network/interfaces (ifupdown; none by default).
+bad=()
+for u in networking.service ifup@eth0.service; do
+	st="$(systemctl show -p LoadState --value "$u" 2>/dev/null)"
+	[ "$st" != masked ] || continue
+	if [ "$st" != loaded ]; then
+		if [ -e /usr/sbin/ifup ] || [ "$st" != not-found ]; then bad+=("$u (not checked: ${st:-no answer from systemctl})"); fi
+		continue
+	fi
+	pre="$(systemctl show -p ExecStartPre --value "$u" 2>/dev/null)"
+	[[ " $(systemctl show -p After --value "$u" 2>/dev/null) " == *" nftables.service "* \
+		&& "$pre" == *"is-active --quiet nftables.service"* && "$pre" == *"nft list chain inet osint mode_policy"* ]] || bad+=("$u")
+done
+if [ "${#bad[@]}" -eq 0 ] && [ ! -e /usr/sbin/ifup ]; then
+	pass firewall.ifupdown_guard "ifupdown is not installed"
+elif [ "${#bad[@]}" -eq 0 ]; then
+	pass firewall.ifupdown_guard "networking.service and ifup@.service start only with the firewall"
+else
+	fail firewall.ifupdown_guard "would start without a loaded firewall: ${bad[*]}"
+fi
 
 # Nothing else may hook in with an accept-all policy (e.g. leftover iptables-nft tables).
-others="$(nft list tables 2>/dev/null | grep -v '^table inet osint$' || true)"
-if [ -n "$others" ]; then
+tables="$(nft list tables 2>/dev/null)"
+others="$(grep -v '^table inet osint$' <<<"$tables" || true)"
+if ! grep -qx 'table inet osint' <<<"$tables"; then
+	fail firewall.extra_tables "the list of tables cannot be read"
+elif [ -n "$others" ]; then
 	warn firewall.extra_tables "other tables loaded: $(echo "$others" | tr '\n' ' ')"
 else
 	pass firewall.extra_tables "only inet osint"

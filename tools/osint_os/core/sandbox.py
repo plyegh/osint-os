@@ -70,6 +70,17 @@ class ToolLimits:
 TOOL_LIMITS: dict[str, ToolLimits] = {
     "ffmpeg": ToolLimits(memory=8 << 30),
 }
+# One still picture, decoded by one thread: modules/media/_picture.py lets at most 768 MB of pixels through.
+STILL_LIMITS = ToolLimits(memory=2 << 30)
+STILL_DEMUXERS = frozenset({"jpeg_pipe", "png_pipe", "webp_pipe", "bmp_pipe", "tiff_pipe", "gif"})
+
+
+def tool_limits(name: str, args: list[str]) -> ToolLimits:
+    if name == "ffmpeg" and "-i" in args:
+        given = args[:args.index("-i")]
+        if any(a == "-f" and b in STILL_DEMUXERS for a, b in zip(given, given[1:], strict=False)):
+            return STILL_LIMITS
+    return TOOL_LIMITS.get(name, ToolLimits())
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,7 +199,7 @@ def build_bwrap_argv(bwrap: str, binary: str, args: list[str], *, workdir: str, 
                      limits: SandboxLimits, files: tuple[str, ...] = (), timeout: float = 300.0,
                      disable_userns: bool = False) -> list[str]:
     name = Path(binary).name
-    tool = TOOL_LIMITS.get(name, ToolLimits())
+    tool = tool_limits(name, args)
     argv = [bwrap, "--unshare-all"]
     if disable_userns:
         argv += ["--unshare-user", "--disable-userns"]

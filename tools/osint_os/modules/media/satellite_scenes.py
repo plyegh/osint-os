@@ -82,6 +82,7 @@ class SatelliteScenes(Module):
     output_types = frozenset({"geo", "url"})
     level = "passive"
     hosts = ("earth-search.aws.element84.com",)
+    probe = ("geo", "48.8584,2.2945")     # Eiffel Tower
     rate_per_host = 1.0
     timeout = 60.0
     catalog_refs = ()

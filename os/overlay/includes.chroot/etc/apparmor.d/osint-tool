@@ -17,6 +17,10 @@ profile osint-tool flags=(attach_disconnected) {
   deny unix (connect) type=stream peer=(addr="@/tmp/.ICE-unix/*"),
   deny @{run}/user/*/bus rw,
 
+  # Programs that only read one file: no network and no home directory at all. "Pix", not "Px": osint-studio says why.
+  /usr/local/bin/osint-codes Pix -> &osint-parser,
+  /usr/local/bin/osint-c2pa Pix -> &osint-parser,
+
   # Site-specific additions and overrides.
   include if exists <local/osint-tool>
 }

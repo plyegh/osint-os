@@ -118,7 +118,7 @@ echo "$BUILD_MIRROR" > .mirror
 # (os/overlay/.../selftest/checks.d/15-kernel.sh, role 3) must list the same parameters.
 # All parameters below are documented for Linux 7.2 (Documentation/admin-guide/kernel-parameters.txt).
 #   memory hardening : slab_nomerge init_on_alloc=1 init_on_free=1 page_alloc.shuffle=1
-#                      randomize_kstack_offset=on vsyscall=none debugfs=off pti=on lockdown=integrity
+#                      randomize_kstack_offset=on vsyscall=none ia32_emulation=0 debugfs=off pti=on lockdown=integrity
 #   LSM              : apparmor=1 security=apparmor
 #   DMA / IOMMU      : intel_iommu=on amd_iommu=force_isolation iommu=force iommu.strict=1
 #                      iommu.passthrough=0 efi=disable_early_pci_dma - translate and isolate all
@@ -135,12 +135,14 @@ echo "$BUILD_MIRROR" > .mirror
 #                      target) the guest usually sees no SMT siblings, so it is a no-op there. On
 #                      affected SMT bare metal it halves the logical CPUs; l1tf=full,force also
 #                      locks SMT off for that boot (no sysfs re-enable). Security beats throughput.
+#   ia32_emulation=0 : no 32-bit programs and no 32-bit system calls (a second entry to the kernel with
+#                      its own bugs). The image has no 32-bit program. x86 only.
 #   not HARDEN       : live-config.nottyautologin - no login without a password on tty1-6 (live
 #                      only); osint.net=tor-strict - "Tor only" entry, read by osint-net-boot.
 #   RNG              : random.trust_cpu=off random.trust_bootloader=off - do not credit RDRAND/
 #                      RDSEED or a bootloader seed; the kernel's jitter entropy still seeds the
 #                      CRNG at boot (since 5.18), so boot does not stall.
-HARDEN="slab_nomerge init_on_alloc=1 init_on_free=1 page_alloc.shuffle=1 randomize_kstack_offset=on vsyscall=none debugfs=off pti=on lockdown=integrity apparmor=1 security=apparmor intel_iommu=on amd_iommu=force_isolation iommu=force iommu.strict=1 iommu.passthrough=0 efi=disable_early_pci_dma mitigations=auto,nosmt spectre_v2=on spec_store_bypass_disable=on l1tf=full,force mds=full,nosmt tsx=off tsx_async_abort=full,nosmt kvm.nx_huge_pages=force random.trust_cpu=off random.trust_bootloader=off"
+HARDEN="slab_nomerge init_on_alloc=1 init_on_free=1 page_alloc.shuffle=1 randomize_kstack_offset=on vsyscall=none ia32_emulation=0 debugfs=off pti=on lockdown=integrity apparmor=1 security=apparmor intel_iommu=on amd_iommu=force_isolation iommu=force iommu.strict=1 iommu.passthrough=0 efi=disable_early_pci_dma mitigations=auto,nosmt spectre_v2=on spec_store_bypass_disable=on l1tf=full,force mds=full,nosmt tsx=off tsx_async_abort=full,nosmt kvm.nx_huge_pages=force random.trust_cpu=off random.trust_bootloader=off"
 # arm64 (Apple Silicon VMs: UTM, Parallels, VMware Fusion). Same policy; the x86-only parameters
 # (vsyscall, pti, intel/amd IOMMU, spectre_v2/l1tf/mds/tsx, kvm.nx_huge_pages) do not exist there.
 #   kpti=1         : arm64 spelling of pti=on (force kernel page-table isolation)

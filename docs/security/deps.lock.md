@@ -402,7 +402,7 @@ Version is from the test-build manifest. The hash source is APT (signed `InRelea
 | libimage-exiftool-perl | 13.55+dfsg-1 | Artistic/GPL | 0 | clean (tracker) |
 | poppler-utils | 26.11.0-3 | GPL-2.0 | 15 open, 0 fixable | see "Text extraction (0.3.0)" |
 | tesseract-ocr | 5.5.4-1 | Apache-2.0 | 0 | clean (tracker; all 16 entries resolved) |
-| tesseract-ocr-eng, -kor, -cym (+ -osd) | 1:4.1.0-2 | Apache-2.0 | 0 | data only, clean (tracker) |
+| tesseract-ocr-eng, -kor (+ -osd); -cym until 0.7.0; more languages: see 0.8.0 | 1:4.1.0-2 | Apache-2.0 | 0 | data only, clean (tracker) |
 | ffmpeg (was already in the image through yt-dlp; now listed explicitly) | see os-package-cves | LGPL/GPL | see os-package-cves | used by media.ocr with a fixed demuxer and decoder |
 | yt-dlp | 2026.11.23-1 | Unlicense | 0 | clean (tracker) |
 | gallery-dl | 1.32.21-1 | GPL-2.0 | 0 | clean (tracker) |
@@ -486,3 +486,39 @@ Natural Earth 1:110m, public domain, from https://github.com/nvkelso/natural-ear
 | `geojson/ne_110m_admin_0_boundary_lines_land.geojson` | `d42479fd79552cca4eec7f85fcdca717a790d29ff06be7676f1af0568c6d3f7c` |
 
 0.6.0 added no Python or npm package.
+
+## 0.8.0: codes and signatures in pictures, more languages for text recognition (checked 2026-12-25)
+OSV by version, Debian tracker, CISA KEV catalog 2026.12.23, EPSS of 2026-12-24. No KEV entry for any of them. All hashes of a version stand in the
+lock (`installer/locks/osint-codes.txt`, `osint-c2pa.txt`); these are the two files that are shipped. Both publishers sign on PyPI (trusted publishing).
+
+| Tool (own venv) | Package | Wheel | sha256 |
+|---|---|---|---|
+| osint-codes | zxing-cpp 3.2.2, Apache-2.0 | cp312-abi3 manylinux_2_28 x86_64, 1.1 MB | `740147d018fabcbe586a5ab12c15de705f978d9f125137c4b49666334275facb` |
+| | | aarch64, 1.0 MB | `eebc2d793d90f0a50d9d2c8a5a706acda725d5f7eb6ff9c4620a9dee55de0a18` |
+| osint-c2pa | c2pa-python 0.39.2, MIT or Apache-2.0 | manylinux_2_28 x86_64, 9.6 MB | `b0d9fb91e7629b471af1adace2e6b1ae755a03cdabb53e984b81c24594f6971f` |
+| | | aarch64, 8.9 MB | `3e25a6bb232a3a936b36a7029d933fbaf44b8434cef5920990a73d8e99d25be8` |
+
+- zxing-cpp: no advisory for the PyPI package or the C++ repository, none in the Debian tracker. The C++ library is compiled into the wheel.
+- c2pa-python: no advisory. The wheel contains the Rust crate c2pa 0.92.9 (no advisory for the crate). The 137 other crate versions that the
+  x86_64 library names were asked one by one; crates that leave no path in the file are not covered. Two answers:
+  `rsa` 0.9.10, CVE-2023-49092 (Marvin, CVSS 5.9, EPSS 0.008, fixed in 0.10.0): the timing of operations with a *private* key; we only verify and have
+  none. `chrono` 0.4.46, RUSTSEC-2026-0543: unmaintained, no vulnerability. Neither is High, so nothing blocks. Take the next c2pa-python that has rsa 0.10.
+- Left out: `requests`, `certifi`, `toml`, `cryptography`. `import c2pa` and reading a file load none of them; only its command `download-artifacts` does,
+  which is not linked (`installer/requirements/osint-c2pa.excludes.txt`).
+- The Rust library contains an HTTP client. It is switched off in the settings of our program, and the sandbox has no network.
+- Data inside the app: the C2PA trust lists (c2pa-org/conformance-public at commit b61d41392d10, CC-BY-4.0; SHA-256 in `modules/media/c2pa_trust/source.json`) and
+  the English and Korean word lists for wallet recovery phrases (out of the wheel mnemonic 0.21, MIT, sha256 `72dc9de16ec5ef47287237b9b6943da11647a03fe7cf1f139fc3d7c4a7439288`;
+  the program in it is not used). No advisory for mnemonic in OSV, the Debian tracker or KEV.
+- Installed: osint-codes 2.1 MB, osint-c2pa 25 MB (`du`, amd64).
+
+| Kali package | sha256 (signed Kali index) | CVE |
+|---|---|---|
+| tesseract-ocr-jpn 1:4.1.0-2 | `394069ca0c797566a85e19c667f8d79a47e1a501c8ce535e675aebeafcbdd110` | data only, clean |
+| tesseract-ocr-chi-sim 1:4.1.0-2 | `035f20a3e317343c1b88f6db546225eda9b5857078729c009662e0b3e0fb5d57` | data only, clean |
+| tesseract-ocr-chi-tra 1:4.1.0-2 | `b4b08ba6e2b90cf1b6b472ae770a1dea26c03f003183862440e535f74cb7d45d` | data only, clean |
+| tesseract-ocr-rus 1:4.1.0-2 | `115f30363bacd85ba48f1e4d038f3d942e6d2afe271198ea3204bbf67ab2d3f1` | data only, clean |
+| tesseract-ocr-ukr 1:4.1.0-2 | `fb4f49c5866bf0d4ded9682f5a9fef484969f08ea399272d3d78fc8626e6af5d` | data only, clean |
+| tesseract-ocr-ara 1:4.1.0-2 | `31a6f57b04f92cfc17e2e3434ab48ae88e4f261e95c6dd6c649984ef7029f6fb` | data only, clean |
+
+The program itself is 5.5.4-1. CVE-2026-119338 (double free on Arabic and Hebrew pages, only with the PAGE XML output, which we do not use) is fixed in
+exactly this version, as are CVE-2026-119339 to -119341. An update from 0.7.0 takes the six files from the bundle (`installer/update/migrations/0.8.0/debs.txt`).

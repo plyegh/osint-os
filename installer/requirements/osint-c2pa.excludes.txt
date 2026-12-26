@@ -1,0 +1,8 @@
+# Not installed with c2pa-python 0.39.2 (uv --excludes); the same names stand in tools.lock.json "omitted".
+# Reading a file needs none of them: "import c2pa" loads the standard library and its own libc2pa_c.so. Only
+# c2pa/build.py (the command download-artifacts, which is not linked) imports requests and toml.
+# Before a new version: grep the imports of the wheel again and read a signed file without these packages.
+certifi
+cryptography
+requests
+toml

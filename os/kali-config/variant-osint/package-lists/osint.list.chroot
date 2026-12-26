@@ -32,8 +32,6 @@ python3-gi
 gir1.2-gtk-3.0
 gir1.2-webkit2-4.1
 zenity
-sqlite3
-jq
 firefox-esr
 
 # ---- Hangul input (toggle: Hangul key, Shift+Space). No network add-ons; the Qt settings program,
@@ -58,12 +56,16 @@ ffmpeg
 tesseract-ocr
 tesseract-ocr-eng
 tesseract-ocr-kor
-tesseract-ocr-cym
+# reading languages of pictures and scans (media.ocr; default: English and Korean)
+tesseract-ocr-jpn
+tesseract-ocr-chi-sim
+tesseract-ocr-chi-tra
+tesseract-ocr-rus
+tesseract-ocr-ukr
+tesseract-ocr-ara
 yt-dlp
 gallery-dl
 gitxray
-gitleaks
-sn0int
 python3-shodan
 whois
 bind9-dnsutils

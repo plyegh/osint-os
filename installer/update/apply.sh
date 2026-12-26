@@ -5,11 +5,14 @@
 # SHA-256 there and starts this script from there. (--check changes nothing.)
 #
 # Changes, in this order:
-#   1. new packages (packages.txt) from the configured, signed Kali archive
+#   1. new packages (packages.txt): from the bundle (debs/, pinned when it was built, no network), others from
+#      the configured, signed Kali archive
 #   2. system files (rootfs.list), the osint_os wheel, the release's own steps
 #      (migrate.sh; see installer/update/migrations/README), and out of the external tools the Python
-#      packages that their new hash lock no longer has
-#   3. packages that the release dropped: only names in the reviewed remove.txt, simulated first
+#      packages that their new hash lock no longer has. New tools (new-tools.txt) come with their wheels
+#   3. packages that the release dropped: only names in the reviewed remove.txt, simulated first. "unused" ones
+#      stay where the owner of the machine installed them, or something that uses them; the self-test finds in
+#      /var/lib/osint-os/kept-packages which ones and why
 # Never touched: ~/cases, settings, API keys, network mode, disk encryption, user accounts.
 # Files under /etc that the owner of the machine changed are kept and reported.
 #
@@ -38,6 +41,7 @@ readonly INSTALL_TOOL=/usr/lib/osint-os/install-tool
 readonly NET_LIB=/usr/lib/osint-os/net-lib.sh
 readonly MANIFESTS=/var/lib/osint-os/manifests
 readonly BACKUP=/var/lib/osint-os/update-backup
+readonly KEPT=/var/lib/osint-os/kept-packages
 readonly SUDOERS_SUMS=/usr/lib/osint-os/selftest/sudoers.sha256
 
 die() { printf 'osint-os-update: %s\n' "$*" >&2; exit 2; }
@@ -72,8 +76,14 @@ new="$(bi app_version)" from="$(bi update_from)" wheel="$(bi app_wheel)"
 mapfile -t packages < packages.txt
 mapfile -t removals < <(sed -n 's/^remove //p' remove.txt)
 mapfile -t orphans < <(sed -n 's/^orphan //p' remove.txt)
-for p in "${packages[@]}" "${removals[@]}" "${orphans[@]}"; do
+mapfile -t unused < <(sed -n 's/^unused //p' remove.txt)
+for p in "${packages[@]}" "${removals[@]}" "${orphans[@]}" "${unused[@]}"; do
 	[[ "$p" =~ ^[a-z0-9][a-z0-9.+-]+$ ]] || die "bad package name"
+done
+mapfile -t added < new-tools.txt
+readonly TOOL_NAME='^[a-z0-9][a-z0-9._-]{0,63}$'
+for t in "${added[@]}"; do
+	[[ "$t" =~ $TOOL_NAME ]] && [ -s "rootfs/usr/share/osint-os/locks/$t.txt" ] || die "bad new-tools.txt"
 done
 
 [ -x "$VENV/bin/python" ] && [ -x "$INSTALL_TOOL" ] || [ -e "$BACKUP/complete" ] || die "this is not an OSINT OS system"
@@ -126,6 +136,13 @@ if bad or not out:
 PY
 }
 
+# starts <tool>: as nobody, because the tool is third-party code
+starts() {
+	(cd / && setsid -w setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --inh-caps=-all \
+		--bounding-set=-all env -i HOME=/nonexistent PATH=/usr/bin:/bin LC_ALL=C.UTF-8 \
+		timeout 120 "/usr/local/bin/$1" --help) >/dev/null
+}
+
 readonly SIGNALS=(INT TERM HUP QUIT PIPE)
 # put_back <saved directory> <place>: the place is never empty for longer than two renames, unless the disk is full
 put_back() {
@@ -162,6 +179,12 @@ restore() {
 		f="$(basename "$f")" && [ -n "$f" ] || { bad=1; continue; }
 		put_back "$BACKUP/tools/$f" "$TOOLS/$f" || bad=1
 	done
+	# tools that were not there before; also what install-tool leaves when it is killed
+	while IFS= read -r f; do
+		[[ "$f" =~ $TOOL_NAME ]] || continue
+		rm -rf -- "${TOOLS:?}/$f" "$MANIFESTS/tool-$f.sha256."?????? "$MANIFESTS/tool-$f.sha256."??????.links \
+			"/usr/local/bin/$f."?????? || bad=1
+	done < <([ ! -f "$BACKUP/new-tools" ] || cat "$BACKUP/new-tools")
 	while IFS= read -r f; do
 		if [ -e "$BACKUP/files/$f" ] || [ -L "$BACKUP/files/$f" ]; then
 			mkdir -p -- "$(dirname "/$f")" && rm -f -- "/$f.osint-restore" \
@@ -195,8 +218,9 @@ restore() {
 	fi
 }
 dpkg_names() { dpkg-query -W -f '${db:Status-Status} ${Package}\n' | sed -n '/^not-installed /d; /^config-files /d; s/^[^ ]* //p' | sort -u; }
+removed_names() { sed -nE 's/^(Purg|Remv) ([^ :]+).*/\2/p' | sort -u; }
 # planned <names>: every package that purging <names> would remove
-planned() { "${APT[@]}" -s --allow-remove-essential purge "$@" | sed -nE 's/^(Purg|Remv) ([^ :]+).*/\2/p' | sort -u; }
+planned() { "${APT[@]}" -s --allow-remove-essential purge "$@" | removed_names; }
 
 if [ -e "$BACKUP/complete" ]; then
 	[ "$CHECK" -eq 0 ] || die "an earlier update was interrupted; run this without --check to put the previous version back first"
@@ -207,7 +231,32 @@ if [ -e "$BACKUP/complete" ]; then
 fi
 rm -rf -- "$BACKUP"
 
+# take_away <names>: "remove" leaves the files in /etc that the owner of the machine changed or that hold passwords;
+# "purge" only for what the release had to drop ("remove NAME")
+take_away() {
+	local p dropped=() others=()
+	for p in "$@"; do
+		if [[ " ${removals[*]} " == *" $p "* ]]; then dropped+=("$p"); else others+=("$p"); fi
+	done
+	if [ "${#others[@]}" -gt 0 ]; then "${APT[@]}" -y --allow-remove-essential remove "${others[@]}" >/dev/null || return 1; fi
+	if [ "${#dropped[@]}" -gt 0 ]; then "${APT[@]}" -y --allow-remove-essential purge "${dropped[@]}" >/dev/null || return 1; fi
+}
+# finish_removal: apt was killed in step 3. "dpkg --configure -a" does not finish a package that was half removed.
+finish_removal() {
+	local half names
+	say "an earlier removal was interrupted: finishing it"
+	dpkg --configure -a >/dev/null 2>&1 || true
+	names="$(printf '%s\n' "${removals[@]}" "${unused[@]}" "${orphans[@]}" | sort -u)"
+	# wanted state: remove or purge; state: anything but gone
+	mapfile -t half < <(dpkg-query -W -f '${db:Status-Abbrev} ${Package}\n' | sed -nE 's/^[rp][iHUFWt]. //p' \
+		| sort -u | comm -12 - <(printf '%s\n' "$names"))
+	[ "${#half[@]}" -gt 0 ] || return 0
+	[ -z "$(comm -13 <(printf '%s\n' "$names") <(planned "${half[@]}"))" ] || return 0
+	take_away "${half[@]}" || true
+}
+
 cur="$(version)" || die "the installed app does not start"
+if [ "$cur" = "$new" ] && [ "$CHECK" -eq 0 ] && [ -n "$(dpkg --audit)" ]; then finish_removal; fi
 [ -z "$(dpkg --audit)" ] || die "a package installation was interrupted; run first: sudo dpkg --configure -a"
 
 # plan_removal: fills "going"; fails (reason in "why") if apt would remove anything that is not in the
@@ -224,22 +273,108 @@ You installed something that needs a dropped package. Remove it first if you can
 	[ -z "$extra" ]
 }
 
+# owned: packages that the owner of this machine installed by name or put on hold. The commands of earlier updates
+# (the second pattern) do not count; the log of a new system has no installation in it.
+owned() {
+	apt-mark showhold
+	find /var/log/apt -name 'history.log*' -exec zcat -f {} + | awk '
+		/^Start-Date: / { ours = 0 }
+		/^Commandline: / {
+			ours = /--no-install-recommends --no-remove /
+			for (i = 2; !ours && i <= NF && $i !~ /^(re)?install$/; i++);
+			for (i++; !ours && i <= NF; i++) if ($i !~ /^-/) { sub(/.*\//, "", $i); sub(/[_:=].*/, "", $i); print $i }
+		}
+		/^Install: / && !ours {
+			sub(/^Install: /, ""); n = split($0, a, /\), /)
+			for (i = 1; i <= n; i++) if (a[i] !~ /automatic/) { sub(/:.*/, "", a[i]); print a[i] }
+		}' | sort -u
+}
+# plan_unused: fills "idle" (unused packages that go) and "stays" (those that stay, with the reason)
+plan_unused() {
+	local mine own needs plan extra signs p again=1
+	idle=() stays=()
+	mapfile -t idle < <(present "${unused[@]}")
+	[ "${#idle[@]}" -gt 0 ] || return 0
+	why="cannot find out which packages you installed yourself (/var/log/apt)"
+	own="$(owned)" || return 1
+	mapfile -t mine <<<"$own"
+	mapfile -t mine < <(present "${mine[@]}")
+	needs="$([ "${#mine[@]}" -eq 0 ] || dpkg-query -W -f '${Package}|${Recommends}\n' "${mine[@]}" \
+		| sed -E 's/\([^)]*\)|:any//g; s/[ ,|]+/ /g; s/$/ /')" || return 1
+	why="cannot find out which packages somebody uses"
+	signs="$(migrate wanted)" || return 1
+	mine=()
+	for p in "${idle[@]}"; do
+		extra="$(sed -n "s/^${p//./\\.}: //p" <<<"$signs")"
+		if [ -n "$extra" ]; then stays+=("$p: ${extra//$'\n'/, }")
+		elif [[ $'\n'"$own"$'\n' == *$'\n'"$p"$'\n'* ]]; then stays+=("$p: you installed it")
+		elif [[ "$needs" == *" $p "* ]]; then stays+=("$p: a program that you installed recommends it")
+		else mine+=("$p"); fi
+	done
+	idle=("${mine[@]}")
+	why="apt cannot plan the removal of old packages; check: sudo apt-get check"
+	while [ "$again" -eq 1 ] && [ "${#idle[@]}" -gt 0 ]; do
+		again=0 mine=()
+		plan="$(planned "${idle[@]}")" && [ -n "$plan" ] || return 1
+		extra="$(outside <<<"$plan")"
+		[ -n "$extra" ] || break
+		for p in "${idle[@]}"; do
+			plan="$(planned "$p")" && [ -n "$plan" ] || return 1
+			extra="$(outside <<<"$plan")"
+			if [ -z "$extra" ]; then mine+=("$p"); else stays+=("$p: needed by ${extra//$'\n'/ }"); again=1; fi
+		done
+		# together they would take something along that no single one does: keep them all
+		[ "$again" -eq 1 ] || { for p in "${idle[@]}"; do stays+=("$p: apt would remove more with it"); done; mine=(); }
+		idle=("${mine[@]}")
+	done
+}
+# keep_rest: what apt would call unneeded once these packages are gone, and what the reviewed list does not name, is
+# marked as wanted. "osint update" runs autoremove: it would take away parts of the desktop.
+keep_rest() {
+	local before after rest
+	before="$(unneeded_now)" && after="$("${APT[@]}" -s --allow-remove-essential --auto-remove purge "$@" | removed_names)" \
+		&& rest="$(comm -23 <(printf '%s\n' "$after") <(printf '%s\n' "$before" "$@" "${orphans[@]}" | sort -u))" || return 1
+	[ -z "$rest" ] || xargs apt-mark manual >/dev/null <<<"$rest"
+}
+unneeded_now() { "${APT[@]}" -s autoremove | removed_names; }
+# outside: the names on stdin that neither "idle" nor the strict list has
+outside() { comm -23 - <(printf '%s\n' "${idle[@]}" "${removals[@]}" | sort -u); }
+
+# idle_libraries: only those that apt itself calls unneeded AND the reviewed list names
+idle_libraries() { [ "${#orphans[@]}" -eq 0 ] || comm -12 <(printf '%s\n' "${orphans[@]}" | sort -u) <(unneeded_now); }
+
+# note_kept: "NAME: REASON" for the self-test, which must not call a fault what stays here on purpose. NAME is a package
+# or one of the settings of migrate.sh. The file is there on every updated system, also when it is empty. What an
+# earlier update kept counts as long as it is installed.
+note_kept() {
+	local all line name
+	all="$(migrate settings)" && all+=$'\n'"$(printf '%s\n' "${stays[@]}")" || return 1
+	while IFS= read -r line; do
+		name="${line%%:*}"
+		[[ $'\n'"$all" != *$'\n'"$name: "* ]] || continue
+		if [[ "$name" =~ ^(ia32-emulation|debian-archive-keys)$ ]] || installed "$name"; then all+=$'\n'"$line"; fi
+	done < <([ ! -f "$KEPT" ] || cat "$KEPT")
+	rm -f -- "$KEPT.new"
+	tr -cd '[:print:]\n' <<<"$all" | cut -c1-200 | sed '/^$/d' | sort > "$KEPT.new" && chmod 0644 "$KEPT.new" \
+		&& mv -fT -- "$KEPT.new" "$KEPT"
+}
+
 # remove_packages: step 3, also reached when the bundle runs again on a finished system.
 remove_packages() {
-	plan_removal || { echo "osint-os-update: $why" >&2; return 1; }
-	if [ "${#going[@]}" -gt 0 ]; then
+	plan_removal && plan_unused || { echo "osint-os-update: $why" >&2; return 1; }
+	note_kept || { echo "osint-os-update: cannot write $KEPT" >&2; return 1; }
+	if [ "${#going[@]}" -gt 0 ] || [ "${#idle[@]}" -gt 0 ]; then
 		say "removing packages that $new no longer ships"
 		migrate before-removal || return 1
-		"${APT[@]}" -y --allow-remove-essential purge "${going[@]}" >/dev/null || return 1
+		keep_rest "${going[@]}" "${idle[@]}" || return 1
+		take_away "${idle[@]}" "${going[@]}" || return 1
 		migrate after-removal || return 1
 	fi
-	# Their libraries: only those that apt itself now calls unneeded AND the reviewed list names.
 	local unneeded
-	mapfile -t unneeded < <(comm -12 <(printf '%s\n' "${orphans[@]}" | sort -u) \
-		<("${APT[@]}" -s autoremove | sed -nE 's/^Remv ([^ :]+).*/\1/p' | sort -u))
-	if [ "${#orphans[@]}" -gt 0 ] && [ "${#unneeded[@]}" -gt 0 ]; then
+	mapfile -t unneeded < <(idle_libraries)
+	if [ "${#unneeded[@]}" -gt 0 ]; then
 		if [ -z "$(comm -13 <(printf '%s\n' "${unneeded[@]}") <(planned "${unneeded[@]}"))" ]; then
-			"${APT[@]}" -y purge "${unneeded[@]}" >/dev/null || return 1
+			take_away "${unneeded[@]}" || return 1
 		else
 			echo "note: some unneeded libraries stay installed; see: apt-get -s autoremove"
 		fi
@@ -249,9 +384,15 @@ unfinished() { echo "osint-os-update: $new works, but old packages could not be 
 
 if [ "$cur" = "$new" ]; then
 	[ "$(bi git_commit "$SHARE/BUILDINFO")" = "$(bi git_commit)" ] || die "$new is installed, but from another build"
-	plan_removal || die "$why"
-	if [ "${#going[@]}" -eq 0 ]; then echo "OSINT OS $new is already installed; nothing to do"; exit 0; fi
-	list "still to be removed:" "${going[@]}"
+	plan_removal && plan_unused || die "$why"
+	left="$(idle_libraries)"
+	if [ "${#going[@]}" -eq 0 ] && [ "${#idle[@]}" -eq 0 ] && [ -z "$left" ]; then
+		# a power cut may have come between the removal and these two
+		[ "$CHECK" -eq 1 ] || { migrate after-removal && note_kept; } || unfinished
+		echo "OSINT OS $new is already installed; nothing to do"
+		exit 0
+	fi
+	list "still to be removed:" "${going[@]}" "${idle[@]}" ${left:+"${left//$'\n'/ }"}
 	[ "$CHECK" -eq 0 ] || exit 0
 	remove_packages || unfinished
 	exit 0
@@ -263,15 +404,27 @@ if pgrep -f 'osint_os\.(studio|cli)' >/dev/null; then
 fi
 cmp -s osint-os.lock "$SHARE/locks/osint-os.txt" \
 	|| die "the installed libraries differ from the ones $new was built for; use the new ISO"
+for t in "${added[@]}"; do
+	for f in "$TOOLS/$t" "/usr/local/bin/$t"; do
+		[ ! -e "$f" ] && [ ! -L "$f" ] || die "$f exists already, but $cur has no such tool. Move it away first"
+	done
+done
 "$INSTALL_TOOL" --verify >/dev/null || die "the installed app was modified (see: osint tools verify); not updating"
 # external tools with a smaller lock: "smaller[tool]" = what goes
 declare -A smaller=()
 while read -r _ _ path; do
 	[[ "$path" =~ ^usr/share/osint-os/locks/([a-z0-9][a-z0-9._-]*)\.txt$ ]] && [ -d "$TOOLS/${BASH_REMATCH[1]}" ] || continue
 	t="${BASH_REMATCH[1]}"
+	[[ " ${added[*]} " != *" $t "* ]] || continue
 	names="$(unlocked "$t" "rootfs/$path")" || die "$t is not the one that $new was built for; use the new ISO"
 	[ -z "$names" ] || smaller[$t]="$names"
 done < rootfs.list
+for t in "${added[@]}"; do
+	# the wheels in the bundle fit this computer and its Python version
+	"$VENV/bin/python" -I -m pip install -q --dry-run --ignore-installed --no-index --find-links wheels --require-hashes \
+		--only-binary :all: --no-deps -r "rootfs/usr/share/osint-os/locks/$t.txt" >/dev/null \
+		|| die "$t in this bundle does not fit this computer; use the new ISO"
+done
 [ "$(df --output=avail -k /opt /var/lib | tail -n +2 | sort -n | sed -n 1p)" -gt 1048576 ] || die "less than 1 GB free on the system disk"
 
 # /etc belongs to the owner of the machine: a file there is only replaced while it is still the
@@ -291,7 +444,18 @@ while read -r mode old path; do
 	pristine "$path" "$old" && continue
 	if [ "$mode" = delete ]; then kept_removed+=("/$path"); else cmp -s "rootfs/$path" "/$path" || kept+=("/$path"); fi
 done < rootfs.list
-mapfile -t missing < <(for p in "${packages[@]}"; do installed "$p" || echo "$p"; done)
+# packages that the bundle brings, and packages to download
+missing=() debs=() brought=()
+for p in "${packages[@]}"; do
+	if installed "$p"; then continue; fi
+	file="$(find "$PWD/debs" -name "${p}_*.deb")"
+	if [ -n "$file" ]; then brought+=("$p"); debs+=("$file"); else missing+=("$p"); fi
+done
+if [ "${#debs[@]}" -gt 0 ]; then
+	plan="$("${APT[@]}" -s install --no-install-recommends --no-remove "${debs[@]}" | sed -nE 's/^(Inst|Purg|Remv) ([^ :]+).*/\2/p' | sort -u)" \
+		|| die "apt cannot install the packages of this bundle; check: sudo apt-get check"
+	[ "$plan" = "$(printf '%s\n' "${brought[@]}" | sort -u)" ] || die "the packages of this bundle would change others: ${plan//$'\n'/ }"
+fi
 if [ "${#missing[@]}" -gt 0 ]; then
 	# Tor modes: through Tor or not at all (net-lib.sh exists since 0.4.0)
 	if [ -r "$NET_LIB" ]; then
@@ -302,12 +466,15 @@ if [ "${#missing[@]}" -gt 0 ]; then
 		die "$cur downloads packages only without Tor: switch to the direct mode first (osint net tor off)"
 	fi
 fi
-plan_removal || die "$why"
+plan_removal && plan_unused || die "$why"
 migrate check || die "nothing was changed"
 
 echo "OSINT OS $cur can be updated to $new"
+list "packages to install, from this bundle:" "${brought[@]}"
 list "packages to install from Kali:" "${missing[@]}"
-list "packages to remove (no longer part of OSINT OS):" "${going[@]}"
+list "new tools, from this bundle:" "${added[@]}"
+list "packages to remove (no longer part of OSINT OS):" "${going[@]}" "${idle[@]}"
+list "packages that OSINT OS no longer needs, but that stay here:" "${stays[@]}"
 for t in "${!smaller[@]}"; do list "Python packages that $t does not need, to remove:" "${smaller[$t]//$'\n'/ }"; done
 list "you changed these files; they stay, the new version is put next to them as *.dpkg-dist:" "${kept[@]}"
 list "you changed these files; $new no longer has them, they stay:" "${kept_removed[@]}"
@@ -318,6 +485,7 @@ trap 'rm -rf -- "$BACKUP"; echo "osint-os-update: no backup (disk full?), so not
 install -d -m 0700 "$BACKUP" "$BACKUP/files"
 printf '%s\n' "$cur" > "$BACKUP/version"
 dpkg_names > "$BACKUP/packages"
+[ "${#added[@]}" -eq 0 ] || printf '%s\n' "${added[@]}" > "$BACKUP/new-tools"
 [ ! -f migrate.sh ] || cp migrate.sh "$BACKUP/"
 {
 	cut -d' ' -f3- rootfs.list
@@ -325,7 +493,8 @@ dpkg_names > "$BACKUP/packages"
 	migrate files
 	printf '%s\n' "${SHARE#/}/BUILDINFO" "${SUDOERS_SUMS#/}" \
 		"${MANIFESTS#/}"/osint-os-venv.sha256{,.links}
-	for t in "${!smaller[@]}"; do printf '%s\n' "${MANIFESTS#/}/tool-$t.sha256"{,.links}; done
+	for t in "${!smaller[@]}" "${added[@]}"; do printf '%s\n' "${MANIFESTS#/}/tool-$t.sha256"{,.links}; done
+	[ "${#added[@]}" -eq 0 ] || printf 'usr/local/bin/%s\n' "${added[@]}"
 } | sort -u > "$BACKUP/list"
 while IFS= read -r f; do
 	[[ "$f" =~ ^(etc|usr|var/lib/osint-os)/[A-Za-z0-9._/@+-]+$ && "$f" != *..* ]] || die "bad path in the bundle: $f"
@@ -352,7 +521,12 @@ sync -f "$BACKUP"
 trap rollback EXIT "${SIGNALS[@]}"
 sync -f "$BACKUP"
 
-# ---- 3. new packages (signed by the Kali archive key, checked by apt) ---------------------------
+# ---- 3. new packages (from the bundle, or signed by the Kali archive key and checked by apt) -------
+if [ "${#debs[@]}" -gt 0 ]; then
+	say "installing packages from the bundle: ${brought[*]}"
+	# apt's own user (_apt) may not look into root's private directory where the bundle lies
+	"${APT[@]}" -o APT::Sandbox::User=root install -y --no-install-recommends --no-remove "${debs[@]}" >/dev/null
+fi
 if [ "${#missing[@]}" -gt 0 ]; then
 	say "installing packages from Kali: ${missing[*]}"
 	# without the 90 MB "Contents" index of apt-file, which nothing here needs
@@ -397,22 +571,24 @@ while read -r mode old path; do
 	esac
 done < rootfs.list
 { cat BUILDINFO; grep -E '^(python|preinstalled_tools)=' "$BACKUP/files/${SHARE#/}/BUILDINFO"; } > "$BACKUP/BUILDINFO"
+[ "${#added[@]}" -eq 0 ] || sed -i "s/^preinstalled_tools=.*/& ${added[*]}/" "$BACKUP/BUILDINFO"
 install -m 0644 -o root -g root "$BACKUP/BUILDINFO" "$SHARE/BUILDINFO"
 systemctl daemon-reload
 migrate apply
 chown -R root:root "$VENV"
 chmod -R u+rwX,go+rX,go-w "$VENV"
 env -u SUDO_UID "$INSTALL_TOOL" --seal-app
+for t in "${added[@]}"; do
+	env -u SUDO_UID "$INSTALL_TOOL" --offline "$PWD/wheels" "$t"
+	starts "$t"
+done
 for t in "${!smaller[@]}"; do
 	mapfile -t names <<<"${smaller[$t]}"
 	"$VENV/bin/python" -I -m pip --python "$TOOLS/$t/bin/python" uninstall -q -y "${names[@]}"
 	left="$(unlocked "$t" "$SHARE/locks/$t.txt")"
 	[ -z "$left" ]
 	check_requirements "$t"
-	# it starts, as nobody: the tool is third-party code
-	(cd / && setsid -w setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --inh-caps=-all \
-		--bounding-set=-all env -i HOME=/nonexistent PATH=/usr/bin:/bin LC_ALL=C.UTF-8 \
-		timeout 120 "/usr/local/bin/$t" --help) >/dev/null
+	starts "$t"
 	# the same two lists as write_manifest in install-tool
 	(cd "$TOOLS/$t" && find . -type f -print0 | sort -z | xargs -0r sha256sum --) > "$MANIFESTS/tool-$t.sha256"
 	(cd "$TOOLS/$t" && find . -type l -printf '%p -> %l\n' | sort) > "$MANIFESTS/tool-$t.sha256.links"

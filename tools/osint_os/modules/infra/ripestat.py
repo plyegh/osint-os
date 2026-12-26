@@ -95,6 +95,7 @@ class RipeStat(Module):
     catalog_refs = ()
     # the list is cut to the newest routes: a new one pushes an old one out. ``origins_seen`` is compared.
     volatile_attrs = ("ripestat.routing_history",)
+    probe = ("ip", "8.8.8.8")  # announced all the time, by AS15169
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

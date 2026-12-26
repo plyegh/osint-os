@@ -5,6 +5,7 @@
 
 Yes, when every changed lock of a tool only lost packages (apply.sh uninstalls those) and no field of
 tools.lock.json that says what to install, and how, is different. Prints the names of the changed locks.
+A tool that is new and part of the image is fine too: the bundle brings its wheels. Printed as "+name".
 Anything else needs a new ISO: exit 1 with the reason.
 """
 from __future__ import annotations
@@ -27,6 +28,9 @@ def tools(root: Path) -> dict[str, dict]:
 
 def changed_locks(old: Path, new: Path) -> list[str]:
     before, after = tools(old), tools(new)
+    added = [n for n, t in after.items() if n not in before and t["kind"] == "python"
+             and t["status"] == "available" and t.get("preinstalled")]
+    after = {n: t for n, t in after.items() if n not in added}
     if before != after:
         names = sorted(n for n in before.keys() | after.keys() if before.get(n) != after.get(n))
         raise SystemExit(f"tools.lock.json installs something else: {', '.join(names)}")
@@ -39,7 +43,7 @@ def changed_locks(old: Path, new: Path) -> list[str]:
             raise SystemExit(f"the lock of {name} has new or other packages: {', '.join(more)}")
         if a != b:
             out.append(name)
-    return out
+    return out + [f"+{n}" for n in added]
 
 
 if __name__ == "__main__":

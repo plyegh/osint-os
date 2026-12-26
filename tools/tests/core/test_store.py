@@ -175,3 +175,23 @@ def test_stale_pending_approval_cannot_be_approved(case: Case, monkeypatch) -> N
     ap2 = case.create_approval(actor="mcp:osint-ai", tool="run_active", args={})
     monkeypatch.setattr(store_mod.time, "time", lambda: real() + 2 * store_mod.PENDING_APPROVAL_TTL + 10)
     assert case.resolve_approval(ap2["id"], False, "cli")["status"] == "denied"   # denying still works
+
+
+def test_graph_without_reading_the_attributes(tmp_path, cfg) -> None:
+    from osint_os.core.case import Case
+    with Case.create(tmp_path / "cases", "g", config=cfg) as c:
+        a, b = Entity("domain", "a.org"), Entity("person", 'Kim "role" Lee', attrs={"role": "x"})
+        c.store.upsert_entity(a)
+        c.store.upsert_entity(b)
+        with_role = Relation(a.id, b.id, "registered_by", attrs={"role": "registrant" * 30})
+        c.store.upsert_relation(with_role)
+        c.store.upsert_relation(Relation(b.id, a.id, "mentions", attrs={"field": "role", "role": None}))
+        plain, roles = c.graph(), c.graph(roles=True)
+        assert plain["nodes"] == roles["nodes"] == [
+            {"data": {"id": e["id"], "label": e["value"], "type": e["type"], "trust": e["trust"]}}
+            for e in c.entities()]
+        assert [e["data"]["kind"] for e in plain["edges"]] == [r["kind"] for r in c.relations()]
+        assert not any("role" in e["data"] for e in plain["edges"])
+        assert [e["data"].get("role") for e in roles["edges"] if e["data"]["id"] == with_role.id] == [
+            ("registrant" * 30)[:200]]
+        assert sum("role" in e["data"] for e in roles["edges"]) == 1

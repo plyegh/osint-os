@@ -18,6 +18,13 @@ def missing_bins(cls: type[Module]) -> list[str]:
     return [b for b in cls.requires_bins if find_binary(b) is None]
 
 
+def local_only(cls: type[Module]) -> bool:
+    """Whether a check works on this computer only. The programs of the media modules run without network;
+    ``infra.asn`` asks by DNS."""
+    return (cls.level == "passive" and not cls.hosts and not cls.resolves_target and cls.name != "infra.asn"
+            and (not cls.requires_bins or cls.category == "media"))
+
+
 def unavailable_reason(missing: list[str], no_keys: list[str] | None = None) -> str:
     """User-facing reason a module cannot run ("" if it can)."""
     parts = []

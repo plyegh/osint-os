@@ -9,11 +9,12 @@ import shutil
 import tempfile
 import time
 import unicodedata
-from collections.abc import AsyncIterator, Iterator, Mapping
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..config import Config, load_config
+from . import ocr_langs
 from .detect import INVISIBLE, detect, file_extension, mask_sensitive, sensitive_kind, typed_value
 from .entities import ENTITY_TYPES, Entity
 from .errors import CaseNotFound, InvalidCaseName, SensitiveInput
@@ -21,7 +22,7 @@ from .evidence import EvidenceFiles
 from .fsutil import ensure_private_dir
 from .module import Module, RunEvent
 from .scope import parse_scope
-from .store import Store
+from .store import IMPORTED, Store
 
 if TYPE_CHECKING:          # httpx / dnspython load lazily (fast `osint --version`, review P-7)
     import httpx
@@ -78,6 +79,8 @@ def _clean_settings(kw: Mapping[str, Any]) -> dict[str, Any]:
             if not isinstance(v, bool):
                 raise TypeError("allow_external_llm must be a bool")
             out[k] = v
+        elif k == ocr_langs.KEY:
+            out[k] = ocr_langs.clean(v)
         else:
             raise KeyError(f"unknown case setting {k!r}")
     return out
@@ -301,6 +304,7 @@ class Case:
                 "scope": raw.get("scope", []),
                 "allow_external_llm": bool(raw.get("allow_external_llm", False)),
                 "created": raw.get("created", 0.0),
+                ocr_langs.KEY: raw.get(ocr_langs.KEY) or list(ocr_langs.DEFAULT),
                 "imported": raw.get("imported")}    # None | {at, sha256, missing_evidence}
 
     def update_settings(self, **kw: Any) -> None:
@@ -353,15 +357,47 @@ class Case:
     def relations(self) -> list[dict[str, Any]]:
         return self.store.relations()
 
-    def graph(self) -> dict[str, Any]:
-        nodes = [{"data": {"id": e["id"], "label": e["value"], "type": e["type"], "trust": e["trust"]}}
-                 for e in self.store.list_entities(limit=1_000_000)]
-        edges = [{"data": {"id": r["id"], "source": r["src"], "target": r["dst"], "kind": r["kind"],
-                           "label": r["kind"]}} for r in self.store.relations()]
+    def graph(self, *, roles: bool = False) -> dict[str, Any]:
+        """``roles``: an edge whose relation has one also carries it (registrar, registrant, ...)."""
+        entities, relations = self.store.graph_rows()
+        nodes = [{"data": {"id": i, "label": value, "type": type_, "trust": trust}}
+                 for i, value, type_, trust in entities]
+        edges = [{"data": {"id": i, "source": src, "target": dst, "kind": kind, "label": kind,
+                           **({"role": role} if roles and role else {})}}
+                 for i, src, dst, kind, role in relations]
         return {"nodes": nodes, "edges": edges}
 
     def evidence(self) -> list[dict[str, Any]]:
         return self.store.evidence()
+
+    def sent_evidence(self) -> Callable[[Mapping[str, Any]], bool]:
+        """A function that tells whether a row of evidence came with the archive this case was made of. A case
+        that an older version has imported has no marks: there only what is dated between the import and now
+        is ours."""
+        settings, now = self.store.settings(), time.time()
+        came = settings.get("imported")
+        since = came.get("at", 0) if isinstance(came, dict) and not settings.get("evidence_marked") else None
+        return lambda ev: ev["note"].startswith(IMPORTED) or since is not None and not (
+            since <= ev["retrieved_at"] <= now)
+
+    def frame_path(self, entity: Mapping[str, Any]) -> Path | None:
+        """The stored picture of a frame that ``media.frames`` took out of a video. Such an item has no file
+        of its own. It is found by the evidence of this case, never by an attribute: every module that looks
+        at the frame writes some of those, and an imported case can say anything. A picture that was made here
+        comes before one of the sender, whatever its date; one that was replaced on disk is not shown."""
+        if entity["type"] != "image" or entity["attrs"].get("path"):
+            return None
+        root = (self.path / "evidence").resolve()
+        rows = [ev for ev in reversed(self.store.evidence(entity["id"]))        # the newest first
+                if ev["module"] == "media.frames" and ev["content_type"] == "image/jpeg"]
+        for ev in sorted(rows, key=self.sent_evidence()):
+            path = self.files.path_for(ev["sha256"])
+            if not path.resolve().is_relative_to(root) or not self.files.unchanged(ev["sha256"]):
+                continue
+            with path.open("rb") as fh:
+                if fh.read(3) == b"\xff\xd8\xff":
+                    return path
+        return None
 
     def evidence_path(self, sha256: str) -> Path:
         path = self.files.path_for(sha256)
@@ -432,6 +468,8 @@ class Case:
         if d is None:
             raise LookupError(f"no entity {entity_id!r}")
         attrs = dict(d["attrs"])
+        if allow_local_files and (frame := self.frame_path(d)):
+            attrs |= {"path": str(frame), "sha256": frame.name}
         if not allow_local_files:
             attrs.pop("path", None)     # AI callers never make modules read local files
         elif attrs.get("sha256") and os.path.isfile(attrs.get("path") or ""):

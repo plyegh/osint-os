@@ -5,15 +5,28 @@ needs (apply.sh uninstalls what is not in the new lock of a tool):
                            check            before anything changes; exit != 0 stops the update
                            files            print every path (no leading /) that "apply" changes; apply.sh
                                             saves them and puts them back if the update fails
+                           wanted           print "NAME: REASON" for every "unused" package that somebody on
+                                            this system uses. Changes nothing
+                           settings         print "NAME: REASON" for every setting that "apply" leaves on purpose
+                                            (ia32-emulation, debian-archive-keys). apply.sh writes these lines and
+                                            the packages that stay to /var/lib/osint-os/kept-packages, which the
+                                            self-test reads (kept_reason in lib.sh)
                            apply            make the changes (as root). Must be idempotent
                            undo             after the saved files are back: repeat generated output
                            before-removal   before the packages in remove.txt go
-                           after-removal    after they went
+                           after-removal    after they went; also when the finished bundle runs again: idempotent
                            user             as each user, on stdin: per-user settings. Never overwrite a choice
                          No live-only parts (boot menu, live-config). A changed kernel command line (HARDEN in
                          os/build.sh) goes here too: write /etc/default/grub.d/90-osint-hardening.cfg for
                          the running architecture, list it under "files", run update-grub in apply and undo.
   <version>/remove.txt   "remove NAME": package that leaves. The update stops if apt would remove anything else.
+                         "unused NAME": goes too, but stays where the owner installed it, put it on hold, or has
+                         something that needs it (apply.sh says so). For programs that are only not used by us.
+                         Removed, not purged, like "orphan": changed files in /etc stay.
                          "orphan NAME": library that goes only if apt itself calls it unneeded afterwards.
+                         "keep NAME": left the image, stays on installed systems (say why in a comment).
+  <version>/debs.txt     "SHA256 pool/PATH": new packages without an architecture that travel in the bundle, so
+                         that the update needs no network. Hash from the signed Kali index. The package must not
+                         need anything that is not installed: apply.sh stops if apt would change something else.
   <version>/reviewed     fingerprint of the build inputs that migrate.sh was written for. build-update.sh stops
                          when they changed again, and prints the new value. Update it only after reading the diff.

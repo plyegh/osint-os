@@ -114,7 +114,7 @@
 | {{ t.number }} | {{ t.file }} | SHA-256 | {{ t.size }} | {{ t.retrieved }} | {{ t.source }} |
 |---|---|---|---|---|---|
 {% for ev in evidence %}
-| {{ ev.number|ours }} | {{ about(ev.entity_ids)|thing }} {{ ev.content_type }} | {{ ev.sha256 }} | {{ ev.size|size }} | {{ ev.retrieved_at|when }} | {{ title(ev.module) }} {{ ev.url }} |
+| {{ ev.number|ours }} | {{ about(ev.entity_ids)[:max_items]|map("thing")|join(", ") }}{% if about(ev.entity_ids)|length > max_items %} {{ fill("more", n=about(ev.entity_ids)|length - max_items) }}{% endif %} {{ ev.content_type }} | {{ ev.sha256 }} | {{ ev.size|size }} | {{ ev.retrieved_at|when }} | {{ title(ev.module) }} {{ ev.url }} |
 {% endfor %}
 
 {% else %}

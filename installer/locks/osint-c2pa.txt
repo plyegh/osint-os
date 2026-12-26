@@ -1,0 +1,10 @@
+c2pa-python==0.39.2 \
+    --hash=sha256:3e25a6bb232a3a936b36a7029d933fbaf44b8434cef5920990a73d8e99d25be8 \
+    --hash=sha256:968a6d9e0c4b6c21648eb3b992be0c3dea7c67b84d77c47cf4d7cb72181742e1 \
+    --hash=sha256:af288f73c90a5fe3f34b7ffa714d9491bdf0d0a9b892aea6d7f94c8c3fbbb595 \
+    --hash=sha256:b0d9fb91e7629b471af1adace2e6b1ae755a03cdabb53e984b81c24594f6971f \
+    --hash=sha256:b3f4c10c6e009fea1acd08164928fdfca5ff91c93f0ddea546c87936b12438f7 \
+    --hash=sha256:ba22e564a434e50ca726731ba672e366bde4689ee1329595e66a700816193077 \
+    --hash=sha256:cc4ee82aadce88e765e7b5ade6c427a946fe83c1c058308b1ba9f7aceffc8027 \
+    --hash=sha256:dd165468d6f62f1f7978579dc78a039b5b0399c61bb158cbe97d5e48129d9fdb
+    # via -r installer/requirements/osint-c2pa.in

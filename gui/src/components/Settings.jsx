@@ -5,12 +5,13 @@ import { LANGS, useT } from '../lib/i18n.js';
 import { formatTs, MAX_TITLE, visible } from '../lib/safe.js';
 import { LEVELS } from '../lib/visual.js';
 import { ScopeEditor } from './Cases.jsx';
+import { SourceCheck } from './SourceCheck.jsx';
 import { AutoCheck } from './Watch.jsx';
 import { ConfirmDialog, CommandLine, LevelBadge, StateIcon, Switch } from './common.jsx';
 
 const SECTIONS = ['security', 'network', 'ai', 'sources', 'watch', 'case', 'appearance', 'about'];
 
-export function SettingsPage({ section, setSection, system, systemError, refreshSystem, caseInfo, onCaseSaved, prefs,
+export function SettingsPage({ section, setSection, system, net = system?.net, systemError, refreshSystem, caseInfo, onCaseSaved, prefs,
   setPrefs, ceiling, setCeiling, running, version, utc }) {
   const { t } = useT();
   const cur = SECTIONS.includes(section) ? section : 'security';
@@ -28,9 +29,9 @@ export function SettingsPage({ section, setSection, system, systemError, refresh
       <section className="settings-body" aria-labelledby="set-h">
         <h2 id="set-h">{t(`set.${cur}`)}</h2>
         {cur === 'security' && <SecuritySection system={system} error={systemError} refresh={refreshSystem} utc={utc} />}
-        {cur === 'network' && <NetworkSection net={system?.net} refresh={refreshSystem} running={running} />}
+        {cur === 'network' && <NetworkSection net={net} refresh={refreshSystem} running={running} />}
         {cur === 'ai' && <ProvidersSection />}
-        {cur === 'sources' && <><SanctionsLists /><h3>{t('src.keys')}</h3><SourcesSection /></>}
+        {cur === 'sources' && <><SourceCheck utc={utc} /><SanctionsLists /><h3>{t('src.keys')}</h3><SourcesSection /></>}
         {cur === 'watch' && <AutoCheck />}
         {cur === 'case' && <CaseSection info={caseInfo} onSaved={onCaseSaved} ceiling={ceiling} setCeiling={setCeiling} />}
         {cur === 'appearance' && (
@@ -297,23 +298,60 @@ function SourceKeyRow({ k, onChange }) {
   );
 }
 
+export const MAX_OCR_LANGS = 3;
+/** Languages of the text recognition for this case (contract M5): only installed ones, one to three. */
+export function OcrLanguages({ chosen, onChange }) {
+  const { t, lang } = useT();
+  const [all, setAll] = useState(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api.get('/api/ocr/languages').then((l) => { if (live) setAll(Array.isArray(l) ? l : []); }).catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, []);
+  const name = (l) => visible((lang === 'ko' && l.name_ko) || l.name || l.id);
+  const here = (all || []).filter((l) => l.installed);
+  const on = chosen.filter((id) => here.some((l) => l.id === id));
+  const gone = all ? chosen.filter((id) => !on.includes(id)) : [];
+  const toggle = (id) => onChange(on.includes(id) ? on.filter((x) => x !== id) : [...on, id]);
+  return (
+    <fieldset id="ocr-langs" className="ocr-langs" aria-describedby="ocr-hint" tabIndex={-1}>
+      <legend>{t('ocr.title')}</legend>
+      {failed && <p className="inline-error">{t('ocr.failed')}</p>}
+      {all && !here.length && <p className="muted">{t('ocr.none')}</p>}
+      {here.map((l) => {
+        const checked = on.includes(l.id);
+        return (
+          <label key={l.id} className="check">
+            <input type="checkbox" checked={checked} disabled={checked ? on.length === 1 : on.length >= MAX_OCR_LANGS} aria-describedby={checked && on.length === 1 ? 'ocr-last' : undefined} onChange={() => toggle(l.id)} /> {name(l)}
+          </label>
+        );
+      })}
+      {on.length === 1 && <p id="ocr-last" className="small">{t('ocr.last', { name: name(here.find((l) => l.id === on[0])) })}</p>}
+      <p id="ocr-hint" className="muted small">{t('ocr.hint', { n: MAX_OCR_LANGS })}</p>
+      {gone.length > 0 && <p className="warn-text small">{t('ocr.gone', { names: gone.map((id) => name(all.find((l) => l.id === id) || { id })).join(', ') })}</p>}
+    </fieldset>
+  );
+}
+
 function CaseSection({ info, onSaved, ceiling, setCeiling }) {
   const { t } = useT();
   const [title, setTitle] = useState(info?.title || '');
   const [desc, setDesc] = useState(info?.description || '');
   const [scope, setScope] = useState(info?.scope || []);
   const [ext, setExt] = useState(!!info?.allow_external_llm);
+  const [langs, setLangs] = useState(null);         // null: not touched
   const [msg, setMsg] = useState(null);
-  useEffect(() => { setTitle(info?.title || ''); setDesc(info?.description || ''); setScope(info?.scope || []); setExt(!!info?.allow_external_llm); }, [info]);
+  useEffect(() => { setLangs(null); setTitle(info?.title || ''); setDesc(info?.description || ''); setScope(info?.scope || []); setExt(!!info?.allow_external_llm); }, [info]);
   if (!info) return <p className="muted">{t('set.noCase')}</p>;
   const save = async (e) => {
     e.preventDefault();
     try {
       const r = await api.patch(`/api/cases/${encodeURIComponent(info.name)}`, {
-        description: desc, scope, allow_external_llm: ext, ...(title.trim() ? { title: title.trim() } : {}) });
+        description: desc, scope, allow_external_llm: ext, ...(langs ? { ocr_langs: langs } : {}), ...(title.trim() ? { title: title.trim() } : {}) });
       setMsg(t('set.saved'));
       onSaved(r);
-    } catch (x) { setMsg(x.message); }
+    } catch (x) { setMsg(x.code === 'bad_ocr_langs' ? t('ocr.refused') : x.message); }
   };
   return (
     <form className="form" onSubmit={save}>
@@ -326,6 +364,7 @@ function CaseSection({ info, onSaved, ceiling, setCeiling }) {
       <ScopeEditor id="cs-scope" scope={scope} setScope={setScope} />
       <Switch checked={ext} onChange={setExt} label={t('nc.ext')} describedBy="cs-ext-hint" />
       <p id="cs-ext-hint" className="muted small">{t('nc.extHint')}</p>
+      <OcrLanguages chosen={langs || info.ocr_langs || []} onChange={setLangs} />
       <fieldset className="radio-row">
         <legend>{t('set.ceiling')}</legend>
         {LEVELS.map((l) => (

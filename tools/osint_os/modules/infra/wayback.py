@@ -34,6 +34,7 @@ class Wayback(Module):
     timeout = 180.0
     catalog_refs = ()
     history = True
+    probe = ("domain", "iana.org")  # archived since the 1990s
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

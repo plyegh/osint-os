@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,7 +48,7 @@ jobs:
         run: bandit -q -r tools/osint_os installer --severity-level medium
       - name: pytest (offline)
         working-directory: tools
-        run: pytest -q tests ../installer/ci/tests/test_release_gate.py ../installer/ci/tests/test_update.py
+        run: pytest -q tests ../installer/ci/tests/test_release_gate.py ../installer/ci/tests/test_update.py ../installer/ci/tests/test_migrate_0_8_0.py
       - name: checks of the file opener and the capture reader (offline)
         # what needs a user namespace is skipped where the runner refuses it; the booted image runs it for real
         run: pytest -q -rs verify/tests

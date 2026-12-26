@@ -26,12 +26,17 @@ has_default_password() {
 	[[ "$h" == \$* ]] || return 1
 	OSINT_H="$h" perl -e 'exit(crypt("osint", $ENV{OSINT_H}) eq $ENV{OSINT_H} ? 0 : 1)'
 }
-in_sudo_group() { id -nG "$U" 2>/dev/null | tr ' ' '\n' | grep -qx sudo; }
+groups=" $(id -nG "$U" 2>/dev/null) "
+in_sudo_group() { [[ "$groups" == *" sudo "* ]]; }
+# What sudo itself says. $U always has the rule for osint-net: without it the answer is not one.
+rules="$(sudo -l -U "$U" 2>/dev/null)" || true
+[[ "$rules" == *osint-net* || "$rules" == *OSINT_NET* ]] || rules=""
 # 0 if osint has any general (ALL commands) sudo rule or is in group sudo.
 has_root_rule() {
 	[ -e /etc/sudoers.d/live ] && return 0
 	in_sudo_group && return 0
-	sudo -l -U "$U" 2>/dev/null | grep -Eq '^[[:space:]]*\((ALL|root)( : ALL)?\) (NOPASSWD: )?ALL$'
+	[ -n "$rules" ] || return 0      # unknown: assume the worst
+	grep -Eq '^[[:space:]]*\((ALL|root)( : ALL)?\) (NOPASSWD: )?ALL$' <<<"$rules"
 }
 
 if needs_root auth.sudo_nopasswd; then
@@ -58,7 +63,9 @@ if needs_root auth.sudo_nopasswd; then
 	else
 		fail auth.sudo_nopasswd "${bad[*]}"
 	fi
-	if sudo -l -U "$U" 2>/dev/null | grep -Eq 'NOPASSWD: *ALL'; then
+	if [ -z "$rules" ]; then
+		fail auth.sudo_effective "sudo does not list the rights of $U"
+	elif grep -Eq 'NOPASSWD: *ALL' <<<"$rules"; then
 		fail auth.sudo_effective "$U has NOPASSWD: ALL"
 	else
 		pass auth.sudo_effective "$U needs a password for sudo"
@@ -128,7 +135,9 @@ else
 	fail auth.polkit_initial_password "polkit action or helper missing / modified"
 fi
 
-if id -nG "$U" 2>/dev/null | tr ' ' '\n' | grep -qx kali-trusted; then
+if [ -z "${groups// /}" ]; then
+	fail auth.kali_trusted "the groups of $U cannot be read"
+elif [[ "$groups" == *" kali-trusted "* ]]; then
 	fail auth.kali_trusted "$U is in kali-trusted (passwordless root)"
 else
 	pass auth.kali_trusted "not a member"
@@ -136,7 +145,7 @@ fi
 if [ -e /etc/sudoers.d/kali-grant-root ]; then
 	fail auth.kali_grant_root "/etc/sudoers.d/kali-grant-root active"
 else
-	pass auth.kali_grant_root "diverted"
+	pass auth.kali_grant_root "not there"
 fi
 leftover=()
 for r in /usr/share/polkit-1/rules.d/sudo_on_live.rules /etc/polkit-1/rules.d/sudo_on_live.rules \
@@ -178,7 +187,10 @@ else
 fi
 
 # A console that logs in by itself is a way round the screen lock (Ctrl+Alt+F1).
-if systemctl cat 'getty@tty1.service' 2>/dev/null | grep -Eq '^ExecStart=.*(--autologin|[[:space:]]-a[[:space:]])'; then
+getty="$(systemctl cat 'getty@tty1.service' 2>/dev/null)" || true
+if [[ "$getty" != *ExecStart=* ]]; then
+	fail auth.tty_autologin "the settings of the text consoles cannot be read"
+elif grep -Eq '^ExecStart=.*(--autologin|[[:space:]]-a[[:space:]])' <<<"$getty"; then
 	fail auth.tty_autologin "text consoles log in without a password (boot parameter live-config.nottyautologin missing)"
 else
 	pass auth.tty_autologin "text consoles ask for a password"

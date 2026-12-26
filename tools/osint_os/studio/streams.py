@@ -140,9 +140,10 @@ class RunManager:
         self._gc()
         return [s.summary() for s in self.runs.values() if case_name in (None, s.case_name)]
 
-    async def start(self, case_name: str, gen: AsyncIterator[Any], cleanup: Callable[[], None]) -> RunState:
+    async def start(self, case_name: str, gen: AsyncIterator[Any], cleanup: Callable[[], None],
+                    *, last: str = "finished") -> RunState:
         """Pull the first event synchronously (so gating errors surface as HTTP errors), then
-        continue in a background task."""
+        continue in a background task. ``last``: kind of the event that tells of a stop."""
         self._gc()
         if self.active() >= MAX_ACTIVE_RUNS:
             await _aclose(gen)
@@ -165,7 +166,7 @@ class RunManager:
                     st.publish(ev.to_dict())
             except asyncio.CancelledError:
                 status = "cancelled"
-                st.publish({"kind": "finished", "run_id": st.run_id, "module": "",
+                st.publish({"kind": last, "run_id": st.run_id, "module": "",
                             "data": {"status": "cancelled"}, "ts": time.time()})
                 raise
             except Exception as e:  # noqa: BLE001 - surface to the UI, never crash the server

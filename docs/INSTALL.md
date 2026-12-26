@@ -137,7 +137,9 @@ What it does:
   packages that the release no longer contains. It stops before changing anything if that removal
   would also take a program you installed;
 * **keeps** every file under `/etc` that you changed yourself, lists it, and puts the new version next to it
-  (`*.dpkg-dist`) for you to merge;
+  (`*.dpkg-dist`) for you to merge. Changed files of a package that goes stay, too;
+* leaves programs that OSINT OS no longer needs but that you use (cron, for example), says which ones and why, and
+  writes it to `/var/lib/osint-os/kept-packages`. `osint doctor` shows them as information, not as a fault;
 * puts the old version back if a step fails, also after a power cut (run the same command again; libraries
   that Kali upgraded together with a new package stay upgraded). Old packages are removed last, when the
   new version is complete and verified; if only that fails, run the command again;

@@ -50,6 +50,12 @@ for t in qemu-img xorriso python3 cpio gzip openssl; do command -v "$t" >/dev/nu
 . "$HERE/lib/arch.sh"
 iso_arch_setup "$ISO" "$REPO" || die "cannot set up QEMU for this ISO"
 [ "$ISO_ARCH" != arm64 ] || UEFI=1   # arm64 has no BIOS
+# The installer's kernel is started directly. OVMF does not look at the drives then and leaves the IDE ports of the
+# old PC machine switched off: the installer would find no CD. A SATA drive needs no such preparation.
+if [ "$ISO_ARCH" = amd64 ] && [ "$UEFI" -eq 1 ]; then
+	QEMU_CDROM=(-device "ich9-ahci,id=sata" -device "ide-cd,drive=cd0,bus=sata.0"
+		-drive "file=$ISO,media=cdrom,readonly=on,if=none,id=cd0,format=raw")
+fi
 if [ "${VERIFY_PARALLEL:-0}" != 1 ] && pgrep -f "^qemu-system-" >/dev/null; then die "another qemu-system is running (one at a time)"; fi
 
 FW=bios; [ "$UEFI" -eq 1 ] && FW=uefi

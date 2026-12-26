@@ -67,13 +67,14 @@ log "payload claims commit $commit"
 T="$WORK/tree"
 mkdir -p "$T"
 git -C "$REPO" archive --format=tar "$HEAD" | tar -x -C "$T"
+shims="$("$PYTHON" -I "$T/installer/tool-shims.py" "$T")" || die "bad shims in tools.lock.json"
 
 src_of() { # payload-relative path -> trusted source path, or "" if not an allowed file
 	case "$1" in
 		./locks/*.txt)      echo "$T/installer/locks/${1#./locks/}" ;;
 		./tools.lock.json)  echo "$T/installer/tools.lock.json" ;;
 		./ai-clis/*)        echo "$T/installer/locks/ai-clis/${1#./ai-clis/}" ;;
-		./shims/*.py)       echo "$T/installer/shims/${1#./shims/}" ;;
+		./shims/*.py)       awk -v f="${1#./shims/}" -v t="$T" '$1 == f { print t "/" $2 }' <<<"$shims" ;;
 		./catalog/catalog.json) echo "$T/data/catalog/catalog.json" ;;
 		./catalog/NOTICE.md)    echo "$T/data/catalog/NOTICE.md" ;;
 		./LICENSES/OSINT-OS-GPL-3.0-or-later.txt) echo "$T/LICENSE" ;;
@@ -94,7 +95,7 @@ done < <(find . -type f -print0 | sort -z)
 # completeness: everything the hook installs from these directories must be present
 [ -f locks/osint-os.txt ] && [ -f tools.lock.json ] || die "app lock or tools.lock.json missing"
 diff -rq "$T/installer/locks/ai-clis" ai-clis >/dev/null || die "ai-clis differs from the repo"
-diff -q <(cd "$T/installer/shims" && find . -type f | sort) <(cd shims && find . -type f | sort) >/dev/null \
+diff -q <(sed 's|^|./|; s| .*||' <<<"$shims" | sort) <(cd shims && find . -type f | sort) >/dev/null \
 	|| die "shims set differs from the repo"
 log "$n files byte-identical to commit ${HEAD:0:12}"
 

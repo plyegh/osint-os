@@ -49,7 +49,7 @@ else
 fi
 # No downloading add-on and no clipboard recorder.
 extra="$(find /usr/share/fcitx5/addon -name '*.conf' 2>/dev/null | grep -Ei 'cloud|pinyin|rime|lua' | tr '\n' ' ')"
-if [ -z "$extra" ] && grep -qsx '0=clipboard' /etc/xdg/fcitx5/config; then
+if [ -z "$extra" ] && [ -d /usr/share/fcitx5/addon ] && grep -qsx '0=clipboard' /etc/xdg/fcitx5/config; then
 	pass desktop.hangul_offline "no network add-ons, clipboard recorder off"
 else
 	fail desktop.hangul_offline "unexpected input add-ons: ${extra:-clipboard recorder on}"
@@ -92,12 +92,15 @@ else
 	warn desktop.menu "OSINT OS menu or favourites missing (replaced by an update?)"
 fi
 # Kali's packages copy their templates over our files now and then: the templates are ours (keep-config).
-lost=""
+lost="" n=0
 while read -r t; do
+	n=$((n + 1))
 	case "$t" in *.kali-dist) continue ;; esac
 	cmp -s "/$t" "/etc/${t#*/etc/}" || lost="$lost $t"
 done < <(/usr/lib/osint-os/keep-config --list 2>/dev/null || echo "keep-config failed")
-if [ -z "$lost" ]; then
+if [ "$n" -eq 0 ]; then
+	warn desktop.keep_config "no template of ours is known: package upgrades can replace our versions"
+elif [ -z "$lost" ]; then
 	pass desktop.keep_config "package upgrades keep the menu and desktop settings"
 else
 	warn desktop.keep_config "a package upgrade can replace our version:$lost"

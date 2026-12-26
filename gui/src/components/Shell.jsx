@@ -3,7 +3,7 @@ import logoMark from '../../../os/overlay/includes.chroot/usr/share/osint-os/bra
 import { useT } from '../lib/i18n.js';
 import { moduleTitle } from '../lib/modules.js';
 import { PAGE_IDS } from '../lib/place.js';
-import { elapsed, inputName } from '../lib/run.js';
+import { elapsed, runName } from '../lib/run.js';
 import { middle } from '../lib/safe.js';
 import { caseLabel } from './Cases.jsx';
 import { LevelBadge, StateIcon } from './common.jsx';
@@ -16,7 +16,8 @@ export function TopBar({ cases, caseName, onCase, onNewCase, omni, addFiles, net
   aiOpen, onToggleAI, onSettings }) {
   const { t } = useT();
   const loading = status.state === 'loading';
-  const net = loading ? t('sec.pill.loading') : t(`net.${netMode}`);
+  const netWait = netMode === 'loading';              // each badge waits only for its own answer (contract 0.8.0, P3)
+  const net = t(`net.${netMode}`);
   const sec = t(`sec.pill.${status.state}`, { n: status.n });
   return (
     <header className="topbar">
@@ -32,9 +33,9 @@ export function TopBar({ cases, caseName, onCase, onNewCase, omni, addFiles, net
       {omni}
       {addFiles}
       <div className="topbar-right">
-        <button type="button" className={`pill net-${netMode} ${loading ? 'loading' : ''}`} onClick={() => onSettings('network')} title={net}
+        <button type="button" className={`pill net-${netMode} ${netWait ? 'loading' : ''}`} onClick={() => onSettings('network')} title={net}
           aria-label={`${t('net.label')}: ${net}`}>
-          <span className="dot" aria-hidden="true">●</span> <span className="pill-text">{loading ? '…' : t(`net.${netMode}.short`)}</span>
+          <span className="dot" aria-hidden="true">●</span> <span className="pill-text">{t(`net.${netMode}.short`)}</span>
         </button>
         <button type="button" className={`pill sec-${status.state} ${loading ? 'loading' : ''}`} onClick={() => onSettings('security')}
           aria-label={`${t('sec.label')}: ${sec}`} title={t('sec.label')}>
@@ -99,7 +100,7 @@ export function RunStrip({ run, queue, modules, onSkip, onStop }) {
     <div className="run-strip">
       <span className="spinner" aria-hidden="true" />
       {many && <strong>{t('run.file', queue)}</strong>}
-      <span className="run-input">{middle(inputName(run.input), 40)}</span>
+      <span className="run-input">{middle(runName(run), 40)}</span>
       <span className="muted">{doing}</span>
       <progress max="100" value={pct} aria-label={t('status.running', { done: run.modules_done, total: run.modules_total })} />
       <span className="mono small elapsed">{elapsed(now - run.started)}</span>

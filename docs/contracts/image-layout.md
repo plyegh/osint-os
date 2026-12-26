@@ -27,6 +27,7 @@ Live user: `osint` (uid 1000), hostname `osint`. Build-time payload is staged at
 
 ## Data packs (v0.2.0)
 - `/usr/share/osint-os/keys/datapack.gpg` (root 0644, binary `gpg --export`): data-pack signing key; absent = `osint-update --data` refuses.
+- `/var/lib/osint-os/kept-packages` (root, 0644; only on updated systems): `NAME: REASON`, packages an update left in place on purpose. The self-test reads it.
 - `/var/lib/osint-os/datapack/current -> packs/<version>/` with `manifest.json`, `catalog/catalog.json`, `maigret/data.json`.
   The catalog loader and `person.maigret` (`--db`) prefer these files; the sandbox binds the directory read-only.
 - `/usr/lib/osint-os/open-url`: the only program OSINT Studio may start outside its AppArmor profile (http(s) -> firefox-esr).

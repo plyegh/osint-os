@@ -5,9 +5,9 @@
 #   installer/ci/build-in-container.sh            (cwd = repository root, mounted at /src)
 #
 # Produces in out/: the ISO, *.packages (dpkg manifest), *.spdx.json + *.cdx.json (SBOM of the
-# image root filesystem, syft), *.grype.json (scan), *.debsecan.txt, *.payload-BUILDINFO,
+# image root filesystem, syft), *.grype.json (scan), *.debsecan.txt, *.payload-BUILDINFO, *.size.txt,
 # SHA256SUMS and SHA512SUMS. Fails on a fixable Critical/High finding (docs/guidelines.md 7.5)
-# and on any release asset >= 2 GiB.
+# on an ISO larger than installer/ci/iso-size.sh allows, and on any release asset >= 2 GiB.
 #
 # Tools (live-build, syft, grype, debsecan) come from the Kali archive: verified by APT
 # signatures (kali-archive-keyring, fingerprint pinned in os/live-build-config.lock).
@@ -48,6 +48,9 @@ ISO="$(find "$OUT" -maxdepth 1 -name 'osint-os-*.iso' | head -n 1)"
 [ -n "$ISO" ] || die "no ISO in $OUT"
 NAME="$(basename "$ISO" .iso)"
 CHROOT="$WORK/lbc/chroot"
+# Recorded and published with the other files. A too large ISO fails at the end, after the scans have reported.
+SIZE_FAILED=0
+installer/ci/iso-size.sh "$ISO" "${OUT}/${NAME}.size.txt" >&2 || SIZE_FAILED=1
 [ -d "$CHROOT/usr" ] || die "live-build chroot not found at $CHROOT (needed for the SBOM)"
 
 # Record the exact scanner versions (and grype DB status) next to the scan results; this file is
@@ -119,5 +122,6 @@ while IFS= read -r -d '' f; do
 	[ "$(stat -c %s "$f")" -le "$MAX_ASSET" ] || die "$(basename "$f") is >= 2 GiB (GitHub release limit)"
 done < <(find "$OUT" -maxdepth 1 -type f -print0)
 
+[ "$SIZE_FAILED" -eq 0 ] || die "the ISO is too large (see ${NAME}.size.txt)"
 [ "$GATE_FAILED" -eq 0 ] || die "release gate: BLOCK findings (see ${NAME}.gate.txt)"
 log "done: $(ls "$OUT")"

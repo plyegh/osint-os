@@ -135,6 +135,9 @@ class Module(abc.ABC):
     # counts as removed only after it was missing in two checks in a row.
     rotating: ClassVar[frozenset[str]] = frozenset()
     catalog_refs: ClassVar[tuple[str, ...]] = ()  # cipher387 catalog ids this module wraps
+    # For ``osint sources check``: (entity type, value) of a harmless question about a public thing that the
+    # source is known to answer. None: the module is skipped, with the reason shown.
+    probe: ClassVar[tuple[str, str] | None] = None
 
     @abc.abstractmethod
     def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:

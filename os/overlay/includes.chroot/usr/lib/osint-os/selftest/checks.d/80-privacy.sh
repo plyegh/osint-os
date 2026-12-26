@@ -49,6 +49,10 @@ if [ -d /var/log/journal ] && [ -n "$(ls -A /var/log/journal 2>/dev/null)" ]; th
 fi
 
 # Host <-> guest clipboard / drag-and-drop agents must not run (guidelines §8.2).
+if ! pgrep -x systemd >/dev/null 2>&1; then
+	for i in vbox_clipboard vmware_user spice_vdagent; do fail "vm.$i" "pgrep does not work"; done
+	exit 0
+fi
 if pgrep -f 'VBoxClient.*(--clipboard|--draganddrop)' >/dev/null 2>&1; then
 	fail vm.vbox_clipboard "VBoxClient clipboard/DnD running"
 else

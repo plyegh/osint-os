@@ -54,6 +54,11 @@ expected=(
 	'net.ipv4.icmp_ignore_bogus_error_responses=1'
 	'net.ipv6.conf.all.use_tempaddr=2'
 	'net.ipv6.conf.default.use_tempaddr=2'
+	'net.ipv4.conf.all.arp_ignore=1'
+	'net.ipv4.conf.default.arp_ignore=1'
+	'net.ipv4.conf.all.arp_announce=2'
+	'net.ipv4.conf.default.arp_announce=2'
+	'?kernel.oops_limit=100'
 )
 
 for item in "${expected[@]}"; do
@@ -80,7 +85,8 @@ done
 loose=()
 for f in /proc/sys/net/ipv4/conf/*/rp_filter; do
 	i="${f%/rp_filter}"; i="${i##*/}"
-	[ "$(cat "$f" 2>/dev/null)" != 0 ] || loose+=("$i=$(cat "$f" 2>/dev/null)")
+	v="$(cat "$f" 2>/dev/null)"
+	[[ "$v" == [12] ]] || loose+=("$i=${v:-unreadable}")
 done
 if [ "${#loose[@]}" -eq 0 ]; then
 	pass sysctl.rp_filter_interfaces "on for every interface (strict check: firewall.rpf)"

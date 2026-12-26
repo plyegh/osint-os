@@ -12,7 +12,8 @@ Not taken over: the permission for outside AI services, approvals (an approved o
 this computer), the scope, the "analyst" mark (it lets an AI client send the name to DNS servers), local
 paths, reports (web pages; make them again) and the draft of the next one, the ticks in the guides, the
 schedule of watches. Notes are marked as the sender's
-(``imported:`` before the author). The audit log is taken over as it is,
+(``imported:`` before the author, and before the note of evidence), results about files and pictures too
+(``from_sender``, store.py), until the module that makes them runs here. The audit log is taken over as it is,
 its chain would break otherwise; the chain proves that nothing was changed after the fact, not who wrote it.
 """
 from __future__ import annotations
@@ -35,7 +36,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import IO, Any
 
-from . import audit
+from . import audit, ocr_langs
 from .case import MAX_NOTE, Case, clean_title, looks_like_local_path, validate_name
 from .entities import LEVEL_ORDER, Entity, InvalidEntity, Relation, entity_id
 from .errors import InvalidCaseName
@@ -43,7 +44,7 @@ from .export import allowed_name
 from .findings import SEEN_KEY, STATUS_KEY, STATUSES
 from .fsutil import ensure_private_dir, private_umask
 from .schema import MIGRATIONS, _split, migrate
-from .store import _JSON_LIMIT, Store, _dumps
+from .store import _JSON_LIMIT, CHECKED_HERE, FILE_FACTS, FROM_SENDER, IMPORTED, PARTS, Store, _dumps
 
 MAX_TOTAL = 16 << 30            # unpacked
 MAX_FILE = 2 << 30
@@ -72,7 +73,6 @@ _MAGIC = b"\x28\xb5\x2f\xfd"
 _SHA = re.compile(r"[0-9a-f]{64}")
 _STRING = re.compile(r'"(?:[^"\\]++|\\.)*+"?', re.DOTALL)     # linear, also when the end is missing
 _FINDING_ID = re.compile(r"[0-9a-f]{16}")
-IMPORTED = "imported:"          # before the author of a note that came with an archive
 _END_OF_TIME = 253402300800.0   # year 10000
 _MAX_ID = 1 << 53               # SQLite stops giving out ids after the largest one
 
@@ -405,6 +405,23 @@ def _results(rows: Any) -> None:
                 raise _Bad("broken results")
 
 
+#: also marked at items of other types, where they have no business to be, or say where something was found
+_MARKED = frozenset({*PARTS, "exif", "ai_generated", "ocr_text", "hidden_text", "frame_times", "source_url"})
+
+
+def _sent(attrs: dict[str, Any], is_file: bool) -> dict[str, Any]:
+    """The attributes of an item, the results of the sender about a file or picture marked (store.py)."""
+    a = {k: v for k, v in attrs.items() if k not in (FROM_SENDER, CHECKED_HERE)}
+    for part in PARTS:
+        if isinstance(v := a.get(part), dict):
+            a[part] = {**v, CHECKED_HERE: False}
+        elif isinstance(v, list):
+            a[part] = [{**x, CHECKED_HERE: False} if isinstance(x, dict) else x for x in v]
+    if names := sorted(a.keys() - (FILE_FACTS - {"source_url"}) if is_file else a.keys() & _MARKED):
+        a |= {FROM_SENDER: names, CHECKED_HERE: False}
+    return a
+
+
 class _Rows:
     """Checks the rows of the foreign database and writes them to ours."""
 
@@ -476,6 +493,7 @@ class _Rows:
             is_file = a.pop("path", None) is not None and type_ in ("file", "image")
             if is_file and (sha := a.get("sha256")) and isinstance(sha, str) and sha in self.added:
                 a["path"] = self.added[sha]
+            a = _sent(a, type_ in ("file", "image"))
             ent = Entity(type_, value)
             self.names[eid] = ent.value if type_ in ("file", "image") else ""
             self.insert("entities", eid, type_, ent.value, _dumps(a), _dumps(_texts(sources)),
@@ -486,6 +504,9 @@ class _Rows:
                 "relations", "id, src, dst, kind, source, attrs_json, ts"):
             rel = Relation(_text(src), _text(dst), _text(kind, 40), _text(source, 200), _json(attrs, dict),
                            _time(ts))
+            rel.attrs.pop(CHECKED_HERE, None)
+            if rel.attrs.get("role") == "looks_alike" or kind == "located_at" and self.names.get(src):
+                rel.attrs[CHECKED_HERE] = False
             if rel.id != rid or src not in self.names or dst not in self.names:
                 raise InvalidEntity(f"relation {_show(rid)} does not fit its ends")
             self.insert("relations", rid, src, dst, kind, source, _dumps(rel.attrs), rel.ts)
@@ -498,8 +519,10 @@ class _Rows:
                 raise _Bad("evidence that does not fit its file")
             self.evidence.add(sha)
             self.missing += f"evidence/{sha[:2]}/{sha}" not in self.sizes
+            # an older version, which does not know the mark, reads it as a part of the note
+            note = (IMPORTED + _text(note).removeprefix(IMPORTED))[:4096]
             self.insert("evidence", sha, _text(module, 200), _text(url), _text(type_, 200), size, _time(at),
-                        _text(note))
+                        note)
 
     def links(self) -> None:
         for sha, eid in self.each("evidence_links", "sha256, entity_id"):
@@ -545,6 +568,9 @@ class _Rows:
                 keep[key] = _text(v, 10_000)
             elif key == "created":
                 keep[key] = _time(v)
+            elif key == ocr_langs.KEY:              # left out in a strange form: the default holds then
+                with contextlib.suppress(ValueError, TypeError):
+                    keep[key] = ocr_langs.well_formed(v)
             elif key in ("report", "guides"):       # the sender's text and author, the sender's work steps
                 continue
             elif kind + ":" in (STATUS_KEY, SEEN_KEY):
@@ -724,7 +750,7 @@ def _rebuild(fh: IO[bytes], size: int, tmp: Path, name: str | None, root: Path |
         missing = _copy_rows(db, store, sizes, {sha: str(target / rel) for rel, sha in files.items()
                                                 if rel.startswith("files/")})
         store.set_settings({"imported": {"at": time.time(), "sha256": archive_sha256,
-                                         "missing_evidence": missing}})
+                                         "missing_evidence": missing}, "evidence_marked": True})
         store.audit_append(actor, "case.import", {
             "name": name, "from_case": top, "files": len(files), "database_sha256": files["case.db"],
             "archive_sha256": archive_sha256, "missing_evidence": missing,

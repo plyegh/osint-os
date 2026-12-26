@@ -1,0 +1,7 @@
+# Text recognition (contract M5): data files only, no dependencies. SHA-256 from the signed Kali index, 2026-12-25.
+394069ca0c797566a85e19c667f8d79a47e1a501c8ce535e675aebeafcbdd110 pool/main/t/tesseract-lang/tesseract-ocr-jpn_4.1.0-2_all.deb
+035f20a3e317343c1b88f6db546225eda9b5857078729c009662e0b3e0fb5d57 pool/main/t/tesseract-lang/tesseract-ocr-chi-sim_4.1.0-2_all.deb
+b4b08ba6e2b90cf1b6b472ae770a1dea26c03f003183862440e535f74cb7d45d pool/main/t/tesseract-lang/tesseract-ocr-chi-tra_4.1.0-2_all.deb
+115f30363bacd85ba48f1e4d038f3d942e6d2afe271198ea3204bbf67ab2d3f1 pool/main/t/tesseract-lang/tesseract-ocr-rus_4.1.0-2_all.deb
+fb4f49c5866bf0d4ded9682f5a9fef484969f08ea399272d3d78fc8626e6af5d pool/main/t/tesseract-lang/tesseract-ocr-ukr_4.1.0-2_all.deb
+31a6f57b04f92cfc17e2e3434ab48ae88e4f261e95c6dd6c649984ef7029f6fb pool/main/t/tesseract-lang/tesseract-ocr-ara_4.1.0-2_all.deb

@@ -70,6 +70,7 @@ class ShodanHost(Module):
     timeout = 60.0
     catalog_refs = ()
     volatile_attrs = ("shodan.last_update", "shodan.services.timestamp")
+    probe = ("ip", "8.8.8.8")  # the example of Shodan's own documentation
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

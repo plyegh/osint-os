@@ -5,10 +5,6 @@
 #
 # --- account / authentication (shadow-utils, util-linux, sudo, PAM) — needed on any desktop
 /usr/bin/passwd 4755 root:root # users change the public default password (wizard, HARDENING #31)
-/usr/bin/chfn 4755 root:root # shadow-utils (login package); no-op without GECOS changes
-/usr/bin/chsh 4755 root:root # shadow-utils (login package)
-/usr/bin/gpasswd 4755 root:root # shadow-utils (passwd package)
-/usr/bin/newgrp 4755 root:root # shadow-utils (login package)
 /usr/bin/chage 2755 root:shadow # setgid shadow only: users read their own expiry
 /usr/bin/su 4755 root:root # util-linux
 /usr/bin/sudo 4755 root:root # privilege escalation path, password required (HARDENING #16)
@@ -17,14 +13,10 @@
 # --- mounting removable media (live system, udisks/gvfs) — util-linux + fuse3
 /usr/bin/mount 4755 root:root # util-linux, user mounts only per fstab "user"
 /usr/bin/umount 4755 root:root # util-linux
-/usr/bin/fusermount3 4755 root:root # fuse3, needed by gvfs/sshfs-style user mounts
+/usr/bin/fusermount3 4755 root:root # fuse3, document portal (xdg-desktop-portal, used by WebKit) and user mounts
 # --- desktop plumbing
 /usr/lib/dbus-1.0/dbus-daemon-launch-helper 4754 root:messagebus # D-Bus system service activation, only messagebus may run it
 /usr/bin/ssh-agent 2755 root:_ssh # openssh-client: setgid _ssh only to deny ptrace of the agent
-/usr/lib/openssh/ssh-keysign 4755 root:root # openssh-client; inert unless EnableSSHKeysign=yes (default no)
-/usr/bin/crontab 2755 root:crontab # cron: setgid crontab to write user spool
-/usr/bin/dotlockfile 2755 root:mail # liblockfile: setgid mail for mailbox locks
-/usr/bin/plocate 2755 root:plocate # plocate: setgid so users can search the root-built db (path filtering)
 #
 # Deliberately NOT in the baseline (unexpected in a passive OSINT live image; each FAILs):
 #   /usr/sbin/exim4     — setuid-root MTA; no local mail delivery is needed (pulled by a dependency)
@@ -33,3 +25,8 @@
 #                         screen; lightdm starts it as root (hook 0905, self-test packages.forbidden)
 #   /usr/bin/ntfs-3g    — setuid-root FUSE driver with a history of LPE CVEs (e.g. CVE-2021-33285,
 #                         CVE-2022-40284); users with sudo can still mount NTFS. Fix: dpkg-statoverride.
+#   /usr/bin/{chfn,chsh,gpasswd,newgrp}, /usr/lib/openssh/ssh-keysign — set-uid bit removed in 0.8.0 with
+#                         dpkg-statoverride (hook 0905): the user of this system never needs them
+#   /usr/bin/{crontab,dotlockfile,plocate} — packages removed in 0.8.0. The self-test accepts them (INFO) on an updated
+#                         system that kept the package; never in an image
+# The same list is in the self-test (checks.d/52-rights.sh); verify/tests/test_expectations.py compares them.

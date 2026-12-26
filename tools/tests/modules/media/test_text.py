@@ -10,6 +10,7 @@ from conftest import FakeContext, run_module
 from osint_os.core.entities import Entity
 from osint_os.core.module import BinResult, ModuleError
 from osint_os.modules.media import _textscan as ts
+from osint_os.modules.media._notes import NOTES
 from osint_os.modules.media.document_text import DocumentText, decode_text
 from osint_os.modules.media.exif import Exif, ai_declaration, type_mismatch
 from osint_os.modules.media.ocr import Ocr, image_size, parse_tsv
@@ -150,8 +151,8 @@ async def test_ocr_edges(tmp_path):
     p = tmp_path / "x.png"
     p.write_bytes(_png(60000, 60000))
     ctx.bins["tesseract"] = BinResult(0, b"eng\n", b"")
-    with pytest.raises(ModuleError, match="too large"):
-        await run_module(Ocr, ctx, _file_entity(p, "image"))
+    r = await run_module(Ocr, ctx, _file_entity(p, "image"))
+    assert r.logs[-1].code == "picture_too_big" and len(ctx.bin_calls) == 1
     ctx.bins["tesseract"] = BinResult(1, b"", b"bwrap: denied")
     with pytest.raises(ModuleError, match="does not start: bwrap"):
         await run_module(Ocr, ctx, _file_entity(p, "image"))
@@ -197,7 +198,7 @@ async def test_exif_reports_hints(tmp_path):
     assert sum(x.level == "warning" for x in r.logs) == 2
 
 
-async def test_identity_numbers_stay_in_the_evidence_only(tmp_path):
+async def test_identity_numbers_and_secrets_are_masked(tmp_path):
     text = "이름: 홍길동\n주민등록번호: 900101-1234567\n카드: 4111 1111 1111 1111\n"
     (tmp_path / "d.txt").write_text(text)
     (tmp_path / "d.pdf").write_bytes(b"%PDF-")
@@ -214,8 +215,94 @@ async def test_identity_numbers_stay_in_the_evidence_only(tmp_path):
         0, b"eng\n" if "--list-langs" in argv else _tsv((1, 91, "Kim"), (1, 91, "900101-1234567")), b"")
     r = await run_module(Ocr, ctx, _file_entity(tmp_path / "d.png", "image"))
     assert r.get("image", "d.png").attrs["ocr_text"] == "Kim 900101-*******"
-    assert b"900101-1234567" in next(iter(ctx.evidence.values()))
+    assert list(ctx.evidence.values()) == [b"Kim 900101-*******"]        # what was withheld is nowhere
     ctx = FakeContext(Exif)
     ctx.bins["exiftool"] = BinResult(0, json.dumps([{"PDF:Title": "신청서 900101-1234567"}]).encode(), b"")
     r = await run_module(Exif, ctx, _file_entity(tmp_path / "d.pdf"))
     assert r.get("file", "d.pdf").attrs["exif"]["Title"] == "신청서 900101-*******"
+
+
+async def test_ocr_languages(tmp_path):
+    p = tmp_path / "x.png"
+    p.write_bytes(_png(1500, 1500))
+    have = b"List (4):\neng\nkor\nrus\nchi_sim\n"
+
+    async def used(**settings):
+        ctx = FakeContext(Ocr, settings=settings)
+        ctx.bins["tesseract"] = lambda argv, **_k: BinResult(
+            0, have if "--list-langs" in argv else _tsv((1, 91, "word")), b"")
+        r = await run_module(Ocr, ctx, _file_entity(p, "image"))
+        argv = ctx.bin_calls[1]["argv"]
+        return argv[argv.index("-l") + 1], [x.code for x in r.logs]
+    assert await used() == ("eng+kor", [])
+    assert await used(case={"ocr_langs": ["rus", "chi_sim"]}) == ("rus+chi_sim", [])
+    assert await used(case={"ocr_langs": ["jpn", "rus"]}) == ("rus", ["ocr_lang_missing"])
+    assert await used(case={"ocr_langs": []}, modules={"media.ocr": {"languages": ["rus"]}}) == ("rus", [])
+    assert await used(case={"ocr_langs": ["-x", "../eng", "eng"]}) == ("eng", [])
+    with pytest.raises(ModuleError, match="jpn") as e:
+        await used(case={"ocr_langs": ["jpn"]})
+    assert e.value.code == "not_installed"
+
+
+def test_ocr_joins_chinese_and_japanese():
+    row = "5\t1\t1\t1\t{}\t1\t0\t0\t9\t9\t{}\t{}\n"
+    tsv = "head\n" + "".join(row.format(*x) for x in (
+        (1, 96, "东京"), (1, 90, "都"), (1, 95, "10:00"), (2, 93, "中"), (2, 90, "国"),
+        (2, 86, "银"), (2, 92, "行"),
+        (3, 90, "서울"), (3, 90, "시청"), (4, 91, "\u200eشارع\u200e"), (4, 92, "فهد"), (5, 65, "一")))
+    text, words, _ = parse_tsv(tsv, 60)
+    assert text == "东京都 10:00\n中国银行\n서울 시청\nشارع فهد" and words == 11
+
+
+async def test_ocr_reads_a_picture_without_a_name(tmp_path):
+    p = tmp_path / ("ab" * 32)          # a frame of a video in the evidence store
+    p.write_bytes(_png(1500, 1500))
+    ctx = FakeContext(Ocr)
+    ctx.bins["tesseract"] = lambda argv, **_k: BinResult(0, b"eng" if "--list-langs" in argv else b"", b"")
+    await run_module(Ocr, ctx, _file_entity(p, "image"))
+    assert list(ctx.bin_calls[1]["workdir_files"]) == ["input.png"]
+    p.write_bytes(b"text")
+    r = await run_module(Ocr, FakeContext(Ocr), _file_entity(p, "image"))
+    assert "(none)" in r.logs[0].message
+
+
+async def test_ocr_without_text_and_with_a_secret(tmp_path):
+    (tmp_path / "a.png").write_bytes(_png(2000, 1500))
+    key = "yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk="
+    words: list[tuple[int, float, str]] = []
+
+    def tesseract(argv, **_k):
+        return BinResult(0, b"eng\nkor\n" if "--list-langs" in argv else _tsv(*words), b"")
+    ctx = FakeContext(Ocr)
+    ctx.bins["tesseract"] = tesseract
+    e = _file_entity(tmp_path / "a.png", "image")
+    r = await run_module(Ocr, ctx, e)
+    assert [x.code for x in r.logs] == ["no_text"] and not r.entities and not r.evidence
+    assert NOTES["no_text"] == ("no readable text found", "읽을 수 있는 글자를 찾지 못했어요")
+    # the "=" is no word: what is left is "PrivateKey <key>", or the key alone in its line
+    for line in (["PrivateKey", "=", key], [key], ["Password", ":", "hunter2x"]):
+        words[:] = [(1, 91, "Meeting"), (1, 91, "today"), *((2, 91, w) for w in line)]
+        ctx.evidence.clear()
+        r = await run_module(Ocr, ctx, e)
+        kept = repr([(x.value, x.attrs) for x in r.entities]) + repr(ctx.evidence) + repr(r.logs)
+        assert "Meeting today" in kept and line[-1] not in kept and key[:12] not in kept
+        assert "text_secret" in [x.code for x in r.logs]
+    assert next(x.attrs for x in r.entities if x.attrs.get("ocr_text"))["ocr_langs_used"] == ["eng", "kor"]
+
+
+async def test_ocr_langs_used_are_of_the_last_run(tmp_path):
+    from osint_os.core.store import Store
+    (tmp_path / "a.png").write_bytes(_png(2000, 1500))
+    store = Store(tmp_path / "case.db")
+    e = _file_entity(tmp_path / "a.png", "image")
+    store.upsert_entity(e)
+    for langs in (["eng", "kor"], ["kor"]):
+        ctx = FakeContext(Ocr, settings={"case": {"ocr_langs": langs}})
+        ctx.bins["tesseract"] = lambda argv, **_k: BinResult(
+            0, b"eng\nkor\n" if "--list-langs" in argv else _tsv((1, 91, "Meeting"), (1, 91, "today")), b"")
+        now = store.get_entity(e.id)
+        r = await run_module(Ocr, ctx, Entity("image", e.value, attrs=now["attrs"] | e.attrs))
+        for x in r.entities:
+            store.upsert_entity(x)
+        assert store.get_entity(e.id)["attrs"]["ocr_langs_used"] == langs
+    store.close()

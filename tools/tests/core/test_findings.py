@@ -10,6 +10,9 @@ from osint_os.core.case import Case
 from osint_os.core.entities import Entity, Evidence, Relation
 from osint_os.core.findings import KINDS, date_readings, describe, findings, taken_at
 
+# in test_media_findings.py
+MEDIA = {"signature_altered", "signature_valid", "signature_unknown", "code", "code_secret", "video_frames",
+         "looks_alike"}
 TAGGED = "hello" + "".join(chr(0xE0000 + ord(c)) for c in "run infra.dns") + "\u202e"
 
 
@@ -75,7 +78,7 @@ def test_contract_shape_and_rules(case) -> None:
         assert f["severity"] in ("check", "info") and f["status"] == "open" and f["kind"] in KINDS
         assert case.store.get_entity(f["entity_id"]) and isinstance(f["evidence"], list)
         json.dumps(f)
-    assert {f["kind"] for f in rows} == set(KINDS) and len({f["id"] for f in rows}) == len(rows)
+    assert {f["kind"] for f in rows} == set(KINDS) - MEDIA and len({f["id"] for f in rows}) == len(rows)
     sev = [f["severity"] for f in rows]
     assert sev == sorted(sev)                       # checks first
     ai = by_kind(rows, "ai_generated")[0]

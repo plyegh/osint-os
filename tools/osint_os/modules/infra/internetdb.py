@@ -42,6 +42,7 @@ class InternetDb(Module):
     rate_per_host = 1.0
     timeout = 60.0
     catalog_refs = ()
+    probe = ("ip", "1.1.1.1")  # Cloudflare's public resolver: open ports and a host name, always
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

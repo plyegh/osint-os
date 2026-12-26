@@ -74,6 +74,8 @@ fi
 # 0.6.0: also colour management with the scanner libraries, mobile broadband (never worked here: its
 # service is masked), the Qt 5 settings program (nothing needs Qt 5), gnome-system-tools (a Perl service
 # as root on the system bus) and the set-uid root X starter (lightdm starts X itself).
+# 0.8.0: everything no program of ours calls, no menu entry opens and no kept package depends on (table with the
+# reasons in docs/security/audit-0.8.0.md), among them a DHCP/DNS server, dial-up, network folders and cron.
 # The four metapackages must go first; everything else they bring is kept (marked manual).
 METAS="kali-linux-core kali-system-core kali-desktop-xfce kali-desktop-core"
 LIST=/usr/lib/osint-os/removed-packages.txt
@@ -104,7 +106,7 @@ fi
 # Orphaned libraries of all removals above. apt keeps whatever a kept package depends on or
 # recommends; the packages below must survive in any case.
 KEEP="xserver-xorg xserver-xorg-core lightdm-gtk-greeter qt6ct network-manager network-manager-applet nm-connection-editor network-manager-openvpn network-manager-openvpn-gnome
-orca onboard pipewire-pulse wireplumber xfce4 xfce4-screensaver lightdm thunar gvfs-backends openssh-client
+orca onboard pipewire-pulse wireplumber xfce4 xfce4-screensaver lightdm thunar gvfs openssh-client
 firefox-esr tor nftables apparmor bubblewrap fcitx5-hangul gir1.2-webkit2-4.1 keepassxc
 theharvester dnsrecon waymore gitxray gallery-dl yt-dlp ffmpeg poppler-utils tesseract-ocr
 libimage-exiftool-perl live-boot live-config fonts-dejavu-core"
@@ -129,12 +131,31 @@ locale -a 2>/dev/null | grep -qix 'en_US.utf8' || { echo "E: en_US.UTF-8 locale 
 #  mount.nfs (nfs-common, a Depends of kali-system-core): no NFS client use; rpcbind is masked.
 #  ntfs-3g   (Depends of udisks2): udisks mounts as root anyway; a set-uid FUSE driver with
 #            a history of LPE CVEs is not needed for user mounts.
-for f in /usr/sbin/mount.nfs /usr/bin/ntfs-3g; do
+#  0.8.0: ssh-keysign (host-based SSH logins, off by default), and chfn, chsh, gpasswd, newgrp: a user of this
+#            system never needs them; root can still run them (the installer sets the login shell with chsh).
+#            fusermount3 keeps its bit: the document portal (xdg-desktop-portal, used by WebKit) mounts with it.
+for f in /usr/sbin/mount.nfs /usr/bin/ntfs-3g /usr/lib/openssh/ssh-keysign /usr/bin/chfn /usr/bin/chsh \
+	/usr/bin/gpasswd /usr/bin/newgrp; do
 	[ -e "$f" ] || continue
 	if ! dpkg-statoverride --list "$f" >/dev/null 2>&1; then
 		dpkg-statoverride --update --add root root 0755 "$f"
 	fi
 	[ ! -u "$f" ] || { echo "E: $f is still set-uid" >&2; exit 1; }
+done
+
+# ---- file capabilities: none ---------------------------------------------------------------
+# gst-ptp-helper: /etc/dpkg/dpkg.cfg.d/osint-os keeps it away in upgrades.
+rm -f /usr/lib/*/gstreamer1.0/gstreamer-1.0/gst-ptp-helper
+caps="$(getcap -r /usr /opt 2>/dev/null)"
+[ -z "$caps" ] || { echo "E: file capabilities: $caps" >&2; exit 1; }
+
+# ---- archive keys: only Kali's -------------------------------------------------------------
+# debian-archive-keyring (apt depends on it) puts nine Debian keys where apt accepts them for every source
+# without "Signed-By". /etc/dpkg/dpkg.cfg.d/osint-os keeps them away in upgrades.
+rm -f /etc/apt/trusted.gpg.d/debian-archive-*
+[ -e /etc/apt/trusted.gpg.d/kali-archive-keyring.gpg ] || { echo "E: Kali's archive key is missing in trusted.gpg.d" >&2; exit 1; }
+for f in /etc/apt/trusted.gpg.d/*; do
+	case "$f" in */kali-archive-keyring.gpg) ;; *) echo "E: unexpected archive key $f" >&2; exit 1 ;; esac
 done
 
 # ---- inert network daemons: no SysV start links, units disabled ----------------------------

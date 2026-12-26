@@ -1,7 +1,7 @@
 # vim:syntax=apparmor
 # OSINT OS (role 3): osint-watch.service - the daily check of watched entities ("osint watch run --due", off by
-# default). ALLOW-LIST, ENFORCE. Set by AppArmorProfile= in the unit, like osint-gatewayd; no transitions
-# inside for the same reason (NoNewPrivileges). It reads data from the network without anybody looking, so it
+# default). ALLOW-LIST, ENFORCE. Set by AppArmorProfile= in the unit, like osint-gatewayd, with the
+# same transitions inside (NoNewPrivileges). It reads data from the network without anybody looking, so it
 # has a profile of its own: the engine, the settings read-only, and "n changes" on the desktop.
 
 abi <abi/5.0>,
@@ -22,7 +22,14 @@ profile osint-watch flags=(attach_disconnected) {
        peer=(name="{org.freedesktop.Notifications,:*}", label=unconfined),
   dbus receive bus=session path=/org/freedesktop/{DBus,Notifications,secrets{,/**}},
 
+  # The two readers of strangers' files run under this profile AND osint-parser: no socket, no home directory. The whole
+  # label is written out, because "-> &osint-parser" takes the program's own profile first and drops this one, which
+  # no_new_privs refuses. One line each: only a rule without a pattern wins over "/usr/local/bin/*" in the engine rules.
+  /usr/local/bin/osint-codes Px -> osint-watch//&osint-parser,
+  /usr/local/bin/osint-c2pa Px -> osint-watch//&osint-parser,
+
   signal (send, receive) peer=osint-watch,
+  signal (send, receive) peer=osint-parser,
   signal (receive) peer=unconfined,
   ptrace (read) peer=osint-watch,
 

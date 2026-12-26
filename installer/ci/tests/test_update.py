@@ -39,7 +39,7 @@ def test_removed_packages_are_in_a_migration():
     text = (REPO / "os/overlay/includes.chroot/usr/lib/osint-os/removed-packages.txt").read_text()
     left_out = set(re.findall(r"^(?:forbid|image) (\S+)$", text, re.M))
     gone = {m for f in MIG.parent.glob("*/remove.txt")
-            for m in re.findall(r"^(?:remove|orphan) (\S+)$", f.read_text(), re.M)}
+            for m in re.findall(r"^(?:remove|orphan|unused|keep) (\S+)$", f.read_text(), re.M)}
     assert left_out - gone <= {"amass", "subfinder", "dnsx", "exim4-base", "exim4-daemon-light"}
     now = set(re.findall(r"^remove (\S+)$", (MIG / "remove.txt").read_text(), re.M))
     assert now <= left_out | {"kali-linux-core", "kali-system-core", "kali-desktop-xfce", "kali-desktop-core"}
@@ -158,6 +158,37 @@ def test_an_entry_may_not_install_something_else(pair, field, value, allowed):
     assert (only_removals(old, new).returncode == 0) is allowed
 
 
+def test_a_new_tool_of_the_image_travels_in_the_bundle(pair):
+    old, new = pair
+    data = json.loads((old / "tools.lock.json").read_text())
+    data["tools"] = [t for t in data["tools"] if t["name"] != "osint-c2pa"]
+    (old / "tools.lock.json").write_text(json.dumps(data))
+    assert only_removals(old, new).stdout.split() == ["+osint-c2pa"]
+    assert only_removals(new, old).returncode == 1              # a tool may not vanish
+    data = json.loads((new / "tools.lock.json").read_text())
+    next(t for t in data["tools"] if t["name"] == "osint-c2pa")["preinstalled"] = False
+    (new / "tools.lock.json").write_text(json.dumps(data))
+    assert only_removals(old, new).returncode == 1
+
+
+def test_our_own_programs_have_one_source():
+    r = subprocess.run([sys.executable, "-I", str(REPO / "installer/tool-shims.py"), str(REPO)],
+                       capture_output=True, text=True, check=True)
+    shims = dict(line.split() for line in r.stdout.splitlines())
+    assert shims["osint-codes.py"] == "tools/osint_os/modules/media/_codes_tool.py"
+    assert shims["osint-c2pa.py"] == "tools/osint_os/modules/media/_c2pa_tool.py"
+    assert shims["opensquat.py"] == "installer/shims/opensquat.py"
+    assert {f"{p.name}" for p in (REPO / "installer/shims").glob("*.py")} <= shims.keys()
+
+
+def test_packages_of_the_bundle_are_pinned_and_new():
+    """debs.txt of every migration: one package per line, without an architecture, from the Kali pool."""
+    form = re.compile(r"[0-9a-f]{64} pool/[A-Za-z0-9./+-]+/[a-z0-9.+-]+_[A-Za-z0-9.+~-]+_all\.deb")
+    for f in MIG.parent.glob("*/debs.txt"):
+        lines = [x for x in f.read_text().splitlines() if x and not x.startswith("#")]
+        assert lines and all(form.fullmatch(x) for x in lines)
+
+
 def test_maigret_comes_without_a_web_server_and_report_packages():
     pins = set(re.findall(r"(?m)^([a-z0-9._-]+)==", (REPO / "installer/locks/maigret.txt").read_text()))
     assert "maigret" in pins
@@ -188,6 +219,8 @@ def relative(line: str, s: System) -> str:
 def whole_new(s: System) -> dict:
     state = s.state(exact=False)
     del state["var/lib/packages"]       # old packages go after the point of no return, or later
+    for name in ("kept-packages", "kept-packages.new"):
+        state.pop(f"var/lib/osint-os/{name}", None)
     return state
 
 
@@ -222,7 +255,7 @@ def wrong(s: System, old: dict, new: dict, said: str, *, waiting: bool = False) 
             return f"not recovered, app {s.app()!r}: {r.stdout[-300:]}"
         return None
     now = s.state()
-    if "these new packages stay installed: new-tool" in said:
+    if "these new packages stay installed: new-" in said:
         now["var/lib/packages"] = old["var/lib/packages"]
     if now == old or whole_new(s) == new:
         return None
@@ -347,3 +380,103 @@ def test_a_new_python_version_stops_the_update(tmp_path):
         r = s.run()
         assert (r.returncode == 0) is fine, r.stdout
         assert fine or (s.state() == old and "3.13 3.14" in r.stdout)
+
+
+def names(s: System) -> set[str]:
+    return set((s.root / "var/lib/packages").read_text().split())
+
+
+def test_unused_packages_go_only_where_nobody_wants_them(tmp_path):
+    """idle-tool came with an earlier update of ours, which is no wish of the owner."""
+    s = System(tmp_path / "s")
+    old = names(s)
+    r = s.run()
+    assert r.returncode == 0, r.stdout
+    assert names(s) == old - {"old-tool", "idle-tool"} | {"new-lang", "new-tool"}
+    assert "wished-tool: you installed it" in r.stdout and "needed-tool: needed by thing" in r.stdout
+    assert "panel-tool: it is in a panel" in r.stdout
+    kept = s.root / "var/lib/osint-os/kept-packages"
+    said = kept.read_text()
+    assert said.splitlines() == ["ia32-emulation: i386", "needed-tool: needed by thing",
+                                 "panel-tool: it is in a panel", "wished-tool: you installed it"]
+    assert kept.stat().st_mode & 0o777 == 0o644
+    # again, as after a power cut before the file was written; what an earlier update kept counts while it is
+    # installed
+    kept.write_text("mine: older reason\ngone: older reason\nwished-tool: older reason\n")
+    assert "already installed; nothing to do" in s.run().stdout
+    assert kept.read_text().splitlines() == sorted([*said.splitlines(), "mine: older reason"])
+
+
+def test_packages_of_the_bundle_are_read_as_root(tmp_path):
+    """The bundle lies in a directory only root may enter; apt's own user cannot fetch files from there."""
+    s = System(tmp_path / "s")
+    assert s.run().returncode == 0
+    lines = [line for _, line in s.steps()
+             if line.startswith("apt-get") and "new-lang" in line and " -y " in line]
+    assert len(lines) == 1 and " APT::Sandbox::User=root install " in lines[0]
+
+
+def test_only_what_the_release_dropped_is_purged(tmp_path):
+    """"purge" deletes files in /etc that somebody changed, and the passwords in /etc/ppp."""
+    s = System(tmp_path / "s")
+    assert s.run().returncode == 0
+    done = [line.split()[-2:] for _, line in s.steps() if line.startswith("apt-get") and " -y " in line]
+    done = [x for x in done if x[0] in ("remove", "purge")]
+    assert done == [["remove", "idle-tool"], ["purge", "old-tool"]]
+
+
+@pytest.mark.parametrize(("log", "stays"), [
+    ("Commandline: apt install -y vim idle-tool=1.0\n", True),
+    ("Commandline: apt-get install ./idle-tool_1_all.deb\n", True),
+    ("Commandline: apt install mine\n", True),                       # mine recommends it
+    ("Commandline: apt purge idle-tool\n", False),
+    ("Commandline: apt full-upgrade\nInstall: idle-tool:amd64 (1, automatic)\n", False),
+])
+def test_who_asked_for_a_package(tmp_path, log, stays):
+    s = System(tmp_path / "s")
+    with (s.home / "needs").open("a") as f:
+        f.write("mine recommends idle-tool (>= 1), x\n")
+    data = f"Start-Date: 2026-01-03  00:00:00\n{log}End-Date: 2026-01-03  00:00:01\n".encode()
+    (s.root / "var/log/apt/history.log.1.gz").write_bytes(gzip.compress(data))
+    r = s.run()
+    assert r.returncode == 0 and ("idle-tool" in names(s)) is stays, r.stdout
+
+
+def test_a_power_cut_while_a_new_tool_is_installed(tmp_path):
+    s = System(tmp_path / "s")
+    old = s.state()
+    s.run(half=True)
+    assert s.recoverable and (s.root / "opt/osint-os/tools/osint-new").is_dir()
+    assert (s.root / "usr/local/bin/osint-new.abc123").exists()
+    s.run(stop=True)
+    assert not s.recoverable and s.state() == old
+    assert not (s.root / "opt/osint-os/tools/osint-new").exists()
+    assert s.run().returncode == 0 and s.app() == NEW
+
+
+def test_a_package_of_the_bundle_may_not_change_others(tmp_path):
+    s = System(tmp_path / "s")
+    old = s.state()
+    (s.home / "also-deb").write_text("Inst libc6 [1] (2 Kali)\n")
+    r = s.run()
+    assert r.returncode == 2 and "would change others: libc6" in r.stdout and s.state() == old
+
+
+@pytest.mark.parametrize("path", ["opt/osint-os/tools/osint-new", "usr/local/bin/osint-new"])
+def test_something_else_with_the_name_of_a_new_tool_stops_the_update(tmp_path, path):
+    s = System(tmp_path / "s")
+    (s.root / path).mkdir()
+    old = s.state()
+    r = s.run()
+    assert r.returncode == 2 and "exists already" in r.stdout and s.state() == old
+
+
+def test_a_removal_that_was_killed_is_finished(tmp_path):
+    """dpkg --audit still complains about a half-removed package after "dpkg --configure -a"."""
+    s = System(tmp_path / "s")
+    assert s.run().returncode == 0
+    for name, code in (("idle-tool", 0), ("foreign", 2)):
+        (s.home / "killed").write_text(name + "\n")
+        r = s.run()
+        assert r.returncode == code, r.stdout
+        assert ("nothing to do" if code == 0 else "run first: sudo dpkg --configure -a") in r.stdout

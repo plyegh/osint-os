@@ -31,7 +31,7 @@ cd "$REPO"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-targets=(osint-os build ci maigret opensquat carbon14 metadetective gitcolombo)
+targets=(osint-os build ci maigret opensquat carbon14 metadetective gitcolombo osint-codes osint-c2pa)
 for t in "${targets[@]}"; do
 	extra=()
 	case "$t" in

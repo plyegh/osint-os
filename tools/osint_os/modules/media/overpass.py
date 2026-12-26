@@ -81,6 +81,7 @@ class Overpass(Module):
     output_types = frozenset({"geo"})
     level = "passive"
     hosts = ("overpass-api.de",)
+    probe = ("geo", "48.8584,2.2945")     # Eiffel Tower
     rate_per_host = 0.2
     timeout = 60.0
     catalog_refs = ("overpass-api",)

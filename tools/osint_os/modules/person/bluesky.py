@@ -55,6 +55,7 @@ class Bluesky(Module):
     timeout = 60.0
     catalog_refs = ()
     volatile_attrs = ("followers",)
+    probe = ("username", "bsky.app")  # the account of Bluesky itself
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

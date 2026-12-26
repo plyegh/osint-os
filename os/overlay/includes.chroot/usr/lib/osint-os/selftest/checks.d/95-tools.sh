@@ -23,8 +23,10 @@ if ! timeout 1150 runuser -u osint -- env -i HOME="$home" PATH=/usr/bin:/bin LAN
 	fail tools.sandbox "the check itself failed"
 fi
 # Studio: its profile, with osint-tool stacked on it for the programs (needs bubblewrap's no_new_privs to be tested)
-if grep -qsx 'osint-studio (enforce)' /sys/kernel/security/apparmor/profiles && ! timeout 600 runuser -u osint -- \
-	env -i HOME="$home" PATH=/usr/bin:/bin LANG=C.UTF-8 /usr/bin/aa-exec -p osint-studio -- "$PY" -I - studio exiftool ffmpeg yt-dlp <"$SCRIPT"; then
+if ! grep -qsx 'osint-studio (enforce)' /sys/kernel/security/apparmor/profiles; then
+	fail tools.studio "nothing checked: the profile osint-studio is not in force"
+elif ! timeout 600 runuser -u osint -- \
+	env -i HOME="$home" PATH=/usr/bin:/bin LANG=C.UTF-8 /usr/bin/aa-exec -p osint-studio -- "$PY" -I - studio exiftool ffmpeg yt-dlp osint-codes osint-c2pa <"$SCRIPT"; then
 	fail tools.studio "the check itself failed"
 fi
 
@@ -40,4 +42,17 @@ if [ "${#props[@]}" -lt 4 ]; then
 elif ! timeout 1200 systemd-run --quiet --wait --pipe --collect -p User=osint -p RuntimeMaxSec=1150 "${props[@]}" \
 	/usr/bin/env -i HOME="$home" PATH=/usr/bin:/bin LANG=C.UTF-8 "$PY" -I - gateway <"$SCRIPT"; then
 	fail tools.gateway "the check itself failed"
+fi
+
+# osint-parser is an allow-list too, and by now it ran everywhere (92-media.sh, 73-watch.sh and here): a denial is a gap
+# in it or an attack.
+journalctl --sync 2>/dev/null || true
+klog="$(kernel_log)" || klog=""
+den="$(grep 'apparmor="DENIED"' <<<"$klog" | grep 'profile="osint-parser"' | sort -u)"
+if [ -z "$klog" ]; then
+	fail apparmor.parser_denials "the kernel log cannot be read: denials would not be noticed"
+elif [ -z "$den" ]; then
+	pass apparmor.parser_denials "no AppArmor denials for the programs that read codes and signatures"
+else
+	fail apparmor.parser_denials "$(wc -l <<<"$den") denial(s), first: $(head -n1 <<<"$den" | grep -oE '(operation|profile|name|requested_mask)="[^"]*"' | tr '\n' ' ')"
 fi

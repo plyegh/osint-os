@@ -7,7 +7,7 @@
 # checked below). Line 3: IOMMU / DMA protection; lines 4-5: CPU side-channel mitigations,
 # KVM NX huge pages, no trust in CPU/bootloader RNG seeds.
 params=(slab_nomerge init_on_alloc=1 init_on_free=1 page_alloc.shuffle=1 randomize_kstack_offset=on
-	vsyscall=none debugfs=off pti=on lockdown=integrity apparmor=1 security=apparmor
+	vsyscall=none ia32_emulation=0 debugfs=off pti=on lockdown=integrity apparmor=1 security=apparmor
 	intel_iommu=on amd_iommu=force_isolation iommu=force iommu.strict=1 iommu.passthrough=0 efi=disable_early_pci_dma
 	"mitigations=auto,nosmt" spectre_v2=on spec_store_bypass_disable=on "l1tf=full,force" "mds=full,nosmt" tsx=off
 	"tsx_async_abort=full,nosmt" kvm.nx_huge_pages=force random.trust_cpu=off random.trust_bootloader=off)
@@ -21,6 +21,13 @@ if [ "$(uname -m)" = aarch64 ]; then
 fi
 
 read -r -a cmdline </proc/cmdline
+# An installed system that its owner set up for 32-bit programs keeps them (update to 0.8.0).
+if [ -n "$(dpkg --print-foreign-architectures 2>/dev/null)" ] && [[ " ${cmdline[*]} " != *" ia32_emulation=0 "* ]]; then
+	for i in "${!params[@]}"; do [ "${params[$i]}" != ia32_emulation=0 ] || unset "params[$i]"; done
+	why="$(kept_reason ia32-emulation)" || why="packages of another architecture are allowed (dpkg --print-foreign-architectures)"
+	info kernel.ia32 "32-bit programs are possible: ${why}"
+fi
+
 for p in "${params[@]}"; do
 	found=0
 	for t in "${cmdline[@]}"; do
@@ -85,7 +92,7 @@ needed_flag_present() {
 	esac
 }
 VD=/sys/devices/system/cpu/vulnerabilities
-if [ -d "$VD" ]; then
+if [ -n "$(ls -A "$VD" 2>/dev/null)" ]; then
 	for f in "$VD"/*; do
 		[ -r "$f" ] || continue
 		v="$(basename "$f")"

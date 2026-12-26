@@ -3,10 +3,11 @@ import { api, path } from '../lib/api.js';
 import { facts, fingerprints, nextLinks, sunTable } from '../lib/attrs.js';
 import { defaultCountry } from '../lib/countries.js';
 import { useT } from '../lib/i18n.js';
+import { codesOf, distanceOf, framesOf, fromSender, listed, ocrLangsOf, signatureOf } from '../lib/media.js';
 import { moduleTitle } from '../lib/modules.js';
 import { formatTs, hasInvisible, idnInfo, jsonText, visible } from '../lib/safe.js';
 import { MONO_TYPES, typeLabel } from '../lib/visual.js';
-import { ActorBadge, CopyButton, EntityChip, EntityIcon, HashText, TrustBadge } from './common.jsx';
+import { ActorBadge, CopyButton, EntityChip, EntityIcon, HashText, StateIcon, TrustBadge } from './common.jsx';
 import { relationLabel } from './Graph.jsx';
 import { CountrySelect } from './Omni.jsx';
 import { GoneMark, WatchBox } from './Watch.jsx';
@@ -24,6 +25,66 @@ function Thumbnail({ src, name }) {
   const [ok, setOk] = useState(true);
   useEffect(() => setOk(true), [src]);
   return ok ? <img className="thumb" src={src} alt={t('insp.preview', { name })} onError={() => setOk(false)} /> : null;
+}
+
+/** Pictures out of a video, each with its time. */
+function Frames({ caseName, frames, onSelect }) {
+  const { t } = useT();
+  return (
+    <section aria-labelledby="frames-h">
+      <h3 id="frames-h">{t('frames.title', { n: frames.length })}</h3>
+      <ul className="frames">{frames.map((f) => <li key={f.id}><Frame caseName={caseName} f={f} onSelect={onSelect} /></li>)}</ul>
+      <p className="muted small">{t('frames.hint')}</p>
+    </section>
+  );
+}
+function Frame({ caseName, f, onSelect }) {
+  const { t } = useT();
+  const [ok, setOk] = useState(true);
+  return (
+    <button type="button" className="frame" onClick={() => onSelect(f.id)} aria-label={t('frames.open', { time: f.label })} title={f.code}>
+      {ok ? <img src={path.thumbnail(caseName, f.id)} alt="" loading="lazy" onError={() => setOk(false)} /> : <span className="frame-none" aria-hidden="true"><EntityIcon type="image" size={20} /></span>}
+      <span className="mono small" aria-hidden="true">{f.label}</span>
+    </button>
+  );
+}
+
+/** What is in the codes of a picture. Only text: a web address in a code is an item of its own, with the usual question before it opens. */
+function Codes({ codes, sender }) {
+  const { t } = useT();
+  return (
+    <section aria-labelledby="codes-h">
+      <h3 id="codes-h">{t('codes.title', { n: codes.length })} <TrustBadge trust="untrusted" /></h3>
+      {sender ? <SenderLine /> : <p className="muted small">{t('codes.hint')}</p>}
+      <ul className="plain codes">{codes.map((c, i) => (
+        <li key={i}>
+          <span className="small">{c.format}{!c.secret && ` · ${t(`codes.kind.${c.kind}`)}`}</span>
+          {c.text && <pre className="mono code-text" tabIndex={c.text.length > 300 ? 0 : undefined}>{c.text}</pre>}
+          {c.network && <p className="mono wrap">{c.network}{c.security && ` (${c.security})`}</p>}
+          {c.secret && <p className="warn-text small">{t('codes.secret', { kind: t(`codes.kind.${c.kind}`) })}</p>}
+          {c.kind === 'wifi' && <p className="muted small">{t('codes.wifi')}</p>}
+          {c.hidden && <p className="warn-text small">{t('codes.hidden')}</p>}
+          {c.cut && <p className="muted small">{t('codes.cut')}</p>}
+        </li>))}</ul>
+    </section>
+  );
+}
+
+/** In place of a result that came with an imported case. */
+function SenderLine() {
+  const { t } = useT();
+  return <p className="sig-line"><StateIcon state="unknown" /> <span className="wrap">{t('media.fromSender')}</span></p>;
+}
+
+function SignatureResult({ sig, sender }) {
+  const { t } = useT();
+  return (
+    <section aria-labelledby="sig-h">
+      <h3 id="sig-h">{t('sig.title')}</h3>
+      {sender ? <SenderLine /> : <p className="sig-line"><StateIcon state={sig.state} /> <span className="wrap">{sig.text}</span></p>}
+      {!sender && sig.more.length > 0 && <p className="muted small wrap">{sig.more.join(' ')}</p>}
+    </section>
+  );
 }
 
 function LinkButtons({ links, onOpen }) {
@@ -84,7 +145,7 @@ function warnings(ent, t) {
 /** Order (ux D2): value and who added it, actions, warnings, what was found, what to try next,
  *  fingerprints, evidence, connections, notes, raw values. */
 export function Inspector({ caseName, entityId, version, modules, onSelect, onPivot, onRun, busy, onOpenExternal, onShowEvidence,
-  phoneCountry, onPhoneCountry, watches, onWatch, onWatchRun, onShowChanges, utc }) {
+  phoneCountry, onPhoneCountry, watches, onWatch, onWatchRun, onShowChanges, onOcrLangs, utc }) {
   const { t, lang } = useT();
   const [ent, setEnt] = useState(null);
   const [state, setState] = useState('empty');
@@ -120,10 +181,16 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
   const prints = fingerprints(attrs);
   const evidence = [...new Map((ent.evidence || []).map((e) => [e.sha256, e])).values()];
   const notes = ent.notes || [];
+  const codes = codesOf(attrs);
+  const sig = signatureOf(attrs, t);
+  const read = ocrLangsOf(attrs, t);
+  const frames = framesOf(ent);
+  const relations = listed(ent);
+  const special = sun || sig || codes.length > 0 || frames.length > 0;       // has a part of its own below
   const relGroups = {};
-  for (const r of ent.relations || []) {
+  for (const r of relations) {
     const label = relationLabel(r.kind, t, r.attrs?.role);
-    (relGroups[r.src === ent.id ? label : t('rel.toHere', { kind: label })] ||= []).push(r);
+    (relGroups[r.src === ent.id || r.attrs?.role === 'looks_alike' ? label : t('rel.toHere', { kind: label })] ||= []).push(r);
   }
   const gone = watches?.gone || {};
   const noCountry = ent.type === 'phone' && attrs.phone?.valid === false && !attrs.phone.e164;
@@ -163,10 +230,11 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
         onShowChanges={onShowChanges} utc={utc} />)}
       {warn.length > 0 && <div className="warn-chips">{warn.map((w) => <span key={w} className="warn-chip">{w}</span>)}</div>}
       {noCountry && <PhoneCountry ent={ent} phoneCountry={phoneCountry} onCountry={onPhoneCountry} onRun={onRun} busy={busy} />}
-      {ent.type === 'image' && attrs.path && <Thumbnail src={path.thumbnail(caseName, ent.id)} name={visible(ent.value)} />}
+      {ent.type === 'image' && (attrs.path || attrs.role === 'video_frame') && <Thumbnail src={path.thumbnail(caseName, ent.id)} name={visible(ent.value)} />}
+      {frames.length > 0 && <Frames caseName={caseName} frames={frames} onSelect={onSelect} />}
 
-      {(known.length > 0 || !sun) && <h3>{t('insp.attrs')} {known.length > 0 && <TrustBadge trust="untrusted" />}</h3>}
-      {known.length === 0 ? !sun && <p className="muted">{t(more ? 'insp.onlyRaw' : 'insp.nothing')}</p> : (
+      {(known.length > 0 || !special) && <h3>{t('insp.attrs')} {known.length > 0 && <TrustBadge trust="untrusted" />}</h3>}
+      {known.length === 0 ? !special && <p className="muted">{t(more ? 'insp.onlyRaw' : 'insp.nothing')}</p> : (
         <table className="attrs"><tbody>
           {known.map((f) => (
             <tr key={f.key || f.label}><th scope="row" className="muted">{f.key ? t(`fact.${f.key}`) : visible(f.label)}</th>
@@ -174,7 +242,11 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
           ))}
         </tbody></table>
       )}
+      {(read || attrs.ocr_text) && <p className="small ocr-used">{read && <span>{t('ocr.used', { names: read })} </span>}
+        {onOcrLangs && <button type="button" className="link-btn underlined" onClick={onOcrLangs}>{t('ocr.change')}</button>}</p>}
       {sun && <SunTable sun={sun} />}
+      {sig && <SignatureResult sig={sig} sender={fromSender(ent, attrs.c2pa)} />}
+      {codes.length > 0 && <Codes codes={codes} sender={fromSender(ent, codes.find((c) => c.checked_here === false))} />}
 
       {(links.length > 0 || tools.length > 0 || attrs.reverse_image_links?.note) && (
         <>
@@ -199,17 +271,17 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
               ))}
             </ul></details>
         )}
-        {(ent.relations || []).length > 0 && (
-          <details open><summary>{t('insp.relations', { n: ent.relations.length })}</summary>
+        {relations.length > 0 && (
+          <details open><summary>{t('insp.relations', { n: relations.length })}</summary>
             {Object.entries(relGroups).map(([label, rels]) => (
               <div key={label} className="rel-group"><span className="muted small">{label}</span>
                 <ul className="plain">
                   {rels.slice(0, 100).map((r) => {
                     const other = r.src === ent.id ? r.dst : r.src;
                     const [ty, ...rest] = other.split(':');
-                    return <li key={r.id}><EntityChip type={ty} value={rest.join(':')} onClick={() => onSelect(other)} /> <GoneMark gone={gone[r.id]} link modules={modules} utc={utc} /></li>;
+                    return <li key={r.id}><EntityChip type={ty} value={rest.join(':')} onClick={() => onSelect(other)} />{distanceOf(r) !== null && <span className="muted small"> {t('alike.distance', { n: distanceOf(r) })}</span>} <GoneMark gone={gone[r.id]} link modules={modules} utc={utc} /></li>;
                   })}
-                </ul></div>
+                </ul>{rels.some((r) => r.attrs?.role === 'looks_alike') && <p className="muted small">{t('alike.note')}</p>}</div>
             ))}</details>
         )}
         <details ref={notesRef} open={notes.length > 0}><summary>{t('insp.notes', { n: notes.length })}</summary>

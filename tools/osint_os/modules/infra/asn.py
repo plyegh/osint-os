@@ -45,6 +45,7 @@ class CymruAsn(Module):
     hosts = ()
     timeout = 30.0
     catalog_refs = ()
+    probe = ("ip", "8.8.8.8")  # Google's public resolver: announced by AS15169 all the time
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

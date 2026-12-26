@@ -79,6 +79,7 @@ class GdeltNews(Module):
     timeout = 180.0
     catalog_refs = ()
     history = True
+    probe = ("organization", "United Nations")  # in the news of every three months
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

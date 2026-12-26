@@ -6,12 +6,13 @@
 if systemctl is-active --quiet ssh.service 2>/dev/null || systemctl is-active --quiet ssh.socket 2>/dev/null; then
 	fail service.sshd "sshd is active"
 else
-	pass service.sshd "inactive ($(unit_enabled_state ssh.service))"
+	st="$(unit_enabled_state ssh.service)"
+	if [ "$st" = unknown ]; then warn service.sshd "systemctl gives no answer"; else pass service.sshd "inactive (${st})"; fi
 fi
 
 for u in ssh.service ssh.socket xrdp.service xrdp-sesman.service avahi-daemon.service avahi-daemon.socket \
 	cups.service cups.socket cups.path cups-browsed.service bluetooth.service ModemManager.service \
-	rpcbind.service rpcbind.socket pcscd.socket pcscd.service nfs-client.target; do
+	rpcbind.service rpcbind.socket pcscd.socket pcscd.service nfs-client.target uuidd.socket uuidd.service; do
 	id="service.${u}"
 	if systemctl is-active --quiet "$u" 2>/dev/null; then
 		fail "$id" "active"
@@ -46,15 +47,22 @@ else
 fi
 
 # Packages left out of the image (the list of hook 0905 and of the build's final check); a dependency of a
-# later update may bring one back.
+# later update may bring one back. What an update left on an older system on purpose is told, not a fault.
 LIST=/usr/lib/osint-os/removed-packages.txt
 mapfile -t forbidden < <(sed -n 's/^forbid //p' "$LIST" 2>/dev/null)
-back=()
+back=() kept=()
 for p in "${forbidden[@]}"; do
-	case "$(dpkg-query -W -f='${db:Status-Status} ' "$p" 2>/dev/null)" in ""|"not-installed "|"config-files ") ;; *) back+=("$p") ;; esac
+	case "$(dpkg-query -W -f='${db:Status-Status} ' "$p" 2>/dev/null)" in ""|"not-installed "|"config-files ") continue ;; esac
+	if why="$(kept_reason "$p")"; then kept+=("$p ($why)"); else back+=("$p"); fi
 done
+if [ -e "$KEPT" ] && ! updated_system; then warn packages.kept_list "$KEPT was changed by somebody and does not count"; fi
 if [ "${#forbidden[@]}" -eq 0 ]; then
 	fail packages.forbidden "$LIST missing or empty"
+elif ! installed dpkg; then
+	fail packages.forbidden "the list of installed packages cannot be read"
+elif [ "${#back[@]}" -eq 0 ] && [ "${#kept[@]}" -gt 0 ]; then
+	pass packages.forbidden "none of ${#forbidden[@]} came back"
+	info packages.kept "the update left these, because something here uses them: ${kept[*]}. Not needed any more? sudo apt purge NAME"
 elif [ "${#back[@]}" -eq 0 ]; then
 	pass packages.forbidden "none of ${#forbidden[@]} servers, privileged helpers and legacy tools that OSINT OS leaves out"
 else

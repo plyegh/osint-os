@@ -77,18 +77,22 @@ page:   /auth (static, own JS file): read fragment, history.replaceState('/auth'
 * When WebKit's web process ends, the shell loads the page again and says so in its own bar (GTK, not the page). It keeps
   only the part after `#` of an address of its own origin and path `/`, checked against a fixed set of characters, in
   memory. `/auth#<code>` never matches. The third end within 120 s stops the attempts; [Try again] opens the start page.
-* `JSC_useFTLJIT=0` and `JSC_useWasm=0`: no FTL and no WebAssembly compilers in the web process. All of JIT off was the
-  goal, but the graph is not usable then. WebKitGTK 2.54.4, Xvfb, 4 CPUs, software rendering, one step of zooming (median):
+* `JSC_useFTLJIT=0` and `JSC_useWasm=0`: no FTL and no WebAssembly compilers in the web process; the baseline and DFG
+  compilers still make code there. 0.8.0 measured again whether all of JIT can go (`JSC_useJIT=0`), with its own graph
+  layout. Booted ISO under QEMU without hardware virtualisation (many times slower than a real machine, so only the
+  ratio counts), from the click to a finished picture:
 
-  | items | all compilers | without FTL, WebAssembly | `JSC_useJIT=0` |
-  |---|---|---|---|
-  | 50 | 17 ms | - | 79 ms |
-  | 300 | 31 ms | 65 ms | 1484 ms (layout about 40 s) |
-  | 800 | 69 ms | 108 ms | layout not done after 110 s |
-  | 1500 | 113 ms | 223 ms | not measured |
+  | | without FTL, WebAssembly | `JSC_useJIT=0` |
+  |---|---|---|
+  | start of Studio | 35 s | 84 s |
+  | graph, 50 items | 24 s | 40 s |
+  | graph, 300 items | 22 s | 47 s |
+  | graph, 1000 items | 25 s | 88 s |
 
-  The map is fast in all of them. A cheaper graph layout is the way to `JSC_useJIT=0`; layout alone takes about 70 s
-  for 1500 items even with every compiler. So the baseline and DFG compilers still make code in the web process.
+  On a computer (Xvfb, 4 CPUs) 300 items open in about 1.8 s with `JSC_useJIT=0` (52 s before the new layout), one step
+  of zooming takes 130 to 285 ms. It works now, but everything in Studio takes two to three times as long. A script of
+  a stranger would first have to run in the page (CSP, escaped text) and would then sit in WebKit's sandbox, so the
+  default stays. Who wants the stricter setting starts `JSC_useJIT=0 osint-studio`; a value set by the user is kept.
 * `POST /api/cases/{name}/entities` looks nothing up. The source address: http(s), no user name or password, no control,
   invisible or space characters. `file` and `image` are refused, so a typed path is never read.
 * `GET /api/catalog` never holds restricted or dead items; texts and links in it are untrusted.

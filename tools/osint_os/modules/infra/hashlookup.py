@@ -93,6 +93,8 @@ class Hashlookup(Module):
     catalog_refs = ()
     # only the first few are kept; the totals beside them are compared
     volatile_attrs = ("hashlookup.parents", "hashlookup.children")
+    # SHA-1 of an empty file, which is in every operating system
+    probe = ("hash", "da39a3ee5e6b4b0d3255bfef95601890afd80709")
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

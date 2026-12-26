@@ -36,6 +36,17 @@ path-include=/usr/share/doc/*/*[Pp][Aa][Tt][Ee][Nn][Tt]*
 path-include=/usr/share/doc/*/*[Ll][Ee][Gg][Aa][Ll]*
 # colour profiles: the service behind this settings page (colord) is not part of OSINT OS
 path-exclude=/usr/share/applications/xfce4-color-settings.desktop
+# EPUB reader of the document viewer and MathJax, which only it uses: it runs WebKit and does not start in the
+# viewer's AppArmor profile (an EPUB opens in the archive manager)
+path-exclude=/usr/lib/*/atril/3/backends/*epubdocument*
+path-exclude=/usr/share/javascript/mathjax/*
+path-exclude=/usr/share/fonts/*/mathjax
+# names of languages in 1,000 languages (only the screen reader uses them)
+path-exclude=/usr/share/python-babel-localedata/locale-data/*.dat
+path-include=/usr/share/python-babel-localedata/locale-data/root.dat
+path-include=/usr/share/python-babel-localedata/locale-data/en*.dat
+path-include=/usr/share/python-babel-localedata/locale-data/ko.dat
+path-include=/usr/share/python-babel-localedata/locale-data/ko_*.dat
 C
 chmod 0644 "$CFG"
 
@@ -56,9 +67,11 @@ licences() {
 }
 before="$(licences)"
 [ "$(wc -l <<<"$before")" -gt 500 ] || die "licence texts missing before the cleanup"
-find /usr/share/locale /usr/share/man /usr/share/doc /usr/share/applications \
+more=(/usr/lib/*/atril /usr/share/python-babel-localedata /usr/share/javascript/mathjax)
+for d in "${more[@]}"; do [ -d "$d" ] || die "$d is missing: were atril, Babel or MathJax packaged anew?"; done
+find /usr/share/locale /usr/share/man /usr/share/doc /usr/share/applications "${more[@]}" /usr/share/fonts/*/mathjax \
 	\( -type f -o -type l \) \( "${drop[@]:1}" \) "${keep[@]}" -delete
-find /usr/share/locale /usr/share/man -mindepth 1 -type d -empty -delete
+find /usr/share/locale /usr/share/man /usr/share/javascript/mathjax -mindepth 1 -type d -empty -delete
 find /usr/share/doc -mindepth 2 -type d -empty -delete
 gone="$(comm -23 <(printf '%s\n' "$before") <(licences))"
 [ -z "$gone" ] || die "licence texts lost: ${gone//$'\n'/ }"

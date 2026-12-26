@@ -872,6 +872,28 @@ def cmd_data(a: argparse.Namespace) -> int:
     return EXIT_PARTIAL if any(r.get("updated") is False for r in rows) else EXIT_OK
 
 
+def cmd_sources(a: argparse.Namespace) -> int:
+    """Ask the outside sources whether they still answer; only here and in Studio, and only on request."""
+    from .core import sources
+    names = [n.strip() for text in a.names for n in text.split(",") if n.strip()] or None
+    bad = 0
+
+    async def work() -> int:
+        nonlocal bad
+        async with contextlib.aclosing(sources.check(names, actor="cli")) as gen:  # type: ignore[type-var]
+            async for ev in gen:
+                if ev.kind == "source_checked":
+                    bad += ev.data["state"] in sources.BAD
+                    word = ev.data["state"].replace("_", " ")
+                    out_json(ev.data) if a.json else out(
+                        f"{word:12} {ev.module:24} {ev.data['detail']}".rstrip())
+                elif ev.kind == "sources_finished" and not a.json:
+                    out(", ".join(f"{n} {state.replace('_', ' ')}" for state in sources.STATES
+                                  if (n := ev.data["counts"].get(state))))
+        return EXIT_PARTIAL if bad else EXIT_OK
+    return _run_async(work())
+
+
 def cmd_security(a: argparse.Namespace) -> int:
     """Show the weekly security-watch report (osint-secwatch.timer)."""
     from . import secwatch
@@ -986,6 +1008,18 @@ _CASE_HELP = """\
   import FILE   a new case from such an archive
 
 example: osint case new acme --title "ACME"; osint run example.com; osint case export -o /media/usb"""
+_SOURCES_HELP = """\
+Each source gets one fixed question about a public thing (example.com, 8.8.8.8, ...), never anything of a
+case. The network mode that is active is used. Sources that would contact a target are left out.
+
+  works         it answered in the form that is read here
+  changed       it answered in another form; results from it can be wrong or missing until an update
+  unreachable   no connection, no answer in time, or a fault of the source
+  limited       it takes no more requests from this address, or refuses them
+  needs key     see: osint keys list
+  skipped       not asked, with the reason
+
+exit code 4 when one is changed, unreachable or limited"""
 _WATCH_HELP = """\
   add ID        watch an entity of the case (ids: osint entities)
   list          the watches of the case
@@ -1113,6 +1147,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp = cmd("data", cmd_data, "local data lists: status, or download the sanctions lists", js=True)
     sp.add_argument("action", choices=["status", "update"])
     sp.add_argument("what", nargs="?", choices=["sanctions"])
+    sp = cmd("sources", cmd_sources, "ask each outside source one harmless question: does it still answer?",
+             js=True, about=_SOURCES_HELP)
+    sp.add_argument("action", choices=["check"])
+    sp.add_argument("names", nargs="*", metavar="NAME", help="only these, e.g. infra.crtsh (default: all)")
     sp = cmd("security", cmd_security, "weekly security watch report (CVE/KEV/EPSS/CWE)", js=True)
     sp.add_argument("--all", action="store_true", help="also list low-priority (P4) findings")
     sp.add_argument("--brief", action="store_true", help="one line if P1/P2 findings need attention")

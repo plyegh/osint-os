@@ -119,6 +119,7 @@ class Rdap(Module):
     timeout = 60.0
     catalog_refs = ()
     volatile_attrs = ("rdap.events.last update of RDAP database",)
+    probe = ("domain", "example.com")  # reserved by RFC 2606 and registered for good, with name servers
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

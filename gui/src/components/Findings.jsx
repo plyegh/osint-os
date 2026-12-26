@@ -27,6 +27,7 @@ export function useFindings(caseName, version) {
 function FindingRow({ f, ctx, onSelect, onStatus, onRetry, onInvestigate, busy }) {
   const { t } = ctx;
   const d = describeFinding(f, ctx);
+  if (f.params?.checked_here === false && !d.theirs) d.sub.push(t('media.fromSender'));
   const [err, setErr] = useState(false);
   const set = async (status) => { setErr(false); try { await onStatus(f.id, status); } catch { setErr(true); } };
   const open = f.status === 'open';
@@ -37,7 +38,7 @@ function FindingRow({ f, ctx, onSelect, onStatus, onRetry, onInvestigate, busy }
   return (
     <li className={`finding ${isOpenCheck(f) ? 'to-check' : ''} ${f.status} ${hit ? 'hit' : ''}`}>
       <span className="finding-icon">
-        {f.severity === 'check' ? <StateIcon state={f.status === 'confirmed' && !hit ? 'ok' : 'attention'} /> : <EntityIcon type={d.icon} size={18} />}
+        {d.theirs ? <StateIcon state="unknown" /> : f.severity === 'check' ? <StateIcon state={f.status === 'confirmed' && !hit && f.kind !== 'signature_altered' ? 'ok' : 'attention'} /> : <EntityIcon type={d.icon} size={18} />}
       </span>
       <div className="finding-text">
         <button type="button" className="finding-title" onClick={() => onSelect(target)} disabled={!target}>{d.title}</button>

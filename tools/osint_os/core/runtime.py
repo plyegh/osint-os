@@ -24,7 +24,7 @@ from .registry import check_level, default_registry, entity_from_id, missing_bin
 from .sandbox import SandboxLimits
 from .scope import in_scope
 from .secrets_store import lookup_secret
-from .store import Store
+from .store import CHECKED_HERE, FROM_SENDER, Store, from_sender
 
 if TYPE_CHECKING:
     from .watch import Given
@@ -37,8 +37,9 @@ _URL_HOST = re.compile(r"(?i)https?://([^/\\\s?#]+)")
 _CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,39}")
 # Notes that say why nothing was looked up, or that the source was asked and knows nothing.
 NOT_CHECKED_CODES = frozenset({"list_missing", "list_damaged", "list_unsupported", "private_not_sent",
-                               "text_too_long", "name_too_common"})
-NOTHING_CODES = frozenset({"no_result", "not_seen_baltic", "not_heard_adsb"})
+                               "text_too_long", "name_too_common", "picture_heic", "picture_unsupported",
+                               "picture_too_big", "video_unsupported", "c2pa_draft"})
+NOTHING_CODES = frozenset({"no_result", "no_codes", "no_text", "not_seen_baltic", "not_heard_adsb"})
 
 
 def _internal_host(host: str) -> bool:
@@ -244,6 +245,7 @@ class Runtime:
         settings = dict(self.config.as_settings())
         settings["case"] = {k: v for k, v in self.case_settings.items() if k != "allow_external_llm"}
         settings["options"] = dict(self.options)
+        settings["picture_hashes"] = self.store.picture_hashes      # asked by the module, as late as possible
         limits = SandboxLimits(max_stdout=self.config.sandbox_max_stdout,
                                max_stderr=self.config.sandbox_max_stderr,
                                extra_ro_binds=self.config.sandbox_extra_ro_binds, proxy=self.config.proxy,
@@ -369,6 +371,8 @@ class Runtime:
             # attrs["path"] names a local file for the media modules; only the investigator's
             # input (Case.run with allow_local_files) may set it, never collected data.
             f.attrs.pop("path", None)
+            f.attrs.pop(FROM_SENDER, None)
+            f.attrs.pop(CHECKED_HERE, None)
             if module not in f.sources:
                 f.sources.append(module)
             row = self.store.upsert_entity(f)
@@ -379,8 +383,12 @@ class Runtime:
             stats["entities"] = len(self._found) - 1    # without the input, each once
             return self._ev("entity", run_id, module, row)
         if isinstance(f, Relation):
+            f.attrs.pop(CHECKED_HERE, None)
             for eid in (f.src, f.dst):
-                if self.store.get_entity(eid) is None:
+                if (known := self.store.get_entity(eid)) is not None:
+                    if f.attrs.get("role") == "looks_alike" and "dhash" in from_sender(known["attrs"]):
+                        f.attrs[CHECKED_HERE] = False       # compared with what an imported case says
+                else:
                     stub = entity_from_id(eid)
                     if stub is None:
                         raise ValueError(f"relation endpoint {eid!r} unknown")

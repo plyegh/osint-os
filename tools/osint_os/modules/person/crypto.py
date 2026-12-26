@@ -364,6 +364,8 @@ class BtcExplorer(Module):
     timeout = 60.0
     catalog_refs = ()
     volatile_attrs = ("btc_explorer.source",)
+    # address of the first Bitcoin block, part of the program
+    probe = ("crypto_address", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa")
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         info = classify(entity.value)
@@ -393,10 +395,13 @@ class BtcExplorer(Module):
                 raise ModuleError(f"{host}: response is for a different address")
             chain, pool = _stats(d.get("chain_stats")), _stats(d.get("mempool_stats"))
             bal = chain["balance_sat"]
+            if bal is None:         # a balance of nothing would look like an answer
+                last_err = ModuleError(f"{host}: the answer has no balance in the form we know")
+                continue
             summary = {
                 "source": host,
                 **chain,
-                "balance_btc": f"{bal / 1e8:.8f}" if isinstance(bal, int) else None,
+                "balance_btc": f"{bal / 1e8:.8f}",
                 "mempool_tx_count": pool["tx_count"],
                 "mempool_delta_sat": pool["balance_sat"],
                 "evidence": f.evidence.sha256,

@@ -21,8 +21,8 @@ REPO = Path(__file__).resolve().parents[3]
 APPLY = REPO / "installer/update/apply.sh"
 OLD, NEW = "1.0.0", "1.1.0"
 COMMANDS = """apparmor_parser apt-get basename bash cat chmod chown cmp comm cp cut df dirname dpkg dpkg-query env
-find flock getent grep head id install md5sum mkdir mv nft pgrep readlink rm runuser sed setpriv setsid sha256sum
-sort stat sync systemctl tail timeout tr visudo xargs""".split()
+apt-mark awk find flock getent grep head id install md5sum mkdir mv nft pgrep readlink rm runuser sed setpriv setsid
+sha256sum sort stat sync systemctl tail timeout tr visudo xargs zcat""".split()
 
 DISPATCH = r"""#!/bin/sh
 R='@ROOT@' H='@HOME@'
@@ -39,7 +39,7 @@ run() {
 		id) echo 0 ;;
 		df) printf 'Avail\n9999999\n9999999\n' ;;
 		pgrep) return 1 ;;
-		chown|flock|visudo|apparmor_parser|nft|systemctl|getent) ;;
+		chown|flock|visudo|apt-mark|apparmor_parser|nft|systemctl|getent) ;;
 		install)
 			while [ "$1" = -D ] || [ "$1" = -d ] || [ "$1" = -m ] || [ "$1" = -o ] || [ "$1" = -g ]; do
 				case "$1" in -m) set -- "$@" -m "$2"; shift 2 ;; -o|-g) shift 2 ;; *) set -- "$@" "$1"; shift ;; esac
@@ -47,10 +47,12 @@ run() {
 			install "$@" ;;
 		setsid) shift; next="$1"; shift; "$H/bin/$next" "$@" ;;
 		setpriv) while [ "${1#--}" != "$1" ]; do shift; done; "$@" ;;
-		dpkg) [ "$1" != --audit ] || [ ! -e "$H/stop" ] || echo "stop here" ;;
+		dpkg) [ "$1" != --audit ] || [ ! -e "$H/stop" ] && [ ! -e "$H/killed" ] || echo "stop here" ;;
 		dpkg-query)
 			case "$*" in
 				*Conffiles*) ;;
+				*Recommends*) shift 3; for n in "$@"; do sed -n "s/^$n recommends /$n|/p" "$H/needs"; done ;;
+				*'Status-Abbrev} ${Package}'*) sed 's/^/ii  /' "$P"; sed 's/^/pF  /' "$H/killed" ;;
 				*Status-Abbrev*) grep -qx "$4" "$P" && printf 'ii ' ;;
 				*) sed 's/^/installed /' "$P" ;;
 			esac ;;
@@ -59,21 +61,33 @@ run() {
 			while [ $# -gt 0 ]; do
 				case "$1" in
 					-s) sim=1 ;; -o) shift ;; -*) ;;
-					install|purge|update|autoremove) what=$1 ;; *) names="$names $1" ;;
+					install|purge|remove|update|autoremove) what=$1 ;; *) n="${1##*/}"; names="$names ${n%%_*}" ;;
 				esac
 				shift
 			done
 			for n in $names; do
-				if [ "$sim$what" = 1purge ]; then echo "Purg $n [1]"
-				elif [ "$sim$what" = 1install ]; then echo "Inst $n (1 Kali)"; cat "$H/also" 2>/dev/null || true
-				elif [ "$what" = purge ]; then sed -i "/^$n\$/d" "$P"
+				if [ "$sim$what" = 1purge ]; then echo "Purg $n [1]"; sed -n "s/^\(.*\) needs $n\$/Purg \1 [1]/p" "$H/needs"
+				elif [ "$sim$what" = 1install ]; then echo "Inst $n (1 Kali)"
+					if [ "$n" = new-lang ]; then cat "$H/also-deb" 2>/dev/null || true; else cat "$H/also" 2>/dev/null || true; fi
+				elif [ "$what" = purge ] || [ "$what" = remove ]; then grep -qsx "$n" "$H/killed" && rm "$H/killed"; sed -i "/^$n\$/d" "$P"
 				elif [ "$what" = install ]; then echo "$n" >> "$P"; fi
 			done ;;
 		install-tool)
 			if [ "$1" = --seal-app ]; then (cd "$A" && find . -type f | sort | xargs sha256sum) > "$R/var/lib/osint-os/manifests/osint-os-venv.sha256"
+			elif [ "$1" = --offline ]; then
+				test -s "$2/osint_new-1-py3-none-any.whl"
+				mkdir -p "$R/opt/osint-os/tools/$3/bin"
+				echo part > "$R/usr/local/bin/$3.abc123"; echo part > "$R/var/lib/osint-os/manifests/tool-$3.sha256.abc123"
+				[ ! -e "$H/half" ] || kill -9 0
+				rm "$R/usr/local/bin/$3.abc123" "$R/var/lib/osint-os/manifests/tool-$3.sha256.abc123"
+				echo lib > "$R/opt/osint-os/tools/$3/bin/python"
+				printf '#!/bin/sh\nexit 0\n' > "$R/usr/local/bin/$3"; chmod 755 "$R/usr/local/bin/$3"
+				(cd "$R/opt/osint-os/tools/$3" && find . -type f | xargs sha256sum) > "$R/var/lib/osint-os/manifests/tool-$3.sha256"
+				: > "$R/var/lib/osint-os/manifests/tool-$3.sha256.links"
 			else
-				(cd "$A" && sha256sum --quiet -c "$R/var/lib/osint-os/manifests/osint-os-venv.sha256") \
-					&& (cd "$R/opt/osint-os/tools/maigret" && sha256sum --quiet -c "$R/var/lib/osint-os/manifests/tool-maigret.sha256")
+				for n in "$R"/opt/osint-os/tools/*/; do n="$(basename "$n")"
+					(cd "$R/opt/osint-os/tools/$n" && sha256sum --quiet -c "$R/var/lib/osint-os/manifests/tool-$n.sha256") || return 1; done
+				(cd "$A" && sha256sum --quiet -c "$R/var/lib/osint-os/manifests/osint-os-venv.sha256")
 			fi ;;
 		osint) echo "osint-os $(cat "$A/lib/python3.x/site-packages/osint_os/version")" ;;
 		maigret) test -e "$R/opt/osint-os/tools/maigret/lib/maigret==1" ;;
@@ -83,6 +97,7 @@ run() {
 				*__version__*) cat "$A/lib/python3.x/site-packages/osint_os/version" ;;
 				*" uninstall "*) while [ "$1" != -y ]; do shift; done; shift
 					for n in "$@"; do rm -f "$R/opt/osint-os/tools/maigret/lib/$n=="*; done ;;
+				*" --dry-run "*) test -s wheels/osint_new-1-py3-none-any.whl ;;
 				*" --python "*" check") cat "$H/check"; [ ! -s "$H/check" ] ;;
 				*" install "*) echo new > "$A/lib/python3.x/site-packages/osint_os/new.py"
 					echo '@NEW@' > "$A/lib/python3.x/site-packages/osint_os/version" ;;
@@ -112,9 +127,23 @@ case "$name" in cat|sed|sort|cut|cp|mv|rm|mkdir|dirname|basename|stat|sync|sha25
 run "$@"
 """
 
+HISTORY = """
+Start-Date: 2026-01-01  00:00:00
+Commandline: apt-get -q -o DPkg::Lock::Timeout=300 install -y --no-install-recommends --no-remove idle-tool
+Install: idle-tool:amd64 (1)
+End-Date: 2026-01-01  00:00:01
+
+Start-Date: 2026-01-02  00:00:00
+Commandline: packagekit role='install-packages'
+Install: libx:amd64 (1, automatic), idle-tool:amd64 (1, automatic), wished-tool:amd64 (1)
+End-Date: 2026-01-02  00:00:01
+"""
+
 MIGRATE = """set -euo pipefail
 case "$1" in
 	files) echo etc/migrated.conf ;;
+	wanted) echo 'panel-tool: it is in a panel' ;;
+	settings) echo 'ia32-emulation: i386' ;;
 	apply) cat '{root}/etc/migrated.conf' > /dev/null; echo new > '{root}/etc/migrated.conf' ;;
 esac
 """
@@ -169,7 +198,10 @@ class System:
         (r / "opt/osint-os/venv/lib64").symlink_to("lib")
         for name in ("maigret==1", "flask==1"):
             write(r / "opt/osint-os/tools/maigret/lib" / name, name)
-        write(r / "var/lib/packages", "base\nold-tool\n")
+        write(r / "var/lib/packages", "base\nidle-tool\nmine\nold-tool\nwished-tool\nneeded-tool\npanel-tool\nthing\n")
+        # thing: a package from elsewhere (dpkg -i), which the log of apt does not have
+        write(self.home / "needs", "thing needs needed-tool\n")
+        write(r / "var/log/apt/history.log", HISTORY)
         write(r / "proc/cmdline", "quiet\n")
         (r / "run").mkdir()
         share = r / "usr/share/osint-os"
@@ -199,9 +231,13 @@ class System:
         write(b / wheel, "wheel")
         write(b / "BUILDINFO", f"app_version={NEW}\nupdate_from={OLD}\napp_wheel={wheel}\ngit_commit=c\n")
         write(b / "osint-os.lock", "x==1\n")
-        write(b / "packages.txt", "new-tool\n")
-        write(b / "remove.txt", "remove old-tool\n")
-        rows = [("0755", "usr/lib/osint-os/changed", "new"), ("0644", "usr/lib/osint-os/added", "new"),
+        write(b / "packages.txt", "new-lang\nnew-tool\n")
+        write(b / "debs/new-lang_1_all.deb", "deb")
+        write(b / "new-tools.txt", "osint-new\n")
+        write(b / "wheels/osint_new-1-py3-none-any.whl", "wheel")
+        write(b / "remove.txt", "remove old-tool\nunused idle-tool\nunused wished-tool\nunused needed-tool\nunused panel-tool\n")
+        rows = [("0644", "usr/share/osint-os/locks/osint-new.txt", "lock"),
+                ("0644", "usr/lib/osint-os/tool-shims/osint-new.py", "new"), ("0755", "usr/lib/osint-os/changed", "new"), ("0644", "usr/lib/osint-os/added", "new"),
                 ("0644", "etc/kept.conf", "new"), ("0440", "etc/sudoers.d/osint", "new"),
                 ("0644", "etc/apparmor.d/osint-x", "new"), ("0644", "usr/share/osint-os/locks/maigret.txt", "maigret==1"),
                 ("0644", "etc/osint-os/tools.lock.json", json.dumps(
@@ -219,15 +255,17 @@ class System:
         files = sorted(p for p in self.bundle.rglob("*") if p.is_file() and p.name != "MANIFEST.sha256")
         write(self.bundle / "MANIFEST.sha256", "".join(f"{sha(p)}  ./{p.relative_to(self.bundle)}\n" for p in files))
 
-    def run(self, *faults: tuple[str, int, str], stop: bool = False) -> subprocess.CompletedProcess:
-        """stop: end right after the point where an interrupted update was put back."""
+    def run(self, *faults: tuple[str, int, str], stop: bool = False, half: bool = False) -> subprocess.CompletedProcess:
+        """stop: end right after the point where an interrupted update was put back. half: power cut while the new
+        tool is being installed."""
         write(self.home / "log", "")
         write(self.home / "faults", "".join(f"{m}\t{n}\t{line}\n" for m, n, line in faults))
         shutil.rmtree(self.home / "hit", ignore_errors=True)
-        for flag in ("full-now", "stop"):
+        for flag in ("full-now", "stop", "half"):
             (self.home / flag).unlink(missing_ok=True)
-        if stop:
-            write(self.home / "stop", "")
+        for name, on in (("stop", stop), ("half", half)):
+            if on:
+                write(self.home / name, "")
         # a group of its own: "cut" and "int" reach all of its processes and nothing else
         p = subprocess.Popen(["/bin/bash", str(self.bundle / "apply.sh")], start_new_session=True,  # nosec B603
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)

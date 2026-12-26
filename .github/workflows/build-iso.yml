@@ -70,6 +70,13 @@ jobs:
             -e SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" \
             "$KALI_IMAGE" bash installer/ci/build-in-container.sh
           sudo chown -R "$(id -u):$(id -g)" out
+      - name: Record the ISO size
+        if: always()   # also when it was too large (installer/ci/iso-size.sh)
+        run: |
+          for f in out/*.size.txt; do
+            [ -f "$f" ] || continue
+            { echo "$(basename "$f" .size.txt)"; echo; sed 's/^/    /' "$f"; } | tee -a "$GITHUB_STEP_SUMMARY"
+          done
       - name: Metadata
         id: meta
         run: |
@@ -84,7 +91,7 @@ jobs:
           while read -r _ f; do
             case "$f" in
               *.iso|*.packages|*.spdx.json|*.cdx.json|*.grype.json|*.scan-summary.txt|*.gate.txt|\
-              *.debsecan.txt|*.payload-BUILDINFO|*.scanners.txt) ;;
+              *.debsecan.txt|*.payload-BUILDINFO|*.scanners.txt|*.size.txt) ;;
               *) echo "::error::$f is in SHA256SUMS but not uploaded"; exit 1 ;;
             esac
           done < SHA256SUMS
@@ -102,6 +109,7 @@ jobs:
             out/*.debsecan.txt
             out/*.payload-BUILDINFO
             out/*.scanners.txt
+            out/*.size.txt
             out/SHA256SUMS
             out/SHA512SUMS
           if-no-files-found: error
@@ -111,7 +119,9 @@ jobs:
         if: always()
         with:
           name: build-log-${{ matrix.arch }}
-          path: out/*.build.log
+          path: |
+            out/*.build.log
+            out/*.size.txt
           if-no-files-found: ignore
           retention-days: 14
 

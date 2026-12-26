@@ -18,11 +18,14 @@ missing=""
 for b in pdftotext tesseract ffmpeg; do
 	command -v "$b" >/dev/null 2>&1 || missing="$missing $b"
 done
-langs="$(timeout 20 tesseract --list-langs 2>&1 | grep -cxE 'eng|kor|cym')" || true
-if [ -z "$missing" ] && [ "$langs" = 3 ]; then
-	pass osint.text_tools "pdftotext, tesseract (eng kor cym), ffmpeg"
+have="$(timeout 20 tesseract --list-langs 2>&1)" || true
+for l in eng kor jpn chi_sim chi_tra rus ukr ara; do
+	grep -qx "$l" <<<"$have" || missing="$missing language:$l"
+done
+if [ -z "$missing" ]; then
+	pass osint.text_tools "pdftotext, ffmpeg, tesseract (eng kor jpn chi_sim chi_tra rus ukr ara)"
 else
-	fail osint.text_tools "missing:${missing:- none}; tesseract languages found: ${langs:-0} of 3"
+	fail osint.text_tools "missing:$missing"
 fi
 
 N=/usr/lib/osint-os/osint-net

@@ -145,6 +145,7 @@ class Wikidata(Module):
     catalog_refs = ()
     volatile_attrs = ("match",)
     history = True          # the best matches of a search: one that falls out of them is not gone
+    probe = ("organization", "Wikimedia Foundation")  # runs Wikidata and is in it
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

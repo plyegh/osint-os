@@ -36,6 +36,7 @@ class GitHubProfile(Module):
     timeout = 30.0
     catalog_refs = ()
     volatile_attrs = ("followers",)
+    probe = ("username", "octocat")  # the mascot of GitHub, the example of its documentation
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name

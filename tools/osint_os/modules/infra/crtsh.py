@@ -61,6 +61,7 @@ class CrtSh(Module):
     catalog_refs = ()
     volatile_attrs = ("ct_certificates",)
     history = True
+    probe = ("domain", "iana.org")  # has had public certificates for its web site for many years
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
