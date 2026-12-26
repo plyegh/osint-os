@@ -1,5 +1,6 @@
 // What the Details panel says about an item: known attributes as labelled, formatted facts.
 // Everything else stays in "all raw values". Values are UNTRUSTED and returned as plain strings.
+import { LINK_KINDS } from './links.js';
 import { fullTime } from './media.js';
 import { formatSize } from './safe.js';
 
@@ -88,6 +89,22 @@ export function facts(ent, t, lang) {
     add('text', a.ocr_text);
     add('dates', list(a.dates));
     add('excerpt', a.ocr_text ? '' : a.text);
+  }
+  if (isObj(a.chat_export)) {                      // media.chat_export: the texts themselves stay in the file
+    const c = a.chat_export;
+    add('chatFormat', c.format === 'mbox' ? t('chat.mbox') : c.format);
+    add('chatMessages', c.messages);
+    add('chatPeople', c.people_total);
+    add('chatPeriod', c.first && c.last ? `${fileDate(c.first)} – ${fileDate(c.last)}${c.zone === 'local' ? ` · ${t('chat.zone.local')}` : ''}` : '');
+  }
+  if (isObj(a.link_info)) {                        // media.link_info: read from the text of the address
+    const l = a.link_info;
+    const parts = (Array.isArray(l.parts) ? l.parts : []).filter(isObj);
+    add('linkMade', (Array.isArray(l.times) ? l.times : []).filter(isObj).slice(0, 5).map((x) => [fileDate(x.time),
+      LINK_KINDS.includes(x.kind) ? t(`link.kind.${x.kind}`) : text(x.kind), x.unconfirmed === true ? t('link.unconfirmed') : ''].filter(Boolean).join(' · ')).join('\n'));
+    add('linkThrough', list(l.leads_through));
+    add('linkSharer', list(parts.filter((x) => x.person === true).map((x) => x.name)));
+    add('linkTracking', list(parts.filter((x) => x.person !== true).map((x) => x.name)));
   }
   if (isObj(a.phone)) {
     add('number', a.phone.e164);

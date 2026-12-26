@@ -79,8 +79,7 @@ class ShodanHost(Module):
             return
         key = ctx.secret("shodan_api_key")
         if not key:
-            yield info("shodan: no shodan_api_key in the keyring (osint keys set shodan_api_key), skipped")
-            return
+            raise ModuleError("shodan: no key stored (osint keys set shodan_api_key)", code="needs_key")
         if any(c in key for c in "&#?/ \r\n\0") or len(key) > 128:
             raise ModuleError("shodan: the stored API key has an invalid format", code="needs_key")
         ip = entity.value

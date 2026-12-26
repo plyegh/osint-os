@@ -2,16 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import { api, path } from '../lib/api.js';
 import { facts, fingerprints, nextLinks, sunTable } from '../lib/attrs.js';
 import { defaultCountry } from '../lib/countries.js';
+import { draftKey, useDraftOf } from '../lib/drafts.js';
+import { problem } from '../lib/errors.js';
 import { useT } from '../lib/i18n.js';
 import { codesOf, distanceOf, framesOf, fromSender, listed, ocrLangsOf, signatureOf } from '../lib/media.js';
 import { moduleTitle } from '../lib/modules.js';
-import { formatTs, hasInvisible, idnInfo, jsonText, visible } from '../lib/safe.js';
+import { cameAlong, formatTs, hasInvisible, idnInfo, jsonText, visible } from '../lib/safe.js';
 import { MONO_TYPES, typeLabel } from '../lib/visual.js';
 import { ActorBadge, CopyButton, EntityChip, EntityIcon, HashText, StateIcon, TrustBadge } from './common.jsx';
-import { relationLabel } from './Graph.jsx';
+import { incomingLabel, relationLabel } from './Graph.jsx';
 import { CountrySelect } from './Omni.jsx';
 import { GoneMark, WatchBox } from './Watch.jsx';
 
+const NO_CHECKS = [];
 const isUrlish = (v) => /^https?:\/\//i.test(String(v));
 
 function RawValue({ value }) {
@@ -145,31 +148,36 @@ function warnings(ent, t) {
 /** Order (ux D2): value and who added it, actions, warnings, what was found, what to try next,
  *  fingerprints, evidence, connections, notes, raw values. */
 export function Inspector({ caseName, entityId, version, modules, onSelect, onPivot, onRun, busy, onOpenExternal, onShowEvidence,
-  phoneCountry, onPhoneCountry, watches, onWatch, onWatchRun, onShowChanges, onOcrLangs, utc }) {
+  phoneCountry, onPhoneCountry, watches, onWatch, onWatchRun, onShowChanges, onOcrLangs, imported, onRemove, onShowOnMap, failed = NO_CHECKS, onRetry, utc }) {
   const { t, lang } = useT();
   const [ent, setEnt] = useState(null);
   const [state, setState] = useState('empty');
-  const [note, setNote] = useState('');
-  const [noteErr, setNoteErr] = useState(false);
+  const [note, setNote, noteSaved] = useDraftOf(draftKey('note', caseName, entityId));      // kept when another item is chosen
+  const [stateErr, setStateErr] = useState('');
+  const [noteErr, setNoteErr] = useState('');
   const [reload, setReload] = useState(0);
   const noteRef = useRef(null);
   const notesRef = useRef(null);
 
-  useEffect(() => { setNote(''); setNoteErr(false); }, [caseName, entityId]);
+  useEffect(() => { setNoteErr(''); setEnt(null); }, [caseName, entityId]);
   useEffect(() => {
     if (!caseName || !entityId) { setState('empty'); setEnt(null); return undefined; }
     const ctl = new AbortController();
     setState('loading');
     api.get(path.entity(caseName, entityId), { signal: ctl.signal })
       .then((d) => { setEnt(d); setState('ok'); })
-      .catch((e) => { if (e.name !== 'AbortError') setState(e.status === 404 ? 'notfound' : 'error'); });
+      .catch((e) => { if (e.name !== 'AbortError') { setState(e.status === 404 ? 'notfound' : 'error'); setStateErr(problem(e, t)); } });
     return () => ctl.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [caseName, entityId, version, reload]);
 
   if (state === 'empty') return <p className="muted pad">{t('insp.empty')}</p>;
   if (state === 'loading' && !ent) return <div className="pad"><div className="skeleton line" /><div className="skeleton line" /></div>;
   if (state === 'notfound') return <p className="muted pad">{t('insp.notFound')}</p>;
-  if (state === 'error' || !ent) return <p className="inline-error pad">{t('insp.notFound')}</p>;
+  if (state === 'error' || !ent) {
+    return <div className="pad" role="alert"><p className="inline-error">{t('insp.loadFailed')} {stateErr}</p>
+      <button type="button" className="btn secondary small" onClick={() => setReload((x) => x + 1)}>{t('common.retry')}</button></div>;
+  }
 
   const attrs = ent.attrs || {};
   const idn = ent.type === 'domain' || ent.type === 'email' ? idnInfo(ent.type === 'email' ? ent.value.split('@').pop() : ent.value) : null;
@@ -189,8 +197,7 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
   const special = sun || sig || codes.length > 0 || frames.length > 0;       // has a part of its own below
   const relGroups = {};
   for (const r of relations) {
-    const label = relationLabel(r.kind, t, r.attrs?.role);
-    (relGroups[r.src === ent.id || r.attrs?.role === 'looks_alike' ? label : t('rel.toHere', { kind: label })] ||= []).push(r);
+    (relGroups[(r.src === ent.id ? relationLabel : incomingLabel)(r.kind, t, r.attrs?.role)] ||= []).push(r);
   }
   const gone = watches?.gone || {};
   const noCountry = ent.type === 'phone' && attrs.phone?.valid === false && !attrs.phone.e164;
@@ -199,10 +206,10 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
     if (!note.trim()) return;
     try {
       await api.post(path.note(caseName, ent.id), { text: note });
-      setNote('');
-      setNoteErr(false);
+      noteSaved(note);
+      setNoteErr('');
       setReload((x) => x + 1);
-    } catch { setNoteErr(true); }
+    } catch (x) { setNoteErr(problem(x, t)); }
   };
   const watched = (watches?.list || []).filter((w) => w.entity_id === ent.id);
   const writeNote = () => { notesRef.current.open = true; noteRef.current?.focus(); };
@@ -212,7 +219,7 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
       <div className="insp-head">
         <EntityIcon type={ent.type} size={20} />
         <span className="insp-type">{typeLabel(ent.type, lang)}</span>
-        {ent.trust === 'analyst' && <TrustBadge trust="analyst" />}
+        {ent.trust === 'analyst' && <TrustBadge trust="analyst" theirs={cameAlong(ent, imported)} />}
       </div>
       <div className="insp-value">
         <span className={MONO_TYPES.has(ent.type) ? 'mono wrap' : 'wrap'}>{visible(ent.value)}</span>
@@ -223,9 +230,12 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
       <div className="row">
         <button type="button" className="btn primary small" onClick={() => onPivot(ent.id)} aria-keyshortcuts="P">{t('insp.pivot')}</button>
         <button type="button" className="btn secondary small" onClick={writeNote}>{t('insp.note')}</button>
-        {watches && !watched.length && !['file', 'image'].includes(ent.type) && <button type="button" className="btn secondary small" disabled={busy} onClick={() => onWatch(ent.id)}>{t('watch.add')}</button>}
+        {watches && !watched.length && !['file', 'image'].includes(ent.type) && <button type="button" className="btn secondary small" onClick={() => onWatch(ent.id)}>{t('watch.add')}</button>}
         {isUrlish(ent.value) && <button type="button" className="btn secondary small" onClick={() => onOpenExternal(ent.value)}>{t('common.open')}</button>}
+        {ent.type === 'geo' && onShowOnMap && <button type="button" className="btn secondary small" onClick={() => onShowOnMap(ent.id)}>{t('insp.onMap')}</button>}
       </div>
+      {failed.length > 0 && onRetry && <div className="row failed-here"><StateIcon state="attention" /><span className="small">{t('insp.failed', { n: failed.length })}</span>
+        <button type="button" className="btn secondary small" onClick={() => onRetry(ent.id, failed.map((f) => f.params?.module || f.module))}>{t(failed.length > 1 ? 'find.retryAll' : 'find.retry')}</button></div>}
       {watched.map((w) => <WatchBox key={w.id} caseName={caseName} w={w} modules={modules} busy={busy} onRun={onWatchRun} reload={watches.reload}
         onShowChanges={onShowChanges} utc={utc} />)}
       {warn.length > 0 && <div className="warn-chips">{warn.map((w) => <span key={w} className="warn-chip">{w}</span>)}</div>}
@@ -279,12 +289,12 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
                   {rels.slice(0, 100).map((r) => {
                     const other = r.src === ent.id ? r.dst : r.src;
                     const [ty, ...rest] = other.split(':');
-                    return <li key={r.id}><EntityChip type={ty} value={rest.join(':')} onClick={() => onSelect(other)} />{distanceOf(r) !== null && <span className="muted small"> {t('alike.distance', { n: distanceOf(r) })}</span>} <GoneMark gone={gone[r.id]} link modules={modules} utc={utc} /></li>;
+                    return <li key={r.id}><EntityChip type={ty} value={rest.join(':')} onClick={() => onSelect(other)} />{distanceOf(r) !== null && <span className="muted small"> {t('alike.distance', { n: distanceOf(r) })}</span>}{r.attrs?.messages > 0 && <span className="muted small"> {t('rel.messages', { n: r.attrs.messages })}</span>} <GoneMark gone={gone[r.id]} link modules={modules} utc={utc} /></li>;
                   })}
                 </ul>{rels.some((r) => r.attrs?.role === 'looks_alike') && <p className="muted small">{t('alike.note')}</p>}</div>
             ))}</details>
         )}
-        <details ref={notesRef} open={notes.length > 0}><summary>{t('insp.notes', { n: notes.length })}</summary>
+        <details ref={notesRef} open={notes.length > 0 || !!note}><summary>{t('insp.notes', { n: notes.length })}</summary>
           <ul className="plain">
             {notes.map((n) => (
               <li key={n.id || n.ts} className="note"><span className="muted small">{formatTs(n.ts, utc)}</span>{String(n.actor).startsWith('imported:') && <> <ActorBadge actor={n.actor} /></>}<p className="wrap">{visible(n.text)}</p></li>
@@ -295,7 +305,7 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
             <textarea id="note-text" ref={noteRef} className="input" rows={2} maxLength={20000} value={note}
               placeholder={t('insp.notePlaceholder')} onChange={(e) => setNote(e.target.value)} />
             <button type="submit" className="btn secondary small" disabled={!note.trim()}>{t('insp.addNote')}</button>
-            {noteErr && <p className="inline-error small" role="alert">{t('insp.noteFailed')}</p>}
+            {noteErr && <p className="inline-error small" role="alert">{t('insp.noteFailed')} {noteErr}</p>}
           </form></details>
         <details><summary>{t('insp.raw')}</summary>
           <table className="attrs"><tbody>
@@ -304,6 +314,7 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
             <tr><th scope="row" className="muted">{t('insp.firstSeen')}</th><td>{formatTs(ent.first_seen, utc)}</td></tr>
             <tr><th scope="row" className="muted">{t('insp.lastSeen')}</th><td>{formatTs(ent.last_seen, utc)}</td></tr>
           </tbody></table></details>
+        {onRemove && <button type="button" className="btn ghost small remove-item" onClick={() => onRemove(ent.id)}>{t('remove.button')}</button>}
       </div>
     </div>
   );

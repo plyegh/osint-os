@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, path } from '../lib/api.js';
 import { byCheck, splitId, subject, tie } from '../lib/changes.js';
+import { problem } from '../lib/errors.js';
 import { useT } from '../lib/i18n.js';
 import { useLoad } from '../lib/load.js';
 import { moduleTitle } from '../lib/modules.js';
 import { errorCode, knownNote } from '../lib/run.js';
 import { formatDay, formatTs, middle, visible } from '../lib/safe.js';
 import { typeLabel } from '../lib/visual.js';
-import { Dialog, EntityChip, Switch } from './common.jsx';
+import { Dialog, EntityChip, LoadError, Switch } from './common.jsx';
 import { relationLabel } from './Graph.jsx';
 
 const EVERY = ['manual', 'daily', 'weekly'];
@@ -115,7 +116,7 @@ export function WatchDialog({ caseName, entityId, modules, busy: running, onClos
             {auto.available && turnOn && <p id="watch-auto" className="small">{t('auto.privacy')} {t('auto.how')}</p>}</div>
         )}
         <p className="muted small">{t('watch.privacy')}</p>
-        {err && <p className="inline-error" role="alert">{t('watch.failed')} {visible(err.message)}</p>}
+        {err && <p className="inline-error" role="alert">{t('watch.failed')} {problem(err, t)}</p>}
       </form>
     </Dialog>
   );
@@ -146,12 +147,12 @@ function LastCheck({ w, modules, utc }) {
   );
 }
 
-function WatchButtons({ caseName, w, busy, onRun, reload }) {
+function WatchButtons({ caseName, w, onRun, reload }) {
   const { t } = useT();
   const [err, setErr] = useState(null);
   const act = async (work) => {
     setErr(null);
-    try { await work(); reload(); } catch (x) { setErr(x.message); }
+    try { await work(); reload(); } catch (x) { setErr(problem(x, t)); }
   };
   const stop = () => act(() => api.del(path.watch(caseName, w.id)));
   // the same item with the same modules is the same watch: its interval is changed
@@ -162,7 +163,7 @@ function WatchButtons({ caseName, w, busy, onRun, reload }) {
       <select className="input small" value={EVERY.includes(w.every) ? w.every : 'manual'} onChange={(e) => change(e.target.value)} aria-label={`${t('watch.when')} ${item}`}>
         {EVERY.map((v) => <option key={v} value={v}>{t(`watch.every.${v}`)}</option>)}
       </select>
-      <button type="button" className="btn secondary small" aria-disabled={busy} onClick={() => { if (!busy) onRun(w); }} aria-label={`${t('watch.now')}: ${item}`}>{t('watch.now')}</button>
+      <button type="button" className="btn secondary small" onClick={() => onRun(w)} aria-label={`${t('watch.now')}: ${item}`}>{t('watch.now')}</button>
       <button type="button" className="btn ghost small" onClick={stop} aria-label={`${t('watch.stop')}: ${item}`}>{t('watch.stop')}</button>
       {err && <span className="inline-error small" role="alert">{visible(err)}</span>}
     </span>
@@ -176,7 +177,7 @@ export function WatchBox({ caseName, w, modules, busy, onRun, reload, onShowChan
     <section className="watch-box" id={`watch-${w.id}`} tabIndex={-1} aria-label={t('watch.watched')}>
       <strong>{t('watch.watched')}</strong>
       <LastCheck w={w} modules={modules} utc={utc} />
-      <div className="row"><WatchButtons caseName={caseName} w={w} busy={busy} onRun={onRun} reload={reload} /></div>
+      <div className="row"><WatchButtons caseName={caseName} w={w} onRun={onRun} reload={reload} /></div>
       <div>
         <button type="button" className="btn ghost small" onClick={onShowChanges}>{t('watch.show')}{w.unseen > 0 && <span className="count-badge">{w.unseen}</span>}</button></div>
     </section>
@@ -228,7 +229,7 @@ export function ChangesView({ caseName, version, modules, graph, watches, busy, 
   const [from] = useState(() => Date.now() / 1000);
   const [auto, setAuto] = useState(null);
   useEffect(() => { api.get('/api/watch/auto').then(setAuto).catch(() => {}); }, []);
-  const { data, error } = useLoad(`${path.changes(caseName)}?since=${days ? Math.floor(from - days * DAY) : 0}`, [version]);
+  const { data, error, retry } = useLoad(`${path.changes(caseName)}?since=${days ? Math.floor(from - days * DAY) : 0}`, [version]);
   const newest = Math.max(0, ...(data || []).map((c) => Number(c.id) || 0));
   const unseen = watches.list.some((w) => w.unseen > 0);
   useEffect(() => {
@@ -236,7 +237,7 @@ export function ChangesView({ caseName, version, modules, graph, watches, busy, 
   }, [caseName, newest, unseen, onSeen]);
   const counts = (k) => (data || []).filter((c) => c.kind === k).length;
   const checks = byCheck((data || []).filter((c) => !kind || c.kind === kind));
-  if (error) return <p className="inline-error" role="alert">{visible(error)}</p>;
+  if (error) return <LoadError text={t('chg.loadFailed')} why={error} retry={retry} />;
   return (
     <>
       <section aria-labelledby="watched-h">
@@ -250,7 +251,7 @@ export function ChangesView({ caseName, version, modules, graph, watches, busy, 
               <li key={w.id} className="watch-row">
                 <div className="watch-what"><EntityChip type={type} value={graph.nodes.get(w.entity_id)?.value || value} onClick={() => onSelect(w.entity_id)} />
                   <LastCheck w={w} modules={modules} utc={utc} /></div>
-                <WatchButtons caseName={caseName} w={w} busy={busy} onRun={onRun} reload={watches.reload} />
+                <WatchButtons caseName={caseName} w={w} onRun={onRun} reload={watches.reload} />
               </li>
             );
           })}

@@ -36,6 +36,7 @@ from ._report_modules import NOTES, REASONS, SECRETS
 from .entities import ENTITY_TYPES
 from .findings import SUBJECT_VERDICTS, describe
 from .fsutil import write_private
+from .removal import removed_values
 from .report_made import template
 from .report_options import APPENDICES, MASKS, SECTIONS, merged
 from .store import CHECKED_HERE, FROM_SENDER, PARTS, from_sender
@@ -132,7 +133,7 @@ WORDS: dict[str, tuple[str, str]] = {
                "같은 번호는 같은 대상입니다."),
     "masked_limits": ("Pictures and evidence files are not changed. Read the whole report before you pass it "
                       "on.",
-                      "사진과 근거 파일은 가리지 않았습니다. 넘기기 전에 전체를 꼭 읽어 보십시오."),
+                      "사진과 증거 파일은 가리지 않았습니다. 넘기기 전에 전체를 꼭 읽어 보십시오."),
     "limits_names": ("There may still be: names of people who are not in the case, a given name alone, "
                      "nicknames, names in another script, and names that are also ordinary words.",
                      "케이스에 인물로 추가하지 않은 사람의 이름, 성 없이 적은 이름, 별명, "
@@ -158,6 +159,7 @@ WORDS: dict[str, tuple[str, str]] = {
     "none_confirmed": ("No finding is marked as confirmed.", "확인함으로 표시한 내용이 없습니다."),
     "to_check": ("To check", "확인할 것"), "info": ("Information", "정보"),
     "open": ("not verified", "미확인"), "confirmed": ("confirmed", "확인함"),
+    "rejected": ("left out by the investigator", "조사자가 제외함"),
     "finding": ("Finding", "내용"), "status": ("Status", "상태"),
     "no_findings": ("No key findings.", "핵심 발견이 없습니다."),
     "unchecked": ("What could not be checked", "확인하지 못한 것"),
@@ -183,7 +185,7 @@ WORDS: dict[str, tuple[str, str]] = {
     "about": ("About", "대상"), "change": ("Change", "달라진 내용"),
     "added": ("new", "새로 보임"), "removed": ("no longer shown", "더 이상 보이지 않음"),
     "changed": ("changed", "바뀜"),
-    "evidence": ("Evidence", "근거"), "no_evidence": ("No evidence.", "근거가 없습니다."),
+    "evidence": ("Evidence", "증거"), "no_evidence": ("No evidence.", "증거가 없습니다."),
     "evidence_note": ("Copies of what the sources answered, kept in the case. The SHA-256 value shows "
                       "whether a "
                       "file is still the same.",
@@ -207,8 +209,8 @@ WORDS: dict[str, tuple[str, str]] = {
     "audit": ("Audit log", "감사 기록"),
     "audit_ok": ("complete and unchanged ({n} entries)", "빠지거나 바뀐 것 없음({n}건)"),
     "audit_bad": ("DAMAGED: entries are missing or were changed", "손상됨: 빠지거나 바뀐 기록이 있음"),
-    "scope": ("Scope for scanning", "스캔 허용 범위"),
-    "no_scope": ("none (no scanning was allowed)", "없음(스캔을 허용하지 않음)"),
+    "scope": ("Targets that may be scanned", "스캔 허락 대상"),
+    "no_scope": ("none (no scanning was allowed)", "없음(스캔을 허락하지 않음)"),
     "level": ("How it looks", "확인 방식"),
     "level_passive": ("asks other services, not the target", "대상이 아닌 다른 서비스에 물어봄"),
     "level_direct": ("opens the target like a visitor", "일반 방문자처럼 대상에 접속함"),
@@ -240,7 +242,7 @@ WORDS: dict[str, tuple[str, str]] = {
                       "{date}에 케이스 파일에서 가져왔습니다. 그 전의 메모, 핵심 발견의 "
                       "확인·제외 표시, 감사 기록은 보낸 쪽의 것입니다."),
     "missing_evidence": ("Evidence files that were not in the archive: {n}",
-                         "가져온 파일에 들어 있지 않던 근거 파일: {n}개"),
+                         "가져온 파일에 들어 있지 않던 증거 파일: {n}개"),
     "from_sender": ("from the sender of the archive", "보낸 쪽의 메모"),
     "sent": ("from the sender, not checked here", "보낸 쪽의 결과, 여기서 확인하지 않음"),
     "role_looks_alike": ("looks alike", "비슷해 보임"),
@@ -273,6 +275,8 @@ WHY: dict[str, tuple[str, str]] = {     # why something was not checked, by the 
     "private_not_sent": ("an internal name or address is not sent to outside services",
                          "내부망 이름이나 주소는 외부에 보내지 않음"),
     "text_too_long": ("the text was too long", "글이 너무 김"),
+    "not_a_name_there": ("a name like this cannot exist at that source, so it was not asked",
+                         "그 출처에는 있을 수 없는 이름이라서 물어보지 않음"),
     "partial": ("only a part of the answer was kept", "답의 일부만 저장함"),
     "stopped": ("the run was stopped before its end", "조사가 끝나기 전에 멈춤"),
     "empty_answer": ("the source gave nothing, unlike before", "전과 달리 출처가 아무것도 주지 않음"),
@@ -441,17 +445,21 @@ def _status_words(f: dict[str, Any], lang: str) -> str:
 # --------------------------------------------------------------------------- data
 def _unchecked(findings: list[dict[str, Any]], runs: list[dict[str, Any]],
                watches: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """What nobody knows the answer to: ``{module, code, message, inputs}``, one row per reason. A check that
-    was skipped once and has worked since is not among them."""
-    rows: dict[tuple[str, str, str], dict[str, None]] = defaultdict(dict)
+    """What nobody knows the answer to: ``{module, code, message, inputs, left_out}``, one row per reason. A
+    check that was skipped once and has worked since is not among them. ``left_out``: a failure that the
+    investigator has rejected."""
+    rows: dict[tuple[str, str, str, bool], dict[str, None]] = defaultdict(dict)
     for f in findings:
         if f["kind"] == "module_failed":
             p = f["params"]
             own = p["code"] in WHY and p["code"] != "error"
-            rows[p["module"], p["code"], "" if own else p["message"]][p["input"]] = None
+            rows[p["module"], p["code"], "" if own else p["message"], f["status"] == "rejected"][
+                p["input"]] = None
     last: dict[tuple[str, str], tuple[str, str, list[str]]] = {}
     stopped: dict[str, str] = {}
     for r in runs:
+        if not r["entity_id"] and not r["input"]:
+            continue                    # its item was removed from the case
         about = r["entity_id"] or r["input"]
         name = _input_name(r["input"], r["entity_id"])
         stopped.pop(about, None)
@@ -472,16 +480,16 @@ def _unchecked(findings: list[dict[str, Any]], runs: list[dict[str, Any]],
             last[about, str(x.get("module", ""))] = (name, message, why)
     for (_, module), (text, message, why) in last.items():
         for code in why:
-            rows[module, code, "" if code in WHY and code != "error" else message][text] = None
+            rows[module, code, "" if code in WHY and code != "error" else message, False][text] = None
     for text in stopped.values():
-        rows["", "stopped", ""][text] = None
+        rows["", "stopped", "", False][text] = None
     for w in watches:
         for x in w["not_checked"]:
             known = x["code"] in WHY and x["code"] != "error"
-            rows[x["module"], x["code"], "" if known
-                 else x["message"]][w["entity_id"].partition(":")[2]] = None
-    return [{"module": m, "code": c, "message": msg, "inputs": list(inputs)}
-            for (m, c, msg), inputs in rows.items()]
+            rows[x["module"], x["code"], "" if known else x["message"], False][
+                w["entity_id"].partition(":")[2]] = None
+    return [{"module": m, "code": c, "message": msg, "inputs": list(inputs), "left_out": left_out}
+            for (m, c, msg, left_out), inputs in rows.items()]
 
 
 def _rank(f: dict[str, Any]) -> int:
@@ -563,8 +571,9 @@ def _method(case: Case, runs: list[dict[str, Any]]) -> dict[str, Any]:
         level, title, title_ko = known[name]
         modules.append({"module": name, "runs": n, "level": level, "title": title, "title_ko": title_ko})
     # a run of local checks only did not use the network, however it could have reached it
-    nets = {p.get("run_id"): p.get("net") for p in (
-        json.loads(r[0]) for r in case.store._q("SELECT params_json FROM audit WHERE action = 'run.start'"))}
+    nets = {str(p.get("run_id")): p.get("net") for p in (
+        json.loads(r[0]) for r in case.store._q("SELECT params_json FROM audit WHERE action = 'run.start'"))
+        if p.get("net") in ("direct", "tor", "proxy")}      # 0.8.0 has taken over cases with anything there
     network = Counter("none" if offline(r) else nets.get(r["id"]) or "unknown" for r in runs)
     ends = [r["finished"] or r["started"] for r in runs]
     return {"runs": len(runs), "first": min((r["started"] for r in runs), default=None),
@@ -579,12 +588,13 @@ def report_data(case: Case, lang: str = "en", options: Mapping[str, Any] | None 
     parts = frozenset(SECTIONS + APPENDICES if everything else (*opts["sections"], *opts["appendix"]))
     ok, msg = case.verify_audit()
     # before the entities: it reads them all, too, and both at once would take twice the memory
-    findings = [f for f in case.findings() if f["status"] != "rejected"] if parts & {"findings",
-                                                            "unchecked"} \
-        else []
+    findings = case.findings() if parts & {"findings", "unchecked"} else []
+    # a failure that the investigator has rejected is no finding, but nobody knows the answer: it is named
+    rejected = [f for f in findings if f["status"] == "rejected" and f["kind"] in GAPS]
+    findings = [f for f in findings if f["status"] != "rejected"]
     findings.sort(key=lambda f: (f["status"] != "confirmed", _rank(f)))
     clean = _without_paths(case, case.store.runs())
-    for f in findings:
+    for f in (*findings, *rejected):
         if f["kind"] == "module_failed":
             f["params"] = clean(f["params"])
     s = case.settings
@@ -605,7 +615,8 @@ def report_data(case: Case, lang: str = "en", options: Mapping[str, Any] | None 
     data["counts"]["audit_entries"] = data["audit"]["entries"]
     if parts & {"unchecked", "method"}:
         runs = case.store.runs()
-        data["unchecked"] = clean(_unchecked(findings, runs, case.watches()))
+        data["unchecked"] = clean(_unchecked([*findings, *rejected], runs, case.watches()))
+        data["left_out"] = [f for f in rejected if f["kind"] != "module_failed"]
         for u in data["unchecked"]:
             u["message"] = note_text(u["code"], u["message"], lang == "ko")
         data["method"] = _method(case, runs)
@@ -643,7 +654,7 @@ def report_data(case: Case, lang: str = "en", options: Mapping[str, Any] | None 
         data["gone"] = case.gone()
     if opts["mask"]:
         data = _hide(case, data, opts["mask"], lang)
-    for f in data["findings"]:          # after the hiding: the words of the program are never hidden
+    for f in (*data["findings"], *data.get("left_out", ())):    # after the hiding: our words stay
         p = f["params"]
         words = {**p, "type": TYPES[p["type"]][lang == "ko"]} if p.get("type") in TYPES else p
         f["text"], f["status_text"] = describe({**f, "params": words}, lang), _status_words(f, lang)
@@ -690,14 +701,17 @@ def _hide(case: Case, data: dict[str, Any], mask: list[str], lang: str) -> dict[
         if data["report"]["title"] == case.name:
             data["report"]["title"] = WORDS["report"][lang == "ko"]
     began = time.monotonic()
-    known = case.store.known_values(("phone", "email", "person", "username"))
+    types = ("phone", "email", "person", "username")
+    known = case.store.known_values(types)
+    # a removed item can still be named in the texts of others; the old order keeps its numbers
+    known = list(dict.fromkeys([*known, *removed_values(case.store, (*types, "account"))]))
     if "names" in mask:
         known += _more_names(case, data)
     red = Redactor(known, mask, lang, MASK_SECONDS - (time.monotonic() - began))
     ids = {r["id"]: f"relation-{n}" for n, r in enumerate(data.get("relations", ()), 1)}
     for r in data.get("relations", ()):
         r["id"] = ids[r["id"]]
-    for n, f in enumerate(data["findings"], 1):
+    for n, f in enumerate((*data["findings"], *data.get("left_out", ())), 1):
         f["id"] = f"finding-{n}"
     if "gone" in data:
         data["gone"] = {ids.get(k, k): v for k, v in data["gone"].items()}
@@ -759,9 +773,10 @@ def render(case: Case, fmt: str, lang: str = "en", options: Mapping[str, Any] | 
     shown = [f for f in data["findings"] if f["kind"] not in GAPS and f["id"] not in double]
     confirmed = [f for f in shown if f["status"] == "confirmed"]
     opened = [f for f in shown if f["status"] != "confirmed"]
-    gaps = [f for f in data["findings"] if f["kind"] in GAPS - {"module_failed"}]
+    left_out = data.pop("left_out", [])
+    gaps = [f for f in data["findings"] if f["kind"] in GAPS - {"module_failed"}] + left_out
     if md:
-        for f in data["findings"]:
+        for f in (*data["findings"], *left_out):
             f["status_text"] = MdSafe(f["status_text"])
     t = {k: ours(v[ko]) for k, v in WORDS.items()}
     label = "[" + {"phones": ("phone", "전화"), "emails": ("e-mail", "이메일"), "names": ("name", "이름")}[

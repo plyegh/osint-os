@@ -47,6 +47,8 @@ RESTRICTED: dict[str, str] = {
 DEAD: dict[str, str] = {
     "alexa": "closed in May 2022, https://www.alexa.com/minisiteinfo/",
     "copernicus-open-access-hub": "closed in 2023, https://www.sinergise.com/en/node/363",
+    "sentinel-hub-eo-browser": "closed on 20 March 2026, https://community.planet.com/product-updates/"
+                               "important-update-sunset-of-eo-browser-and-sentinel-hub-dashboard-6426",
     "emporis-buildings-map": "closed in 2022, https://en.wikipedia.org/wiki/Emporis",
     "skypehunt": "Skype closed on 5 May 2025",
     "youtube-metadata-viewer": "offline, as its own description says",

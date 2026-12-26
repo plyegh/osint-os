@@ -28,7 +28,9 @@ die() { printf 'lan-prefixes: %s\n' "$*" >&2; exit 2; }
 nft list table inet osint >/dev/null 2>&1 || exit 0
 
 install -d -m 0755 -o root -g root "$STATE_DIR"
-exec 9>"${STATE_DIR}/.lan-prefixes.lock"
+# only root may open it: whoever can read a file can also lock it
+umask 077; exec 9>"${STATE_DIR}/.lan-prefixes.lock"; umask 022
+chmod 0600 "${STATE_DIR}/.lan-prefixes.lock"
 flock -w 20 9 || die "another lan-prefixes is running"
 
 # Interfaces whose routes are skipped: loopback and point-to-point links (VPN tunnels, PPP).

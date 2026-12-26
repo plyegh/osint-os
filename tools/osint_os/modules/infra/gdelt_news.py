@@ -67,8 +67,8 @@ class GdeltNews(Module):
         "(domain). An article can be about someone else with the same name. The search text is sent to GDELT."
     )
     description_ko = (
-        "이름이나 키워드가 나오는 여러 언어의 뉴스 기사, 또는 해당 사이트가 발행한 기사(도메인)를 찾습니다. "
-        "이름이 같은 다른 대상의 기사일 수 있습니다. 검색어는 GDELT로 전송됩니다."
+        "이름이나 키워드가 나오는 여러 언어의 뉴스 기사, 또는 해당 사이트가 발행한 기사(도메인)를 찾아요. "
+        "이름이 같은 다른 대상의 기사일 수 있어요. 검색어는 GDELT로 전송돼요."
     )
     category = "infra"
     input_types = frozenset({"keyword", "person", "organization", "domain"})

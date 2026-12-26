@@ -173,3 +173,10 @@ service.uuidd.socket
 sysctl.net.ipv4.conf.all.arp_ignore
 sysctl.net.ipv4.conf.all.arp_announce
 sysctl.kernel.oops_limit
+service.sandbox.osint-net-boot
+service.sandbox.osint-net-resume
+service.sandbox.probe.osint-net-boot
+service.sandbox.probe.osint-net-resume
+selftest.unit_view
+openers.no_postscript
+update.finished

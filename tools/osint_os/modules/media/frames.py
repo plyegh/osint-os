@@ -127,7 +127,7 @@ class Frames(Module):
     description = ("Saves still pictures of a local video with their time: changes of scene first, else "
                    "evenly spread. Text, codes and places can then be looked for in each.")
     description_ko = ("동영상에서 장면이 바뀌는 곳을 우선으로 사진을 뽑아 시각과 함께 저장합니다. "
-                      "뽑은 사진마다 글자, 코드, 위치를 찾을 수 있습니다.")
+                      "뽑은 사진마다 글자, 코드, 위치를 찾을 수 있어요.")
     category = "media"
     input_types = frozenset({"file"})
     output_types = frozenset({"image"})

@@ -1,5 +1,5 @@
 # vim:syntax=apparmor
-# OSINT OS (role 3): viewers for downloaded files: atril (PDF, PostScript, DjVu, XPS), ristretto (pictures),
+# OSINT OS (role 3): viewers for downloaded files: atril (PDF, DjVu, XPS; no PostScript), ristretto (pictures),
 # mousepad (text), gcr-viewer (certificates). ENFORCE. Rules and reasons: abstractions/osint/opener.
 # Links in a document do not open: that would start the browser, and tell its author that it was read.
 # No WebKit: atril's EPUB reader does not work (an EPUB opens in the archive manager).

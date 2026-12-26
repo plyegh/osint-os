@@ -61,7 +61,8 @@ class Bluesky(Module):
         n = self.name
         handle = entity.value.lower()
         if not _HANDLE.fullmatch(handle):
-            yield info("bluesky: not a Bluesky handle (they look like name.bsky.social), nothing asked")
+            yield info("bluesky: not a Bluesky handle (they look like name.bsky.social), nothing asked",
+                       "not_a_name_there")
             return
         resp = await ctx.http.get(API, params={"actor": handle}, max_bytes=1_000_000)
         refusal = _refusal(resp.content) if resp.status == 400 else {}

@@ -273,3 +273,72 @@ def test_so_many_names_that_nobody_can_tell_are_hidden_fast() -> None:
     late._until = 0
     with pytest.raises(MaskTimeout):
         late.tree({"a": ["x"]})
+
+
+# ------------------------------------------------------------------- D1 of 0.9.0: hashes and cut texts
+def cut_redactor(lang: str = "en") -> Redactor:
+    return Redactor([("email", "gildong.hong@example.com"), ("phone", "+821012345678"),
+                     ("person", "Hong Gildong"), ("person", "홍길동"), ("username", "gdhong77"),
+                     ("person", "Mark Hope")],
+                    ["phones", "emails", "names"], lang)
+
+
+def test_a_hash_that_a_check_made_of_a_hidden_address() -> None:
+    import hashlib
+    mail, other = b"gildong.hong@example.com", "a" * 64
+    sha, md5 = hashlib.sha256(mail).hexdigest(), hashlib.md5(mail).hexdigest()      # noqa: S324
+    out = cut_redactor().tree({"gravatar": {"sha256": sha, "md5": md5}, "sha256": other, "run_id": "b" * 32,
+                               "source": md5, "text": f"…{sha[20:]} and {sha[:30]}…"})
+    assert sha[20:] not in str(out) and md5 not in str(out) and sha[:30] not in str(out)
+    assert out["gravatar"] == {"sha256": "[e-mail 1]", "md5": "[e-mail 1]"}
+    assert (out["sha256"], out["run_id"]) == (other, "b" * 32)
+    phones = Redactor([("email", mail.decode())], ["phones"], "en")
+    assert phones.tree({"sha256": sha}) == {"sha256": sha}
+
+
+@pytest.mark.parametrize("secret", ["010-1234-5678", "+82 10 1234 5678", "Hong Gildong", "Gildong Hong",
+                                    "홍길동", "gildong.hong@example.com", "gdhong77", "02-987-6543"])
+@pytest.mark.parametrize("accent", ["", "é "])
+def test_a_text_that_begins_or_ends_in_the_middle_of_it(secret: str, accent: str) -> None:
+    def rest(part: str) -> int:
+        return sum(c.isalnum() for c in part)
+
+    least = 2 if secret == "홍길동" else 5 if secret.startswith("02") else 4
+    for n in range(1, len(secret)):
+        head, tail = secret[:n], secret[n:]
+        if rest(tail) >= least:
+            for after in (" " + accent + "came", ".", ""):
+                assert tail.strip(" -@.") not in cut_redactor().text(f"…{tail}{after}"), tail
+        if rest(head) >= least + (secret[0] in "0+"):
+            for before in (accent + "saw ", "", "…"):
+                assert head.strip(" -@.") not in cut_redactor().text(f"{before}{head}…"), head
+
+
+def test_words_beside_a_cut_that_are_nobody_stay() -> None:
+    red = cut_redactor()
+    for text in ("…and then he left the house", "…2024 was a good year", "please mark…", "…hope so",
+                 "길을 갔다…", "…12월 24일", "0.12345…", "…ding 12-24", "2024-12-24…", "John came…"):
+        assert red.text(text) == text
+    assert red.text("…길동이가 왔다") == "…[name 1]이가 왔다"
+    assert red.text("We saw Mark…") == "We saw [name 2]…"
+
+
+def test_base64_that_is_cut() -> None:
+    import base64
+    word = base64.b64encode(b"mail gildong.hong@example.com now").decode()
+    for n in range(1, 12):
+        assert word[n:] not in cut_redactor().text("…" + word[n:]), n
+        assert word[:-n] not in cut_redactor().text(word[:-n] + "…"), n
+
+
+def test_no_text_makes_hiding_fail() -> None:
+    import random
+    r, red = random.Random(7), cut_redactor()       # noqa: S311
+    bits = ["Hong", "Gildong", "홍길", "길동", "gildong.hong@example.com", "010-1234-5678", "…", " ", "Mark",
+            "Hope", "%20", "&amp;", "\\u00e9", "é", "ᄒ", "@", ".", "\ud800", "İ", "\u200b", "=ED=99=8D",
+            "Mr.", "J.", "1"]
+    for _ in range(4000):
+        text = "".join(x[r.randrange(len(x)):] if r.random() < .3 else x
+                       for x in r.choices(bits, k=r.randrange(9)))
+        for t in (text, "…" + text, text + "…"):
+            red.tree({"a": t, "sha256": t, "phone": t, "name": t})

@@ -1,6 +1,6 @@
 # ruff: noqa
 # Made by osint_os.core.report_made. Do not edit.
-MADE_FROM = '2955f421c3b837518dd7ebdeaaa9bafda98a5473204d7d821ea5582b66786807 jinja2 3.1.6'
+MADE_FROM = '59ea25de0f1f65fb6308e244f0b80f032c43853e7c7ec45f4db9fab03c321aa0 jinja2 3.1.6'
 from jinja2.runtime import LoopContext, Macro, Markup, Namespace, TemplateNotFound, TemplateReference, TemplateRuntimeError, Undefined, escape, identity, internalcode, markup_join, missing, str_join
 name = 'report.html.j2'
 
@@ -306,6 +306,11 @@ def root(context, missing=missing, environment=environment):
                         pass
                         yield '<li>'
                         yield escape(environment.getattr(l_2_f, 'text'))
+                        if (environment.getattr(l_2_f, 'status') == 'rejected'):
+                            pass
+                            yield ' <span class="tag">('
+                            yield escape(environment.getattr((undefined(name='t') if l_0_t is missing else l_0_t), 'rejected'))
+                            yield ')</span>'
                         yield '</li>\n'
                     l_2_f = missing
                     yield '</ul>\n'
@@ -331,6 +336,11 @@ def root(context, missing=missing, environment=environment):
                             pass
                             yield escape((': ' if context.call((undefined(name='why') if l_2_why is missing else l_2_why), l_2_u, _loop_vars=_loop_vars) else cond_expr_undefined("the inline if-expression on line 123 in 'report.html.j2' evaluated to false and no else section was defined.")))
                             yield escape(t_7(environment.getattr(l_2_u, 'message')))
+                        if environment.getattr(l_2_u, 'left_out'):
+                            pass
+                            yield ' <span class="tag">('
+                            yield escape(environment.getattr((undefined(name='t') if l_0_t is missing else l_0_t), 'rejected'))
+                            yield ')</span>'
                         yield '</td><td>'
                         yield escape(context.call((undefined(name='inputs') if l_0_inputs is missing else l_0_inputs), environment.getattr(l_2_u, 'inputs'), _loop_vars=_loop_vars))
                         yield '</td></tr>\n'
@@ -737,4 +747,4 @@ def root(context, missing=missing, environment=environment):
     yield '</body>\n</html>'
 
 blocks = {}
-debug_info = '2=81&8=83&57=85&58=103&60=141&61=152&63=159&67=173&69=179&71=181&73=189&74=193&77=197&78=200&80=205&81=207&82=210&84=219&86=237&87=239&88=243&89=245&91=256&92=259&93=261&95=263&96=265&97=268&98=270&99=272&100=275&102=277&103=280&104=282&105=284&107=286&108=289&110=291&111=293&112=296&113=298&115=301&119=309&121=312&123=318&128=339&130=341&131=344&132=348&133=356&135=363&137=365&138=367&139=370&141=376&143=382&147=418&149=420&150=422&151=425&153=427&155=435&159=470&161=472&162=475&164=477&166=483&170=497&173=500&174=504&175=513&177=524&178=528&179=532&180=536&182=549&184=552&186=558&190=576&195=580&197=587&198=589&199=591&200=594&201=599&203=603&205=611&209=655&211=658&212=660&214=663&216=671&220=702&223=706&225=709&227=715&231=730'
+debug_info = '2=81&8=83&57=85&58=103&60=141&61=152&63=159&67=173&69=179&71=181&73=189&74=193&77=197&78=200&80=205&81=207&82=210&84=219&86=237&87=239&88=243&89=245&91=256&92=259&93=261&95=263&96=265&97=268&98=270&99=272&100=275&102=277&103=280&104=282&105=284&107=286&108=289&110=291&111=293&112=296&113=298&115=301&119=314&121=317&123=323&128=349&130=351&131=354&132=358&133=366&135=373&137=375&138=377&139=380&141=386&143=392&147=428&149=430&150=432&151=435&153=437&155=445&159=480&161=482&162=485&164=487&166=493&170=507&173=510&174=514&175=523&177=534&178=538&179=542&180=546&182=559&184=562&186=568&190=586&195=590&197=597&198=599&199=601&200=604&201=609&203=613&205=621&209=665&211=668&212=670&214=673&216=681&220=712&223=716&225=719&227=725&231=740'

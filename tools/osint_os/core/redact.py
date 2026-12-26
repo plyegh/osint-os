@@ -56,7 +56,7 @@ module.start module.finish module.error module.skip input cli gui system phones 
 findings unchecked notes changes method values log contact date place person direct tor tor-strict
 missing damaged unsupported id offline blocked rate_limited timeout needs_key not_installed bad_input
 no_result private_not_sent list_missing list_damaged list_unsupported text_too_long name_too_common
-incomplete local proxy unknown stopped empty_answer
+incomplete local proxy unknown stopped empty_answer not_a_name_there recent_only chat_unsupported chat_archive
 """.split())
 _FIELDS = frozenset("type kind status severity trust level level_max module source sources actor action code "
                     "reason outcome group sha256 number run_id sections appendix mask modules".split())
@@ -259,6 +259,8 @@ def _fold_char(c: str) -> str:
         return chr((n - 0x1F150) % 32 + 97)
     if c == "\u3161":                   # alone: used as a dash
         return "-"
+    if c == "…":                        # not three dots: it says that a text was cut here
+        return c
     return unicodedata.normalize("NFKC", _MARKS.sub("", unicodedata.normalize("NFKD", c))).casefold(
         ).translate(_LOOKS)
 
@@ -350,7 +352,8 @@ class _Index:
     keys: dict[int, dict[str, set[int]]] = field(default_factory=dict)      # key length -> key -> lengths
     lengths: dict[str, tuple[int, ...]] = field(default_factory=dict)       # the same, the longest first
     values: dict[str, list[_Value]] = field(default_factory=dict)
-    ordered: list[str] = field(default_factory=list)
+    ordered: tuple[list[str], list[str]] = field(default_factory=lambda: ([], []))   # forwards, backwards
+    whole: dict[str, list[_Value]] = field(default_factory=dict)            # the same without a limit
 
     def add(self, v: _Value) -> None:
         if not v.whole:
@@ -385,12 +388,22 @@ class _Index:
                     if n < _LONGEST or text.startswith(v.whole, i):
                         yield i + len(v.whole), v
 
-    def starts_with(self, part: str) -> _Value | None:
-        if not self.ordered:
-            self.ordered = sorted(self.values)
-        i = bisect_left(self.ordered, part)
-        return self.values[self.ordered[i]][0] if i < len(self.ordered) and self.ordered[i].startswith(
-            part) else None
+    def rest_of(self, part: str, *, end: bool) -> _Value | None:
+        """A value that begins with ``part``, or with ``end`` one that ends with it. A few characters of a
+        checksum are nothing."""
+        if not self.whole:
+            for vs in self.values.values():
+                for v in vs:
+                    self.whole.setdefault(v.whole, []).append(v)
+            self.ordered = sorted(self.whole), sorted(w[::-1] for w in self.whole)
+        words, part = self.ordered[end], part[::-1] if end else part
+        for i in range(bisect_left(words, part), len(words)):
+            if not words[i].startswith(part):
+                break
+            for v in self.whole[words[i][::-1] if end else words[i]]:
+                if v.kind != "hash" or len(part) >= _HASH_PART:
+                    return v
+        return None
 
 
 def _calling_codes() -> frozenset[str]:
@@ -399,6 +412,7 @@ def _calling_codes() -> frozenset[str]:
 
 
 _CUT_AT = frozenset({200, 300, 500, 1000, 2000, 4000, 4096})        # lengths our own code cuts texts to
+_HASH_PART = 8                  # characters of a checksum that say which one it is
 _GAP = 3                        # characters between the parts of a name or an address
 _PHONE_GAP = 5
 _HEX_RUN = re.compile(r"[0-9a-f]{32,}")
@@ -449,6 +463,10 @@ _PHONES = tuple(re.compile(p) for p in (
     rf"|[2-9][0-9]{{2}}([.\-])[0-9]{{3}}\1)[0-9]{{4}}{_EDGE_R}",
     r"(?<=wa\.me/)\+?[0-9]{7,15}|(?<=phone=)\+?[0-9]{7,15}"
     r"|(?:(?<=tel:)|(?<=sms:)|(?<=callto:))\+?[0-9][0-9().\-]{5,23}[0-9]"))
+# What is left of one when the text was cut in the middle of it: "010-1234-…", "…10-1234-5678"
+_PHONE_CUT = tuple(re.compile(p) for p in (
+    rf"(?<![0-9a-z])(?<![0-9][.,\-])((?:\+[1-9]|\(?0[0-9])(?:{_SEP}{{0,3}}[0-9]){{3,14}}){_SEP}{{0,3}}…\s*$",
+    rf"^\s*…{_SEP}{{0,3}}([0-9](?:{_SEP}{{0,3}}[0-9]){{0,10}}{_SEP}{{0,3}}[0-9]{{4}}){_EDGE_R}(?!-[0-9])"))
 _SOME_DIGITS = re.compile(r"[0-9](?:[^0-9]{0,5}[0-9]){6}")
 _ABROAD = re.compile(rf"{_EDGE_L}00([1-9])(?:{_SEP}{{0,2}}[0-9]){{8,13}}{_EDGE_R}")
 _NOUGHT = "공영빵0"
@@ -658,7 +676,10 @@ class Redactor:
         return out
 
     def _packed(self, m: re.Match[str]) -> str:
-        for text in _unpacked(m[0]):
+        cut = m.string[:m.start()].strip() == "…", m.string[m.end():].strip() == "…"
+        texts = _unpacked(m[0]) if not cut[0] else (x for n in range(4) for x in _unpacked(m[0][n:]))
+        for text in texts:
+            text = "…" * cut[0] + text + "…" * cut[1]
             folded, spans = fold(text)
             if found := self._known(folded, text, spans) + self._clear_forms(folded, False):
                 return self._name(*min(found)[2:])
@@ -723,23 +744,37 @@ class Redactor:
                     found.append((where[i], where[longest - 1] + 1, v.kind, v.subject))
                     skip = longest
                     break
-        if small and (folded.endswith("…") or len(text) in _CUT_AT):
-            found += self._cut_off(folded, small)
+        if small and (folded.rstrip().endswith("…") or len(text) in _CUT_AT):
+            found += self._cut_off(folded, text, spans)
+        if small and folded.lstrip().startswith("…"):
+            found += self._cut_off(folded, text, spans, front=True)
         return found
 
-    def _cut_off(self, folded: str, small: str) -> list[Hit]:
-        """A value of which only the beginning was left when the text was cut."""
+    def _cut_off(self, folded: str, text: str, spans: Spans | None, *, front: bool = False) -> list[Hit]:
+        """A value of which only the beginning was left when the end of the text was cut, or with ``front``
+        only its end, because the text begins in the middle of it (``watch._shown``)."""
         where = [i for i, c in enumerate(folded) if c.isalnum()]
-        for i in range(max(0, len(small) - 64), len(small)):
-            part = small[i:]
-            if len(part) < (2 if _script(part[0]) == "hangul" else 4):
-                break
-            a = where[i]
-            if a and _script(folded[a - 1]) == _script(part[0]) and not part[0].isdecimal():
+        where = where[:64] if front else where[-64:]
+        for n in range(len(where), 1, -1):
+            at = where[:n] if front else where[-n:]
+            part, a, b = "".join(folded[i] for i in at), at[0], at[-1] + 1
+            one = _script(part[-1 if front else 0])
+            if n < 4 and one != "hangul":
                 continue
-            v = self._index.starts_with(part)
-            if v is not None and v.kind != "hash":
-                return [(a, where[-1] + 1, v.kind, v.subject)]
+            beside = _script(folded[b:b + 1] if front else folded[a - 1:a])
+            if one == "hangul" and beside == one:
+                if not (_AFTER_NAME.match(folded, b) if front
+                        else _BEFORE_NAME.search(folded[max(0, a - 6):a])):
+                    continue
+            elif beside and (front or beside == one and one != "digit"):
+                continue
+            v = self._index.rest_of(part, end=front)
+            if v is None:
+                continue
+            if v.kind != "lead":
+                return [(a, b, v.kind, v.subject)]
+            if v.whole not in _COMMON or text[a if spans is None else spans[0][a]].isupper():
+                return [(a, b, "name", next(iter(self._leads[v.whole].values())))]
         return []
 
     def _led(self, word: str, folded: str, a: int, b: int, text: str, spans: Spans | None) -> Hit | None:
@@ -858,9 +893,12 @@ class Redactor:
                     a = local.start() + len(local[0]) - len(local[0].lstrip("'*.-~"))
                     out.append((a, host.end(), "email",
                                 folded[a:at.start()] + "@" + _BRACKETS.sub(".", host[0])))
-            if "@" in folded and (folded.endswith("…") or len(folded) in _CUT_AT):
+            if "@" in folded and (folded.rstrip().endswith("…") or len(folded) in _CUT_AT):
                 out += [(*m.span(), "email", m[0]) for m in _EMAIL_CUT.finditer(folded)]
         if "phones" in self.mask:
+            if "…" in folded:
+                out += [(*m.span(1), "phone", self._number(m[1])) for rx in _PHONE_CUT
+                        if (m := rx.search(folded)) and sum(c.isdecimal() for c in m[1]) > 4]
             if phone and _BARE_PHONE.fullmatch(folded) and not _DATE.match(folded):
                 out.append((0, len(folded), "phone", self._number(folded)))
             if not folded.isascii():
@@ -894,7 +932,8 @@ class Redactor:
             if not about:
                 return self.text(v) if (known := self._cache.get(v)) is None else known
             if about == "ours" and (v in _OURS or _FIXED.fullmatch(v)):
-                return v
+                # a checksum is one of our own words, unless a check made it of something that is hidden
+                return self.text(v) if any(x.kind == "hash" for x in self._index.values.get(v, ())) else v
             if about == "name" and (subject := self._words.get(_compact(fold(v[:200])[0]))):
                 return self._name("name", subject)
             return self.text(v, phone=about == "phone")

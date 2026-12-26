@@ -80,7 +80,9 @@ install -d -m 0755 -o root -g root "$STATE_DIR"
 case "$ACTION" in
 	status*) ;;   # read-only: must answer while another call waits for Tor
 	*)
-		exec 9>"${STATE_DIR}/.osint-net.lock"
+		# only root may open it: whoever can read a file can also lock it, and would block every mode change
+		umask 077; exec 9>"${STATE_DIR}/.osint-net.lock"; umask 022
+		chmod 0600 "${STATE_DIR}/.osint-net.lock"
 		# longer than TOR_WAIT: a call that waits for Tor holds the lock
 		flock -w 120 9 || die "another osint-net is running" ;;
 esac

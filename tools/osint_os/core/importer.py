@@ -390,6 +390,26 @@ def _texts(v: Any) -> list[str]:
     return [_text(x) for x in _json(v, list)]
 
 
+_COUNTS = frozenset({"watch_id", "changes", "waiting", "left_out", "old_changes_dropped", "modules", "errors",
+                     "skipped", "entities", "relations", "evidence", "not_checked"})
+
+
+def _known_params(p: dict[str, Any]) -> None:
+    """What the pages read of an entry about a run, a module or a watch. In the audit log ``modules`` of
+    ``run.start`` and ``not_checked`` are the names; a run counts them."""
+    if any(not isinstance(p.get(k, ""), str) for k in ("run_id", "module", "message", "code")) \
+            or p.get("net", "direct") not in ("direct", "tor", "proxy"):
+        raise _Bad("broken row")
+    for k in p.keys() & {*_COUNTS, "baseline", "findings"}:
+        if isinstance(v := p[k], list) and k in ("modules", "baseline", "not_checked"):
+            for x in v:
+                _text(x)
+        elif k == "baseline":
+            raise _Bad("a list that is none")
+        else:
+            _count(v)
+
+
 def _results(rows: Any) -> None:
     """The outcome of each module of a run: flat texts, and notes of flat texts."""
     if not isinstance(rows, list) or len(rows) > 10_000:
@@ -474,9 +494,8 @@ class _Rows:
                 raise _Bad("broken row")
             _time(ts)
             p = _json(params, dict)
-            if _text(action, 200).startswith(("module.", "run.")) and any(
-                    not isinstance(p.get(k, ""), str) for k in ("run_id", "module", "message", "code")):
-                raise _Bad("broken row")
+            if _text(action, 200).startswith(("module.", "run.", "watch.")):
+                _known_params(p)
             self.insert("audit", seq, ts, _text(actor, 200), action, params, _text(result), _text(prev, 64),
                         _text(digest, 64))
         ok, why = audit.verify(self.dst)
@@ -539,7 +558,8 @@ class _Rows:
             st = _json(stats, dict)
             st.pop("owner", None)       # a process of the other computer
             _results(st.get("results", []))
-            if any(isinstance(v, dict | list) for k, v in st.items() if k != "results"):
+            if any(isinstance(v, dict | list) or k in _COUNTS and type(v) is not int
+                   for k, v in st.items() if k != "results"):
                 raise _Bad("broken run")
             text = self.names.get(_text(eid) if eid is not None else "") or (
                 os.path.basename(text) if looks_like_local_path(_text(text)) else text)

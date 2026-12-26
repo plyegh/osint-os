@@ -3,7 +3,7 @@ import { useT } from '../lib/i18n.js';
 import { startLayout } from '../lib/layout.js';
 import { moduleTitle } from '../lib/modules.js';
 import { findHits, labelsThatFit } from '../lib/graph.js';
-import { formatTs, middle, visible } from '../lib/safe.js';
+import { cameAlong, formatTs, middle, visible } from '../lib/safe.js';
 import { cssVar, ENTITY_TYPES, entityColorVar, entityIconUri, MONO_TYPES, typeLabel } from '../lib/visual.js';
 import { EmptyState, EntityIcon, TrustBadge } from './common.jsx';
 import { GoneMark } from './Watch.jsx';
@@ -68,10 +68,23 @@ const CONTACTS = ['registrar', 'registrant', 'abuse', 'administrative', 'technic
 export function relationLabel(kind, t, role) {
   if (kind === 'links_to' && role === 'looks_alike') return t('rel.looks_alike');          // never "the same"
   if (kind === 'derived_from' && role === 'video_frame') return t('rel.video_frame');
+  if (kind === 'mentions' && role === 'participant') return t('rel.participant');
   const known = kind === 'registered_by' ? CONTACTS.filter((r) => String(role || '').split(',').includes(r)) : [];
   if (known.length) return known.map((r) => t(`rel.registered_by.${r}`)).join(', ');
   const key = `rel.${kind}`;
   return t(key) === key ? visible(String(kind || '').replace(/_/g, ' ')) : t(key);
+}
+
+// nothing in these says a direction: the same words at both ends
+const EVEN = ['same_as', 'looks_alike'];
+/** The same relation seen from the item it points to: "is the address of", never the words of the other end. */
+export function incomingLabel(kind, t, role) {
+  const as = role === 'looks_alike' || (kind === 'derived_from' && role === 'video_frame') || (kind === 'mentions' && role === 'participant') ? role : kind;
+  if (EVEN.includes(as)) return relationLabel(kind, t, role);
+  const known = kind === 'registered_by' ? CONTACTS.filter((r) => String(role || '').split(',').includes(r)) : [];
+  if (known.length) return known.map((r) => t(`rel.in.registered_by.${r}`)).join(', ');
+  const key = `rel.in.${as}`;
+  return t(key) === key ? t('rel.toHere', { kind: relationLabel(kind, t, role) }) : t(key);
 }
 
 /** Hash items that only repeat the fingerprint of a file of the case (ux 15). */
@@ -340,6 +353,10 @@ function GraphCanvas({ graph, selected, onSelect, onOpenInspector, onPivot, redu
     let restored = 0;
     cy.batch(() => {
       if (graph.reset && cy.nodes().nonempty()) { cy.elements().remove(); placed.current.clear(); off.current.clear(); }
+      if (cy.nodes().nonempty()) {        // an item was removed from the case
+        const ids = new Set([...nodes, ...edges].map((x) => x.data.id));
+        cy.elements().filter((x) => !ids.has(x.id())).forEach((x) => { placed.current.delete(x.id()); off.current.delete(x.id()); x.remove(); });
+      }
       const add = [];
       for (const n of nodes) {
         if (cy.getElementById(n.data.id).nonempty()) continue;
@@ -525,11 +542,13 @@ function GraphCanvas({ graph, selected, onSelect, onOpenInspector, onPivot, redu
   );
 }
 
-export function TableView({ graph, selected, onSelect, modules, utc, gone }) {
+export function TableView({ graph, selected, onSelect, modules, utc, gone, type = '', setType, imported }) {
   const { t, lang } = useT();
   const [q, setQ] = useState('');
   const [sort, setSort] = useState(['type', 1]);
-  const rows = [...graph.nodes.values()]
+  const types = [...new Set([...graph.nodes.values()].map((n) => n.type))].sort((a, b) => typeLabel(a, lang).localeCompare(typeLabel(b, lang)));
+  const only = types.includes(type) ? type : '';
+  const rows = [...graph.nodes.values()].filter((n) => !only || n.type === only)
     .filter((n) => !q || String(n.value).toLowerCase().includes(q.toLowerCase()) || n.type.includes(q.toLowerCase()))
     .sort((a, b) => {
       const [k, dir] = sort;
@@ -544,9 +563,13 @@ export function TableView({ graph, selected, onSelect, modules, utc, gone }) {
   );
   return (
     <div className="table-wrap">
-      <input id="table-find" type="search" className="input search" placeholder={t('table.filter')} aria-label={t('table.filter')}
+      <div className="table-tools"><input id="table-find" type="search" className="input search" placeholder={t('table.filter')} aria-label={t('table.filter')}
         value={q} onChange={(e) => setQ(e.target.value)} />
-      {rows.length === 0 ? <p className="muted">{t('table.empty')}</p> : (
+        {setType && types.length > 1 && <select className="input" aria-label={t('table.type')} value={only} onChange={(e) => setType(e.target.value)}>
+          <option value="">{t('table.allTypes')}</option>
+          {types.map((x) => <option key={x} value={x}>{typeLabel(x, lang)}</option>)}</select>}
+        {(only || q) && <span className="muted small" role="status">{t('table.shown', { n: rows.length })}</span>}</div>
+      {rows.length === 0 ? <p className="muted">{t(graph.nodes.size ? 'table.noMatch' : 'table.empty')}</p> : (
         <table className="data-table">
           <thead><tr>{th('type', t('table.type'))}{th('value', t('table.value'))}<th scope="col" className="opt">{t('table.sources')}</th>
             {th('trust', t('table.trust'))}{th('last_seen', t('table.lastSeen'), 'opt')}</tr></thead>
@@ -558,7 +581,7 @@ export function TableView({ graph, selected, onSelect, modules, utc, gone }) {
                   onClick={() => onSelect(n.id)}>{middle(n.value, 64)}</button>
                   {gone?.[n.id] && <div><GoneMark gone={gone[n.id]} modules={modules} utc={utc} /></div>}</td>
                 <td className="muted opt">{(n.sources || []).filter((m) => m !== 'input').map((m) => moduleTitle(m, lang, modules)).join(', ')}</td>
-                <td><TrustBadge trust={n.trust} /></td>
+                <td><TrustBadge trust={n.trust} theirs={cameAlong(n, imported)} /></td>
                 <td className="muted nowrap opt">{formatTs(n.last_seen, utc)}</td>
               </tr>
             ))}

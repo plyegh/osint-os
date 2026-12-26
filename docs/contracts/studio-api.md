@@ -114,3 +114,13 @@ DELETE /api/sources/keys/{name}         -> 204
 (A 422 never echoes the rejected input.)
 POST /api/ai/chat {case, provider, messages[]}              -> text/event-stream (assistant deltas, tool_call, approval_required)
 ```
+
+## 0.9.0: remove, and look at a report (docs/releases/0.9.0.md, A3 and A4)
+```
+DELETE /api/cases/{name}                 {confirm: "<name>"} -> 204; 422 `bad_confirm`, 409 `run_active`, 404
+DELETE /api/cases/{name}/entities/{id}   -> {removed: {relations, notes, evidence, files}, wiped}; 409 `run_active`, 404
+GET    /api/cases/{name}/reports/{file}/view -> the HTML report with a CSP of its own (no script, no request)
+```
+`wiped: false`: removed, but another program was reading the case, so traces can be in the database file until it is closed.
+Studio shows the report in an iframe with an empty `sandbox`; only for this the page's CSP has `frame-src 'self'` instead of `'none'`.
+Runs on a removed item stay in the history with `entity_id: null` and an empty input. The AI gateway has none of the three.

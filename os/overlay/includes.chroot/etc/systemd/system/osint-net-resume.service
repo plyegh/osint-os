@@ -10,6 +10,41 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/lib/osint-os/osint-net resume
 TimeoutStartSec=4min
+# Sandbox (HARDENING #69). "resume" asks systemd to start Tor (unix socket), waits for its port (ss: netlink) and
+# holds the lock below /run/osint-os. It never touches the firewall: a failure here leaves the filter as it is.
+# NOT set: PrivateNetwork (ss would look for Tor's port in an empty network) and ProcSubset=pid (hides /proc/cmdline,
+# which is read when /run/osint-os/net-mode is missing).
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+# systemd 262 leaves /run writable once ProtectProc or ProtectKernelTunables is set, and on a live system the
+# writable layer of the whole system is below it (/run/live/overlay)
+ReadOnlyPaths=/run
+RuntimeDirectory=osint-os
+RuntimeDirectoryPreserve=yes
+ProtectHome=yes
+PrivateTmp=disconnected
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+# @chown: "install -o root" (it changes nothing, but asks)
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallFilter=@chown
+SystemCallErrorNumber=EPERM
 
 [Install]
 WantedBy=multi-user.target

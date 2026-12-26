@@ -110,7 +110,7 @@ install from this ISO, easy or manual, gets the hardening listed above
 
 When a release has an update bundle (`osint-os-update-<version>.tar.gz`), an installed system goes to
 that version without a new ISO: cases, settings and API keys stay. A bundle updates
-exactly one version (0.6.0 to 0.7.0); after skipping releases, apply the bundles one after the other.
+exactly one version (0.8.0 to 0.9.0); after skipping releases, apply the bundles one after the other.
 
 1. Take a VM snapshot, if your VM program has them.
 2. Download the bundle inside the VM. Copy its SHA-256 from the release page.
@@ -118,7 +118,7 @@ exactly one version (0.6.0 to 0.7.0); after skipping releases, apply the bundles
 4. In a terminal (one command; put your file name and the published SHA-256 at the end):
 
    ```sh
-   sudo bash -c 'set -eu; d=$(mktemp -d /root/osint-update.XXXXXX); trap "rm -rf $d" EXIT; cp -- "$1" "$d/b.tgz"; echo "$2  $d/b.tgz" | sha256sum -c --quiet -; tar -C "$d" --no-same-owner -xzf "$d/b.tgz"; bash "$d"/osint-os-update-*/apply.sh ${3:-}' update ~/Downloads/osint-os-update-0.6.0.tar.gz PUT-THE-PUBLISHED-SHA256-HERE
+   sudo bash -c 'set -eu; d=$(mktemp -d /root/osint-update.XXXXXX); trap "rm -rf $d" EXIT; cp -- "$1" "$d/b.tgz"; echo "$2  $d/b.tgz" | sha256sum -c --quiet -; tar -C "$d" --no-same-owner -xzf "$d/b.tgz"; bash "$d"/osint-os-update-*/apply.sh ${3:-}' update ~/Downloads/osint-os-update-0.9.0.tar.gz PUT-THE-PUBLISHED-SHA256-HERE
    ```
 
    Add ` --check` at the very end to see what would change; nothing is changed then.
@@ -146,6 +146,9 @@ What it does:
 * if the old version cannot be put back completely (for example, the disk is full), it says so and keeps its backup:
   free some space and run the same command again. Keep the downloaded bundle until the update is finished;
 * stops when Kali would change the Python version together with a new package: then use the new ISO;
+* needs about 1.2 GB of free space for the time of the update; it checks this first and says so;
+* respects packages you put on hold: they stay as they are;
+* 0.9.0 removes Ghostscript. PDF files open as before, PostScript (`.ps`, `.eps`) files no longer do;
 * refuses live sessions (use the new ISO), other versions, and older versions.
 
 Download: nothing for 0.4.0 to 0.5.0 and the versions after it, about 35 MB for 0.3.0 to 0.4.0 (23 MB package lists, 12 MB packages; 0.2.0 to 0.3.0 needed

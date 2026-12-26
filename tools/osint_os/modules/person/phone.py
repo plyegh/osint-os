@@ -485,7 +485,7 @@ class PhoneNumber(Module):
     )
     description_ko = (
         "전화번호를 E.164 형식으로 바꾸고 국가 번호로 국가를 판단하며, 길이를 확인하고 검색 링크를 "
-        "만듭니다. 외부 조회는 하지 않습니다."
+        "만듭니다. 외부 조회는 하지 않아요."
     )
     category = "person"
     input_types = frozenset({"phone"})

@@ -184,7 +184,7 @@ class KoreaLinks(_LinkPack):
     )
     description_ko = (
         "이름, 회사, 키워드, 좌표로 네이버, 다음, 카카오맵 링크를 만들고 네이버 지도, DART(전자공시), "
-        "KIPRIS(특허) 첫 화면을 알려 줍니다. 네트워크를 쓰지 않습니다."
+        "KIPRIS(특허) 첫 화면을 알려 줍니다. 네트워크를 쓰지 않아요."
     )
     input_types = TEXT | {"geo"}
     output_types = TEXT | {"geo"}
@@ -202,7 +202,7 @@ class FieldLinks(_LinkPack):
     )
     description_ko = (
         "분야별 링크를 만듭니다: 항공기(ICAO 주소, 등록기호), 선박(MMSI, IMO 번호, 좌표), 팩트체크 사이트, "
-        "웹 페이지의 과거 저장본. 네트워크를 쓰지 않습니다."
+        "웹 페이지의 과거 저장본. 네트워크를 쓰지 않아요."
     )
     input_types = TEXT | {"geo", "url", "domain", "aircraft", "vessel"}
     output_types = TEXT | {"geo", "url", "domain", "aircraft", "vessel"}

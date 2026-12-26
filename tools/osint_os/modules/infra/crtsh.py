@@ -13,7 +13,8 @@ from typing import Any
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
-from ._common import fetch, first, is_subdomain, mk, opt_int, rel, s, warn
+from ._busy import fetch
+from ._common import first, info, is_subdomain, mk, opt_int, rel, s, warn
 
 URL = "https://crt.sh/"
 
@@ -50,7 +51,7 @@ class CrtSh(Module):
     title = "crt.sh certificate transparency"
     title_ko = "crt.sh 인증서 투명성 로그"
     description = "Sub-domains and certificates for a domain from crt.sh CT log search."
-    description_ko = "crt.sh의 인증서 투명성(CT) 로그에서 도메인의 하위 도메인과 인증서를 찾습니다."
+    description_ko = "crt.sh의 인증서 투명성(CT) 로그에서 도메인의 하위 도메인과 인증서를 찾아요."
     category = "infra"
     input_types = frozenset({"domain"})
     output_types = frozenset({"domain", "certificate"})
@@ -71,16 +72,19 @@ class CrtSh(Module):
         max_subs = opt_int(ctx, n, "max_subdomains", 5000, 1, 50000)
         params = {"q": f"%.{dom}", "output": "json", "deduplicate": "Y"}
         f = await fetch(ctx, URL, what="crt.sh", params=params, max_bytes=max_bytes, timeout=120.0)
-        if f is None:
-            return
+        if f is None:       # only for a source that may answer 404
+            raise ModuleError("crt.sh: no answer")
         yield f.evidence
         ev = f.evidence.sha256
         items, complete = salvage_array(f.resp.content, 200_000)
         if f.resp.truncated or not complete:
             if not items and not f.resp.truncated:
-                raise ModuleError("crt.sh: response is not a JSON array (service overloaded?)")
+                raise ModuleError("crt.sh: response is not a JSON array; the source may be busy, "
+                                  "try again later")
             yield warn(f"crt.sh: response too large or malformed; using the first {len(items)} entries",
                        "partial")
+        elif not items:
+            yield info("crt.sh: no certificate in the logs for this domain", "no_result")
 
         subs: dict[str, set[str]] = {}  # name -> cert ids
         certs: dict[str, dict[str, Any]] = {}

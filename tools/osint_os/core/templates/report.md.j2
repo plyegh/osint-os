@@ -64,7 +64,7 @@
 {{ t.unchecked_note }}
 
 {% for f in gaps %}
-- {{ f.text }}
+- {{ f.text }}{% if f.status == "rejected" %} ({{ t.rejected }}){% endif +%}
 {% endfor %}
 {% if gaps %}
 
@@ -73,7 +73,7 @@
 | {{ t.check_name }} | {{ t.reason }} | {{ t.inputs }} |
 |---|---|---|
 {% for u in unchecked %}
-| {{ title(u.module) if u.module else "" }} | {{ why(u) }}{% if u.message %} {{ u.message|short }}{% endif %} | {{ inputs(u.inputs)|ours }} |
+| {{ title(u.module) if u.module else "" }} | {{ why(u) }}{% if u.message %} {{ u.message|short }}{% endif %}{% if u.left_out %} ({{ t.rejected }}){% endif %} | {{ inputs(u.inputs)|ours }} |
 {% endfor %}
 
 {% endif %}

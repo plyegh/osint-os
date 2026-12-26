@@ -33,7 +33,8 @@ def geo_links(lat: float, lon: float, zoom: int = 17) -> dict[str, str]:
         "google_maps": f"https://www.google.com/maps/search/?api=1&query={la},{lo}",
         "bing_maps": f"https://www.bing.com/maps?cp={la}~{lo}&lvl={zoom}&style=h",
         "yandex_maps": f"https://yandex.com/maps/?ll={lo},{la}&z={zoom}&pt={lo},{la}",
-        "sentinel_hub_eo_browser": f"https://apps.sentinel-hub.com/eo-browser/?zoom=14&lat={la}&lng={lo}",
+        # the EO Browser of Sentinel Hub closed on 2026-03-20; this one takes the same parameters
+        "copernicus_browser": f"https://browser.dataspace.copernicus.eu/?zoom=14&lat={la}&lng={lo}",
         "mapillary": f"https://www.mapillary.com/app/?lat={la}&lng={lo}&z={zoom}",
         "wikimapia": f"https://wikimapia.org/#lang=en&lat={la}&lon={lo}&z={zoom}&m=w",
         "overpass_turbo": f"https://overpass-turbo.eu/?Q={overpass_q}&C={la};{lo};{zoom}&R",
@@ -91,7 +92,7 @@ class GeoLinks(Module):
     title = "Map links for a position"
     title_ko = "좌표의 지도 링크"
     description = (
-        "OpenStreetMap, Google/Bing/Yandex Maps, Sentinel Hub EO Browser, Mapillary, Wikimapia "
+        "OpenStreetMap, Google/Bing/Yandex Maps, Copernicus Browser, Mapillary, Wikimapia "
         "and Overpass Turbo links for a coordinate (no network)."
     )
     description_ko = (
@@ -104,7 +105,7 @@ class GeoLinks(Module):
     level = "passive"
     hosts = ()
     timeout = 5.0
-    catalog_refs = ("sentinel-hub-eo-browser", "mapillary")
+    catalog_refs = ("mapillary",)
     volatile_attrs = ("*",)
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:

@@ -38,7 +38,8 @@ _CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,39}")
 # Notes that say why nothing was looked up, or that the source was asked and knows nothing.
 NOT_CHECKED_CODES = frozenset({"list_missing", "list_damaged", "list_unsupported", "private_not_sent",
                                "text_too_long", "name_too_common", "picture_heic", "picture_unsupported",
-                               "picture_too_big", "video_unsupported", "c2pa_draft"})
+                               "picture_too_big", "video_unsupported", "c2pa_draft", "not_a_name_there",
+                               "chat_unsupported", "chat_archive"})
 NOTHING_CODES = frozenset({"no_result", "no_codes", "no_text", "not_seen_baltic", "not_heard_adsb"})
 
 

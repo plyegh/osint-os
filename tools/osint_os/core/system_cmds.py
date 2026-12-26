@@ -17,9 +17,12 @@ SUDO = "/usr/bin/sudo"   # absolute: never resolve sudo through $PATH
 
 LIBEXEC = Path("/usr/lib/osint-os")
 TOOLS_LOCK = Path("/etc/osint-os/tools.lock.json")
+UPDATE_BACKUP = Path("/var/lib/osint-os/update-backup")         # installer/update/apply.sh
+UPDATE_LOCK = Path("/run/osint-os-update.lock")
 TOOLS_DIR = Path("/opt/osint-os/tools")
 STUDIO = Path("/usr/local/bin/osint-studio")
 _TOOL_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+UPDATE_CHECK = "update.interrupted"
 EXIT_OK, EXIT_USAGE, EXIT_NOT_FOUND, EXIT_DENIED, EXIT_PARTIAL = 0, 1, 2, 3, 4
 
 
@@ -96,6 +99,34 @@ def cmd_tools(action: str, name: str | None, as_json: bool) -> int:
     return _sudo_helper("install-tool", ["--verify"])
 
 
+def _update_runs() -> bool:
+    """Whether somebody holds the lock of installer/update/apply.sh. Looked up, not tried: trying it could
+    make an update that begins at this moment give up."""
+    try:
+        st = UPDATE_LOCK.stat()
+        name = f"{os.major(st.st_dev):02x}:{os.minor(st.st_dev):02x}:{st.st_ino}"
+        return any(name in line.split() for line in Path("/proc/locks").read_text("ascii").splitlines())
+    except (OSError, ValueError):
+        return False
+
+
+def interrupted_update() -> str:
+    """What to say about an update that did not end, "" when there is nothing to say. ``complete`` is in the
+    backup from the first change of the system to the last one; the directory belongs to root."""
+    try:
+        os.lstat(UPDATE_BACKUP)
+        if _update_runs():
+            return ""
+        os.lstat(UPDATE_BACKUP / "complete")
+    except PermissionError:
+        return ("an update did not end. The system can be half of the old and half of the new version. "
+                "Run the same update command again; it puts everything in order")
+    except OSError:             # no backup, or one that was not complete yet: nothing had been changed
+        return ""
+    return ("an update was interrupted after it had begun to change the system. Run the same update command "
+            "again: it first puts the previous version back")
+
+
 def _builtin_checks() -> list[dict[str, Any]]:
     from ..config import load_config
     from .case import cases_root
@@ -127,12 +158,34 @@ def _builtin_checks() -> list[dict[str, Any]]:
         add("catalog", True, f"{len(data.get('items', []))} items")
     except Exception as e:  # noqa: BLE001
         add("catalog", False, f"{type(e).__name__}")
+    problem = interrupted_update()
+    add("update", not problem, problem or "no interrupted update")
     return checks
+
+
+def _with_result(selftest: Path, detail: str) -> int:
+    """The JSON object of the self-test with one more failure in it."""
+    argv = [str(selftest), "--json"]      # fixed, no shell
+    done = subprocess.run(argv, check=False, capture_output=True)  # nosec B603
+    try:
+        data = json.loads(done.stdout)
+        data["results"].append({"status": "FAIL", "id": UPDATE_CHECK, "detail": detail})
+        data |= {"status": "FAIL", "fail": data["fail"] + 1, "total": data["total"] + 1}
+        print(json.dumps(data, ensure_ascii=True))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        sys.stdout.write(done.stdout.decode("utf-8", "replace"))
+        print(f"osint: {detail}", file=sys.stderr)
+    return done.returncode or 1
 
 
 def cmd_doctor(as_json: bool) -> int:
     selftest = LIBEXEC / "selftest" / "run-all"
     if selftest.is_file() and os.access(selftest, os.X_OK):
+        if problem := interrupted_update():
+            if as_json:
+                return _with_result(selftest, problem)
+            print(f"FAIL {UPDATE_CHECK} {problem}", flush=True)
+            return _run([str(selftest)]) or 1
         return _run([str(selftest), *(["--json"] if as_json else [])])
     checks = _builtin_checks()
     for c in checks:

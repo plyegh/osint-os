@@ -22,7 +22,7 @@ class Urlscan(Module):
     title = "urlscan.io search"
     title_ko = "urlscan.io 검색"
     description = "Pages, IPs, ASNs and servers seen in public urlscan.io scans of a domain."
-    description_ko = "urlscan.io의 공개 검사 기록에서 도메인의 페이지, IP, ASN, 서버를 찾습니다."
+    description_ko = "urlscan.io의 공개 검사 기록에서 도메인의 페이지, IP, ASN, 서버를 찾아요."
     category = "infra"
     input_types = frozenset({"domain"})
     output_types = frozenset({"url", "domain", "ip", "asn", "technology"})
@@ -66,6 +66,10 @@ class Urlscan(Module):
             return e
 
         results = as_list(data.get("results"), size)
+        # without a key, or with a free one, the search covers a limited time and the answer says so
+        days = data.get("search_date_limit_days")
+        if isinstance(days, int) and not isinstance(days, bool) and 0 < days <= 36_500:
+            yield info(f"urlscan: only scans of the last {days} days were searched", "recent_only")
         if data.get("has_more") is True or len(results) >= size:
             yield info(f"urlscan: the newest {len(results)} scans, there may be more (modules.{n}.size)",
                        "partial")

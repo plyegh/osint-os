@@ -201,6 +201,11 @@ for f in /usr/bin/atril /usr/bin/ristretto /usr/bin/mousepad /usr/bin/engrampa /
 	/usr/bin/mat2 /usr/bin/exiftool /usr/lib/*/tumbler-1/tumblerd; do
 	[ -x "$f" ] || fail "$f missing: its AppArmor profile would confine nothing"
 done
+for f in /usr/lib/*/libgs.so* /usr/lib/*/libspectre.so* /usr/bin/gs /usr/lib/*/atril/3/backends/libpsdocument.so \
+	/usr/lib/*/atril/3/backends/psdocument.atril-backend /usr/lib/*/atril/3/backends/*dvidocument*; do
+	[ ! -e "$f" ] || fail "$f: Ghostscript or a part of the viewer that needs it (HARDENING #70)"
+done
+[ -e "$(echo /usr/lib/*/atril/3/backends/libpdfdocument.so)" ] || fail "the document viewer has no PDF part"
 # A package that brings another program for files needs a profile, or an entry in /usr/local/share/applications that hides it.
 for f in $(grep -lE '^MimeType=.' /usr/share/applications/*.desktop); do
 	b="$(basename "$f" .desktop)"

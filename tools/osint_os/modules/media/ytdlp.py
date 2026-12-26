@@ -146,8 +146,8 @@ class YtDlpMeta(Module):
         "post page via yt-dlp --dump-json. Metadata only: never downloads media, no cookies."
     )
     description_ko = (
-        "동영상이나 게시물의 제목, 채널, 게시일, 설명, 태그, 링크를 yt-dlp로 읽습니다. 동영상은 받지 "
-        "않고 쿠키도 쓰지 않습니다."
+        "동영상이나 게시물의 제목, 채널, 게시일, 설명, 태그, 링크를 yt-dlp로 읽어요. 동영상은 받지 "
+        "않고 쿠키도 쓰지 않아요."
     )
     category = "media"
     input_types = frozenset({"url"})

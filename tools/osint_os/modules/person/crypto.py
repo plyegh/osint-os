@@ -21,6 +21,7 @@ from typing import Any
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
 from ._common import as_dict, fetch_json, mk, opt
+from ._common import info as note
 from ._links import catalog_tools, path_quote
 
 # ---------------------------------------------------------------- Keccak-256 (Ethereum flavour)
@@ -373,6 +374,8 @@ class BtcExplorer(Module):
             mk_info = mk("crypto_address", entity.value, self.name, crypto=info)
             if mk_info is not None:
                 yield mk_info
+            yield note("btc_explorer: not a valid address of the Bitcoin main network, nothing asked",
+                       "not_a_name_there")
             return
         addr = str(info["canonical"])
         first = str(opt(ctx, self.name, "explorer", "mempool.space"))
