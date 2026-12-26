@@ -64,6 +64,7 @@ MAX_PART = 1 << 20          # of the text in one part of a mail
 MAX_HEAD = 1 << 18
 BATCH = 1 << 19             # characters of text looked through at once
 CHUNK = 1 << 20
+_NOT_ASCII = re.compile(r"[^!-~]")
 _CTRL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
@@ -171,7 +172,11 @@ class Collector:
             for address in ts.emails(text):
                 self.found["email"].add(address.lower())
         for m in ts._URL.finditer(text):
-            self.found["url"].add(ts._trim_url(m[0]))
+            # People write on right behind a link ("...me/abc비밀번호는"). Copied links are ASCII
+            # (%ED%95...), so the rest is text of the message. A link with such letters in it is cut, one with
+            # them in its host is lost.
+            if len(link := ts._trim_url(_NOT_ASCII.split(m[0], maxsplit=1)[0])) > len("https://"):
+                self.found["url"].add(link)
         for m in ts._PHONE.finditer(text):
             self.found["phone"].add(re.sub(r"[^\d+]", "", m[0]))
         for number in ts._korean_phones(text):

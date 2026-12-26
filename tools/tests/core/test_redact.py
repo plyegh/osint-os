@@ -342,3 +342,13 @@ def test_no_text_makes_hiding_fail() -> None:
                        for x in r.choices(bits, k=r.randrange(9)))
         for t in (text, "…" + text, text + "…"):
             red.tree({"a": t, "sha256": t, "phone": t, "name": t})
+
+
+@pytest.mark.parametrize("text", [
+    "(Error for jane.doe@exampl…), so nothing",
+    "Jane Do… 0123.jpg", "saw Jane Do…\nand left", 'he said "Jane Do…" then',
+    "call 010-1234-5…, please",
+    "a …ane Doe b", "x …-1234-5678 y", "x …ne.doe@example.com y"])
+def test_a_cut_value_in_the_middle_of_a_text(text):
+    out = hide(text, ("email", "jane.doe@example.com"), ("person", "Jane Doe"), ("phone", "+821012345678"))
+    assert "[" in out and not any(x in out for x in ("Do…", "ane", "ne.doe", "1234", "exampl")), out

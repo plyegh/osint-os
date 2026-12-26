@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from osint_os import api, cli
-from osint_os.core import removal
+from osint_os.core import fsutil, removal
 from osint_os.core.case import Case
 from osint_os.core.entities import ENTITY_TYPES, Entity, Evidence, Relation
 from osint_os.core.importer import problem
@@ -532,3 +532,27 @@ def test_cli(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["case", "delete", "c1", "--yes"]) == 0
     assert not cli._current_file().exists() and list(api.cases_root().iterdir()) == []
     assert cli.main(["case", "delete", "c1", "--yes"]) == 2
+
+
+@pytest.mark.parametrize("fmt", ["html", "csv", "stix", "archive"])
+def test_a_deleted_case_does_not_come_back_with_a_report(case: Case, fmt: str, monkeypatch) -> None:
+    """The case is deleted while its report or export is ready to be written."""
+    from osint_os.core import export, export_formats, report
+
+    path = case.path
+    real = fsutil.ensure_parent_dir
+
+    def late(where: Path, **kw: Path) -> Path:
+        removal.delete_case(path.parent, case.name, "gui")
+        return real(where, **kw)
+
+    monkeypatch.setattr(fsutil, "ensure_parent_dir", late)
+    monkeypatch.setattr(export, "ensure_parent_dir", late)
+    with pytest.raises(OSError):
+        if fmt == "html":
+            report.write_report(case, fmt, None)
+        elif fmt == "archive":
+            export.export_case(case, path / "exports" / "x.tar.zst")
+        else:
+            export_formats.export_data(case, fmt, path / "exports" / f"x.{fmt}")
+    assert not path.exists()

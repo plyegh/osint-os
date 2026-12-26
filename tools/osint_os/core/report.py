@@ -814,6 +814,6 @@ def write_report(case: Case, fmt: str, out: Path | None, lang: str = "en",
         # the folder of a case is often called after the person
         out = case.path / "reports" / f"{'report' if opts['mask'] else case.name}-{stamp}.{FORMATS[fmt]}"
     out = Path(out)
-    write_private(out, body)
+    write_private(out, body, within=case.path)
     return out, {"lang": lang, "sha256": hashlib.sha256(body).hexdigest(),
                  **{k: opts[k] for k in ("sections", "appendix", "mask")}}

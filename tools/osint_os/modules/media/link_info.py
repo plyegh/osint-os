@@ -195,6 +195,8 @@ _TARGET = frozenset((
     "url u uri link href to target dest destination redirect redirect_to redirect_uri redirect_url "
     "redirecturl redirecturi return return_to return_url returnurl returnto next continue goto go out q "
     "rurl ru forward location service").split())
+#: characters nobody sees: a target that has one is not what it looks like
+_HIDDEN = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2069]")
 _ADDRESS = re.compile(r"https?://[^\s/?#]", re.IGNORECASE)
 _V3 = re.compile(r"/v3/__(.{1,4000}?)__;([\w=-]{0,2000})!", re.ASCII)
 _V3_RUNS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
@@ -261,7 +263,7 @@ def unwrap(url: str) -> tuple[str, list[str], bool]:
         service, inner = found
         if "%3a" in inner[:12].lower():             # escaped twice
             inner = unquote(inner, errors="replace")
-        if not _ADDRESS.match(inner) or len(inner) > 4096:
+        if not _ADDRESS.match(inner) or len(inner) > 4096 or _HIDDEN.search(inner):
             break
         if len(way) == MAX_DEPTH:
             return url, way, True

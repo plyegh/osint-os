@@ -96,7 +96,8 @@ done
 if [ -e /run/live/medium ] || grep -qw 'boot=live' /proc/cmdline; then
 	die "this is a live session: changes vanish at shutdown. Install OSINT OS first, or use the new ISO"
 fi
-exec 9>/run/osint-os-update.lock
+# only root may open it: whoever can read a file can also lock it
+umask 077; exec 9>/run/osint-os-update.lock; umask 022
 flock -n 9 || die "another update is running"
 version() { "$VENV/bin/python" -I -c 'import osint_os; print(osint_os.__version__)'; }
 migrate() { if [ -f "${2:-.}/migrate.sh" ]; then bash "${2:-.}/migrate.sh" "$1"; fi; }

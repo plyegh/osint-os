@@ -97,10 +97,10 @@ def _publish(tmp: Path, out: Path) -> None:
 
 
 @contextlib.contextmanager
-def new_file(out: Path) -> Iterator[IO[bytes]]:
+def new_file(out: Path, case: Case) -> Iterator[IO[bytes]]:
     """A file that appears at ``out`` when complete: mode 0600, never overwrites. It is written to a
     fresh temp file next to ``out`` (mkstemp: O_CREAT|O_EXCL) and then hard-linked into place."""
-    ensure_parent_dir(out)
+    ensure_parent_dir(out, within=case.path)
     with private_umask():
         fd, part_name = tempfile.mkstemp(dir=out.parent, prefix=".tmp-export-")
     part = Path(part_name)
@@ -142,7 +142,7 @@ def export_case(case: Case, out: Path) -> Path:
         binary = None if zstd is not None else shutil.which("zstd")
         if zstd is None and binary is None:
             raise RuntimeError("zstd is required for export (Python < 3.14 and no zstd binary)")
-        with new_file(out) as fh:
+        with new_file(out, case) as fh:
             if zstd is not None:
                 with tarfile.open(fileobj=fh, mode="w:zst") as tar:  # type: ignore[call-overload]
                     _write_tar(tar, case, files, manifest)

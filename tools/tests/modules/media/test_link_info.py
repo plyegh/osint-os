@@ -248,3 +248,9 @@ def test_hostile_links_take_no_time():
     unwrap("https://urldefense.com/v3/__https://a.b/" + "*" * 2000 + "__;" + "A" * 1900 + "!")
     unwrap("https://urldefense.com/v3/__" + "__;" * 1300)
     assert time.monotonic() - start < 2
+
+
+@pytest.mark.parametrize("hidden", ["%00", "%0a", "%7f", "%E2%80%AE", "%E2%80%8B"])
+def test_a_target_with_characters_nobody_sees_is_none(hidden):
+    url = f"https://www.google.com/url?q=https://b.example/{hidden}x"
+    assert unwrap(url) == (url, [], False)

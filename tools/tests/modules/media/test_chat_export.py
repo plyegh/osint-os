@@ -520,3 +520,9 @@ async def test_too_large_and_no_result(tmp_path, monkeypatch):
     with pytest.raises(ModuleError) as e:
         await chat_export.analyse_apart(entity(tmp_path, json.dumps(CHAT)).attrs["path"])
     assert e.value.code == "timeout"
+
+
+@pytest.mark.parametrize("head", ["가 님과 카카오톡 대화\n[가] [오후 9:15] ", "5/13/24, 10:00 - Kim: "])
+def test_words_right_behind_a_link_are_no_part_of_it(head):
+    r = read(head + "https://naver.me/abcd비밀번호는hunter2야 https://b.example/%ED%95%9C?a=1입니다\n")
+    assert items(r) == {"https://naver.me/abcd": 1, "https://b.example/%ED%95%9C?a=1": 1}

@@ -448,7 +448,9 @@ _HOST = re.compile(r"(?:[\w\-]{1,63}(?:\.|\s?[\[({<]\s?(?:dot|\.|점)\s?[\])}>]\
                    r"|\[(?:[0-9]{1,3}\.){3}[0-9]{1,3}\]")
 _MAY_AT = re.compile(r"[@\[({<]")
 _BRACKETS = re.compile(r"\s?[\[({<]\s?(\w+|\.)\s?[\])}>]\s?")
-_EMAIL_CUT = re.compile(r"[\w.+\-]{1,64}@[\w.\-]*…?$")
+_ELLIPSIS = re.compile("…")
+_EMAIL_CUT = re.compile(r"[\w.+\-]{1,64}@[\w.\-]*…")
+_EMAIL_END = re.compile(r"[\w.+\-]{1,64}@[\w.\-]*$")
 # Phone numbers nobody has added: only forms that are hardly anything else.
 _EDGE_L, _EDGE_R = r"(?<![0-9a-z])(?<![0-9][.,\-])", r"(?![0-9a-z])"
 _PHONES = tuple(re.compile(p) for p in (
@@ -465,8 +467,8 @@ _PHONES = tuple(re.compile(p) for p in (
     r"|(?:(?<=tel:)|(?<=sms:)|(?<=callto:))\+?[0-9][0-9().\-]{5,23}[0-9]"))
 # What is left of one when the text was cut in the middle of it: "010-1234-…", "…10-1234-5678"
 _PHONE_CUT = tuple(re.compile(p) for p in (
-    rf"(?<![0-9a-z])(?<![0-9][.,\-])((?:\+[1-9]|\(?0[0-9])(?:{_SEP}{{0,3}}[0-9]){{3,14}}){_SEP}{{0,3}}…\s*$",
-    rf"^\s*…{_SEP}{{0,3}}([0-9](?:{_SEP}{{0,3}}[0-9]){{0,10}}{_SEP}{{0,3}}[0-9]{{4}}){_EDGE_R}(?!-[0-9])"))
+    rf"(?<![0-9a-z])(?<![0-9][.,\-])((?:\+[1-9]|\(?0[0-9])(?:{_SEP}{{0,3}}[0-9]){{3,14}}){_SEP}{{0,3}}…",
+    rf"(?<![0-9a-z])…{_SEP}{{0,3}}([0-9](?:{_SEP}{{0,3}}[0-9]){{0,10}}{_SEP}{{0,3}}[0-9]{{4}}){_EDGE_R}(?!-[0-9])"))
 _SOME_DIGITS = re.compile(r"[0-9](?:[^0-9]{0,5}[0-9]){6}")
 _ABROAD = re.compile(rf"{_EDGE_L}00([1-9])(?:{_SEP}{{0,2}}[0-9]){{8,13}}{_EDGE_R}")
 _NOUGHT = "공영빵0"
@@ -744,16 +746,20 @@ class Redactor:
                     found.append((where[i], where[longest - 1] + 1, v.kind, v.subject))
                     skip = longest
                     break
-        if small and (folded.rstrip().endswith("…") or len(text) in _CUT_AT):
-            found += self._cut_off(folded, text, spans)
-        if small and folded.lstrip().startswith("…"):
-            found += self._cut_off(folded, text, spans, front=True)
+        if small and len(text) in _CUT_AT:
+            found += self._cut_off(folded, text, spans, len(folded))
+        for m in _ELLIPSIS.finditer(folded) if small else ():
+            found += self._cut_off(folded, text, spans, m.start())
+            if not folded[:m.start()].strip() or not folded[m.start() - 1].isalnum():
+                found += self._cut_off(folded, text, spans, m.end(), front=True)
         return found
 
-    def _cut_off(self, folded: str, text: str, spans: Spans | None, *, front: bool = False) -> list[Hit]:
-        """A value of which only the beginning was left when the end of the text was cut, or with ``front``
-        only its end, because the text begins in the middle of it (``watch._shown``)."""
-        where = [i for i, c in enumerate(folded) if c.isalnum()]
+    def _cut_off(self, folded: str, text: str, spans: Spans | None, cut: int, *,
+                 front: bool = False) -> list[Hit]:
+        """A value of which only the beginning was left before ``cut``, or with ``front`` only its end behind
+        it, because the text begins in the middle of it (``watch._shown``)."""
+        lo, hi = (cut, cut + 200) if front else (max(0, cut - 200), cut)
+        where = [i for i, c in enumerate(folded[lo:hi], lo) if c.isalnum()]
         where = where[:64] if front else where[-64:]
         for n in range(len(where), 1, -1):
             at = where[:n] if front else where[-n:]
@@ -893,12 +899,12 @@ class Redactor:
                     a = local.start() + len(local[0]) - len(local[0].lstrip("'*.-~"))
                     out.append((a, host.end(), "email",
                                 folded[a:at.start()] + "@" + _BRACKETS.sub(".", host[0])))
-            if "@" in folded and (folded.rstrip().endswith("…") or len(folded) in _CUT_AT):
-                out += [(*m.span(), "email", m[0]) for m in _EMAIL_CUT.finditer(folded)]
+            for rx in (_EMAIL_CUT, *([_EMAIL_END] if len(folded) in _CUT_AT else [])):
+                out += [(*m.span(), "email", m[0]) for m in rx.finditer(folded)]
         if "phones" in self.mask:
             if "…" in folded:
                 out += [(*m.span(1), "phone", self._number(m[1])) for rx in _PHONE_CUT
-                        if (m := rx.search(folded)) and sum(c.isdecimal() for c in m[1]) > 4]
+                        for m in rx.finditer(folded) if sum(c.isdecimal() for c in m[1]) > 4]
             if phone and _BARE_PHONE.fullmatch(folded) and not _DATE.match(folded):
                 out.append((0, len(folded), "phone", self._number(folded)))
             if not folded.isascii():

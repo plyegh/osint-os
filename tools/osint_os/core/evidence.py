@@ -43,9 +43,9 @@ class EvidenceFiles:
             raise ValueError(f"evidence larger than {self.max_bytes} bytes")
         sha = hashlib.sha256(data).hexdigest()
         path = self.path_for(sha)
-        ensure_private_dir(self.root)
+        ensure_private_dir(self.root, within=self.root.parent)
         if not path.exists():
-            write_private(path, data, overwrite=False)
+            write_private(path, data, overwrite=False, within=self.root.parent)
         return sha, len(data)
 
     def stored(self) -> list[str]:

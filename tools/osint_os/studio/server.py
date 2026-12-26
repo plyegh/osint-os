@@ -1094,7 +1094,7 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
     @app.post("/api/cases/{name}/exports", dependencies=authed, status_code=201)
     def export(name: str, body: ExportRequest) -> dict[str, Any]:
         with _mapped_errors(), studio.case(name) as case:
-            root = ensure_private_dir(case.path / "exports")
+            root = ensure_private_dir(case.path / "exports", within=case.path)
             stamp = f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-{secrets.token_hex(2)}"
             out = root / f"{case.name}-{stamp}.{EXPORT_SUFFIX[body.format]}"
             try:
