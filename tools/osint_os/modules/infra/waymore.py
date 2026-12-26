@@ -2,11 +2,16 @@
 
 argv (verified against waymore 6.1 ``waymore/waymore.py``; Kali ships 6.1-1)::
 
-    waymore -mode U -oU waymore.txt -ow --providers wayback,commoncrawl,otx,urlscan
-            -lcc <n> -lr <n> -r 1 -wrlr 1 -urlr 1        (domain on stdin)
+    waymore -mode U -oU waymore.txt -ow --providers wayback,otx,urlscan -xcc
+            -lr <n> -r 1 -wrlr 1 -urlr 1        (domain on stdin)
 
 * ``-mode U`` only lists archived URLs; it never downloads archived responses (``R``/``B``) and
-  never contacts the target: all sources are third-party archives / indexes.
+  never contacts the target: all sources are third-party archives / indexes. Read in ``main`` of the
+  pinned source: mode U runs only ``get<Provider>Urls``, and found links are filtered as text
+  (``tldextract``, which may load the public suffix list), never resolved or opened.
+* Common Crawl is not asked: its terms forbid harvesting personal data. ``--providers`` sets every
+  exclusion by itself and overrides ``-xcc`` (``main``), so leaving it out of the list is what counts;
+  ``-xcc`` stays for a version that treats the two differently.
 * The domain is passed on **stdin** (waymore reads its input from stdin whenever stdin is not a
   TTY), so no untrusted value is ever on argv.
 * Providers are an allowlist: ``intelx`` (Intelligence X, a leak/breach search service) is
@@ -41,7 +46,7 @@ from ._common import (
     warn,
 )
 
-SAFE_PROVIDERS = ("wayback", "commoncrawl", "otx", "urlscan")
+SAFE_PROVIDERS = ("wayback", "otx", "urlscan")
 MAX_LINES = 200_000
 MAX_LINE = 4096
 
@@ -82,10 +87,8 @@ class Waymore(Module):
     name = "infra.waymore"
     title = "waymore (archived URLs)"
     title_ko = "waymore (보관된 URL)"
-    description = (
-        "Archived URLs for a domain from Wayback, Common Crawl, OTX and urlscan via waymore (URL mode)."
-    )
-    description_ko = "waymore로 Wayback, Common Crawl, OTX, urlscan에 보관된 도메인의 URL을 모읍니다."
+    description = "Archived URLs for a domain from Wayback, OTX and urlscan via waymore (URL mode)."
+    description_ko = "waymore로 Wayback, OTX, urlscan에 보관된 도메인의 URL을 모읍니다."
     category = "infra"
     input_types = frozenset({"domain"})
     output_types = frozenset({"url", "domain"})
@@ -123,8 +126,7 @@ class Waymore(Module):
             "-ow",
             "--providers",
             ",".join(provs),
-            "-lcc",
-            str(opt_int(ctx, n, "commoncrawl_collections", 1, 1, 10)),
+            "-xcc",
             "-lr",
             str(opt_int(ctx, n, "limit_requests", 50, 1, 1000)),
             "-r",

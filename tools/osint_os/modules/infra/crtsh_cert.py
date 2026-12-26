@@ -17,7 +17,8 @@ from collections.abc import AsyncIterator
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
-from ._common import clip, fetch, first, info, mk, rel
+from ._busy import fetch
+from ._common import clip, first, info, mk, rel
 from ._x509 import CertParseError, parse_cert
 from .crtsh import URL
 
@@ -49,7 +50,7 @@ class CrtShCertificate(Module):
         "downloaded from crt.sh and parsed locally."
     )
     description_ko = (
-        "SHA-256 지문이나 crt.sh 번호로 인증서를 받아 발급자, 주체, 유효 기간, SAN 이름을 읽습니다."
+        "SHA-256 지문이나 crt.sh 번호로 인증서를 받아 발급자, 주체, 유효 기간, SAN 이름을 읽어요."
     )
     category = "infra"
     input_types = frozenset({"certificate"})
@@ -66,11 +67,12 @@ class CrtShCertificate(Module):
         n = self.name
         ident = parse_identifier(entity.value)
         if ident is None:
-            yield info(f"{n}: not a SHA-256 fingerprint or crt.sh id, skipped")
+            yield info(f"{n}: not a SHA-256 fingerprint or crt.sh id, nothing asked", "not_a_name_there")
             return
         kind, key = ident
         f = await fetch(
-            ctx, URL, what="crt.sh certificate", params={"d": key}, max_bytes=200_000, timeout=60.0
+            ctx, URL, what="crt.sh certificate", params={"d": key}, max_bytes=200_000, timeout=60.0,
+            not_found_ok=True,
         )
         if f is None:
             yield info(f"crt.sh: certificate {key[:20]} not found", "no_result")

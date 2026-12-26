@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import logoRender from '../../../os/overlay/includes.chroot/usr/share/osint-os/branding/logo-render-512.png';
 import { importCase } from '../lib/api.js';
+import { problem } from '../lib/errors.js';
 import { useT } from '../lib/i18n.js';
 import { formatDay, formatTs, MAX_TITLE, middle, visible } from '../lib/safe.js';
 import { CommandLine, Dialog, EmptyState, Switch } from './common.jsx';
@@ -15,8 +16,9 @@ export function caseLabel(c, cases, t) {
   return `${caseTitle(c)} (${twins.length > 1 ? t('imported.tagN', { i: twins.findIndex((x) => x.name === c.name) + 1 }) : t('imported.tag')})`;
 }
 
-function CaseCard({ c, cases, onOpen, utc }) {
+function CaseCard({ c, cases, onOpen, onDelete, utc }) {
   const { t } = useT();
+  const del = onDelete && <button type="button" className="btn ghost small case-delete" onClick={() => onDelete(c)} aria-label={t('delCase.of', { title: caseTitle(c) })}>{t('delCase.short')}</button>;
   if (c.damaged) {
     return (
       <div className="card case-card damaged" role="group" aria-label={caseTitle(c)}>
@@ -24,12 +26,13 @@ function CaseCard({ c, cases, onOpen, utc }) {
         <span className="warn-chip">{t('cases.damaged')}</span>
         <span className="muted small">{t('cases.damagedHint')}</span>
         <span className="muted small mono">{c.name}</span>
+        {del}
       </div>
     );
   }
   const label = caseLabel(c, cases, t);
   return (
-    <button type="button" className="card case-card" onClick={() => onOpen(c.name)} aria-label={t('cases.open', { name: label })}>
+    <><button type="button" className="card case-card" onClick={() => onOpen(c.name)} aria-label={t('cases.open', { name: label })}>
       <span className="case-name">{label}</span>
       <span className="case-desc">{visible(c.description) || ' '}</span>
       <span className="muted">{t('cases.entities', { n: c.entities })} · {t('cases.runs', { n: c.runs })}</span>
@@ -40,7 +43,7 @@ function CaseCard({ c, cases, onOpen, utc }) {
       <span className="spacer" />
       {c.imported && <span className="muted small">{t('imported.short', { date: formatDay(c.imported.at, utc) })}</span>}
       <span className="muted small">{t('cases.updated', { time: formatTs(c.updated, utc) })}</span>
-    </button>
+    </button>{del}</>
   );
 }
 
@@ -61,7 +64,7 @@ function ImportCase({ onImported, st, setSt }) {
       onImported(made);
     } catch (e) {
       const code = e.status === 413 ? 'upload_too_large' : e.code || '';
-      setSt({ file: file.name, code, word: IMPORT_ERRORS[code] || 'other', msg: e.message });
+      setSt({ file: file.name, code, word: IMPORT_ERRORS[code] || 'other', msg: problem(e, t) });
     }
   };
   return (
@@ -89,7 +92,7 @@ function ImportState({ st, onClose }) {
   );
 }
 
-export function CasesPage({ cases, error, loading, onOpen, onNew, onImported, onRetry, utc }) {
+export function CasesPage({ cases, error, loading, onOpen, onNew, onImported, onRetry, onDelete, utc }) {
   const { t } = useT();
   const [q, setQ] = useState('');
   const [imp, setImp] = useState(null);
@@ -117,7 +120,7 @@ export function CasesPage({ cases, error, loading, onOpen, onNew, onImported, on
         <>
           <input type="search" className="input search" placeholder={t('cases.search')} aria-label={t('cases.search')}
             value={q} onChange={(e) => setQ(e.target.value)} />
-          <ul className="card-grid">{shown.map((c) => <li key={c.name}><CaseCard c={c} cases={cases} onOpen={onOpen} utc={utc} /></li>)}</ul>
+          <ul className="card-grid">{shown.map((c) => <li key={c.name}><CaseCard c={c} cases={cases} onOpen={onOpen} onDelete={onDelete} utc={utc} /></li>)}</ul>
         </>
       )}
     </div>
@@ -168,7 +171,7 @@ export function NewCaseDialog({ initialTitle = '', pendingRun, onCreate, onClose
       if (title.trim()) body.title = title.trim();
       await onCreate(body);
     } catch (x) {
-      setErr(x.message);
+      setErr(problem(x, t));
       setBusy(false);
     }
   };

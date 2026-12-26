@@ -48,7 +48,7 @@ from ..core import sources as source_check
 from ..core.case import Case, clean_options, clean_title, generated_names, local_file_entity, resolve_input
 from ..core.detect import INVISIBLE, mask_sensitive, sensitive_kind
 from ..core.entities import ENTITY_TYPES, LEVEL_ORDER, Entity, InvalidEntity, normalize
-from ..core.errors import CaseDamaged, CaseNotFound, InvalidCaseName, MaskTimeout
+from ..core.errors import CaseBusy, CaseDamaged, CaseNotFound, InvalidCaseName, MaskTimeout
 from ..core.findings import findings, set_status
 from ..core.fsutil import ensure_private_dir, private_umask, write_private
 from ..core.registry import entity_from_id
@@ -77,6 +77,8 @@ UPLOAD_PATH = re.compile(r"/api/cases/(?:import|[^/]{1,64}/files)")
 IMPORT_PREFIX = ".tmp-import-"
 UPLOAD_IDLE = 60.0         # seconds without a single byte: an upload that stalled is given up
 IMPORT_STALE = 6 * 3600.0  # seconds; an archive this old was left by a Studio that was killed
+REPORT_VIEW_PATH = re.compile(r"/api/cases/[^/]{1,64}/reports/[^/]{1,128}/view")
+VIEW_TYPES = {".html": "text/html; charset=utf-8", ".md": "text/plain; charset=utf-8"}
 UPLOAD_RESERVE = 256 << 20  # free space that must remain after an upload
 MAX_CASE_FILES = 2000
 ACTOR = "gui"
@@ -170,6 +172,10 @@ class ChangesSeen(_Model):
 
 class ExportRequest(_Model):
     format: Literal["archive", "csv", "graphml", "stix", "geojson"]
+
+
+class CaseDelete(_Model):
+    confirm: str = Field(max_length=64)
 
 
 class NoteRequest(_Model):
@@ -360,6 +366,8 @@ def _mapped_errors() -> Iterator[None]:
         raise _err(403, str(e)[:300]) from e
     except FileExistsError as e:
         raise _err(409, str(e)[:300]) from e
+    except CaseBusy as e:
+        raise CodedError(409, str(e)[:300], CaseBusy.code) from e
     except CaseDamaged as e:
         raise _err(409, "the database of this case is damaged") from e
     except sqlite3.DatabaseError as e:
@@ -770,6 +778,16 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
                 case.update_settings(actor=ACTOR, **kw)
             return _case_info(case)
 
+    @app.delete("/api/cases/{name}", dependencies=authed, status_code=204)
+    def delete_case(name: str, body: CaseDelete) -> Response:
+        """The whole folder. ``confirm`` is the name again: a request by mistake deletes nothing."""
+        if body.confirm != name:
+            raise CodedError(422, "the name does not match", "bad_confirm")
+        with _mapped_errors():
+            api.delete_case(name, actor=ACTOR)
+        studio.thumbs.forget()
+        return Response(status_code=204)
+
     @app.get("/api/cases/{name}/graph", dependencies=authed)
     def graph(name: str) -> dict[str, Any]:
         with _mapped_errors(), studio.case(name) as case:
@@ -828,6 +846,13 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
             if ent is None:
                 raise _err(404, "entity not found (it may have been merged)")
             return ent
+
+    @app.delete("/api/cases/{name}/entities/{entity_id:path}", dependencies=authed)
+    def remove_entity(name: str, entity_id: str) -> dict[str, Any]:
+        with _mapped_errors(), studio.case(name) as case:
+            removed = case.remove_entity(entity_id[:4200], actor=ACTOR)
+        studio.thumbs.forget()
+        return {"removed": removed}
 
     @app.post("/api/cases/{name}/notes/{entity_id:path}", dependencies=authed, status_code=201)
     def add_note(name: str, entity_id: str, body: NoteRequest) -> dict[str, Any]:
@@ -1051,6 +1076,15 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
     def report_download(name: str, filename: str) -> FileResponse:
         return _download(name, "reports", filename)
 
+    @app.get("/api/cases/{name}/reports/{filename}/view", dependencies=authed)
+    def report_view(name: str, filename: str) -> FileResponse:
+        """The report as a page for the frame in Studio; GuardMiddleware adds FRAME_CSP to this path."""
+        media = VIEW_TYPES.get(Path(filename).suffix)
+        if media is None:
+            raise _err(404, "this format is not shown")
+        file = _download(name, "reports", filename)
+        return FileResponse(file.path, media_type=media, content_disposition_type="inline")
+
     # -------------------------------------------------------------- exports (contract E3)
     def _export_title(case: Case, filename: str) -> str:
         """Name of the copy that is saved: the title of the case instead of the name of its folder."""
@@ -1060,7 +1094,7 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
     @app.post("/api/cases/{name}/exports", dependencies=authed, status_code=201)
     def export(name: str, body: ExportRequest) -> dict[str, Any]:
         with _mapped_errors(), studio.case(name) as case:
-            root = ensure_private_dir(case.path / "exports")
+            root = ensure_private_dir(case.path / "exports", within=case.path)
             stamp = f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-{secrets.token_hex(2)}"
             out = root / f"{case.name}-{stamp}.{EXPORT_SUFFIX[body.format]}"
             try:
@@ -1399,7 +1433,8 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
         app.mount("/", StaticFiles(directory=static_dir, html=True), name="static")
 
     return GuardMiddleware(app, allowed_host=lambda: studio.host, max_body=max_body,
-                           upload_path=UPLOAD_PATH, max_upload=max_upload)  # type: ignore[return-value]
+                           upload_path=UPLOAD_PATH, max_upload=max_upload,
+                           frame_path=REPORT_VIEW_PATH)  # type: ignore[return-value]
 
 
 # --------------------------------------------------------------------------- entry point

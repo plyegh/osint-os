@@ -1,4 +1,4 @@
-"""What media.codes, media.signature, media.frames and the "looks alike" links say: (English, Korean).
+"""What the media modules say: (English, Korean).
 
 The modules log the English text with its code; Studio and the report take the Korean one from here or from
 their own table. ``{...}`` is filled with untrusted values: escape on render.
@@ -97,6 +97,108 @@ NOTES: dict[str, tuple[str, str]] = {
     "ocr_lang_missing": (
         "these languages are not installed for text recognition: {langs}",
         "글자 인식에 쓸 언어가 설치되어 있지 않아요: {langs}"),
+    "sun_today": (
+        "this place has no date, so the sun of today is shown",
+        "이 장소에는 날짜가 없어서 오늘의 태양을 보여 줘요"),
+    "sun_date_only": (
+        "the time has no time zone, so only its date is used",
+        "시각에 시간대가 없어서 날짜만 사용했어요"),
+    "link_nothing": (
+        "nothing can be told from the text of this link alone. It was not opened",
+        "링크 글자만으로는 알 수 있는 것이 없어요. 링크는 열지 않았어요"),
+    "link_target": (
+        "this link leads on to an address at {host}. It was not opened",
+        "이 링크 안에 {host} 주소가 들어 있어요. 링크는 열지 않았어요"),
+    "link_deep": (
+        "more than 5 links are packed into each other; only the outer ones were unpacked",
+        "링크가 5겹보다 많이 겹쳐 있어서 바깥쪽만 풀었어요"),
+    "link_secret": (
+        "the address inside holds what looks like a secret ({kind}); only its site is kept",
+        "안에 든 주소에 비밀 정보로 보이는 것이 있어서 사이트 이름만 저장했어요 ({kind})"),
+    "link_sharer": (
+        "these parts of the link can point to the person who shared or received it: {names}. Remove them "
+        "before you pass the link on",
+        "링크의 이 부분은 공유한 사람이나 받은 사람을 가리킬 수 있어요: {names}. 다른 곳에 전달하기 전에 "
+        "지우세요"),
+    "link_tracking": (
+        "these parts of the link are there for counting and tracking: {names}",
+        "링크의 이 부분은 방문 집계와 추적에 쓰여요: {names}"),
+    "link_time_x_post": (
+        "{time}: this post on X was made, from the number of the post",
+        "{time}: X 게시물이 만들어진 때예요. 게시물 번호로 계산했어요"),
+    "link_time_x_account": (
+        "{time}: this account on X was made, from the number of the account",
+        "{time}: X 계정이 만들어진 때예요. 계정 번호로 계산했어요"),
+    "link_time_discord_message": (
+        "{time}: this Discord message was sent, from the number of the message",
+        "{time}: Discord 메시지를 보낸 때예요. 메시지 번호로 계산했어요"),
+    "link_time_discord_channel": (
+        "{time}: this Discord channel was made, from the number of the channel",
+        "{time}: Discord 채널이 만들어진 때예요. 채널 번호로 계산했어요"),
+    "link_time_discord_server": (
+        "{time}: this Discord server was made, from the number of the server",
+        "{time}: Discord 서버가 만들어진 때예요. 서버 번호로 계산했어요"),
+    "link_time_discord_account": (
+        "{time}: this Discord account was made, from the number of the account",
+        "{time}: Discord 계정이 만들어진 때예요. 계정 번호로 계산했어요"),
+    "link_time_discord_file": (
+        "{time}: this file was put on Discord, from the number of the file",
+        "{time}: Discord에 파일을 올린 때예요. 파일 번호로 계산했어요"),
+    "link_time_mastodon_post": (
+        "{time}: this post was made, if the site runs Mastodon; from the number of the post",
+        "{time}: Mastodon을 쓰는 사이트라면 게시물이 만들어진 때예요. 게시물 번호로 계산했어요"),
+    "link_time_tiktok_video": (
+        "{time}: this TikTok video was made, unconfirmed: TikTok does not document its numbers",
+        "{time}: TikTok 영상이 만들어진 때로 보이지만 확인되지 않았어요. TikTok은 번호의 뜻을 공개하지 "
+        "않아요"),
+    "link_time_uuid": (
+        "{time}: an id in the link was made (UUID with a time in it)",
+        "{time}: 링크 속 ID가 만들어진 때예요 (시각이 든 UUID)"),
+    "link_time_ulid": (
+        "{time}: an id in the link was made (ULID)",
+        "{time}: 링크 속 ID가 만들어진 때예요 (ULID)"),
+    "link_time_objectid": (
+        "{time}: an id in the link was made, unconfirmed: it has the form of a MongoDB id, but can be a "
+        "random number",
+        "{time}: 링크 속 ID가 만들어진 때로 보이지만 확인되지 않았어요. MongoDB ID 모양이지만 무작위 번호일 "
+        "수도 있어요"),
+    "chat_unsupported": (
+        "not checked: no chat export this check can read. It reads KakaoTalk and WhatsApp as a text "
+        "file, Telegram as JSON (not HTML) and a mailbox as mbox",
+        "확인하지 않았어요. 읽을 수 있는 대화 내보내기가 아니에요. 카카오톡과 WhatsApp은 텍스트 파일, "
+        "Telegram은 JSON(HTML은 안 됨), 메일함은 mbox만 읽어요"),
+    "chat_archive": (
+        "not checked: archives are not opened. Unpack it and add the text or JSON file in it",
+        "확인하지 않았어요. 압축 파일은 열지 않아요. 압축을 풀고 안에 든 텍스트나 JSON 파일을 추가하세요"),
+    "chat_summary": (
+        "{messages} messages, {people} people ({format}). The texts stay in the file",
+        "메시지 {messages}개, 참여자 {people}명 ({format}). 메시지 내용은 파일에만 있어요"),
+    "chat_period": (
+        "from {first} to {last} ({zone})",
+        "{first}부터 {last}까지 ({zone})"),
+    "chat_dates_unknown": (
+        "the dates are left out: the file does not show whether the day or the month comes first",
+        "날짜를 뺐어요. 일과 월 중 무엇이 먼저인지 파일만으로는 알 수 없어요"),
+    "chat_more": (
+        "{left} more links, addresses and numbers were found; only the {kept} most frequent are kept",
+        "링크, 주소, 번호를 {left}개 더 찾았지만 가장 자주 나온 {kept}개만 저장했어요"),
+    "chat_more_people": (
+        "{left} more people took part; only the {kept} who wrote most are kept",
+        "참여자가 {left}명 더 있지만 가장 많이 쓴 {kept}명만 저장했어요"),
+    "chat_secret": (
+        "{count} links or names held what looks like a secret; of a link only the site is kept, a name is "
+        "left out",
+        "비밀 정보로 보이는 것이 든 링크나 이름이 {count}개 있어요. 링크는 사이트 이름만 저장하고 이름은 "
+        "뺐어요"),
+    "chat_stopped": (
+        "only the beginning was read: the check stops after {limit}. The numbers are too low",
+        "앞부분만 읽었어요. {limit}까지만 확인해요. 실제 수는 더 많아요"),
+    "chat_damaged": (
+        "the file is damaged or cut off; what could be read before that is shown",
+        "파일이 손상됐거나 중간에 끊겼어요. 그 앞까지 읽은 내용만 보여 줘요"),
+    "chat_unreadable": (
+        "{count} messages could not be read and are missing here",
+        "메시지 {count}개는 읽을 수 없어서 빠졌어요"),
 }
 
 #: ``kind`` of a code whose content is left out
@@ -114,13 +216,19 @@ SECRETS: dict[str, tuple[str, str]] = {
     "id_document": ("identity document", "신분증"),
 }
 
-#: ``reason`` of the result ``unknown_signer``
+#: ``reason`` of the result ``unknown_signer``, and other words that stand in a note
 REASONS: dict[str, tuple[str, str]] = {
     "not_listed": ("not on the list", "목록에 없음"),
     "no_list": ("there is no list on this computer", "이 컴퓨터에 목록이 없음"),
     "revoked": ("the certificate was withdrawn", "인증서가 취소됨"),
     "expired": ("the certificate was not valid at that time", "그 시점에 인증서가 유효하지 않음"),
     "invalid": ("the certificate is not fit for signing", "서명에 쓸 수 없는 인증서"),
+    # words in the notes of media.chat_export
+    "seconds": ("45 seconds", "45초"),
+    "messages": ("1 million messages", "메시지 100만 개"),
+    "utc": ("UTC", "세계 표준시(UTC)"),
+    "local": ("time of the phone or computer that made the file", "파일을 만든 휴대폰이나 컴퓨터의 시각"),
+    "mbox": ("mailbox", "메일함"),
 }
 
 

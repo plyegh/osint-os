@@ -11,7 +11,13 @@ Sources are an allowlist: breach/leak sources theHarvester also offers (haveibee
 dehashed, leaklookup, hudsonrock, intelx, ...) are excluded by policy §6 and cannot be enabled;
 ``hackertarget`` is left out too: it reads theHarvester's ``api-keys.yaml``, which stays outside the
 sandbox. Active options (``-c`` DNS brute force, ``-n``, ``-r``, ``-t``, ``--screenshot``, ``-a``) are
-never used.
+never used: without them no host that was found is resolved or opened (``__main__.py store``: only
+``-r`` starts ``hostchecker``).
+
+Three more key-less sources are left out. ``duckduckgo`` opens every address in the answer
+(``discovery/duckduckgosearch.py do_search``), and that can be the site of the target, so it is not passive.
+``otx`` answers only with a key and theHarvester sends none, which would look like "nothing found".
+``commoncrawl``: its terms forbid harvesting personal data.
 
 theHarvester needs ``proxies.yaml`` to start (read at import time, ``lib/core.py Core.proxy_list``; the
 file is not used without ``-p``). Kali ships it as ``/etc/theHarvester/proxies.yaml``: the engine must bind
@@ -46,17 +52,14 @@ from ._common import (
 SAFE_SOURCES: dict[str, str] = {  # source -> host it asks
     "certspotter": "api.certspotter.com",
     "crtsh": "crt.sh",
-    "duckduckgo": "api.duckduckgo.com",
-    "otx": "otx.alienvault.com",
     "rapiddns": "rapiddns.io",
     "robtex": "freeapi.robtex.com",
     "subdomaincenter": "api.subdomain.center",
     "thc": "ip.thc.org",
     "urlscan": "urlscan.io",
     "waybackarchive": "web.archive.org",
-    "commoncrawl": "index.commoncrawl.org",
 }
-DEFAULT_SOURCES = ("crtsh", "certspotter", "otx", "rapiddns", "urlscan", "waybackarchive")
+DEFAULT_SOURCES = ("crtsh", "certspotter", "rapiddns", "urlscan", "waybackarchive")
 MAX_LINES = 50_000
 
 
@@ -89,7 +92,7 @@ class TheHarvester(Module):
     title_ko = "theHarvester (키 없는 공개 출처)"
     description = "Hosts, IPs and e-mail addresses for a domain from theHarvester's passive key-less sources."
     description_ko = (
-        "theHarvester의 키가 필요 없는 공개 출처에서 도메인의 호스트, IP, 이메일 주소를 찾습니다."
+        "theHarvester의 키가 필요 없는 공개 출처에서 도메인의 호스트, IP, 이메일 주소를 찾아요."
     )
     category = "infra"
     input_types = frozenset({"domain"})

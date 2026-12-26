@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, streamSSE } from '../lib/api.js';
+import { chats, draftKey, useDraftOf } from '../lib/drafts.js';
+import { problem } from '../lib/errors.js';
 import { useT } from '../lib/i18n.js';
 import { jsonText, visible } from '../lib/safe.js';
 import { ApprovalQueue } from './Approval.jsx';
@@ -88,8 +90,8 @@ export function AIPanel({ caseInfo, onOpenExternal, onOpenSettings, approvals, a
   const [providers, setProviders] = useState(null);
   const [perr, setPerr] = useState(null);
   const [provider, setProvider] = useState('');
-  const [items, setItems] = useState([]);       // {role, text} | {tool}
-  const [draft, setDraft] = useState('');
+  const [items, setItems] = useState(() => chats.get(caseInfo?.name) || []);       // {role, text} | {tool}
+  const [draft, setDraft] = useDraftOf(draftKey('chat', caseInfo?.name || ''));
   const [busy, setBusy] = useState(false);
   const abort = useRef(null);
   const listRef = useRef(null);
@@ -101,8 +103,9 @@ export function AIPanel({ caseInfo, onOpenExternal, onOpenSettings, approvals, a
       setPerr(null);
       const usable = l.filter((p) => p.enabled && (p.configured || p.local));
       setProvider((cur) => cur || (usable.find((p) => p.local) || usable[0] || {}).id || '');
-    }).catch((e) => setPerr(e.status === 503 ? t('set.aiUnavailable') : e.message));
+    }).catch((e) => setPerr(e.status === 503 ? t('set.aiUnavailable') : problem(e, t)));
   }, [t, active]);
+  useEffect(() => { if (caseInfo?.name) chats.set(caseInfo.name, items); }, [items, caseInfo?.name]);      // still there when the panel is opened again
   useEffect(() => { listRef.current?.scrollTo?.(0, listRef.current.scrollHeight); }, [items]);
   useEffect(() => () => abort.current?.abort(), []);
 
@@ -141,7 +144,7 @@ export function AIPanel({ caseInfo, onOpenExternal, onOpenSettings, approvals, a
         },
       });
     } catch (x) {
-      if (x.name !== 'AbortError') setItems((xs) => [...xs, { error: x.message }]);
+      if (x.name !== 'AbortError') setItems((xs) => [...xs, { error: problem(x, t) }]);
     } finally {
       setBusy(false);
       abort.current = null;

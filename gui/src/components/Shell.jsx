@@ -3,7 +3,7 @@ import logoMark from '../../../os/overlay/includes.chroot/usr/share/osint-os/bra
 import { useT } from '../lib/i18n.js';
 import { moduleTitle } from '../lib/modules.js';
 import { PAGE_IDS } from '../lib/place.js';
-import { elapsed, runName } from '../lib/run.js';
+import { elapsed, jobName, runName } from '../lib/run.js';
 import { middle } from '../lib/safe.js';
 import { caseLabel } from './Cases.jsx';
 import { LevelBadge, StateIcon } from './common.jsx';
@@ -77,8 +77,8 @@ export function NavRail({ route, go, hasCase, news = 0 }) {
   );
 }
 
-/** What is running now and for how long; `queue` = {i, n} while added files are analysed. */
-export function RunStrip({ run, queue, modules, onSkip, onStop }) {
+/** What is running now and for how long; `queue` = {i, n, waiting}: what waits behind it. `caseTitle`: it belongs to another case. */
+export function RunStrip({ run, queue, caseTitle, modules, onSkip, onStop }) {
   const { t, lang } = useT();
   const [now, setNow] = useState(() => Date.now() / 1000);
   const live = !!run && !run.done;
@@ -96,17 +96,19 @@ export function RunStrip({ run, queue, modules, onSkip, onStop }) {
   const doing = !active ? t('run.preparing') : known ? t(key) : moduleTitle(active, lang, modules);
   const pct = run.modules_total ? Math.round((100 * run.modules_done) / run.modules_total) : 0;
   const many = queue && queue.n > 1;
+  const waiting = queue?.waiting || [];
   return (
     <div className="run-strip">
       <span className="spinner" aria-hidden="true" />
-      {many && <strong>{t('run.file', queue)}</strong>}
-      <span className="run-input">{middle(runName(run), 40)}</span>
+      {many && <strong className="run-nth">{t('run.nth', queue)}</strong>}
+      <span className="run-input">{middle(runName(run), 40)}{caseTitle && <span className="muted"> · {t('appr.case', { name: middle(caseTitle, 30) })}</span>}</span>
       <span className="muted">{doing}</span>
       <progress max="100" value={pct} aria-label={t('status.running', { done: run.modules_done, total: run.modules_total })} />
       <span className="mono small elapsed">{elapsed(now - run.started)}</span>
       <span className="spacer" />
-      {many && queue.i < queue.n && <button type="button" className="btn ghost small" onClick={onSkip}>{t('run.skip')}</button>}
-      <button type="button" className="btn secondary small" onClick={onStop}>{many ? t('run.stopAll') : t('status.stop')}</button>
+      {waiting.length > 0 && <span className="muted run-waiting">{t('run.waitingFor', { n: waiting.length, name: middle(jobName(waiting[0]), 30) })}</span>}
+      {waiting.length > 0 && <button type="button" className="btn ghost small" onClick={onSkip}>{t('run.skip')}</button>}
+      <button type="button" className="btn secondary small" onClick={onStop}>{waiting.length > 0 ? t('run.stopAll') : t('status.stop')}</button>
     </div>
   );
 }

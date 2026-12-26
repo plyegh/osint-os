@@ -4,21 +4,23 @@ Nothing outside osint_os.core / osint_os.api touches the case database directly.
 """
 from __future__ import annotations
 
+import contextlib
 import logging
 import pathlib
 import sqlite3
 from typing import Any
 
+from .config import user_config_dir
 from .core.case import Case, validate_name
 from .core.case import cases_root as _cases_root
 from .core.detect import detect as _detect
-from .core.errors import CaseDamaged, CaseNotFound, InvalidCaseName, SensitiveInput
+from .core.errors import CaseBusy, CaseDamaged, CaseNotFound, InvalidCaseName, SensitiveInput
 from .core.module import RunEvent
 from .core.registry import default_registry, missing_bins, unavailable_reason
 
-__all__ = ["Case", "CaseDamaged", "CaseNotFound", "InvalidCaseName", "RunEvent", "SensitiveInput",
-           "cases_root", "create_case", "detect", "import_case", "list_cases", "list_modules", "open_case",
-           "suggest"]
+__all__ = ["Case", "CaseBusy", "CaseDamaged", "CaseNotFound", "InvalidCaseName", "RunEvent",
+           "SensitiveInput", "cases_root", "create_case", "delete_case", "detect", "import_case",
+           "list_cases", "list_modules", "open_case", "suggest"]
 
 log = logging.getLogger(__name__)
 
@@ -66,6 +68,8 @@ def list_cases(*, include_damaged: bool = False) -> list[dict[str, Any]]:
     root = cases_root()
     if not root.is_dir():
         return []
+    from .core.removal import sweep
+    sweep(root)
     out = []
     for p in sorted(root.iterdir()):
         try:
@@ -103,3 +107,14 @@ def import_case(path: str | pathlib.Path, *, name: str | None = None, actor: str
 
 def open_case(name: str) -> Case:
     return Case.open(cases_root(), name)
+
+
+def delete_case(name: str, *, actor: str) -> None:
+    """The folder of the case with everything in it, for good. Raises CaseNotFound, CaseBusy (``code``
+    ``run_active``) and PermissionError for anyone but the investigator (``cli``, ``gui``)."""
+    from .core.removal import delete_case as remove
+    remove(cases_root(), name, actor)
+    current = user_config_dir() / "current-case"
+    with contextlib.suppress(OSError, UnicodeError):
+        if current.read_text(encoding="utf-8").strip() == name:
+            current.unlink()

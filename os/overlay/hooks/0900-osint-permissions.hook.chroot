@@ -13,7 +13,7 @@ visudo -cqf /etc/sudoers.d/osint-tools
 for f in /usr/lib/osint-os/osint-net /usr/lib/osint-os/firstboot /usr/lib/osint-os/askpass \
 	/usr/lib/osint-os/change-password /usr/lib/osint-os/set-initial-password \
 	/usr/lib/osint-os/lan-prefixes /usr/lib/osint-os/studio-autostart /usr/lib/osint-os/postinstall \
-	/usr/lib/osint-os/menu-action /usr/lib/osint-os/keep-config /usr/lib/osint-os/secwatch-notify /usr/lib/osint-os/secwatch-apt-update \
+	/usr/lib/osint-os/menu-action /usr/lib/osint-os/keep-config /usr/lib/osint-os/drop-ghostscript /usr/lib/osint-os/secwatch-notify /usr/lib/osint-os/secwatch-apt-update \
 	/usr/lib/osint-os/autoupdate /usr/lib/osint-os/open-url /usr/lib/osint-os/open-file /usr/lib/osint-os/watch-timer \
 	/usr/local/bin/atril /usr/local/bin/engrampa /usr/local/bin/mousepad /usr/local/bin/ristretto \
 	/usr/lib/osint-os/selftest/run-all /etc/NetworkManager/dispatcher.d/90-osint-lan-prefixes \

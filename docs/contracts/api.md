@@ -136,3 +136,11 @@ case.save_report_draft(options) -> None
 * Finding `taken` {file, time: "2026-05-01 18:12", zone: "+09:00" or "", value: "2026-05-01 18:12 (+09:00)"}: the clock of the camera, never
   converted; without an offset in the file `zone` is "" and nothing may be assumed.
 * `run.start` in the audit log has `net` (direct|tor|proxy).
+
+## 0.9.0: remove (docs/releases/0.9.0.md, A3)
+```python
+case.remove_entity(entity_id, *, actor) -> {"relations", "notes", "evidence", "files", "wiped"}   # LookupError, CaseBusy, PermissionError
+delete_case(name, *, actor) -> None        # CaseNotFound (also for a symlink), InvalidCaseName, CaseBusy, PermissionError
+```
+`actor` is `gui` or `cli`. Close every open `Case` object first; `delete_case` does not ask, the caller does.
+The audit log keeps type and value of a removed item; texts, notes and evidence of other items, and reports made before, can still name it. No secure erase.

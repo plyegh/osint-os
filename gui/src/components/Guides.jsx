@@ -1,8 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { api, path } from '../lib/api.js';
 import { guideState, useGuides, useTicks } from '../lib/guides.js';
+import { problem } from '../lib/errors.js';
 import { useT } from '../lib/i18n.js';
-import { middle, visible } from '../lib/safe.js';
+import { middle } from '../lib/safe.js';
 import '../lib/strings-pages.js';
 import { typeLabel } from '../lib/visual.js';
 import { Dialog, EntityIcon } from './common.jsx';
@@ -146,7 +147,7 @@ export function NoteDialog({ caseName, nodes, selected, likely, onClose, onSaved
     setErr('');
     try {
       if (id === NEW) await saveNewItem(caseName, made, { note: text }, t);
-      else await api.post(path.note(caseName, id), { text }).catch((x) => { throw new Error(t('gnote.failed', { msg: visible(x.message) })); });
+      else await api.post(path.note(caseName, id), { text }).catch((x) => { throw new Error(t('gnote.failed', { msg: problem(x, t) })); });
       onSaved();
     } catch (x) {
       setErr(x.message);

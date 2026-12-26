@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import audit
 from .entities import Entity, Relation
+from .errors import CaseNotFound
 from .module import Module, RunEvent
 from .store import Store, merge_attrs
 
@@ -138,7 +139,8 @@ def _shown(old: Any, new: Any) -> tuple[Any, Any]:
         old, new = [x for x in old if _canon(x) not in b], [x for x in new if _canon(x) not in a]
     elif isinstance(old, str) and isinstance(new, str):
         start = max(0, len(os.path.commonprefix([old, new])) - 40)
-        if start:
+        if start:                       # not in the middle of a word, when one begins near enough
+            start = next((i for i in range(start, max(0, start - 100), -1) if old[i - 1].isspace()), start)
             old, new = "…" + old[start:], "…" + new[start:]
 
     def short(v: Any) -> Any:
@@ -749,6 +751,8 @@ async def run_due(root: Path, names: list[str], *, on_event: Callable[[str, RunE
                     except Exception as e:  # noqa: BLE001 - one watch never stops the others
                         total["failed"] += 1
                         on_problem(f"case {name}, watch {w['id']}: {str(e) or type(e).__name__}")
+        except CaseNotFound:
+            continue                    # deleted since the list was made
         except Exception as e:  # noqa: BLE001 - one damaged case never stops the others
             total["failed"] += 1
             on_problem(f"case {name}: {str(e) or type(e).__name__}")
@@ -797,8 +801,12 @@ def auto_set(enabled: bool) -> None:
 def checks(store: Store) -> dict[str, dict[str, int]]:
     """Which runs were checks of a watch, and what they came to (from the audit log)."""
     rows = store._q("SELECT params_json FROM audit WHERE action = 'watch.check' ORDER BY seq DESC LIMIT 1000")
-    return {str(p.get("run_id")): {"changes": int(p.get("changes") or 0),
-                                   "first": len(p.get("baseline") or []),
-                                   "missed": len(p.get("not_checked") or []),
-                                   "waiting": int(p.get("waiting") or 0)}
+
+    def number(v: Any) -> int:          # 0.8.0 has taken over imported cases without looking at these
+        return len(v) if isinstance(v, list) else v if type(v) is int else 0
+
+    return {str(p.get("run_id")): {"changes": number(p.get("changes")),
+                                   "first": number(p.get("baseline")),
+                                   "missed": number(p.get("not_checked")),
+                                   "waiting": number(p.get("waiting"))}
             for p in (json.loads(r["params_json"]) for r in rows)}

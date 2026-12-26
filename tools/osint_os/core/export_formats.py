@@ -309,6 +309,6 @@ def export_data(case: Case, fmt: str, out: Path) -> Path:
     for row in (*entities, *relations):
         row["attrs"] = _plain(row["attrs"], here)
     data = make(case, entities, relations)
-    with new_file(out) as fh:
+    with new_file(out, case) as fh:
         fh.write(data)
     return out

@@ -372,6 +372,11 @@ if [ -s "$OUT/filesystem.packages" ]; then
 	else r FAIL packages.ocr "text recognition packs missing:$miss"; fi
 else r FAIL packages.count "no /live/filesystem.packages on the ISO"
 fi
+# The installer removes the packages of this list from the new system.
+xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.packages-remove "$OUT/filesystem.packages-remove" >/dev/null 2>&1
+if [ -s "$OUT/filesystem.packages-remove" ]; then
+	r FAIL packages.installer_keeps "an installation would remove: $(tr '\n' ' ' <"$OUT/filesystem.packages-remove")"
+else r PASS packages.installer_keeps "an installation removes no package of the live system"; fi
 
 echo "STATIC-CHECK: $([ "$NFAIL" -eq 0 ] && echo PASS || echo FAIL) (fail=$NFAIL)"
 [ "$NFAIL" -eq 0 ]

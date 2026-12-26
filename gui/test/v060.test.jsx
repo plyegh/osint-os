@@ -255,7 +255,7 @@ describe('what left its source', () => {
     view = await mount(<Inspector caseName="c" entityId="domain:a" modules={[]} watches={watches} onSelect={() => {}} utc />, 'ko');
     await tick();
     expect($$('.gone-mark')).toHaveLength(2);
-    expect($$('.rel-group > .muted').map((x) => x.textContent)).toEqual(['IP 주소', '등록 기관', '상위 도메인 (이 항목을 가리킴)']);
+    expect($$('.rel-group > .muted').map((x) => x.textContent)).toEqual(['IP 주소', '등록 기관', '하위 도메인']);
   });
 });
 

@@ -46,6 +46,9 @@
   deny /{,var/}tmp/** m,
   deny /dev/shm/** m,
   deny @{run}/user/** m,
+  # Ghostscript is not in the image; if somebody installs it, it still opens no downloaded file
+  deny /usr/lib/@{multiarch}/lib{gs,spectre}.so* mr,
+  deny /usr/bin/{gs,ghostscript} mrx,
   /dev/{null,zero,full,random,urandom,tty} rw,
   /dev/pts/{,*} rw,
   /dev/dri/{,**} rw,

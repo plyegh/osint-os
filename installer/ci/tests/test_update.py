@@ -239,7 +239,8 @@ def every(tmp_path: Path, cases: list, check) -> None:
 
 def once(steps: list) -> list:
     """Without the repetitions: of the saved files only one that is there and one that is not."""
-    many = re.compile(r"cp -a --parents|.*\.osint-restore|(?:dirname|mkdir -p --) @/root/(?:etc|usr|var)")
+    many = re.compile(r"cp -a --parents|.*\.osint-restore|(?:dirname|mkdir -p --) @/root/(?:etc|usr|var)"
+                      r"|install -D -m .*/\.osint-new|mv -fT -- .*/\.osint-new|realpath -m")
     return [x for x in steps if not many.match(x[1]) or "/kept.conf" in x[1] or x[1].endswith("/files/")
             and "BUILDINFO" in x[1]]
 
@@ -296,7 +297,8 @@ def test_whatever_breaks_the_way_back(tmp_path, good, start, mode):
         s.run(stop=True)
     steps = [(n, relative(line, s)) for n, line in s.steps()]
     a = steps.index((1, "cat @/root/var/lib/osint-os/update-backup/version"))
-    steps = steps[a:-1] if start == "power cut" else steps[a:]      # not the "dpkg --audit" that stops it
+    # up to the "dpkg --audit" that stops it
+    steps = steps[a:steps.index((1, "dpkg --audit"))] if start == "power cut" else steps[a:]
 
     def check(s: System, n: int, line: str):
         old = s.state()
@@ -448,10 +450,160 @@ def test_a_power_cut_while_a_new_tool_is_installed(tmp_path):
     s.run(half=True)
     assert s.recoverable and (s.root / "opt/osint-os/tools/osint-new").is_dir()
     assert (s.root / "usr/local/bin/osint-new.abc123").exists()
+    for name in ("osint-os-venv.sha256.abc123", "osint-os-venv.sha256.abc123.links"):
+        (s.root / "var/lib/osint-os/manifests" / name).write_text("part")
     s.run(stop=True)
     assert not s.recoverable and s.state() == old
     assert not (s.root / "opt/osint-os/tools/osint-new").exists()
     assert s.run().returncode == 0 and s.app() == NEW
+
+
+def test_a_power_cut_while_dpkg_unpacks_a_new_package(tmp_path):
+    """dpkg then wants the package again and apt refuses every command, also the daily security updates.
+    "dpkg --configure -a" does not help."""
+    s = System(tmp_path / "s")
+    old = s.state()
+    s.run(unpacking=True)
+    assert s.recoverable and (s.home / "unpacked").read_text() == "new-lang\n"
+    r = s.run(stop=True)
+    assert "is back and intact" in r.stdout and "stay installed" not in r.stdout
+    assert not (s.home / "unpacked").read_text() and s.state() == old
+    assert s.run().returncode == 0 and s.app() == NEW
+
+
+def test_a_package_that_dpkg_wants_again_is_named(tmp_path):
+    s = System(tmp_path / "s")
+    (s.home / "unpacked").write_text("foreign\n")
+    r = s.run()
+    assert r.returncode == 2 and "run first: sudo apt-get install --reinstall foreign" in r.stdout
+
+
+def test_what_somebody_installed_after_a_power_cut_stays(tmp_path):
+    """The way back removes the new packages, but only those that the update brought."""
+    s = System(tmp_path / "s")
+    s.run(("cut", 1, VERSION_CHECK))
+    assert s.recoverable and {"new-lang", "new-tool"} <= names(s)
+    with (s.root / "var/lib/packages").open("a") as f:
+        f.write("my-editor\n")
+    s.run(stop=True)
+    assert not s.recoverable and "my-editor" in names(s) and not {"new-lang", "new-tool"} & names(s)
+
+
+def test_only_empty_directories_of_the_update_go(tmp_path):
+    s = System(tmp_path / "s")
+    r, other = s.root, tmp_path / "other"
+    (r / "etc/apparmor.d").mkdir()                              # there before, and empty
+    s.run(("cut", 1, VERSION_CHECK))
+    shims, listed = r / "usr/lib/osint-os/tool-shims", (s.backup / "new-dirs").read_text().split()
+    assert listed == [str(shims)]
+    s.run(stop=True)
+    assert not s.recoverable and not shims.exists() and (r / "etc/apparmor.d").is_dir()
+
+    s.run(("cut", 1, VERSION_CHECK))
+    (shims / "mine").write_text("x")                            # somebody put a file there
+    s.run(stop=True)
+    assert not s.recoverable and [p.name for p in shims.iterdir()] == ["mine"]
+    shutil.rmtree(shims)
+
+    s.run(("cut", 1, VERSION_CHECK))
+    shutil.move(shims, other)                                   # somebody put a link there
+    (other / "osint-new.py").unlink()
+    shims.symlink_to(other)
+    s.run(stop=True)
+    assert not s.recoverable and shims.is_symlink() and other.is_dir()
+
+
+def test_no_file_is_empty_for_a_moment(tmp_path, good):
+    """"install" deletes the old file and then writes the new one. A power cut then leaves an empty file,
+    for example the rules of the firewall. A new name and "mv" leave the old file or the new one."""
+    lines = [line for _, line in good["steps"] if re.match(r"install (?!-d ).*@/root/", line)]
+    assert len(lines) > 9 and all(line.endswith("/.osint-new") for line in lines)
+
+
+@pytest.mark.parametrize("change", ["link", "mode"])
+def test_modes_and_links_of_the_owner(tmp_path, change):
+    """The mode of a link is 777: a file of root that everybody can change."""
+    s = System(tmp_path / "s")
+    f = s.root / "etc/sudoers.d/osint"
+    if change == "link":
+        shutil.move(f, tmp_path / "mine")
+        f.symlink_to(tmp_path / "mine")
+    else:
+        f.chmod(0o400)
+    assert s.run().returncode == 0
+    if change == "link":
+        assert f.is_symlink() and (tmp_path / "mine").read_text() == "old\n"
+        f = f.with_name("osint.dpkg-dist")
+    assert f.read_text() == "new\n" and f.stat().st_mode & 0o777 == (0o440 if change == "link" else 0o400)
+
+
+def test_packages_on_hold(tmp_path):
+    """dpkg calls a held package "hi", not "ii"."""
+    s = System(tmp_path / "s")
+    old = s.state()
+    (s.home / "held").write_text("old-tool\n")
+    r = s.run()
+    assert r.returncode == 2 and "sudo apt-mark unhold old-tool" in r.stdout and s.state() == old
+    (s.home / "held").write_text("idle-tool\nnew-lang:amd64\nnew-lang\n")
+    with (s.root / "var/lib/packages").open("a") as f:
+        f.write("new-lang\n")                                   # installed already, and held
+    r = s.run()
+    assert r.returncode == 0 and "idle-tool" in names(s), r.stdout
+    assert "idle-tool: you put it on hold" in r.stdout
+
+
+@pytest.mark.parametrize(("answer", "said"), [
+    ("*itotal*) printf 'I A\\n9 99\\n' ;;", "too many files"),
+    ("*avail*) printf 'Avail\\n9999\\n9999\\n' ;;", "but only 9 MB are free"),
+])
+def test_too_little_space_stops_the_update(tmp_path, answer, said):
+    s = System(tmp_path / "s")
+    old = s.state()
+    df = s.home / "bin/df"
+    text = df.read_text()
+    df.write_text(text.replace('df) case "$*" in ', f'df) case "$*" in {answer} '))
+    assert df.read_text() != text
+    r = s.run()
+    assert r.returncode == 2 and said in r.stdout and s.state() == old
+
+
+def test_osint_studio_opened_during_the_checks(tmp_path):
+    s = System(tmp_path / "s")
+    old = s.state()
+    s.run(args=("--check",))
+    assert not [x for x in s.steps() if x[1].startswith("install -")] and s.state() == old
+    studio = s.home / "bin/pgrep"
+    studio.write_text(f"#!/bin/bash\n[ -e {s.home}/asked ] || {{ : > {s.home}/asked; exit 1; }}\n")
+    r = s.run()
+    assert r.returncode == 2 and "close OSINT Studio" in r.stdout and s.state() == old
+
+
+def test_it_says_what_happens_and_what_to_do_next(tmp_path):
+    s = System(tmp_path / "s")
+    said = s.run(args=("--check",)).stdout
+    assert re.search(r"Space: \d+ MB while it runs, \d+ MB are free", said) and "Time: a few minutes" in said
+    said = s.run(args=("--check",), lang="ko_KR.UTF-8").stdout
+    assert re.search(r"공간: .*\d+ MB", said) and "시간:" in said and "Time:" not in said
+    # killed after the point of no return: the next run finishes and says the same as an update in one go
+    kept = s.root / "var/lib/osint-os/kept-packages"
+    s.run(("cut", 1, f"mv -fT -- {kept}.new {kept}"))
+    assert s.app() == NEW and "old-tool" in names(s) and not s.recoverable
+    r = s.run()
+    assert r.returncode == 0 and "old-tool" not in names(s) and "Restart the computer now" in r.stdout
+    r = s.run()
+    assert "nothing to do" in r.stdout and "Restart" not in r.stdout
+
+
+def test_a_package_that_is_free_only_after_a_step(tmp_path):
+    """The list before the start already says that it goes ("frees" in remove.txt)."""
+    s = System(tmp_path / "s")
+    (s.home / "frees").write_text("")
+    with (s.bundle / "remove.txt").open("a") as f:
+        f.write("frees thing\n")
+    s.seal()
+    r = s.run()
+    assert r.returncode == 0 and "needed-tool: needed by" not in r.stdout, r.stdout
+    assert "needed-tool" not in names(s) and "thing" in names(s)
 
 
 def test_a_package_of_the_bundle_may_not_change_others(tmp_path):

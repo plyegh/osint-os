@@ -133,7 +133,7 @@ class Wikidata(Module):
     )
     description_ko = (
         "이름이 비슷한 Wikidata 항목의 날짜, 직위, 공식 웹사이트와 계정을 가져옵니다. 일치 가능성이 있는 "
-        "후보일 뿐 신원 확인이 아니므로 직접 확인하세요. 이름은 Wikidata로 전송됩니다."
+        "후보일 뿐 신원 확인이 아니므로 직접 확인하세요. 이름은 Wikidata로 전송돼요."
     )
     category = "person"
     input_types = frozenset({"person", "organization", "keyword"})

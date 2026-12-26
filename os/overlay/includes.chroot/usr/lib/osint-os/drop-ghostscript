@@ -1,0 +1,42 @@
+#!/bin/sh
+# drop-ghostscript - OSINT OS (role 3). Root only, no arguments; called at image build (hook 0905) and by update
+# bundles, before the packages ghostscript, libgs10 and libspectre1 are removed (HARDENING #70).
+#
+# atril opens PDF with Poppler. Only two of its plug-ins, PostScript and DVI, use Ghostscript (through libspectre1),
+# but the package atril depends on it as a whole. Here
+#   - these two plug-ins are deleted (/etc/dpkg/dpkg.cfg.d/osint-os keeps them away in upgrades), and
+#   - the empty package osint-no-ghostscript takes the place of libspectre1, so that apt can remove the real one with
+#     Ghostscript and does not bring it back. It does not forbid either: whoever needs them can install them.
+# Idempotent.
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH LC_ALL=C
+umask 022
+P=osint-no-ghostscript V=1
+[ "$#" -eq 0 ] || { echo "usage: drop-ghostscript" >&2; exit 64; }
+
+if [ "$(dpkg-query -W -f '${db:Status-Status} ${Version}' "$P" 2>/dev/null)" != "installed $V" ]; then
+	d="$(mktemp -d)"
+	trap 'rm -rf -- "$d"' EXIT
+	mkdir -p "$d/p/DEBIAN"
+	cat >"$d/p/DEBIAN/control" <<C
+Package: $P
+Version: $V
+Architecture: $(dpkg --print-architecture)
+Maintainer: OSINT OS
+Section: libs
+Priority: optional
+Provides: libspectre1 (= 0.2.12)
+Description: stands in for libspectre1, so that Ghostscript is not installed
+ Empty package. The document viewer atril needs libspectre1 only for PostScript
+ and DVI files, which OSINT OS does not open. For Ghostscript in a terminal:
+ apt install libspectre1 ghostscript
+C
+	dpkg-deb --build --root-owner-group "$d/p" "$d/p.deb" >/dev/null
+	dpkg -i "$d/p.deb" >/dev/null
+fi
+# not *psdocument*: that is the XPS plug-in too
+for f in /usr/lib/*/atril/3/backends/libpsdocument.so /usr/lib/*/atril/3/backends/psdocument.atril-backend \
+	/usr/lib/*/atril/3/backends/libdvidocument.so /usr/lib/*/atril/3/backends/dvidocument.atril-backend; do
+	rm -f -- "$f"
+done

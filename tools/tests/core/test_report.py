@@ -116,7 +116,7 @@ def _watched(case: Case) -> None:
      "repeated check (watch 4), changes: 0", "from the sender", "were not in the archive: 3"),
     ("ko", "1970-01-02 00:00:00Z 확인부터 m|<i>에 나오지 않음", "등록 기관",
      "다시 확인 (지켜보기 4번), 달라진 것 0개",
-     "보낸 쪽의 메모", "근거 파일: 3개")])
+     "보낸 쪽의 메모", "증거 파일: 3개")])
 def test_marks(case: Case, lang: str, gone: str, role: str, again: str, sender: str, missing: str) -> None:
     import html
     before = case.report("html", lang=lang, options=ALL).read_text()
@@ -227,7 +227,53 @@ def test_a_check_that_worked_later_is_not_a_gap(case: Case) -> None:
     case.store.start_run("r3", "cli", "example.com", "domain:example.com", "passive", [])
     case.store.finish_run("r3", "cancelled", {})
     assert json.loads(case.report("json").read_text())["unchecked"] == [
-        {"module": "", "code": "stopped", "message": "", "inputs": ["example.com"]}]
+        {"module": "", "code": "stopped", "message": "", "inputs": ["example.com"], "left_out": False}]
+
+
+@pytest.mark.parametrize("lang, word", [("en", "left out by the investigator"), ("ko", "조사자가 제외함")])
+def test_a_rejected_failure_stays_under_not_checked(case: Case, lang: str, word: str) -> None:
+    s = case.store
+    s.upsert_entity(Entity("person", "Jane Roe", attrs={"sanctions_check": {
+        "candidates": 0, "lists": [], "not_checked": [{"list": "OFAC", "reason": "missing"}]}}))
+    s.start_run("r1", "cli", "example.com", "domain:example.com", "passive", ["infra.crtsh"])
+    s.audit_append("cli", "module.error", {"run_id": "r1", "module": "infra.crtsh", "code": "timeout",
+                                           "message": "slow"})
+    s.finish_run("r1", "partial", {})
+
+    def part(fmt: str, **opts) -> str:
+        return case.report(fmt, lang=lang, options={"sections": ["unchecked"], **opts}).read_text()
+
+    assert word not in part("html") + part("md")
+    for f in case.findings():
+        if f["kind"] in ("module_failed", "list_missing"):
+            case.set_finding_status(f["id"], "rejected", "gui")
+    for fmt in ("html", "md"):
+        text = part(fmt)
+        assert text.count(word) == 2 and "OFAC" in text and "example.com" in text
+        assert "Jane Roe" in text and "Jane Roe" not in part(fmt, mask=["names"])
+    data = json.loads(part("json"))
+    assert [(u["code"], u["left_out"]) for u in data["unchecked"]] == [("timeout", True)]
+    assert [f["kind"] for f in data["left_out"]] == ["list_missing"]
+    assert not {"module_failed", "list_missing"} & {f["kind"] for f in data["findings"]}
+    hidden = json.loads(part("json", mask=["names"]))
+    assert "Jane Roe" not in str(hidden) and hidden["left_out"][0]["id"].startswith("finding-")
+
+
+def test_words_of_the_korean_report(case: Case) -> None:
+    text = case.report("html", lang="ko").read_text()
+    assert "근거" not in text and "허용 범위" not in text and "허락 대상" in text and "증거" in text
+
+
+def test_a_name_that_cannot_exist_there_was_not_checked(case: Case) -> None:
+    from osint_os.core.runtime import NOT_CHECKED_CODES
+    assert "not_a_name_there" in NOT_CHECKED_CODES
+    case.store.start_run("r1", "cli", "x y", "keyword:x y", "passive", ["infra.crtsh"])
+    case.store.finish_run("r1", "ok", {"results": [
+        {"module": "infra.crtsh", "code": "", "outcome": "not_checked", "notes": [
+            {"level": "info", "message": "no", "code": "not_a_name_there"}]}]})
+    opts = {"sections": ["unchecked"]}
+    assert "cannot exist at that source" in case.report("html", options=opts).read_text()
+    assert "있을 수 없는 이름" in case.report("html", lang="ko", options=opts).read_text()
 
 
 @pytest.mark.parametrize("text, shown", [
@@ -329,7 +375,7 @@ def test_nothing_hidden_is_left_in_the_file(private: Case, fmt: str, lang: str) 
     else:
         first = raw[:raw.index("1. ")]
         assert ("일부를 가렸습니다" if lang == "ko" else "Parts of this report are hidden") in first
-        assert ("사진과 근거 파일은 가리지 않았습니다" if lang == "ko"
+        assert ("사진과 증거 파일은 가리지 않았습니다" if lang == "ko"
                 else "Pictures and evidence files are not changed") in first
 
 
@@ -414,7 +460,7 @@ def test_network_words(case: Case) -> None:
 def test_first_page_says_what_is_covered(case: Case, mask, there, not_there) -> None:
     for fmt in ("html", "md"):
         first = case.report(fmt, lang="ko", options={"mask": mask}).read_text().split("1. 요약")[0]
-        assert all(x in first for x in ("사진과 근거 파일은 가리지 않았습니다", *there))
+        assert all(x in first for x in ("사진과 증거 파일은 가리지 않았습니다", *there))
         assert not any(x in first for x in not_there)
 
 
@@ -467,3 +513,19 @@ def test_the_facts_of_the_modules_are_the_same_either_way(tmp_path, cfg) -> None
         fast = {name: module_facts(c, name) for name in REGISTRY}
         c.registry = REGISTRY
         assert fast == {name: module_facts(c, name) for name in REGISTRY}
+
+
+def test_a_check_for_another_kind_of_input_is_no_gap() -> None:
+    from osint_os.core import report
+    from osint_os.core.runtime import not_meant
+
+    for codes, name, out in (
+        ({"chat_unsupported"}, "a.pdf", True), ({"other_site"}, "https://a.example/", True),
+        ({"picture_unsupported"}, "a.txt", True), ({"picture_unsupported"}, "a.PNG", False),
+        ({"video_unsupported"}, "a.pdf", True), ({"video_unsupported"}, "a.mov", False),
+        ({"not_a_name_there"}, "jane_doe", False), ({"picture_heic"}, "a.heic", False)):
+        assert not_meant(codes, name) is out, (codes, name)
+        run = {"entity_id": "file:x", "input": name, "status": "ok", "results": [{
+            "module": "media.codes", "outcome": "not_checked",
+            "notes": [{"level": "info", "message": "m", "code": c} for c in codes]}]}
+        assert bool(report._unchecked([], [run], [])) is not out

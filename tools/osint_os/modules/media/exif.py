@@ -23,6 +23,7 @@ from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
 from ._common import clip, mk, opt_int, rel, warn
 from ._files import input_path, read_all, safe_suffix
+from .sun import parse_when
 
 DEFAULT_MAX = 512 * 1024**2
 KEEP = (
@@ -154,10 +155,16 @@ def summarize(tags: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _taken(meta: dict[str, Any]) -> str | None:
-    """Capture time with its zone (for media.sun), or None: a camera time without a zone is ambiguous."""
+def _taken(meta: dict[str, Any]) -> dict[str, str]:
+    """Capture time for the position: ``time`` when its zone is known, else ``taken`` as the camera wrote it.
+    Such a time is no moment, but its date holds at the place of the photo (media.sun uses it)."""
     when, zone = meta.get("DateTimeOriginal"), meta.get("OffsetTimeOriginal")
-    return f"{when}{zone}" if isinstance(when, str) and isinstance(zone, str) else None
+    if not isinstance(when, str):
+        return {}
+    for text in (f"{when.strip()}{zone.strip()}" if isinstance(zone, str) else "", when.strip()):
+        if got := parse_when(text):
+            return {"time" if got[1] else "taken": text}
+    return {}
 
 
 class Exif(Module):
@@ -165,7 +172,7 @@ class Exif(Module):
     title = "EXIF / file metadata (exiftool)"
     title_ko = "EXIF / 파일 메타데이터 (exiftool)"
     description = "Camera, software, author, dates and GPS position from a local file's metadata (exiftool)."
-    description_ko = "파일의 메타데이터에서 카메라, 소프트웨어, 작성자, 날짜, GPS 위치를 읽습니다(exiftool)."
+    description_ko = "파일의 메타데이터에서 카메라, 소프트웨어, 작성자, 날짜, GPS 위치를 읽어요(exiftool)."
     category = "media"
     input_types = frozenset({"file", "image"})
     output_types = frozenset({"geo"})
@@ -229,7 +236,7 @@ class Exif(Module):
                 source="exif",
                 altitude=meta.get("GPSAltitude"),
                 gps_time=meta.get("GPSDateTime"),
-                time=_taken(meta),
+                **_taken(meta),
                 suspect=True if (abs(lat) < 1e-6 and abs(lon) < 1e-6) else None,
             )
             if g:

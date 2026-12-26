@@ -22,6 +22,22 @@ StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=osint-selftest
 TimeoutStartSec=90min
+# Sandbox (HARDENING #69): only limits that cannot change a result. The checks measure this system as root and as
+# the investigator, and every program they start inherits what is set here. NOT set, on purpose:
+#   anything with a mount namespace (Protect*=, Private*=): hides homes, the X server in /tmp, kernel modules or disks from
+#       the checks; and with parts of /proc covered the kernel refuses bubblewrap a new /proc, so every
+#       sandbox and viewer check would fail
+#   CapabilityBoundingSet: root with fewer capabilities than PID 1 may not look at it any more, so helpers behave
+#       differently here than in use (osint-net: refused access in the kernel log). The filter below denies the same things
+#   NoNewPrivileges: blocks sudo and the change to another AppArmor profile, which are what is being tested
+#   RestrictSUIDSGID: also switches off the system call openat2, without which bubblewrap 0.13 does not start
+#   RestrictNamespaces, RestrictAddressFamilies, PrivateNetwork, IPAddressDeny, MemoryDenyWriteExecute,
+#   SystemCallArchitectures: a probe would be refused by this unit, not by the protection it asks about: a false PASS
+# What is denied below is asked by no check (selftest.unit_view tests that the view is the real one).
+SystemCallFilter=~@clock @cpu-emulation @module @obsolete @raw-io @reboot @swap
+SystemCallErrorNumber=EPERM
+RestrictRealtime=yes
+LockPersonality=yes
 
 [Install]
 WantedBy=multi-user.target

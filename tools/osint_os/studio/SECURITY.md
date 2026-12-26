@@ -131,3 +131,20 @@ page:   /auth (static, own JS file): read fragment, history.replaceState('/auth'
   one-time code exchange (HttpOnly + SameSite=Strict cookie, code stripped, replay refused),
   CSP, and that Settings → Source API keys renders, saves and removes a key without the value
   ever reaching the DOM; any page error, CSP violation or off-origin request fails it.
+
+## Removing, deleting, the finished report, closing (0.9.0)
+
+* `DELETE /api/cases/{name}/entities/{id}` and `DELETE /api/cases/{name}` (body `{"confirm": "<name>"}`, 422
+  otherwise) are ordinary mutations: token, or cookie + `X-OSINT-Studio: 1`, `Host`/`Origin`/`Sec-Fetch-Site` checks.
+  The engine refuses every actor but the investigator, and the AI gateway has no tool for either. 409 `run_active`
+  while a run goes on. The page asks for the title of the case to be typed. Neither is a secure erase, and the
+  dialogs say so. Previews in memory are dropped.
+* `GET /api/cases/{name}/reports/{file}/view` shows a report in a frame. A report holds collected text, so it is
+  treated as hostile: `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:;
+  base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox` on this path only, and `<iframe sandbox="">`
+  in the page. No script runs, nothing is loaded, it has an origin of its own (no cookie, no API). Links go
+  through the native confirmation of the shell. Markdown is sent as `text/plain`; JSON is only saved.
+  The page itself now has `frame-src 'self'` (was `'none'`); everything else of its policy is unchanged.
+* Text that was typed and not saved is kept in the memory of the page only, never in local storage or on disk.
+  Closing the window asks (`beforeunload`, shown by the shell as a native dialog with its own words). A page that
+  does not answer within 2 s is closed.

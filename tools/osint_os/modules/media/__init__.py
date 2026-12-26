@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ...core.module import Module
+from .chat_export import ChatExport
 from .codes import Codes
 from .document_text import DocumentText
 from .email_file import EmailFile
@@ -11,6 +12,7 @@ from .frames import Frames
 from .gallerydl import GalleryDlMeta
 from .hash_links import HashLinks
 from .hashes import FileHashes
+from .link_info import LinkInfo
 from .link_packs import FieldLinks, KoreaLinks
 from .links import GeoLinks, ReverseImageLinks
 from .ocr import Ocr
@@ -29,6 +31,8 @@ MODULES: list[type[Module]] = [
     Signature,
     Frames,
     EmailFile,
+    ChatExport,
+    LinkInfo,
     FileHashes,
     HashLinks,
     ReverseImageLinks,

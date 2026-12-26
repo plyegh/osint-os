@@ -91,6 +91,8 @@ for m in $METAS; do
 		if installed "$k"; then apt-mark manual "$k" >/dev/null; fi
 	done
 done
+# Without this apt would remove the document viewer together with Ghostscript.
+/usr/lib/osint-os/drop-ghostscript
 present=""
 for p in $METAS $UNNEEDED; do if installed "$p"; then present="$present $p"; fi; done
 if [ -n "$present" ]; then
@@ -109,7 +111,8 @@ KEEP="xserver-xorg xserver-xorg-core lightdm-gtk-greeter qt6ct network-manager n
 orca onboard pipewire-pulse wireplumber xfce4 xfce4-screensaver lightdm thunar gvfs openssh-client
 firefox-esr tor nftables apparmor bubblewrap fcitx5-hangul gir1.2-webkit2-4.1 keepassxc
 theharvester dnsrecon waymore gitxray gallery-dl yt-dlp ffmpeg poppler-utils tesseract-ocr
-libimage-exiftool-perl live-boot live-config fonts-dejavu-core"
+libimage-exiftool-perl live-boot live-config fonts-dejavu-core
+atril osint-no-ghostscript poppler-data"
 for k in $KEEP; do if installed "$k"; then apt-mark manual "$k" >/dev/null; fi; done
 apt-get -y --purge autoremove
 for k in $KEEP; do installed "$k" || { echo "E: needed package $k is not installed" >&2; exit 1; }; done

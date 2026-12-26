@@ -517,7 +517,7 @@ class EmailFile(Module):
     )
     description_ko = (
         "저장한 이메일을 오프라인으로 읽어 전달 경로, 기록된 SPF/DKIM/DMARC 결과, 주소 불일치, 첨부 파일 "
-        "이름과 해시를 보여 줍니다. 발신자가 위조할 수 있는 헤더를 표시하며 첨부 파일은 열지 않습니다."
+        "이름과 해시를 보여 줍니다. 발신자가 위조할 수 있는 헤더를 표시하며 첨부 파일은 열지 않아요."
     )
     category = "media"
     input_types = frozenset({"file"})

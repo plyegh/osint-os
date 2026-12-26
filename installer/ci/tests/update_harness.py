@@ -20,8 +20,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 APPLY = REPO / "installer/update/apply.sh"
 OLD, NEW = "1.0.0", "1.1.0"
-COMMANDS = """apparmor_parser apt-get basename bash cat chmod chown cmp comm cp cut df dirname dpkg dpkg-query env
-apt-mark awk find flock getent grep head id install md5sum mkdir mv nft pgrep readlink rm runuser sed setpriv setsid
+COMMANDS = """apparmor_parser apt-get basename bash cat chmod chown cmp comm cp cut df dirname dpkg dpkg-query du env
+apt-mark awk find flock getent grep head id install md5sum mkdir mv nft pgrep readlink realpath rm rmdir runuser sed setpriv setsid
 sha256sum sort stat sync systemctl tail timeout tr visudo xargs zcat""".split()
 
 DISPATCH = r"""#!/bin/sh
@@ -37,9 +37,9 @@ P="$R/var/lib/packages" A="$R/opt/osint-os/venv"
 run() {
 	case "$name" in
 		id) echo 0 ;;
-		df) printf 'Avail\n9999999\n9999999\n' ;;
+		df) case "$*" in *itotal*) printf 'I A\n9 9999999\n0 0\n' ;; *) printf 'Avail\n9999999\n9999999\n' ;; esac ;;
 		pgrep) return 1 ;;
-		chown|flock|visudo|apt-mark|apparmor_parser|nft|systemctl|getent) ;;
+		chown|flock|visudo|apparmor_parser|nft|systemctl|getent) ;;
 		install)
 			while [ "$1" = -D ] || [ "$1" = -d ] || [ "$1" = -m ] || [ "$1" = -o ] || [ "$1" = -g ]; do
 				case "$1" in -m) set -- "$@" -m "$2"; shift 2 ;; -o|-g) shift 2 ;; *) set -- "$@" "$1"; shift ;; esac
@@ -47,16 +47,25 @@ run() {
 			install "$@" ;;
 		setsid) shift; next="$1"; shift; "$H/bin/$next" "$@" ;;
 		setpriv) while [ "${1#--}" != "$1" ]; do shift; done; "$@" ;;
-		dpkg) [ "$1" != --audit ] || [ ! -e "$H/stop" ] && [ ! -e "$H/killed" ] || echo "stop here" ;;
+		apt-mark) if [ "$1" = showhold ]; then cat "$H/held"; fi ;;
+		dpkg) if [ "$1" = --force-remove-reinstreq ]; then
+				for n in "$@"; do sed -i "/^$n\$/d" "$P" "$H/unpacked"; done; return; fi
+			[ "$1" != --audit ] || [ ! -s "$H/unpacked" ] || echo "$(cat "$H/unpacked") must be reinstalled"
+			[ "$1" != --audit ] || [ ! -e "$H/stop" ] && [ ! -e "$H/killed" ] || echo "stop here" ;;
 		dpkg-query)
 			case "$*" in
 				*Conffiles*) ;;
 				*Recommends*) shift 3; for n in "$@"; do sed -n "s/^$n recommends /$n|/p" "$H/needs"; done ;;
 				*'Status-Abbrev} ${Package}'*) sed 's/^/ii  /' "$P"; sed 's/^/pF  /' "$H/killed" ;;
-				*Status-Abbrev*) grep -qx "$4" "$P" && printf 'ii ' ;;
+				*'Status-Abbrev}|${Package}'*) sed 's/^/ii |/' "$P"; sed 's/^/iHR|/' "$H/unpacked"; [ ! -e "$H/killed" ] || sed 's/^/pF |/' "$H/killed" ;;
+				*Status-Abbrev*) grep -qx "$4" "$P" || return 1; if grep -qx "$4" "$H/held"; then printf 'hi '; else printf 'ii '; fi ;;
+				*'Status-Status}') return 1 ;;
+				*'Status-Status} ${Package}'*) sed 's/^/installed /' "$P" ;;
+				*Status-Status*) grep -qx "$4" "$P" && printf installed ;;
 				*) sed 's/^/installed /' "$P" ;;
 			esac ;;
 		apt-get)
+			if [ -s "$H/unpacked" ]; then echo "E: The package $(cat "$H/unpacked") needs to be reinstalled" >&2; return 100; fi
 			sim='' what='' names=''
 			while [ $# -gt 0 ]; do
 				case "$1" in
@@ -70,7 +79,9 @@ run() {
 				elif [ "$sim$what" = 1install ]; then echo "Inst $n (1 Kali)"
 					if [ "$n" = new-lang ]; then cat "$H/also-deb" 2>/dev/null || true; else cat "$H/also" 2>/dev/null || true; fi
 				elif [ "$what" = purge ] || [ "$what" = remove ]; then grep -qsx "$n" "$H/killed" && rm "$H/killed"; sed -i "/^$n\$/d" "$P"
-				elif [ "$what" = install ]; then echo "$n" >> "$P"; fi
+				elif [ "$what" = install ]; then echo "$n" >> "$P"
+					if [ -e "$H/unpacking" ]; then echo "$n" > "$H/unpacked"; kill -9 0; fi
+				fi
 			done ;;
 		install-tool)
 			if [ "$1" = --seal-app ]; then (cd "$A" && find . -type f | sort | xargs sha256sum) > "$R/var/lib/osint-os/manifests/osint-os-venv.sha256"
@@ -106,12 +117,14 @@ run() {
 		*) "$name" "$@" ;;
 	esac
 }
+i=0
 while IFS='	' read -r mode n what <&3; do
+	i=$((i + 1))
 	case "$mode" in
 		full) # the disk is full from the first backup or rollback copy on
 			if [ "$name" = cp ] && [ -e "$H/full-now" ]; then echo "no space left" >&2; exit 1; fi
 			[ "$line" != "$what" ] || : > "$H/full-now" ;;
-		*) [ "$line" = "$what" ] && [ "$(grep -cxF -- "$line" "$H/log")" -ge "$n" ] && mkdir "$H/hit" 2>/dev/null || continue
+		*) [ "$line" = "$what" ] && [ "$(grep -cxF -- "$line" "$H/log")" -ge "$n" ] && mkdir "$H/hit/$i" 2>/dev/null || continue
 			case "$mode" in
 				fail) exit 1 ;;
 				late) run "$@"; exit 1 ;;
@@ -144,6 +157,8 @@ case "$1" in
 	files) echo etc/migrated.conf ;;
 	wanted) echo 'panel-tool: it is in a panel' ;;
 	settings) echo 'ia32-emulation: i386' ;;
+	before-removal) if [ -e '{home}/frees' ]; then : > '{home}/needs'; fi ;;
+	user) echo 'settings done' ;;
 	apply) cat '{root}/etc/migrated.conf' > /dev/null; echo new > '{root}/etc/migrated.conf' ;;
 esac
 """
@@ -160,8 +175,8 @@ def patched(text: str, root: Path, stubs: Path) -> str:
     once("while :; do\n", "while false; do\n")      # "only root can change this directory"
     text = text.replace("#/}", f'#"{root}"/}}').replace("cd / ", f"cd {root} ")
     text = re.sub(r"(?<![\w}])/(?=\$(?:f|path|1|home)\b)", f"{root}/", text)
-    text = re.sub(r"(?<![\w}*$])/(?=(?:opt|usr|var|run|proc|etc|sys|home|root)\b)(?!usr/bin:/bin)", f"{root}/", text)
-    left = re.findall(r".*(?<![\w}*$^])/(?:opt|usr|var|run|proc|etc|sys|home|\$\w).*", text.replace(f"{root}/", ""))
+    text = re.sub(r"(?<![\w}*$])/(?=(?:opt|usr|var|run|proc|etc|sys|home|root|boot)\b)(?!usr/bin:/bin)", f"{root}/", text)
+    left = re.findall(r".*(?<![\w}*$^])/(?:opt|usr|var|run|proc|etc|sys|home|boot|\$\w).*", text.replace(f"{root}/", ""))
     left = [x for x in left if "PATH=/usr/bin:/bin" not in x]      # for other users, after setpriv and runuser
     assert not left, f"not redirected: {left}"
     return text
@@ -184,7 +199,7 @@ class System:
         dispatch = DISPATCH.replace("@ROOT@", str(self.root)).replace("@HOME@", str(self.home)).replace("@NEW@", NEW)
         for name in COMMANDS:
             write(stubs / name, dispatch, 0o755)
-        for name in ("log", "faults"):
+        for name in ("log", "faults", "held", "unpacked"):
             write(self.home / name, "")
         write(self.home / "lock", "maigret==1\n")
         write(self.home / "check", "maigret 1 requires flask, which is not installed.\n")
@@ -204,6 +219,7 @@ class System:
         write(r / "var/log/apt/history.log", HISTORY)
         write(r / "proc/cmdline", "quiet\n")
         (r / "run").mkdir()
+        (r / "boot").mkdir()
         share = r / "usr/share/osint-os"
         write(share / "locks/osint-os.txt", "x==1\n")
         write(share / "locks/maigret.txt", "flask==1\nmaigret==1\n")
@@ -226,7 +242,7 @@ class System:
 
         b = self.bundle
         write(b / "apply.sh", patched(apply or APPLY.read_text(), r, stubs))
-        write(b / "migrate.sh", MIGRATE.format(root=r))
+        write(b / "migrate.sh", MIGRATE.format(root=r, home=self.home))
         wheel = f"osint_os-{NEW}-py3-none-any.whl"
         write(b / wheel, "wheel")
         write(b / "BUILDINFO", f"app_version={NEW}\nupdate_from={OLD}\napp_wheel={wheel}\ngit_commit=c\n")
@@ -255,20 +271,23 @@ class System:
         files = sorted(p for p in self.bundle.rglob("*") if p.is_file() and p.name != "MANIFEST.sha256")
         write(self.bundle / "MANIFEST.sha256", "".join(f"{sha(p)}  ./{p.relative_to(self.bundle)}\n" for p in files))
 
-    def run(self, *faults: tuple[str, int, str], stop: bool = False, half: bool = False) -> subprocess.CompletedProcess:
+    def run(self, *faults: tuple[str, int, str], stop: bool = False, half: bool = False, unpacking: bool = False,
+            args: tuple[str, ...] = (), lang: str = "C") -> subprocess.CompletedProcess:
         """stop: end right after the point where an interrupted update was put back. half: power cut while the new
-        tool is being installed."""
+        tool is being installed. unpacking: power cut while dpkg unpacks the first new package."""
         write(self.home / "log", "")
         write(self.home / "faults", "".join(f"{m}\t{n}\t{line}\n" for m, n, line in faults))
         shutil.rmtree(self.home / "hit", ignore_errors=True)
-        for flag in ("full-now", "stop", "half"):
+        (self.home / "hit").mkdir()
+        self.faults = sum(m != "full" for m, _, _ in faults)
+        for flag in ("full-now", "stop", "half", "unpacking"):
             (self.home / flag).unlink(missing_ok=True)
-        for name, on in (("stop", stop), ("half", half)):
+        for name, on in (("stop", stop), ("half", half), ("unpacking", unpacking)):
             if on:
                 write(self.home / name, "")
         # a group of its own: "cut" and "int" reach all of its processes and nothing else
-        p = subprocess.Popen(["/bin/bash", str(self.bundle / "apply.sh")], start_new_session=True,  # nosec B603
-                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        p = subprocess.Popen(["/bin/bash", str(self.bundle / "apply.sh"), *args], start_new_session=True,  # nosec B603
+                             env=os.environ | {"LANG": lang, "LC_ALL": "", "LC_MESSAGES": "", "TERM": "xterm"}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         try:
             out, _ = p.communicate(timeout=120)
         except subprocess.TimeoutExpired:
@@ -287,7 +306,8 @@ class System:
 
     @property
     def hit(self) -> bool:
-        return (self.home / "hit").exists()
+        """Every fault was reached."""
+        return len(list((self.home / "hit").iterdir())) == self.faults
 
     @property
     def recoverable(self) -> bool:
@@ -299,7 +319,7 @@ class System:
         return f.read_text().strip() if f.exists() and (self.root / "opt/osint-os/venv/bin/python").exists() else ""
 
     def state(self, exact: bool = True) -> dict[str, tuple]:
-        """Every file of the system. A backup without "complete" is rubbish that the next run deletes.
+        """Every file and directory of the system. A backup without "complete" is rubbish that the next run deletes.
 
         exact: with times. Otherwise comparable with another System."""
         out = {}
@@ -307,6 +327,7 @@ class System:
             if Path(top) == self.backup:
                 dirs.clear()
                 continue
+            out[f"{Path(top).relative_to(self.root)}/"] = (oct(os.stat(top).st_mode), "directory", 0)
             for name in files + [d for d in dirs if (Path(top) / d).is_symlink()]:
                 p = Path(top) / name
                 key = str(p.relative_to(self.root))

@@ -223,8 +223,8 @@ class Codes(Module):
     title_ko = "사진 속 코드 (QR, 바코드)"
     description = ("Reads QR, Data Matrix, Aztec, PDF417 and bar codes in a local picture. Nothing in them "
                    "is opened. What looks like a secret is left out; look at the picture for the rest.")
-    description_ko = ("사진 속 QR, Data Matrix, Aztec, PDF417, 바코드를 읽습니다. 안에 든 주소는 열지 "
-                      "않습니다. "
+    description_ko = ("사진 속 QR, Data Matrix, Aztec, PDF417, 바코드를 읽어요. 안에 든 주소는 열지 "
+                      "않아요. "
                       "비밀 정보로 보이는 것은 빼고 저장하니, 나머지는 사진에서 확인하세요.")
     category = "media"
     input_types = frozenset({"file", "image"})

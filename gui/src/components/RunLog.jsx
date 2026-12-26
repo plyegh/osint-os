@@ -4,18 +4,19 @@ import { duration, groupByDay, historyItems } from '../lib/history.js';
 import { useT } from '../lib/i18n.js';
 import { moduleTitle } from '../lib/modules.js';
 import { errorCode, notesIncomplete, runName, signOf } from '../lib/run.js';
-import { formatDay, formatTime, middle, visible } from '../lib/safe.js';
+import { formatDay, formatTime, middle } from '../lib/safe.js';
 import { typeLabel } from '../lib/visual.js';
-import { ActorBadge, EmptyState, EntityIcon, LevelBadge, StateIcon } from './common.jsx';
+import { ActorBadge, EmptyState, EntityIcon, LevelBadge, LoadError, StateIcon } from './common.jsx';
 import { Notes, RawNote } from './RunResults.jsx';
 
 const MODULE_STATE = { finish: 'ok', error: 'attention', skip: 'skip' };
 /** `before`: the run came with an imported case; what it says about a signature is not repeated as ours. */
-const stateOf = (m, before) => (m.state === 'finish' && notesIncomplete(m.notes, m.outcome) ? 'attention' : m.state === 'finish' && signOf(m.notes) ? (before ? 'info' : signOf(m.notes)) : m.state === 'finish' && m.outcome === 'nothing' ? 'skip' : MODULE_STATE[m.state] || 'unknown');
+const stateOf = (m, before, name) => (m.state === 'finish' && notesIncomplete(m.notes, m.outcome, name) ? 'attention' : m.state === 'finish' && signOf(m.notes) ? (before ? 'info' : signOf(m.notes)) : m.state === 'finish' && m.outcome === 'nothing' ? 'skip' : MODULE_STATE[m.state] || 'unknown');
 
 function RunRow({ it, modules, utc, before }) {
   const { t, lang } = useT();
   const { run } = it;
+  const name = /^file:/.test(run.entity_id || '') ? run.entity_id : '';
   const st = run.stats || {};
   const live = run.status === 'running';
   const w = run.watch;                // a repeated check: what counts is what is different
@@ -31,8 +32,8 @@ function RunRow({ it, modules, utc, before }) {
       <details>
         <summary>
           <span className="muted small nowrap">{formatTime(it.ts, utc)}</span>
-          <StateIcon state={live ? 'unknown' : odd || missed || it.modules.some((m) => stateOf(m, before) === 'attention') ? 'attention' : 'ok'} />
-          <span className="run-input">{w ? t('log.again', { item: middle(String(run.entity_id || run.input).split(':').slice(1).join(':'), 60) }) : middle(runName(run), 70)}</span>
+          <StateIcon state={live ? 'unknown' : odd || missed || it.modules.some((m) => stateOf(m, before, name) === 'attention') ? 'attention' : 'ok'} />
+          <span className="run-input">{!run.input && !run.entity_id ? <em className="muted">{t('log.removed')}</em> : w ? t('log.again', { item: middle(String(run.entity_id || run.input).split(':').slice(1).join(':'), 60) }) : middle(runName(run), 70)}</span>
           <span className="muted small">{bits.join(' · ')}</span>
           {run.level_max !== 'passive' && <LevelBadge level={run.level_max} />}
           {(before || !['gui', 'cli'].includes(run.actor)) && <ActorBadge actor={run.actor} before={before} />}
@@ -41,7 +42,7 @@ function RunRow({ it, modules, utc, before }) {
           {it.modules.length === 0 && <li className="muted small">{t('log.noChecks')}</li>}
           {it.modules.map((m) => (
             <li key={m.module} className="small">
-              <StateIcon state={stateOf(m, before)} /> {moduleTitle(m.module, lang, modules)}
+              <StateIcon state={stateOf(m, before, name)} /> {moduleTitle(m.module, lang, modules)}
               {(m.state === 'error' || (m.state === 'skip' && m.code)) && <span className="warn-text"> · {t(`err.code.${errorCode(m.code)}`)}</span>}
               {m.state === 'finish' && ['nothing', 'not_checked'].includes(m.outcome) && <span className={m.outcome === 'nothing' ? 'muted' : 'warn-text'}> · {t(`result.${m.outcome}`)}</span>}
               {m.state === 'finish' && <Notes notes={m.notes} sender={before} />}
@@ -65,7 +66,7 @@ export function RunHistory({ caseName, version, modules, utc, imported, notes = 
     historyItems(runs.data?.history, tl.data).filter((x) => notes || x.kind === 'run'), (ts) => formatDay(ts, utc)),
   [runs.data, tl.data, notes, utc]);
   const error = runs.error || tl.error;
-  if (error) return <p className="inline-error" role="alert">{visible(error)}</p>;
+  if (error) return <LoadError text={t('log.loadFailed')} why={error} retry={() => { runs.retry(); tl.retry(); }} />;
   if (!runs.data || !tl.data) return <div className="skeleton block" />;
   if (!days.length) return <EmptyState title={t('log.empty')} />;
   return days.map((d) => (

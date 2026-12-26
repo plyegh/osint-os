@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import struct
 import time
 
@@ -11,8 +12,9 @@ from conftest import FakeContext, run_module
 from osint_os.core.entities import Entity
 from osint_os.core.module import BinResult, ModuleError
 from osint_os.modules.media import _textscan as ts
-from osint_os.modules.media.exif import _taken
+from osint_os.modules.media.exif import Exif, _taken
 from osint_os.modules.media.ocr import MAX_EDGE, MAX_PIXELS_FIXED, Ocr, fixed_size
+from osint_os.modules.media.sun import SunPosition
 from osint_os.modules.person.phone import PhoneNumber
 
 BTC = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
@@ -135,10 +137,32 @@ async def test_phone_country_order(monkeypatch):
     assert "country is not known" in r.get("phone", "01012345678").attrs["phone"]["reason"]
 
 
-def test_exif_time_needs_a_zone():
-    assert _taken({"DateTimeOriginal": "2024:06:01 12:00:00", "OffsetTimeOriginal": "+09:00"}) \
-        == "2024:06:01 12:00:00+09:00"
-    assert _taken({"DateTimeOriginal": "2024:06:01 12:00:00"}) is None
+def test_exif_time_with_and_without_a_zone():
+    day = "2024:06:01 12:00:00"
+    assert _taken({"DateTimeOriginal": day, "OffsetTimeOriginal": "+09:00"}) == {"time": f"{day}+09:00"}
+    assert _taken({"DateTimeOriginal": f"{day}+09:00"}) == {"time": f"{day}+09:00"}
+    assert _taken({"DateTimeOriginal": day}) == _taken({"DateTimeOriginal": day, "OffsetTimeOriginal": "x"}) \
+        == {"taken": day}
+    for none in ("0000:00:00 00:00:00", "    :  :  ", 5, None):
+        assert _taken({"DateTimeOriginal": none}) == {}
+
+
+async def test_photo_without_a_zone_gets_the_sun_of_its_date(tmp_path):
+    (tmp_path / "a.jpg").write_bytes(b"x")
+    ctx = FakeContext(Exif)
+    ctx.bins["exiftool"] = BinResult(0, json.dumps([{
+        "Composite:GPSLatitude": 37.5, "Composite:GPSLongitude": 127.0,
+        "EXIF:DateTimeOriginal": "2024:06:01 23:50:00"}]).encode(), b"")
+    r = await run_module(Exif, ctx, Entity("image", "a.jpg", attrs={"path": str(tmp_path / "a.jpg")}))
+    place = next(e for e in r.entities if e.type == "geo")
+    assert place.attrs["taken"] == "2024:06:01 23:50:00" and "time" not in place.attrs
+    got = await run_module(SunPosition, FakeContext(SunPosition), place)
+    sun = got.entities[0].attrs["sun"]
+    assert (sun["date"], sun["time_from"]) == ("2024-06-01", "taken") and "at" not in sun
+    assert [x.code for x in got.logs] == ["sun_date_only"]
+    place.attrs["gps_time"] = "2024:06:01 14:50:00Z"        # exact, so it comes first
+    got = await run_module(SunPosition, FakeContext(SunPosition), place)
+    assert got.entities[0].attrs["sun"]["time_from"] == "gps_time"
 
 
 @pytest.mark.parametrize("text", [
@@ -160,3 +184,9 @@ def test_no_date_in_other_numbers(text: str) -> None:
 def test_fields_with_korean_labels_and_colons() -> None:
     got = ts.fields("성명：한가람\n이름:한도윤\n성 별 ： 여\n오전 10:30\n오전 10：30\n홈페이지://x")
     assert got == {"성명": "한가람", "이름": "한도윤", "성별": "여"}
+
+
+def test_a_password_is_no_address():
+    got = _hits("https://kim:hunter2pass@a.example.com/x kim:hunter2@b.example.com ftp://x:p@ss@c.example.com\n"
+                "Email:kim@d.example.com https://e.example.com/kim@f.example.com")
+    assert {v for t, v in got if t == "email"} == {"kim@d.example.com", "kim@f.example.com"}

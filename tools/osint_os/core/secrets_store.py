@@ -24,7 +24,7 @@ _SERVICE = "osint-os"
 SOURCE_KEYS: dict[str, str] = {
     "certspotter_api_key": "SSLMate Cert Spotter API key (optional; raises the CT-log query limit)",
     "github_token": "GitHub personal access token, no scopes needed (optional; 60/h -> 5000/h)",  # nosec B105
-    "otx_api_key": "AlienVault OTX API key (optional; raises the passive-DNS rate limit)",
+    "otx_api_key": "AlienVault OTX API key (needed for old DNS records)",
     "shodan_api_key": "Shodan API key (host / InternetDB lookups that need an account)",
     "urlscan_api_key": "urlscan.io API key (optional; higher search quota)",
 }

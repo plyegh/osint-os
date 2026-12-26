@@ -42,7 +42,7 @@ class FileHashes(Module):
     description = ("MD5, SHA-1 and SHA-256 of a local file or image (computed locally) for pivoting; also "
                    "finds pictures of this case that look alike.")
     description_ko = ("파일이나 이미지의 MD5, SHA-1, SHA-256을 이 컴퓨터에서 계산하고, 이 케이스에서 비슷해 "
-                      "보이는 사진을 찾습니다.")
+                      "보이는 사진을 찾아요.")
     category = "media"
     input_types = frozenset({"file", "image"})
     output_types = frozenset({"hash"})

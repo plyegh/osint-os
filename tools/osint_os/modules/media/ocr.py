@@ -106,7 +106,7 @@ class Ocr(Module):
     description = ("Reads printed text in a local picture (signs, screenshots, documents) with tesseract. "
                    "What "
                    "looks like a secret is left out; look at the picture for the rest.")
-    description_ko = ("사진 속 인쇄된 글자(간판, 화면 캡처, 문서)를 tesseract로 읽습니다. 비밀 정보로 "
+    description_ko = ("사진 속 인쇄된 글자(간판, 화면 캡처, 문서)를 tesseract로 읽어요. 비밀 정보로 "
                       "보이는 것은 "
                       "빼고 저장하니, 나머지는 사진에서 확인하세요.")
     category = "media"

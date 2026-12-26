@@ -59,7 +59,8 @@ async def test_github_not_found_invalid_and_mismatch():
     ctx.http.add("https://api.github.com/users/nobody-here", resp({"message": "Not Found"}, status=404))
     assert not (await run_module(GitHubProfile, ctx, Entity("username", "nobody-here"))).findings
     ctx = FakeContext(GitHubProfile)
-    assert not (await run_module(GitHubProfile, ctx, Entity("username", "not.valid"))).findings
+    r = await run_module(GitHubProfile, ctx, Entity("username", "not.valid"))
+    assert not r.entities and [x.code for x in r.logs] == ["not_a_name_there"]
     assert not ctx.http.calls
     ctx = FakeContext(GitHubProfile)
     ctx.http.add("https://api.github.com/users/octocat", resp({**GH_USER, "login": "someoneelse"}))

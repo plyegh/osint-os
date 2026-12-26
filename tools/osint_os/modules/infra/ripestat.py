@@ -83,7 +83,7 @@ class RipeStat(Module):
     )
     description_ko = (
         "RIPEstat에서 IP, 네트워크 대역, AS 번호의 광고 대역, 출발 AS와 보유자, 과거 출발 AS, 악용 신고 "
-        "연락처를 가져옵니다. 키가 필요 없습니다."
+        "연락처를 가져옵니다. 키가 필요 없어요."
     )
     category = "infra"
     input_types = frozenset({"ip", "netblock", "asn"})

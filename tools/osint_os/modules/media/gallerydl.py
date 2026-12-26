@@ -128,8 +128,8 @@ class GalleryDlMeta(Module):
         "gallery or post page via gallery-dl -j. Lists URLs only: never downloads files."
     )
     description_ko = (
-        "게시물의 제목, 작성자, 날짜, 태그, 설명과 미디어 URL 목록을 gallery-dl로 읽습니다. 파일은 "
-        "받지 않습니다."
+        "게시물의 제목, 작성자, 날짜, 태그, 설명과 미디어 URL 목록을 gallery-dl로 읽어요. 파일은 "
+        "받지 않아요."
     )
     category = "media"
     input_types = frozenset({"url"})

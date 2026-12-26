@@ -9,6 +9,11 @@ path-exclude=/usr/lib/*/thunarx-3/thunar-wallpaper-plugin.so
 path-exclude=/usr/share/polkit-1/actions/org.xfce.thunar.policy
 path-exclude=/usr/share/polkit-1/actions/org.xfce.mousepad.policy
 path-exclude=/usr/share/Thunar/sendto/*
+# Document viewer: PostScript and DVI files, which need Ghostscript (usr/lib/osint-os/drop-ghostscript).
+path-exclude=/usr/lib/*/atril/3/backends/libpsdocument.so
+path-exclude=/usr/lib/*/atril/3/backends/psdocument.atril-backend
+path-exclude=/usr/lib/*/atril/3/backends/libdvidocument.so
+path-exclude=/usr/lib/*/atril/3/backends/dvidocument.atril-backend
 # Archive keys of Debian: apt would accept them for every source without "Signed-By" (hook 0905).
 path-exclude=/etc/apt/trusted.gpg.d/debian-archive-*
 # GStreamer's clock for studio networks (PTP): a program with the right to administer the network, or set-uid

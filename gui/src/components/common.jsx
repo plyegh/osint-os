@@ -45,10 +45,16 @@ export function EntityChip({ type, value, onClick, max = 40 }) {
     : <span className="entity-chip" title={visible(value)}>{body}</span>;
 }
 
-export function TrustBadge({ trust }) {
+/** Something could not be loaded: what, why, and a way to do it again. */
+export function LoadError({ text, why, retry }) {
+  const { t } = useT();
+  return <div className="error-state" role="alert"><p>{text} {why}</p>{retry && <button type="button" className="btn secondary" onClick={retry}>{t('common.retry')}</button>}</div>;
+}
+
+export function TrustBadge({ trust, theirs = false }) {
   const { t } = useT();
   return trust === 'analyst'
-    ? <span className="trust trust-analyst">{t('insp.analyst')}</span>
+    ? <span className="trust trust-analyst">{t(theirs ? 'insp.byHand' : 'insp.analyst')}</span>
     : <span className="trust trust-untrusted">{t('insp.untrusted')}</span>;
 }
 

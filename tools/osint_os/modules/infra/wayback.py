@@ -13,7 +13,8 @@ from urllib.parse import urlsplit
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
-from ._common import fetch_json, info, is_subdomain, mk, opt_int, rel, s
+from ._busy import fetch
+from ._common import info, is_subdomain, loads, mk, opt_int, rel, s
 
 API = "https://web.archive.org/cdx/search/cdx"
 _TS = re.compile(r"\d{14}")
@@ -24,7 +25,7 @@ class Wayback(Module):
     title = "Wayback Machine URLs"
     title_ko = "Wayback Machine 보관 URL"
     description = "Historic URLs (and the sub-domains they reveal) for a domain from the Wayback CDX API."
-    description_ko = "Wayback Machine에 보관된 도메인의 과거 URL과 거기서 드러난 하위 도메인을 찾습니다."
+    description_ko = "Wayback Machine에 보관된 도메인의 과거 URL과 거기서 드러난 하위 도메인을 찾아요."
     category = "infra"
     input_types = frozenset({"domain"})
     output_types = frozenset({"url", "domain"})
@@ -48,19 +49,24 @@ class Wayback(Module):
             "collapse": "urlkey",
             "limit": str(limit),
         }
-        f = await fetch_json(ctx, API, what="wayback cdx", params=params, max_bytes=20_000_000, timeout=150.0)
-        if f is None:
-            return
+        f = await fetch(ctx, API, what="wayback cdx", params=params, max_bytes=20_000_000, timeout=150.0)
+        if f is None:       # only for a source that may answer 404
+            raise ModuleError("wayback: no answer")
+        if f.resp.truncated:
+            raise ModuleError("wayback cdx: response exceeded the size limit")
+        try:
+            rows = loads(f.resp.content, "wayback cdx")
+        except ModuleError as e:
+            raise ModuleError(f"{e}; the source may be busy, try again later") from e
         yield f.evidence
         ev = f.evidence.sha256
-        rows = f.data
         if not isinstance(rows, list):
             raise ModuleError("wayback: unexpected response shape")
-        if not rows:
-            return
-        header = rows[0]
-        if header != ["original", "timestamp", "mimetype", "statuscode"]:
+        if rows and rows[0] != ["original", "timestamp", "mimetype", "statuscode"]:
             raise ModuleError("wayback: unexpected CDX header")
+        if len(rows) < 2:       # nothing, or the header alone
+            yield info("wayback: no archived address of this domain", "no_result")
+            return
         hosts_seen: set[str] = set()
         count = 0
         for row in rows[1 : limit + 1]:
