@@ -246,6 +246,8 @@ button.entity-chip { cursor: pointer; }
 .data-table th { text-align: left; color: var(--color-text-secondary); font-weight: var(--font-weight-medium); border-bottom: 1px solid var(--color-border-default); padding: var(--space-2); position: sticky; top: 0; z-index: 1; background: var(--color-bg-canvas);
   box-shadow: 0 -3px 0 var(--color-bg-canvas), inset 0 -1px 0 var(--color-border-default); }   /* no slit above it when zoomed, and its line stays */
 .data-table td { border-bottom: 1px solid var(--color-border-subtle); padding: var(--space-2); height: 36px; vertical-align: middle; max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
+.table-wrap .data-table tbody tr { cursor: pointer; }
+.data-table td .link-btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .data-table tr.selected td { background: var(--color-accent-subtle); }
 .th-btn { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 0; }
 .results { list-style: none; margin: 0; padding: 0 var(--space-3) var(--space-2); overflow: auto; }

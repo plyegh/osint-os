@@ -333,6 +333,7 @@ def _when(ts: float) -> str:
 
 
 def _print_event(ev: RunEvent) -> None:
+    from .core.runtime import OTHER_KIND
     d, m = ev.data, ev.module
     match ev.kind:
         case "started":
@@ -351,6 +352,8 @@ def _print_event(ev: RunEvent) -> None:
             out(f"  . {d.get('level', 'info')} {m}: {d.get('message', '')}")
         case "module_finished":
             word = {"nothing": "nothing found", "not_checked": "NOT CHECKED"}.get(d.get("outcome", ""), "ok")
+            if d.get("outcome") == "not_checked" and OTHER_KIND & {n["code"] for n in d["notes"]}:
+                word = "does not apply"
             out(f"  = {m} {word} ({d.get('findings', 0)} findings, {d.get('seconds', 0)}s)")
         case "module_error":
             out(f"  ! {m} [{d.get('code', 'error')}]: {d.get('message', '')}")

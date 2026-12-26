@@ -35,6 +35,7 @@ MAX_TRIES = 500         # candidates per type that get an expensive check
 
 _EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,6}")
 _URL = re.compile(r"\bhttps?://[^\s<>\"'\\^`{|}]{3,2000}", re.IGNORECASE)
+_NEXT_WORDS = re.compile(r"(?<=[A-Za-z0-9])[가-힣ㄱ-ㆎ]")
 _PHONE = re.compile(r"(?<![\w+])\+\d[\d ()-]{6,20}\d(?!\w)")
 _HANDLE = re.compile(r"(?<![\w@./])@([A-Za-z0-9_](?:[A-Za-z0-9_.]{1,28})[A-Za-z0-9_])(?![\w@])")
 # A space after the colon, or Hangul before it (성명:한가람), or a full-width colon outside of a time.
@@ -123,6 +124,11 @@ def dates(text: str) -> list[str]:
 
 def _trim_url(url: str) -> str:
     """Drop the punctuation around a URL, also ``)`` followed by a Korean particle."""
+    # "https://b.example/abc확인해": letters right behind an ASCII one are the next word of the text, those
+    # behind a separator ("/wiki/서울") belong to the address
+    host = url.find("/", url.find("//") + 2)
+    if host > 0 and (m := _NEXT_WORDS.search(url, host)):
+        url = url[:m.start()]
     if "(" not in url:
         url = url.partition(")")[0]
     url = url.rstrip(".,;:!?]")

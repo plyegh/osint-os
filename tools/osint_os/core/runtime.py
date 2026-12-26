@@ -7,7 +7,7 @@ import logging
 import re
 import time
 import uuid
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Collection, Mapping
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -39,8 +39,20 @@ _CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,39}")
 NOT_CHECKED_CODES = frozenset({"list_missing", "list_damaged", "list_unsupported", "private_not_sent",
                                "text_too_long", "name_too_common", "picture_heic", "picture_unsupported",
                                "picture_too_big", "video_unsupported", "c2pa_draft", "not_a_name_there",
-                               "chat_unsupported", "chat_archive"})
+                               "chat_unsupported", "chat_archive", "other_site"})
+OTHER_KIND = frozenset({"chat_unsupported", "chat_archive", "other_site"})
+_PICTURE = re.compile(r"(?i)\.(jpe?g|png|gif|webp|tiff?|heic|heif|bmp|avif|svg|psd|raw|dng|cr2|nef|arw|jxl)$")
+_VIDEO = re.compile(r"(?i)\.(mp4|m4v|mov|avi|mkv|webm|flv|wmv|mpe?g|3gp|ts|mts|ogv|vob)$")
 NOTHING_CODES = frozenset({"no_result", "no_codes", "no_text", "not_seen_baltic", "not_heard_adsb"})
+
+
+def not_meant(codes: Collection[str], name: str) -> bool:
+    """The input is simply not of the kind that this check reads: a text has no video frames. Nothing is
+    missing then, while a picture that cannot be read is a gap. Studio has the same rule
+    (``gui/src/lib/run.js``)."""
+    return bool(OTHER_KIND & set(codes)
+                or "picture_unsupported" in codes and not _PICTURE.search(name)
+                or "video_unsupported" in codes and not _VIDEO.search(name))
 
 
 def _internal_host(host: str) -> bool:

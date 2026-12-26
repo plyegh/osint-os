@@ -37,7 +37,9 @@ export function RemoveItemDialog({ caseName, entityId, node, watched, onClose, o
       <p className="mono wrap">{middle(node?.value ?? entityId.split(':').slice(1).join(':'), 160)}</p>
       <p>{t('remove.goes')}</p>
       <ul>
-        {data && <><li>{t('remove.relations', { n: count(data.relations) })}</li><li>{t('remove.notes', { n: count(data.notes) })}</li></>}
+        {/* always there: the buttons below must not move under the pointer when the numbers arrive */}
+        <li>{t('remove.relations', { n: data ? count(data.relations) : '…' })}</li>
+        <li>{t('remove.notes', { n: data ? count(data.notes) : '…' })}</li>
         <li>{t('remove.evidence')}</li>
         {watched && <li>{t('remove.watch')}</li>}
       </ul>

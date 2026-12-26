@@ -575,7 +575,8 @@ export function TableView({ graph, selected, onSelect, modules, utc, gone, type 
             {th('trust', t('table.trust'))}{th('last_seen', t('table.lastSeen'), 'opt')}</tr></thead>
           <tbody>
             {rows.map((n) => (
-              <tr key={n.id} className={selected === n.id ? 'selected' : ''} aria-selected={selected === n.id}>
+              <tr key={n.id} className={selected === n.id ? 'selected' : ''} aria-selected={selected === n.id}
+                onClick={(e) => { if (!e.target.closest('button') && !String(window.getSelection())) onSelect(n.id); }}>
                 <td><EntityIcon type={n.type} size={14} /> {typeLabel(n.type, lang)}</td>
                 <td><button type="button" className={`link-btn ${MONO_TYPES.has(n.type) ? 'mono' : ''}`}
                   onClick={() => onSelect(n.id)}>{middle(n.value, 64)}</button>

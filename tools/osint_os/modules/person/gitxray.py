@@ -137,7 +137,7 @@ class GitXray(Module):
         target = repo_from_url(entity.value)
         if target is None:
             yield info("gitxray: not a https://github.com/<owner>/<repo> URL, nothing asked",
-                       "not_a_name_there")
+                       "other_site")
             return
         owner, repo = target
         repo_url = f"https://github.com/{owner}/{repo}"

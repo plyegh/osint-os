@@ -384,7 +384,7 @@ async def test_gitxray_opt_in_commit_emails():
 async def test_gitxray_skips_and_failures():
     ctx = _gitxray_ctx()
     r = await run_module(GitXray, ctx, Entity("url", "https://example.com/a/b"))
-    assert not ctx.bin_calls and r.logs and r.logs[0].code == "not_a_name_there"
+    assert not ctx.bin_calls and r.logs and r.logs[0].code == "other_site"
     ctx = FakeContext(GitXray)
     ctx.bins["gitxray"] = BinResult(0, b"banner only\nRate limit reached, sleeping\n", b"", timed_out=True)
     with pytest.raises(ModuleError, match="rate limit"):

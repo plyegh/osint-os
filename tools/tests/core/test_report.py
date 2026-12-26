@@ -513,3 +513,19 @@ def test_the_facts_of_the_modules_are_the_same_either_way(tmp_path, cfg) -> None
         fast = {name: module_facts(c, name) for name in REGISTRY}
         c.registry = REGISTRY
         assert fast == {name: module_facts(c, name) for name in REGISTRY}
+
+
+def test_a_check_for_another_kind_of_input_is_no_gap() -> None:
+    from osint_os.core import report
+    from osint_os.core.runtime import not_meant
+
+    for codes, name, out in (
+        ({"chat_unsupported"}, "a.pdf", True), ({"other_site"}, "https://a.example/", True),
+        ({"picture_unsupported"}, "a.txt", True), ({"picture_unsupported"}, "a.PNG", False),
+        ({"video_unsupported"}, "a.pdf", True), ({"video_unsupported"}, "a.mov", False),
+        ({"not_a_name_there"}, "jane_doe", False), ({"picture_heic"}, "a.heic", False)):
+        assert not_meant(codes, name) is out, (codes, name)
+        run = {"entity_id": "file:x", "input": name, "status": "ok", "results": [{
+            "module": "media.codes", "outcome": "not_checked",
+            "notes": [{"level": "info", "message": "m", "code": c} for c in codes]}]}
+        assert bool(report._unchecked([], [run], [])) is not out

@@ -396,6 +396,16 @@ describe('the table', () => {
     view = await mount(<TableView graph={{ nodes }} onSelect={none} modules={[]} type="geo" setType={none} />);
     expect(view.host.querySelectorAll('tbody tr')).toHaveLength(3);
   });
+
+  it('opens an item wherever its row is clicked, and once only', async () => {
+    const got = [];
+    const nodes = new Map([['email:a@b.c', { id: 'email:a@b.c', type: 'email', value: 'a@b.c', trust: 'collected' }]]);
+    view = await mount(<TableView graph={{ nodes }} onSelect={(id) => got.push(id)} modules={[]} />);
+    await act(async () => view.host.querySelector('tbody td').click());
+    expect(got).toEqual(['email:a@b.c']);
+    await act(async () => view.host.querySelector('tbody button').click());
+    expect(got).toHaveLength(2);
+  });
 });
 
 describe('the map', () => {

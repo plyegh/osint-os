@@ -52,7 +52,7 @@ async def failure(module, route, entity=DOM, **kw) -> ModuleError:
     ("person.github", "username", "x" * 40, "not_a_name_there"),
     ("person.github", "username", "홍길동", "not_a_name_there"),
     ("person.bluesky", "username", "alice", "not_a_name_there"),
-    ("person.gitxray", "url", "https://example.com/a/b", "not_a_name_there"),
+    ("person.gitxray", "url", "https://example.com/a/b", "other_site"),
     ("person.btc_explorer", "crypto_address", "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
      "not_a_name_there"),
     ("person.sanctions", "keyword", "???", "not_a_name_there"),

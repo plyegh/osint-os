@@ -39,6 +39,7 @@ from .fsutil import write_private
 from .removal import removed_values
 from .report_made import template
 from .report_options import APPENDICES, MASKS, SECTIONS, merged
+from .runtime import not_meant
 from .store import CHECKED_HERE, FROM_SENDER, PARTS, from_sender
 from .watch import role_of
 
@@ -469,7 +470,9 @@ def _unchecked(findings: list[dict[str, Any]], runs: list[dict[str, Any]],
             notes = [n for n in x.get("notes") or [] if isinstance(n, dict)]
             codes = [str(n.get("code") or "") for n in notes]
             code = str(x.get("code") or next(filter(None, codes), ""))
-            if x.get("outcome") == "not_checked" and not {code, *codes} & _SAID_BY_A_FINDING:
+            if x.get("outcome") == "not_checked" and not_meant({code, *codes}, r["input"] or name):
+                why = []
+            elif x.get("outcome") == "not_checked" and not {code, *codes} & _SAID_BY_A_FINDING:
                 why = [code or "error"]
             elif x.get("outcome") != "failed" and _PART & set(codes):
                 why = ["partial"]

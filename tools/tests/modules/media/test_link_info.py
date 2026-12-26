@@ -254,3 +254,11 @@ def test_hostile_links_take_no_time():
 def test_a_target_with_characters_nobody_sees_is_none(hidden):
     url = f"https://www.google.com/url?q=https://b.example/{hidden}x"
     assert unwrap(url) == (url, [], False)
+
+
+def test_the_next_word_of_a_text_is_no_part_of_a_link():
+    from osint_os.modules.media._textscan import candidates
+
+    text = "https://naver.me/abcd비밀번호는 https://ko.wikipedia.org/wiki/서울 https://한글.kr/가"
+    assert [v for t, v in candidates(text) if t == "url"] == [
+        "https://naver.me/abcd", "https://ko.wikipedia.org/wiki/서울", "https://한글.kr/가"]

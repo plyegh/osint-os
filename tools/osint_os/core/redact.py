@@ -56,7 +56,8 @@ module.start module.finish module.error module.skip input cli gui system phones 
 findings unchecked notes changes method values log contact date place person direct tor tor-strict
 missing damaged unsupported id offline blocked rate_limited timeout needs_key not_installed bad_input
 no_result private_not_sent list_missing list_damaged list_unsupported text_too_long name_too_common
-incomplete local proxy unknown stopped empty_answer not_a_name_there recent_only chat_unsupported chat_archive
+incomplete local proxy unknown stopped empty_answer
+not_a_name_there other_site recent_only chat_unsupported chat_archive
 """.split())
 _FIELDS = frozenset("type kind status severity trust level level_max module source sources actor action code "
                     "reason outcome group sha256 number run_id sections appendix mask modules".split())
