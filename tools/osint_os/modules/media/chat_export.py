@@ -5,10 +5,11 @@ messages. The texts stay in the file: no item, note or evidence repeats one. The
 content, never by its name; archives are not opened. ``_chat.py`` reads the file, in a child process that is
 killed when it takes too long.
 
-A participant of Telegram is an ``account`` with the number of the user (``telegram:user123``), because two
-people can have one name and a name can change; the name stands in ``display_name``. KakaoTalk gives a nickname
-(``person``), WhatsApp a name of the address book (``person``) or a ``phone``, a mailbox an ``email``. How often
-somebody wrote belongs to this file, so it is on the relation. A sender can write any name and date into a mail.
+A participant of Telegram is an ``account`` with the number of the user (``telegram:user123``), because
+two people can have one name and a name can change; the name stands in ``display_name``. KakaoTalk gives a
+nickname (``person``), WhatsApp a name of the address book (``person``) or a ``phone``, a mailbox an
+``email``. How often somebody wrote belongs to this file, so it is on the relation. A sender can write any
+name and date into a mail.
 """
 
 from __future__ import annotations
