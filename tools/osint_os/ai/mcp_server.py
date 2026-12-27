@@ -43,7 +43,8 @@ class Forwarder:
         try:
             res = await self.client.call_tool(name, arguments)
         except (GatewayUnavailable, GatewayError) as e:
-            return json.dumps({"ok": False, "error": str(e)}), True
+            text = str(e).replace(str(self.client.path), "its socket")      # no local path for an AI
+            return json.dumps({"ok": False, "error": text}), True
         return json.dumps(res, ensure_ascii=False), not bool(res.get("ok"))
 
 

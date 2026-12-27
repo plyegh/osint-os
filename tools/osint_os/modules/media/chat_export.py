@@ -18,13 +18,14 @@ import json
 from collections.abc import AsyncIterator
 from typing import Any
 
+from ...core import cuts
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
 from ...core.sandbox import run_worker
 from . import _chat
 from ._common import mk, rel
 from ._files import input_path
-from ._notes import REASONS, say
+from ._notes import REASONS, part, say
 
 TIMEOUT = 60.0
 
@@ -39,6 +40,8 @@ async def analyse_apart(path: str) -> dict[str, Any]:
         out = None
     if not isinstance(out, dict):
         raise ModuleError("the file cannot be read within the memory and time limits", code="bad_input")
+    if "error" in out:
+        raise ModuleError(f"the file cannot be read ({out['error']})", code="bad_input")
     return out
 
 
@@ -78,12 +81,18 @@ class ChatExport(Module):
             content_type="application/json", note=f"{n}: summary without the messages",
             entity_ids=[entity.id])
         yield ev
+        more_people = max(0, r["people_total"] - _chat.MAX_PEOPLE)
+        if more_people or any(r[k] for k in ("items_left", "unreadable", "long", "stopped", "damaged")):
+            cuts.note(" ", 0)           # it was cut in the child process
+            yield part()
         if r["stopped"]:
             yield say("chat_stopped", warning=True, limit=REASONS[r["stopped"]][0])
         if r["damaged"]:
             yield say("chat_damaged", warning=True)
         if r["unreadable"]:
             yield say("chat_unreadable", warning=True, count=r["unreadable"])
+        if r["long"]:
+            yield say("chat_long", warning=True, count=r["long"])
         yield say("chat_summary", messages=r["messages"], people=r["people_total"],
                   format=REASONS["mbox"][0] if kind == "mbox" else kind)
         if r["zone"] == "unknown":
@@ -93,8 +102,8 @@ class ChatExport(Module):
                       zone=REASONS[r["zone"]][0])
         if r["secrets"]:
             yield say("chat_secret", warning=True, count=r["secrets"])
-        if (left := r["people_total"] - _chat.MAX_PEOPLE) > 0:
-            yield say("chat_more_people", left=left, kept=_chat.MAX_PEOPLE)
+        if more_people:
+            yield say("chat_more_people", left=more_people, kept=_chat.MAX_PEOPLE)
         if r["items_left"]:
             yield say("chat_more", left=r["items_left"], kept=len(items))
         keep = {k: v for k, v in r.items() if v and k != "secrets"}

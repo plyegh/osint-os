@@ -32,6 +32,7 @@ APP_ID = "org.osintos.Studio"
 TITLE = "OSINT Studio"
 VENV_PYTHON = "/opt/osint-os/venv/bin/python"
 ICON = "/usr/share/osint-os/branding/icon-studio.svg"
+NET_MODE = Path("/run/osint-os/net-mode")     # written by osint-net: direct | tor | tor-strict
 XDG_OPEN = "/usr/lib/osint-os/open-url"   # validates http(s), execs firefox-esr (AppArmor osint-firefox)
 PORT_TIMEOUT = 30.0
 MAX_URL = 8192
@@ -208,8 +209,9 @@ def after_crash(earlier: list[float], now: float) -> tuple[list[float], bool]:
     return times, len(times) < CRASH_LIMIT
 
 
-def display_url(uri: str) -> str:
+def display_url(uri: str, lang: str = "en") -> str:
     """Text for the native confirmation: visible escapes + punycode host."""
+    text = LINK_TEXT[lang]
     u = urllib.parse.urlsplit(uri)
     host = u.hostname or ""
     try:
@@ -217,8 +219,25 @@ def display_url(uri: str) -> str:
     except UnicodeError:
         ascii_host = host
     shown = _CTRL.sub(lambda m: f"⟨U+{ord(m.group()):04X}⟩", uri)
-    extra = f"\nPunycode host: {ascii_host}" if ascii_host != host else ""
-    return f"{shown}\n\nHost: {host}{extra}"
+    extra = f"\n{text['punycode']}: {ascii_host}" if ascii_host != host else ""
+    return f"{shown}\n\n{text['host']}: {host}{extra}"
+
+
+def net_mode(path: Path | None = None) -> str:
+    """The connection now; "unknown" when it cannot be read."""
+    try:
+        with open(path or NET_MODE, encoding="ascii") as fh:
+            mode = fh.read(40).strip()
+    except (OSError, ValueError):
+        return "unknown"
+    return mode if mode in ("direct", "tor", "tor-strict") else "unknown"
+
+
+def link_question(uri: str, lang: str, mode: str) -> tuple[str, str]:
+    """(title, text) of the question before a page is opened: Firefox never uses the Tor of Studio."""
+    text = LINK_TEXT[lang]
+    title, about = {"tor-strict": ("blocked", "how"), "tor": ("title", "tor")}.get(mode, ("title", "ip"))
+    return text[title], f"{display_url(uri, lang)}\n\n{text[about]}"
 
 
 def safe_filename(name: str, fallback: str = "download.bin") -> str:
@@ -285,6 +304,28 @@ CLOSE_TEXT = {
     "ko": {"title": "Studio를 닫을까요?", "text": "아직 저장하지 않은 글이 있어요. 닫으면 사라져요.",
            "stay": "돌아가기", "close": "저장하지 않고 닫기"},
 }
+LINK_TEXT = {
+    "en": {"title": "Open in Firefox?", "open": "Open in Firefox", "cancel": "Cancel", "close": "Close",
+           "host": "Host", "punycode": "Punycode host",
+           "ip": "The site can see your real IP address.",
+           "tor": "Firefox does not use Tor. If you open it, the site can see your real IP address.",
+           "blocked": "Firefox cannot open pages with this connection",
+           "how": "The connection is \"Tor only\": everything that does not go through Tor is blocked, "
+                  "Firefox too. You can change it in the settings, under Connection."},
+    "ko": {"title": "Firefox에서 열까요?", "open": "Firefox에서 열기", "cancel": "취소", "close": "닫기",
+           "host": "호스트", "punycode": "퓨니코드 호스트",
+           "ip": "사이트가 내 실제 IP 주소를 볼 수 있어요.",
+           "tor": "Firefox는 Tor를 쓰지 않아요. 열면 사이트가 내 실제 IP 주소를 볼 수 있어요.",
+           "blocked": "이 연결 방식에서는 Firefox로 페이지를 열 수 없어요",
+           "how": "지금은 ‘Tor 전용’이라 Tor가 아닌 연결은 Firefox까지 모두 막아요. "
+                  "설정의 연결 방식에서 바꿀 수 있어요."},
+}
+BACKEND_TEXT = {
+    "en": {"close": "Close", "start": "Studio could not start: {why}",
+           "stopped": "A part of Studio stopped. Your cases are safe. Please start OSINT Studio again."},
+    "ko": {"close": "닫기", "start": "Studio를 시작하지 못했어요: {why}",
+           "stopped": "Studio의 일부가 멈췄어요. 케이스는 그대로 있어요. OSINT Studio를 다시 시작해 주세요."},
+}
 KNOWN_FILES = ("jpg", "jpeg", "png", "gif", "webp", "tif", "tiff", "bmp", "heic", "heif", "avif", "pdf",
                "txt", "mbox", "csv", "tsv", "md", "json", "xml", "log", "srt", "vtt", "ics", "eml", "html",
                "htm", "doc", "docx", "odt", "hwp", "hwpx", "xls", "xlsx")
@@ -344,7 +385,7 @@ def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + Web
             if obj.find_property(name) is not None:   # type: ignore[attr-defined]
                 obj.set_property(name, v)              # type: ignore[attr-defined]
 
-    def confirm(parent: Gtk.Window, title: str, text: str, ok: str, cancel: str = "Cancel") -> bool:
+    def confirm(parent: Gtk.Window, title: str, text: str, ok: str, cancel: str) -> bool:
         dlg = Gtk.MessageDialog(transient_for=parent, modal=True, message_type=Gtk.MessageType.WARNING,
                                 buttons=Gtk.ButtonsType.NONE, text=title)
         dlg.format_secondary_text(text)                # plain text, no markup
@@ -356,18 +397,26 @@ def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + Web
         return res == Gtk.ResponseType.ACCEPT
 
     def fatal(parent: Gtk.Window | None, text: str) -> None:
-        dlg = Gtk.MessageDialog(transient_for=parent, modal=True, message_type=Gtk.MessageType.ERROR,
-                                buttons=Gtk.ButtonsType.CLOSE, text=TITLE)
-        dlg.format_secondary_text(text)
+        tell(parent, TITLE, text, BACKEND_TEXT[ui_language()]["close"], Gtk.MessageType.ERROR)
+
+    def tell(parent: Gtk.Window | None, title: str, text: str, close: str,
+             kind: Gtk.MessageType = Gtk.MessageType.INFO) -> None:
+        dlg = Gtk.MessageDialog(transient_for=parent, modal=True, message_type=kind,
+                                buttons=Gtk.ButtonsType.NONE, text=title)
+        dlg.format_secondary_text(text)                # plain text, no markup
+        dlg.add_button(close, Gtk.ResponseType.CLOSE)
         dlg.run()
         dlg.destroy()
 
     def open_external(win: Gtk.Window, uri: str) -> None:
         if not external_ok(uri):
             return
-        if confirm(win, "Open in Firefox?", display_url(uri) +
-                   "\n\nThe site will see your connection according to the current network mode.",
-                   "Open in Firefox"):
+        lang, mode = ui_language(), net_mode()
+        words = LINK_TEXT[lang]
+        title, text = link_question(uri, lang, mode)
+        if mode == "tor-strict":
+            tell(win, title, text, words["close"])
+        elif confirm(win, title, text, words["open"], words["cancel"]):
             with contextlib.suppress(OSError):
                 subprocess.Popen([XDG_OPEN, uri], stdin=subprocess.DEVNULL,  # nosec B603
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -382,7 +431,7 @@ def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + Web
             proc, port = spawn_backend(token)
             code = bootstrap_code(port, token)
         except Exception as e:  # noqa: BLE001
-            fatal(None, f"Could not start the Studio backend: {e}")
+            fatal(None, BACKEND_TEXT[ui_language()]["start"].format(why=e))
             app.quit()
             return
         state["proc"] = proc
@@ -609,7 +658,7 @@ def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + Web
 
         def watch_backend() -> bool:
             if proc.poll() is not None:
-                fatal(win, "The Studio backend stopped. Please restart OSINT Studio.")
+                fatal(win, BACKEND_TEXT[ui_language()]["stopped"])
                 app.quit()
                 return False
             return True

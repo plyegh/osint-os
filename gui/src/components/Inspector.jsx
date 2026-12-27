@@ -148,7 +148,7 @@ function warnings(ent, t) {
 /** Order (ux D2): value and who added it, actions, warnings, what was found, what to try next,
  *  fingerprints, evidence, connections, notes, raw values. */
 export function Inspector({ caseName, entityId, version, modules, onSelect, onPivot, onRun, busy, onOpenExternal, onShowEvidence,
-  phoneCountry, onPhoneCountry, watches, onWatch, onWatchRun, onShowChanges, onOcrLangs, imported, onRemove, onShowOnMap, failed = NO_CHECKS, onRetry, utc }) {
+  phoneCountry, onPhoneCountry, watches, onWatch, onWatchRun, onShowChanges, onOcrLangs, imported, onRemove, onShowOnMap, failed = NO_CHECKS, onRetry, tz }) {
   const { t, lang } = useT();
   const [ent, setEnt] = useState(null);
   const [state, setState] = useState('empty');
@@ -225,7 +225,7 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
         <span className={MONO_TYPES.has(ent.type) ? 'mono wrap' : 'wrap'}>{visible(ent.value)}</span>
         <CopyButton value={ent.value} />
       </div>
-      {gone[ent.id] && <p className="gone-line"><GoneMark gone={gone[ent.id]} modules={modules} utc={utc} /></p>}
+      {gone[ent.id] && <p className="gone-line"><GoneMark gone={gone[ent.id]} modules={modules} tz={tz} /></p>}
       {idn?.isIdn && <p className="muted small mono">{t('insp.idn', { ascii: idn.ascii })}</p>}
       <div className="row">
         <button type="button" className="btn primary small" onClick={() => onPivot(ent.id)} aria-keyshortcuts="P">{t('insp.pivot')}</button>
@@ -237,7 +237,7 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
       {failed.length > 0 && onRetry && <div className="row failed-here"><StateIcon state="attention" /><span className="small">{t('insp.failed', { n: failed.length })}</span>
         <button type="button" className="btn secondary small" onClick={() => onRetry(ent.id, failed.map((f) => f.params?.module || f.module))}>{t(failed.length > 1 ? 'find.retryAll' : 'find.retry')}</button></div>}
       {watched.map((w) => <WatchBox key={w.id} caseName={caseName} w={w} modules={modules} busy={busy} onRun={onWatchRun} reload={watches.reload}
-        onShowChanges={onShowChanges} utc={utc} />)}
+        onShowChanges={onShowChanges} tz={tz} />)}
       {warn.length > 0 && <div className="warn-chips">{warn.map((w) => <span key={w} className="warn-chip">{w}</span>)}</div>}
       {noCountry && <PhoneCountry ent={ent} phoneCountry={phoneCountry} onCountry={onPhoneCountry} onRun={onRun} busy={busy} />}
       {ent.type === 'image' && (attrs.path || attrs.role === 'video_frame') && <Thumbnail src={path.thumbnail(caseName, ent.id)} name={visible(ent.value)} />}
@@ -277,7 +277,7 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
             <ul className="plain">
               {evidence.map((ev) => (
                 <li key={ev.sha256}><button type="button" className="link-btn" title={ev.sha256} onClick={() => onShowEvidence(ev.sha256)}>{moduleTitle(ev.module, lang, modules)}</button>
-                  <span className="muted small"> · {formatTs(ev.retrieved_at, utc)}</span></li>
+                  <span className="muted small"> · {formatTs(ev.retrieved_at, tz)}</span></li>
               ))}
             </ul></details>
         )}
@@ -289,7 +289,7 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
                   {rels.slice(0, 100).map((r) => {
                     const other = r.src === ent.id ? r.dst : r.src;
                     const [ty, ...rest] = other.split(':');
-                    return <li key={r.id}><EntityChip type={ty} value={rest.join(':')} onClick={() => onSelect(other)} />{distanceOf(r) !== null && <span className="muted small"> {t('alike.distance', { n: distanceOf(r) })}</span>}{r.attrs?.messages > 0 && <span className="muted small"> {t('rel.messages', { n: r.attrs.messages })}</span>} <GoneMark gone={gone[r.id]} link modules={modules} utc={utc} /></li>;
+                    return <li key={r.id}><EntityChip type={ty} value={rest.join(':')} onClick={() => onSelect(other)} />{distanceOf(r) !== null && <span className="muted small"> {t('alike.distance', { n: distanceOf(r) })}</span>}{r.attrs?.messages > 0 && <span className="muted small"> {t('rel.messages', { n: r.attrs.messages })}</span>} <GoneMark gone={gone[r.id]} link modules={modules} tz={tz} /></li>;
                   })}
                 </ul>{rels.some((r) => r.attrs?.role === 'looks_alike') && <p className="muted small">{t('alike.note')}</p>}</div>
             ))}</details>
@@ -297,7 +297,7 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
         <details ref={notesRef} open={notes.length > 0 || !!note}><summary>{t('insp.notes', { n: notes.length })}</summary>
           <ul className="plain">
             {notes.map((n) => (
-              <li key={n.id || n.ts} className="note"><span className="muted small">{formatTs(n.ts, utc)}</span>{String(n.actor).startsWith('imported:') && <> <ActorBadge actor={n.actor} /></>}<p className="wrap">{visible(n.text)}</p></li>
+              <li key={n.id || n.ts} className="note"><span className="muted small">{formatTs(n.ts, tz)}</span>{String(n.actor).startsWith('imported:') && <> <ActorBadge actor={n.actor} /></>}<p className="wrap">{visible(n.text)}</p></li>
             ))}
           </ul>
           <form onSubmit={addNote} className="note-form">
@@ -311,8 +311,8 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
           <table className="attrs"><tbody>
             {Object.entries(attrs).map(([k, v]) => <tr key={k}><th scope="row" className="muted">{visible(k)}</th><td><RawValue value={v} /></td></tr>)}
             <tr><th scope="row" className="muted">{t('insp.sources')}</th><td className="mono wrap">{(ent.sources || []).map(visible).join(', ') || '—'}</td></tr>
-            <tr><th scope="row" className="muted">{t('insp.firstSeen')}</th><td>{formatTs(ent.first_seen, utc)}</td></tr>
-            <tr><th scope="row" className="muted">{t('insp.lastSeen')}</th><td>{formatTs(ent.last_seen, utc)}</td></tr>
+            <tr><th scope="row" className="muted">{t('insp.firstSeen')}</th><td>{formatTs(ent.first_seen, tz)}</td></tr>
+            <tr><th scope="row" className="muted">{t('insp.lastSeen')}</th><td>{formatTs(ent.last_seen, tz)}</td></tr>
           </tbody></table></details>
         {onRemove && <button type="button" className="btn ghost small remove-item" onClick={() => onRemove(ent.id)}>{t('remove.button')}</button>}
       </div>

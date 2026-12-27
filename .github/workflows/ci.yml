@@ -48,7 +48,7 @@ jobs:
         run: bandit -q -r tools/osint_os installer --severity-level medium
       - name: pytest (offline)
         working-directory: tools
-        run: pytest -q tests ../installer/ci/tests/test_release_gate.py ../installer/ci/tests/test_update.py ../installer/ci/tests/test_migrate_0_8_0.py
+        run: pytest -q tests ../installer/ci/tests/test_release_gate.py ../installer/ci/tests/test_update.py ../installer/ci/tests/test_migrate_0_8_0.py ../installer/ci/tests/test_payload.py ../installer/ci/tests/test_workflows.py
       - name: checks of the file opener and the capture reader (offline)
         # what needs a user namespace is skipped where the runner refuses it; the booted image runs it for real
         run: pytest -q -rs verify/tests
@@ -105,7 +105,7 @@ jobs:
         run: python3 -I installer/check-tools-lock.py
       - name: locks up to date with their inputs
         run: installer/update-locks.sh --check
-      - name: pip-audit (PyPI + OSV) over every lock
+      - name: pip-audit (PyPI + OSV) and OSV by Git repository over every lock
         run: installer/audit-locks.sh "$RUNNER_TEMP/audit"
       - name: keep audit results
         if: always()

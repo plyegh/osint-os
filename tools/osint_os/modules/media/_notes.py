@@ -94,6 +94,12 @@ NOTES: dict[str, tuple[str, str]] = {
         "picture for the rest",
         "사진 속 글자에 비밀 정보로 보이는 것이 있어서 그 부분은 뺐어요 ({kind}). 나머지는 사진에서 "
         "확인하세요"),
+    "text_more": (
+        "{left} more {what} were found; there were too many to keep them all",
+        "{what} {left}개를 더 찾았지만 너무 많아서 모두 저장하지는 못했어요"),
+    "text_end": (
+        "only the first {read} characters were looked through; the {left} after them were not",
+        "처음 {read}자만 살펴봤어요. 그 뒤 {left}자는 확인하지 않았어요"),
     "ocr_lang_missing": (
         "these languages are not installed for text recognition: {langs}",
         "글자 인식에 쓸 언어가 설치되어 있지 않아요: {langs}"),
@@ -196,6 +202,9 @@ NOTES: dict[str, tuple[str, str]] = {
     "chat_damaged": (
         "the file is damaged or cut off; what could be read before that is shown",
         "파일이 손상됐거나 중간에 끊겼어요. 그 앞까지 읽은 내용만 보여 줘요"),
+    "chat_long": (
+        "{count} messages were too long; only their beginning was read",
+        "너무 긴 메시지 {count}개는 앞부분만 읽었어요"),
     "chat_unreadable": (
         "{count} messages could not be read and are missing here",
         "메시지 {count}개는 읽을 수 없어서 빠졌어요"),
@@ -229,12 +238,35 @@ REASONS: dict[str, tuple[str, str]] = {
     "utc": ("UTC", "세계 표준시(UTC)"),
     "local": ("time of the phone or computer that made the file", "파일을 만든 휴대폰이나 컴퓨터의 시각"),
     "mbox": ("mailbox", "메일함"),
+    # what the note text_more counts
+    "kind_email": ("e-mail addresses", "이메일 주소"),
+    "kind_url": ("links", "링크"),
+    "kind_phone": ("phone numbers", "전화번호"),
+    "kind_username": ("user names", "사용자 이름"),
+    "kind_ip": ("IP addresses", "IP 주소"),
+    "kind_domain": ("domains", "도메인"),
+    "kind_geo": ("positions", "좌표"),
+    "kind_crypto_address": ("wallet addresses", "지갑 주소"),
+    "kind_fields": ("labelled lines", "이름표가 붙은 항목"),
+    "kind_dates": ("dates", "날짜"),
+    "kind_other": ("clues of other kinds", "그 밖의 단서"),
+    "kind_hops": ("mail servers on the way", "거쳐 온 메일 서버"),
+    "kind_auth": ("results of sender checks", "발신자 확인 결과"),
+    "kind_header": ("addresses in the header", "헤더에 있는 주소"),
+    "kind_header_chars": ("characters of long headers", "긴 헤더의 글자"),
+    "kind_body_chars": ("characters of the message text", "본문 글자"),
+    "kind_links": ("links whose text names another site", "글자와 다른 곳으로 가는 링크"),
 }
 
 
 def text(code: str, lang: str = "en", **values: Any) -> str:
     """One pass over the template: values are never read as a format string."""
     return re.sub(r"\{(\w+)\}", lambda m: str(values.get(m[1], "")), NOTES[code][lang == "ko"])
+
+
+def part() -> LogEvent:
+    """Goes with every note that names something left out: a report then says that the answer is not whole."""
+    return warn("only a part of what is in the file was kept; the file itself has the rest", "partial")
 
 
 def say(code: str, *, warning: bool = False, **values: Any) -> LogEvent:

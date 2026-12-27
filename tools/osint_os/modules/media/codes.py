@@ -25,9 +25,9 @@ from ...core.detect import detect, mask_sensitive
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
 from . import _textscan as ts
-from ._common import as_dict, clip, dedupe, mk, opt_int, rel
+from ._common import as_dict, clip, dedupe, first, mk, opt_int, rel
 from ._files import input_path, read_all
-from ._notes import SECRETS, say
+from ._notes import SECRETS, part, say
 from ._picture import MAX_BYTES, SCALE, TooBig, container, grey, picture_kind
 from ._secret_runs import public_part
 from ._secret_words import code_like
@@ -66,8 +66,8 @@ def _escaped_url(s: str) -> str:
 def _fields(s: str) -> dict[str, list[str]]:
     """``KEY:value;`` pairs of WIFI:, MECARD: and MATMSG: codes; ``\\;`` is a semicolon in a value."""
     out: dict[str, list[str]] = {}
-    for part in re.findall(r"(?:[^;\\]|\\.)+", s, re.DOTALL)[:100]:
-        key, sep, value = part.partition(":")
+    for pair in first(re.findall(r"(?:[^;\\]|\\.)+", s, re.DOTALL), 100, "mentions"):
+        key, sep, value = pair.partition(":")
         if sep and value:
             out.setdefault(key.strip().upper(), []).append(re.sub(r"\\(.)", r"\1", value))
     return out
@@ -75,7 +75,7 @@ def _fields(s: str) -> dict[str, list[str]]:
 
 def _vcard(s: str) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
-    for line in re.sub(r"\r?\n[ \t]", "", s).splitlines()[:300]:
+    for line in first(re.sub(r"\r?\n[ \t]", "", s).splitlines(), 300, "mentions"):
         key, sep, value = line.partition(":")
         name = key.partition(";")[0].rpartition(".")[2].strip().upper()
         if sep and name in ("TEL", "EMAIL", "URL"):
@@ -91,7 +91,7 @@ def _phone(v: str) -> str:
 def _contact(f: dict[str, list[str]]) -> list[tuple[str, str]]:
     return [(type_, re.sub(r"(?i)^(?:tel|mailto):", "", v).partition("?" if type_ == "email" else ";")[0])
             for key, type_ in (("TEL", "phone"), ("EMAIL", "email"), ("TO", "email"), ("URL", "url"))
-            for v in f.get(key, [])[:20]]
+            for v in first(f.get(key, []), 20, "mentions")]
 
 
 def _wifi(s: str) -> dict[str, Any] | None:
@@ -127,7 +127,8 @@ def read_payload(s: str, fmt: str) -> tuple[str, dict[str, Any], list[tuple[str,
     if head in ("mecard", "matmsg", "bizcard"):
         return "contact" if head != "matmsg" else "email", keep, _contact(_fields(rest))
     if head == "mailto":
-        return "email", keep, [("email", unquote(a)) for a in rest.partition("?")[0].split(",")[:20]]
+        many = rest.partition("?")[0].split(",")
+        return "email", keep, [("email", unquote(a)) for a in first(many, 20, "mentions")]
     if head in ("tel", "sms", "smsto", "mms", "mmsto"):
         return "phone" if head == "tel" else "message", keep, [("phone", re.split(r"[:;?]", rest)[0])]
     if head == "geo":
@@ -174,7 +175,8 @@ def joined_secrets(texts: list[str | None], known: dict[int, str]) -> dict[int, 
             if any(i in known for i in part) or all(i in out for i in part):
                 continue
             row = [str(texts[i]).strip() for i in part]
-            if sum(map(len, row)) > (MAX_JOINED if size < 5 else MAX_JOINED // 2):
+            # on so many codes each holds a word or a piece of a key, not a page
+            if sum(map(len, row)) > MAX_JOINED // (1 if size == 2 else 2 if size < 15 else 4):
                 continue
             for between in ("", " ", "\n"):
                 if kind := secret_kind(between.join(row)):
@@ -294,7 +296,7 @@ class Codes(Module):
             elif what == "wifi":
                 yield say("code_wifi", network=keep.get("network", "?"))
             else:
-                if c.get("cut") is True:
+                if c.get("cut") is True or len(c["text"]) > len(text):
                     entry["cut"] = True
                     yield say("code_cut")
                 if visible(text) != text.replace("\r\n", "\n").replace("\r", "\n"):
@@ -307,6 +309,8 @@ class Codes(Module):
             content_type="application/json", note=f"{n}: codes read (secrets left out)",
             entity_ids=[entity.id])
         yield ev
+        if more or any(x.get("cut") for x in codes):
+            yield part()
         if more:
             yield say("codes_more", warning=True)
         upd = mk(entity.type, entity.value, n, codes=codes, code_count=len(codes), codes_evidence=ev.sha256)

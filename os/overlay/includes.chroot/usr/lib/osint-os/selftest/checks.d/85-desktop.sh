@@ -91,6 +91,19 @@ if grep -qs '<Name>OSINT OS</Name>' /etc/xdg/menus/xfce-applications.menu \
 else
 	warn desktop.menu "OSINT OS menu or favourites missing (replaced by an update?)"
 fi
+# The user guide (menu, OSINT Studio) is part of the image and works offline: nothing in it is loaded from elsewhere.
+bad=()
+for l in ko en; do
+	f="/usr/share/osint-os/docs/GUIDE.$l.html"
+	if [ "$(stat -c '%a %U' "$f" 2>/dev/null)" != "644 root" ] || [ ! -s "$f" ]; then bad+=("$f missing or not 0644 root")
+	elif grep -qiE '<script|<iframe|<(link|img|source|video|audio)[^>]*(src|srcset|href)=.?(https?:)?//|url\(.?(https?:)?//' "$f"; then bad+=("$f loads something"); fi
+done
+grep -qsx 'Exec=/usr/lib/osint-os/menu-action guide' /usr/share/applications/osint-guide.desktop || bad+=("no menu entry")
+if [ "${#bad[@]}" -eq 0 ]; then
+	pass desktop.guide "Korean and English, in the menu, nothing loaded from the internet"
+else
+	fail desktop.guide "$(IFS=';'; echo "${bad[*]}")"
+fi
 # Kali's packages copy their templates over our files now and then: the templates are ours (keep-config).
 lost="" n=0
 while read -r t; do

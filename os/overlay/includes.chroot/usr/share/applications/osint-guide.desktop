@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=User guide
+Name[ko]=사용 설명서
+Comment=How to use OSINT OS (works offline)
+Comment[ko]=OSINT OS 사용 방법 (인터넷 없이 볼 수 있어요)
+Exec=/usr/lib/osint-os/menu-action guide
+Icon=help-browser
+Terminal=false
+Categories=X-OSINT-OS;
+Keywords=help;guide;manual;
+Keywords[ko]=도움말;설명서;사용법;
+StartupNotify=true

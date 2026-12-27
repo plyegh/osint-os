@@ -1,5 +1,7 @@
 # Installing OSINT OS in a virtual machine
 
+Korean: [INSTALL.ko.md](INSTALL.ko.md)
+
 OSINT OS ships as one live ISO per CPU type (< 2 GiB each): `osint-os-<version>-amd64.iso` for
 Intel/AMD PCs and Intel Macs, `osint-os-<version>-arm64.iso` for **Apple Silicon Macs (M1 and later)**
 and other 64-bit Arm hosts. The ISO runs as a
@@ -95,12 +97,14 @@ install from this ISO, easy or manual, gets the hardening listed above
 
 ## 4. First steps
 
-* The first-login wizard shows the security notes and lets you pick a network mode
-  (Direct / Tor / Tor-strict). OSINT Studio starts after it.
+* The first-login wizard asks for the language and the connection (Direct / Tor / Tor only; in a live
+  session for a password, too). OSINT Studio starts after it.
+* The user guide (backup, what others can see, PDF, help) is in the OSINT OS menu and in Studio under
+  Settings, About. It works offline: [GUIDE.md](GUIDE.md), Korean: [GUIDE.ko.md](GUIDE.ko.md).
 * Terminal: `osint doctor` (self-test), `osint case new demo --scope example.com`,
   `osint run example.com`, `osint report --format html`. AI agents: `osint ai setup claude`.
-* Updates: `sudo apt update && sudo apt full-upgrade` (Kali rolling), app/tool pins:
-  `osint update --check`.
+* Updates: the system looks for security updates of Kali every day; install them with **Update** in the menu
+  or `osint update`. `osint update --check` only shows them.
 * A new OSINT OS version, without reinstalling: section 5.
 * Security: a weekly security watch ranks known vulnerabilities of the installed packages
   (CISA KEV, EPSS, CVSS/CWE) and tells you what `osint update` fixes: `osint security`.
@@ -110,7 +114,7 @@ install from this ISO, easy or manual, gets the hardening listed above
 
 When a release has an update bundle (`osint-os-update-<version>.tar.gz`), an installed system goes to
 that version without a new ISO: cases, settings and API keys stay. A bundle updates
-exactly one version (0.8.0 to 0.9.0); after skipping releases, apply the bundles one after the other.
+exactly one version (1.0.0 updates 0.9.0); after skipping releases, apply the bundles one after the other.
 
 1. Take a VM snapshot, if your VM program has them.
 2. Download the bundle inside the VM. Copy its SHA-256 from the release page.
@@ -118,7 +122,7 @@ exactly one version (0.8.0 to 0.9.0); after skipping releases, apply the bundles
 4. In a terminal (one command; put your file name and the published SHA-256 at the end):
 
    ```sh
-   sudo bash -c 'set -eu; d=$(mktemp -d /root/osint-update.XXXXXX); trap "rm -rf $d" EXIT; cp -- "$1" "$d/b.tgz"; echo "$2  $d/b.tgz" | sha256sum -c --quiet -; tar -C "$d" --no-same-owner -xzf "$d/b.tgz"; bash "$d"/osint-os-update-*/apply.sh ${3:-}' update ~/Downloads/osint-os-update-0.9.0.tar.gz PUT-THE-PUBLISHED-SHA256-HERE
+   sudo bash -c 'set -eu; d=$(mktemp -d /root/osint-update.XXXXXX); trap "rm -rf $d" EXIT; cp -- "$1" "$d/b.tgz"; echo "$2  $d/b.tgz" | sha256sum -c --quiet -; tar -C "$d" --no-same-owner -xzf "$d/b.tgz"; bash "$d"/osint-os-update-*/apply.sh ${3:-}' update ~/Downloads/osint-os-update-1.0.0.tar.gz PUT-THE-PUBLISHED-SHA256-HERE
    ```
 
    Add ` --check` at the very end to see what would change; nothing is changed then.
@@ -148,7 +152,8 @@ What it does:
 * stops when Kali would change the Python version together with a new package: then use the new ISO;
 * needs about 1.2 GB of free space for the time of the update; it checks this first and says so;
 * respects packages you put on hold: they stay as they are;
-* 0.9.0 removes Ghostscript. PDF files open as before, PostScript (`.ps`, `.eps`) files no longer do;
+* brings fixed Python libraries of the app along (since 1.0.0). A new version of the AI command line programs
+  (Claude Code, Codex) comes only with a new ISO;
 * refuses live sessions (use the new ISO), other versions, and older versions.
 
 Download: nothing for 0.4.0 to 0.5.0 and the versions after it, about 35 MB for 0.3.0 to 0.4.0 (23 MB package lists, 12 MB packages; 0.2.0 to 0.3.0 needed
@@ -159,6 +164,13 @@ about 85 MB, 75 MB of it package lists). A bundle without new packages needs no 
 Choose **Live system**. User `osint`, password `osint` (public; only for the screen
 lock). There is no `sudo` until you choose your own password in the first-boot wizard. Nothing
 is kept after shutdown unless you export it.
+
+## 7. Known limits
+
+* **Firefox ESR**: this release ships the newest version that Kali offers (153.8). Mozilla fixed security problems in
+  153.9 that Kali does not have yet. The daily check shows the update when it arrives. Until then open unknown
+  sites only inside the virtual machine, which is where OSINT OS belongs anyway.
+* Update bundles are not signed yet: compare the SHA-256.
 
 ## How this is tested
 

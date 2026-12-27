@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import IO, TYPE_CHECKING
 
 from .. import __version__
-from .fsutil import ensure_parent_dir, private_umask
+from .fsutil import ensure_parent_dir, held_dir, hold, private_umask
 
 if TYPE_CHECKING:
     from .case import Case
@@ -107,6 +107,7 @@ def new_file(out: Path, case: Case) -> Iterator[IO[bytes]]:
     try:
         with os.fdopen(fd, "wb") as fh:
             os.fchmod(fh.fileno(), 0o600)
+            hold(fh.fileno())
             yield fh
             fh.flush()
             os.fsync(fh.fileno())
@@ -127,8 +128,8 @@ def output_path(case: Case, out: Path, suffix: str) -> Path:
 
 def export_case(case: Case, out: Path) -> Path:
     out = output_path(case, out, ".tar.zst")
-    with tempfile.TemporaryDirectory(prefix="osint-export-") as tmp:
-        snapshot = Path(tmp) / "case.db"
+    with held_dir("osint-export-") as tmp:
+        snapshot = tmp / "case.db"
         case.store.backup(snapshot)
         files = _files(case, snapshot)
         manifest = json.dumps({"case": case.name, "engine": f"osint-os {__version__}",
@@ -147,9 +148,12 @@ def export_case(case: Case, out: Path) -> Path:
                 with tarfile.open(fileobj=fh, mode="w:zst") as tar:  # type: ignore[call-overload]
                     _write_tar(tar, case, files, manifest)
             else:
-                plain = Path(tmp) / "case.tar"
+                plain = tmp / "case.tar"
                 with private_umask(), plain.open("wb") as pfh:
                     _write_tar(pfh, case, files, manifest)
-                subprocess.run([binary, "-q", "-19", "-c", "--", str(plain)],  # nosec B603
-                               check=True, stdin=subprocess.DEVNULL, stdout=fh, timeout=3600)
+                try:
+                    subprocess.run([binary, "-q", "-19", "-c", "--", str(plain)],  # nosec B603
+                                   check=True, stdin=subprocess.DEVNULL, stdout=fh, timeout=3600)
+                except subprocess.SubprocessError as e:
+                    raise RuntimeError("the archive could not be written; is the disk full?") from e
     return out

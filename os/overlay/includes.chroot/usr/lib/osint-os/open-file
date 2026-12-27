@@ -10,6 +10,8 @@
 #                        A case is a folder in ~/cases, or one with case.db and evidence/ (OSINT_CASES_DIR, cases_dir)
 #   any other file       that file alone; mousepad may change it. engrampa gets the folder it is in, to unpack there
 #   no file              the user's folders for documents, downloads, pictures and the desktop
+# "open-file guide ko|en" (menu entry "User guide") shows the user guide of the image in Firefox the same way: no network, nothing
+# of the user, a browser profile that is gone afterwards. Firefox has its own AppArmor profile, osint-firefox.
 # Fails closed: without the namespace the program does not start.
 # -p: Firefox may start this outside its profile, so nothing in the environment may choose code (BASH_ENV).
 # Tested without a VM by verify/tests/test_open_file.py, at every boot by selftest/checks.d/74-openers.sh.
@@ -26,6 +28,10 @@ case "$prog" in
 	atril|engrampa|gcr-viewer|ristretto) cmd=("/usr/bin/$prog") ;;
 	# one process for all files would see only the first one
 	mousepad) cmd=(/usr/bin/mousepad --disable-server) ;;
+	guide)
+		[ "$#" -eq 1 ] && [[ "$1" =~ ^(ko|en)$ ]] || { echo "usage: open-file guide ko|en" >&2; exit 64; }
+		page="/usr/share/osint-os/docs/GUIDE.$1.html"; shift
+		cmd=(/usr/bin/firefox-esr --no-remote --profile) ;;       # the rest below, when the home directory is known
 	*) echo "open-file: unknown program" >&2; exit 64 ;;
 esac
 
@@ -36,6 +42,9 @@ failed() {
 	if [ "${2:-}" = folder ]; then
 		text="This does not work in this folder. Move the file to a folder such as Downloads first."
 		[ "$ko" -eq 0 ] || text="이 폴더에서는 할 수 없어요. 파일을 다운로드 같은 폴더로 먼저 옮겨 주세요."
+	elif [ "$prog" = guide ]; then
+		text="The user guide cannot be opened."
+		[ "$ko" -eq 0 ] || text="사용 설명서를 열 수 없어요."
 	fi
 	echo "open-file: $text ($1)" >&2
 	[ -z "${DISPLAY:-}" ] || env -i PATH="$PATH" HOME="$HOME" DISPLAY="$DISPLAY" XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}" \
@@ -118,7 +127,7 @@ for d in .config/{dconf,enchant,fontconfig,gtk-3.0,gtk-4.0,user-dirs.dirs} .loca
 	[ -L "$home/$d" ] || box+=(--ro-bind-try "$home/$d" "$home/$d")
 done
 # their own settings (an archive starts the viewers too)
-for d in .config/{atril,engrampa,ristretto,Mousepad} .local/share/{ristretto,Mousepad}; do
+[ "$prog" = guide ] || for d in .config/{atril,engrampa,ristretto,Mousepad} .local/share/{ristretto,Mousepad}; do
 	(umask 077; mkdir -p -- "$home/$d") 2>/dev/null || true
 	[ -L "$home/$d" ] || box+=(--bind-try "$home/$d" "$home/$d")
 done
@@ -186,12 +195,16 @@ for a in "$@"; do
 	args+=("$shown"); files=1
 done
 
-if [ "$files" -eq 0 ]; then
+if [ "$prog" = guide ]; then
+	[ -f "$page" ] || failed "$page is missing"
+	box+=(--perms 0700 --tmpfs "$home/.mozilla" --perms 0700 --dir "$home/.mozilla/guide")
+	cmd+=("$home/.mozilla/guide" "file://$page")
+elif [ "$files" -eq 0 ]; then
 	for d in "${folders[@]}"; do
 		if real "$home/$d" && [ "$p" = "$home/$d" ] && shareable "$p"; then place "$p" folder; fi
 	done
 	note="Open files of a case from its folder"
-	[ "$ko" -eq 0 ] || note="사건 파일은 사건 폴더에서 열어 주세요"
+	[ "$ko" -eq 0 ] || note="케이스 파일은 케이스 폴더에서 열어 주세요"
 	box+=(--dir "/case/$note")
 fi
 # Saving anywhere else fails with a message instead of vanishing with the namespace.

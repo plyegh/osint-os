@@ -5,9 +5,13 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import io
+import json
 import threading
 import time
+from email.errors import HeaderParseError
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from conftest import FakeContext, run_module
@@ -328,3 +332,45 @@ async def test_facts_about_one_mail_stay_on_the_relation(tmp_path):
     assert link.attrs["role"] == "Received" and link.attrs["forgeable"] is True
     phone = next(x for x in r.relations if x.dst.startswith("phone:"))
     assert phone.attrs["found_in"] == "m.eml" and "found_in" not in r.get("phone", "+442079460958").attrs
+
+
+# ------------------------------------------------------------------ 1.0.0 E2, E3
+async def test_long_lists_are_kept_or_said(tmp_path, monkeypatch):
+    to = ", ".join(f"r{i}@example.net" for i in range(300))
+    part = b"--B\r\nContent-Type: image/png\r\nContent-Disposition: attachment; filename=%d.png\r\n\r\n%d\r\n"
+    mail = (f"From: a@example.org\r\nTo: {to}\r\nContent-Type: multipart/mixed; boundary=B\r\n\r\n".encode()
+            + b"--B\r\n\r\nhello\r\n" + b"".join(part % (i, i) for i in range(80)) + b"--B--\r\n")
+    r = await run_module(EmailFile, FakeContext(EmailFile), _entity(tmp_path, mail))
+    assert len(r.values("email")) == 301 and len(r.values("hash")) == 80
+    assert not {"partial", "text_more"} & {x.code for x in r.logs}
+    hops = b"Received: from a.example by b.example; Tue, 22 Dec 2026 10:00:05 +0000\r\n" * 60
+    mail = hops + b"From: a@example.org\r\nTo: " + b"x@example.net, " * 2000 + b"\r\n\r\nhello"
+    r = await run_module(EmailFile, FakeContext(EmailFile), _entity(tmp_path, mail))
+    said = [x.message for x in r.logs if x.code == "text_more"]
+    assert "characters of long headers" in said[0] and said[1].startswith("10 more mail servers on the way")
+    assert "partial" in {x.code for x in r.logs}
+
+
+def test_a_cut_header_holds_no_half_address():
+    mail = b"From: a@example.org\r\nTo: " + b"someone@example.net, " * 2000 + b"\r\n\r\nhello"
+    assert analyse(mail, [])["addresses"]["To"] == ["someone@example.net"]
+
+
+def test_a_header_the_library_cannot_read_is_shown_as_it_stands(monkeypatch):
+    def fail(*_a):
+        raise HeaderParseError("Base64 decoding error")
+    monkeypatch.setattr("email.headerregistry.HeaderRegistry.__call__", fail)
+    got = analyse(b"From: Kim <kim@example.org>\r\nSubject: =?utf-8?B?QW5uA?=\r\n\r\nhello", [])
+    assert got["headers"]["Subject"] == "=?utf-8?B?QW5uA?="
+    assert got["addresses"]["From"] == ["kim@example.org"]
+
+
+def test_an_error_of_the_parser_is_said_as_such(monkeypatch):
+    out = io.StringIO()
+    monkeypatch.setattr(email_file, "analyse", lambda *_a: {}["broken"])
+    monkeypatch.setattr(email_file.resource, "setrlimit", lambda *_a: None)
+    monkeypatch.setattr("sys.stdin", SimpleNamespace(buffer=io.BytesIO(MAIL)))
+    monkeypatch.setattr("sys.stdout", out)
+    email_file.worker(["[]"])
+    assert json.loads(out.getvalue()) == {"error": "the message cannot be parsed (KeyError)",
+                                          "code": "bad_input"}

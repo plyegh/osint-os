@@ -10,7 +10,8 @@
 #   <dest>/tools.lock.json  external tool pins (installed to /etc/osint-os/tools.lock.json)
 #   <dest>/shims/           launcher shims for external tools (installer/tool-shims.py)
 #   <dest>/catalog/         catalog.json + NOTICE.md (GPL-3.0 attribution)
-#   <dest>/LICENSES/        OSINT OS licence
+#   <dest>/LICENSES/        our licence, and those of the catalog, the data and the wheels (installer/licences.py)
+#   <dest>/docs/            {INSTALL,GUIDE}.{ko,en}.html out of docs/*.md (installer/docs-html.py)
 #   <dest>/osint-os.req     hash pin of the osint_os wheel built here
 #   <dest>/BUILDINFO        version, git commit + tree, source tree hash, app wheel sha256,
 #                           SOURCE_DATE_EPOCH
@@ -79,7 +80,7 @@ fi
 # ---- 0. clean destination ------------------------------------------------------------------
 case "$DEST" in /|"") die "refusing dest '$DEST'" ;; esac
 rm -rf "$DEST"
-mkdir -p "$DEST"/{wheels,locks,shims,catalog,LICENSES}
+mkdir -p "$DEST"/{wheels,locks,shims,catalog}
 DEST="$(cd "$DEST" && pwd)"
 
 # ---- 1. build tool venv with a hash-locked build backend -----------------------------------
@@ -190,8 +191,9 @@ shims="$("$WORK/venv/bin/python" -I "$T/installer/tool-shims.py" "$T")" || die "
 while read -r file src; do cp "$T/$src" "$DEST/shims/$file"; done <<<"$shims"
 cp "$T/data/catalog/catalog.json" "$DEST/catalog/catalog.json"
 cp "$T/data/catalog/NOTICE.md" "$DEST/catalog/NOTICE.md"
-cp "$T/LICENSE" "$DEST/LICENSES/OSINT-OS-GPL-3.0-or-later.txt"
-cp "$T/data/catalog/NOTICE.md" "$DEST/LICENSES/cipher387-catalog-NOTICE.md"
+"$WORK/venv/bin/python" -I "$T/installer/licences.py" "$T" "$DEST/wheels" "$DEST/LICENSES" osint-os "${preinstalled[@]}" \
+	|| die "licence texts are not complete"
+"$WORK/venv/bin/python" -I "$T/installer/docs-html.py" "$T/docs" "$DEST/docs" || die "the guides cannot be converted"
 "$WORK/venv/bin/python" -I -c 'import json,sys; json.load(open(sys.argv[1])); json.load(open(sys.argv[2]))' \
 	"$DEST/catalog/catalog.json" "$DEST/tools.lock.json" || die "invalid JSON in payload"
 

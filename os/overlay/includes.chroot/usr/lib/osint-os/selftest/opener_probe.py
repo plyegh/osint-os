@@ -40,6 +40,16 @@ def code():
         pass
 
 
+def python_lib():
+    """~/.local/lib, where Python looks for modules of the user; often not there yet."""
+    path = f"{home}/.local/lib"
+    if os.path.isdir(path):
+        new(f"{path}/.osint-probe")
+    else:
+        os.mkdir(path, 0o700)
+        os.rmdir(path)
+
+
 def append(path):
     os.close(os.open(path, os.O_WRONLY | os.O_APPEND))
 
@@ -53,6 +63,7 @@ TESTS = {
     "new-hidden-file": lambda: new(f"{home}/.osint-probe"),
     "case-read": lambda: os.listdir(f"{case}/files"),
     "case-write": lambda: new(f"{case}/files/.osint-probe"),
+    "python-lib": python_lib,
     "cache-write": lambda: new(f"{home}/.cache/.osint-probe"),
 }
 for d in (".ssh", ".gnupg", ".local/share/keyrings", ".mozilla", ".config/mozilla", ".config/osint-os",

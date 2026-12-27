@@ -38,7 +38,8 @@ import stat
 import sys
 import time
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from email.errors import MessageError
 from email.header import decode_header
 from email.utils import getaddresses, parsedate_to_datetime
 from functools import lru_cache
@@ -52,8 +53,8 @@ from ._secrets import secret_kind
 
 MAX_BYTES = 200 * 1024**2
 MAX_MESSAGES = 1_000_000
-MAX_PEOPLE = 200
-MAX_ITEMS = 500
+MAX_PEOPLE = 1000
+MAX_ITEMS = 2000
 SOFT_TIME = 45.0            # then the reader stops and says what it has; the parent kills it at 60
 MEMORY = 1024**3
 MAX_KEYS = 100_000          # different links or people counted at a time
@@ -62,6 +63,7 @@ MAX_LINE = 1 << 16
 MAX_VALUE = 1 << 22         # characters of one JSON message
 MAX_PART = 1 << 20          # of the text in one part of a mail
 MAX_HEAD = 1 << 18
+MAX_HEADER = 1 << 16        # of one header
 BATCH = 1 << 19             # characters of text looked through at once
 CHUNK = 1 << 20
 _NOT_ASCII = re.compile(r"[^!-~]")
@@ -116,6 +118,7 @@ class Collector:
     def __init__(self, stop_at: float) -> None:
         self.stop_at = stop_at
         self.messages = self.service = self.unreadable = self.chats = 0
+        self.long = 0                   # messages of which only the beginning was read
         self.people = Tally()           # messages written
         self.received = Counter[str]()
         self.names: dict[str, str] = {}
@@ -628,20 +631,29 @@ _SEPARATOR = re.compile(rb"From (?:[^\s]{1,320} {1,5}|- )?(?:Mon|Tue|Wed|Thu|Fri
                         rb"[ -~]{10,60}\r?\n?|From \r?\n")
 _WANTED = frozenset((b"from", b"to", b"cc", b"date", b"content-type", b"content-transfer-encoding"))
 _BOUNDARY = re.compile(r'boundary\s{0,5}=\s{0,5}(?:"([^"]{1,200})"|([^\s;"]{1,200}))', re.IGNORECASE)
+_B64_WORD = re.compile(r"(=\?[^?\s]{1,60}\?[bB]\?)([^?]{0,1000})\?=")
 _CHARSET = re.compile(r'charset\s{0,5}=\s{0,5}"?([\w.:-]{1,40})', re.IGNORECASE)
 _MIME = re.compile(r"\s{0,20}([\w.+-]{1,80}/[\w.+-]{1,120})")
 _ADDRESS = re.compile(r"[^\s@<>\",;:()\[\]\\]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,6}")
+
+
+def _whole(data: str) -> str:
+    """Base64 without what cannot be decoded; the last character of a text that is cut off can be one."""
+    raw = re.sub("[^A-Za-z0-9+/]", "", data)
+    raw = raw[:-1] if len(raw) % 4 == 1 else raw
+    return raw + "=" * (-len(raw) % 4)
 
 
 def _words(value: str) -> str:
     """RFC 2047: ``=?utf-8?B?...?=``."""
     if "=?" not in value:
         return value
+    value = _B64_WORD.sub(lambda m: f"{m[1]}{_whole(m[2])}?=", value)
     out = []
     try:
         for raw, charset in decode_header(value):
             out.append(raw if isinstance(raw, str) else raw.decode(charset or "latin-1", "replace"))
-    except (LookupError, ValueError, binascii.Error):
+    except (LookupError, ValueError, MessageError):      # HeaderParseError is no ValueError
         return ""
     return "".join(out)
 
@@ -658,12 +670,13 @@ def _few_addresses(value: str) -> tuple[tuple[str, str], ...]:
     except (ValueError, IndexError, RecursionError):
         found = []
     good = [(a.lower(), _words(n)) for n, a in found if _ADDRESS.fullmatch(a)]
-    return tuple(good or [(a.lower(), "") for a in _ADDRESS.findall(value)])[:200]
+    return tuple(good or [(a.lower(), "") for a in _ADDRESS.findall(value)])
 
 
-def _header(lines: list[bytes]) -> dict[str, str]:
-    """The headers that are needed, unfolded; the first of each name counts."""
+def _header(lines: list[bytes]) -> tuple[dict[str, str], bool]:
+    """(the headers that are needed, unfolded, the first of each name; one was too long)."""
     out: dict[str, str] = {}
+    long = False
     key, parts = "", []
     for line in [*lines, b"end:"]:
         if line[:1] in (b" ", b"\t"):
@@ -671,12 +684,16 @@ def _header(lines: list[bytes]) -> dict[str, str]:
                 parts.append(line)
             continue
         if key:
-            text = b"".join(parts)[:8192].decode("utf-8", "replace")
+            whole = b"".join(parts)
+            long = long or len(whole) > MAX_HEADER
+            if len(whole) > MAX_HEADER:         # half an address would be a wrong one
+                whole = whole[:MAX_HEADER].rpartition(b",")[0] or whole[:MAX_HEADER]
+            text = whole.decode("utf-8", "replace")
             out.setdefault(key, " ".join(text.split()))
         name, colon, value = line.partition(b":")
         key = name.strip().lower().decode("ascii") if colon and name.strip().lower() in _WANTED else ""
         parts = [value]
-    return out
+    return out, long
 
 
 class Mail:
@@ -690,14 +707,14 @@ class Mail:
         self.boundaries: set[bytes] = set()
         self.top = True
         self.how = ("", "", "")
+        self.long = self.broken = False
 
     def line(self, raw: bytes, starts: bool) -> None:
         if self.state in ("head", "part head"):
             if raw in (b"\n", b"\r\n") and starts:
                 self._head()
-            elif self.size < MAX_HEAD:
-                self.lines.append(raw)
-                self.size += len(raw)
+            else:
+                self._keep(raw, MAX_HEAD)
             return
         if starts and raw[:2] == b"--" and self.boundaries:
             mark = raw.rstrip()[2:]
@@ -706,12 +723,18 @@ class Mail:
                 self.state = "part head" if mark in self.boundaries else "skip"
                 return
         if self.state == "text":
-            if self.size < MAX_PART:
-                self.lines.append(raw)
-                self.size += len(raw)
+            self._keep(raw, MAX_PART)
+
+    def _keep(self, raw: bytes, limit: int) -> None:
+        if self.size < limit:
+            self.lines.append(raw)
+            self.size += len(raw)
+        else:
+            self.long = True
 
     def _head(self) -> None:
-        h = _header(self.lines)
+        h, long = _header(self.lines)
+        self.long = self.long or long
         self.lines, self.size = [], 0
         if self.top:
             self.top = False
@@ -722,6 +745,8 @@ class Mail:
         if b := _BOUNDARY.search(kind):
             if len(self.boundaries) < 50:
                 self.boundaries.add((b[1] or b[2]).encode("utf-8", "replace").rstrip())
+            else:
+                self.long = True
         charset = _CHARSET.search(kind)
         self.how = (mime, h.get("content-transfer-encoding", "").lower(), charset[1] if charset else "utf-8")
         self.state = "text" if mime in ("text/plain", "text/html") else \
@@ -729,7 +754,7 @@ class Mail:
 
     def _message(self, h: dict[str, str]) -> None:
         self.c.message()
-        for address, name in _addresses(h.get("from", ""))[:5]:
+        for address, name in _addresses(h.get("from", "")):
             self.c.person(f"email\0{address}", name)
         for address, name in _addresses(h.get("to", "")) + _addresses(h.get("cc", "")):
             self.c.person(f"email\0{address}", name, 0)
@@ -749,10 +774,7 @@ class Mail:
         mime, encoding, charset = self.how
         data = b"".join(lines)
         if encoding == "base64":
-            raw = re.sub(rb"[^A-Za-z0-9+/]", b"", data)
-            if len(raw) % 4 == 1:
-                raw = raw[:-1]
-            data = binascii.a2b_base64(raw + b"=" * (-len(raw) % 4))
+            data = binascii.a2b_base64(_whole(data.decode("latin-1")))
         elif encoding == "quoted-printable":
             data = quopri.decodestring(data)
         try:
@@ -768,6 +790,19 @@ class Mail:
         if self.state in ("head", "part head"):
             self._head()
         self.flush()
+        self.c.long += self.long
+
+    def safely(self, step: Callable[..., None], *args: Any) -> None:
+        """One mail that breaks a decoder does not end the mailbox: it is counted and passed over."""
+        if self.broken:
+            return
+        try:
+            step(*args)
+        except (Stop, MemoryError):
+            raise
+        except Exception:  # noqa: BLE001 - the decoders of the library raise many kinds
+            self.broken = True
+            self.c.unreadable += 1
 
 
 def mbox(fh: BinaryIO, c: Collector) -> None:
@@ -782,16 +817,16 @@ def mbox(fh: BinaryIO, c: Collector) -> None:
         starts, whole = whole, raw.endswith(b"\n")
         if starts and blank and raw[:5] == b"From " and _SEPARATOR.fullmatch(raw):
             if mail:
-                mail.end()
+                mail.safely(mail.end)
             mail = Mail(c)
         elif mail is None:
             raise NotThis
         else:
-            mail.line(raw, starts)
+            mail.safely(mail.line, raw, starts)
         blank = starts and raw in (b"\n", b"\r\n")
     if mail is None:
         raise NotThis
-    mail.end()
+    mail.safely(mail.end)
 
 
 # ---------------------------------------------------------------- the result
@@ -876,7 +911,8 @@ def analyse(fh: BinaryIO, stop_at: float) -> dict[str, Any]:
     if head.startswith((b"PK\x03\x04", b"PK\x05\x06", b"\x1f\x8b", b"7z\xbc\xaf\x27\x1c", b"Rar!", b"BZh",
                         b"\xfd7zXZ\0", b"\x28\xb5\x2f\xfd")):
         return {"format": None, "archive": True}
-    encoding = _encoding(head)
+    # a mailbox is read as bytes: a zero byte in the first mail does not matter
+    encoding = "utf-8" if head.startswith(b"From ") else _encoding(head)
     if encoding is None:
         return {"format": None}
     c = Collector(stop_at)
@@ -914,7 +950,8 @@ def analyse(fh: BinaryIO, stop_at: float) -> dict[str, Any]:
               for k, v in (("first", c.first), ("last", c.last)) if v is not None}
     return {"format": kind, "chats": c.chats, "messages": c.messages, "service": c.service, "people": people,
             "people_total": all_people, "items": items, "items_left": left, "zone": c.zone, **period,
-            "secrets": secret_names + secret_items, "unreadable": c.unreadable, "stopped": stopped,
+            "secrets": secret_names + secret_items, "unreadable": c.unreadable, "long": c.long,
+            "stopped": stopped,
             "damaged": damaged, "name": clean_name(c.name) if c.chats == 1 else ""}
 
 
@@ -931,4 +968,10 @@ def worker(args: list[str]) -> None:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_BYTES:
             raise SystemExit(1)
-        json.dump(analyse(fh, stop_at), sys.stdout)
+        try:
+            out = analyse(fh, stop_at)
+        except MemoryError:
+            raise
+        except Exception as e:  # noqa: BLE001 - untrusted file: the reason goes to the user, the process ends
+            out = {"error": type(e).__name__}
+        json.dump(out, sys.stdout)

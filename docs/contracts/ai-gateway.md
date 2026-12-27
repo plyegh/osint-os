@@ -18,7 +18,7 @@
   * Run summaries carry `notes: [{module, level, code, message}]` (max 30, `notes_left_out` counts the rest): every
     warning and every coded note, so that "not checked" is never read as "nothing found".
   * `report` never uses the draft of the investigator (0.7.0): no title, author or summary from it, all sections, no appendix, and
-    `mask` always `phones, emails, names`. The answer has `path`, `bytes`, `hidden` and `note`, never the text of the report.
+    `mask` always `phones, emails, names`. The answer has `file` (the name), `bytes`, `hidden` and `note`, never the text of the report.
   * `request_active` never runs anything: it creates a pending approval (stored in the case)
     and returns its id. A human approves via Studio or `osint approvals approve <id>`,
     which pops a **zenity/GTK dialog on the desktop** (cannot be answered from a pipe).
@@ -129,3 +129,7 @@ async for ev in session.stream(messages: list[dict]):   # [{"role":"user"|"assis
     #     {"type":"error","message"} | {"type":"done"}
 ```
 `ChatSession` refuses external providers when the case has `allow_external_llm=false`.
+
+## 1.0.0
+* No answer, evidence text or error message to an AI contains a local path: `path` attributes are left out at every depth, folders are cut from texts, file names stay.
+* Answers of AI providers are asked for with `identity`; gzip and deflate are limited after decoding (32 MB, errors 20 KB), any other encoding is refused.

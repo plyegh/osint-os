@@ -2,6 +2,7 @@
 
 Pure functions over **untrusted** text: input is capped, every regex is linear (bounded
 repeats, no nested quantifiers) and every hit still goes through the ``Entity`` constructor.
+Nothing is left out in silence: ``Left`` counts what a limit cuts, ``left_out`` says it in words.
 
 A wrong hit costs the analyst more than a missed one, so the loose patterns are narrowed:
 * IP addresses: no loopback/multicast, no version numbers, no numbered headings; IPv6 in 2000::/3 only;
@@ -17,21 +18,27 @@ A wrong hit costs the analyst more than a missed one, so the loose patterns are 
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import ipaddress
 import re
-from collections.abc import Iterator
+from collections import Counter
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, field
 
-from ...core.entities import Entity, Relation
-from ._common import clip, dedupe, mk, rel
+from ...core import cuts
+from ...core.entities import Entity, LogEvent, Relation
+from ._common import clip, dedupe, first, mk, rel
+from ._notes import REASONS, part, say
 from ._secrets import name_and_password
 
 TYPES = frozenset({"email", "url", "phone", "username", "ip", "domain", "geo", "crypto_address"})
-MAX_SCAN = 1_000_000
-MAX_PER_TYPE = 50
-MAX_FIELDS = 40
-MAX_DATES = 50
-MAX_TRIES = 500         # candidates per type that get an expensive check
+MAX_SCAN = 10_000_000   # characters; takes about 4 s
+MAX_PER_TYPE = 1000
+MAX_FIELDS = 200
+MAX_DATES = 200
+MAX_TRIES = 2000        # candidates per type that get an expensive check
+Left = Counter[str]     # kind of find (``_notes.REASONS["kind_..."]``) -> how many were left out
 
 _EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,6}")
 _URL = re.compile(r"\bhttps?://[^\s<>\"'\\^`{|}]{3,2000}", re.IGNORECASE)
@@ -42,7 +49,7 @@ _HANDLE = re.compile(r"(?<![\w@./])@([A-Za-z0-9_](?:[A-Za-z0-9_.]{1,28})[A-Za-z0
 _FIELD = re.compile(r"^[ \t]{0,40}([^\W\d_][^:：\n]{1,39})(?:[:：][ \t\u3000]{1,40}"
                     r"|(?<=[가-힣)]):(?!//)|(?<!\d)：)(\S[^\n]{0,299})$", re.MULTILINE)
 _SPACED_LABEL = re.compile(r"[가-힣](?: [가-힣])+")      # 성 명
-_IPV4 = re.compile(r"(?<![\w.:-])(\d{1,3}(?:\.\d{1,3}){3})(?![A-Za-z0-9_-]|\.\d|/\d)")
+_IPV4 = re.compile(r"(?<![\w.:-])([0-9]{1,3}(?:\.[0-9]{1,3}){3})(?![A-Za-z0-9_-]|\.\d|/\d)")
 _VERSION = re.compile(r"(?:\bv|version|release|build|firmware|\bver\.?|버전)[ :.]{0,3}$", re.IGNORECASE)
 _IPV6 = re.compile(r"(?<![\w:.])([23][0-9A-Fa-f]{3}:[0-9A-Fa-f:]{2,34})(?![A-Za-z0-9_:/])")
 _DOMAIN = re.compile(r"(?<![\w@/.=%&#\\-])((?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.){1,5}"
@@ -100,7 +107,14 @@ def _is_day(m: re.Match[str]) -> bool:
     return False
 
 
-def fields(text: str) -> dict[str, str]:
+def _few(items: Iterable[str], cap: int, what: str, left: Left | None, about: str = "mentions") -> list[str]:
+    out = dedupe(items)
+    if left is not None:
+        left[what] += max(0, len(out) - cap)
+    return first(out, cap, about)
+
+
+def fields(text: str, left: Left | None = None) -> dict[str, str]:
     """``Label: value`` lines (case files, forms, letters). First value of a label wins."""
     out: dict[str, str] = {}
     for m in _FIELD.finditer(text[:MAX_SCAN]):
@@ -110,16 +124,15 @@ def fields(text: str) -> dict[str, str]:
         if len(label.split()) > 5 or "//" in label:     # a sentence, not a label
             continue
         out.setdefault(clip(label, 40), clip(m.group(2).strip(), 300))
-        if len(out) >= MAX_FIELDS:
-            break
-    return out
+    return {k: out[k] for k in _few(out, MAX_FIELDS, "fields", left, "fields")}
 
 
-def dates(text: str) -> list[str]:
+def dates(text: str, left: Left | None = None) -> list[str]:
     """Dates as they are written: a missing year stays missing."""
     text = text[:MAX_SCAN]
-    return dedupe(m[0] for m in _DATE.finditer(text)
-                  if _is_day(m) and not _VERSION.search(text[max(0, m.start() - 20):m.start()]))[:MAX_DATES]
+    return _few((m[0] for m in _DATE.finditer(text)
+                 if _is_day(m) and not _VERSION.search(text[max(0, m.start() - 20):m.start()])),
+                MAX_DATES, "dates", left, "dates")
 
 
 def _trim_url(url: str) -> str:
@@ -192,13 +205,13 @@ def _positions(text: str) -> Iterator[str]:
         yield f"{-lat if m[4] == 'S' else lat:.6f},{-lon if m[8] == 'W' else lon:.6f}"
 
 
-def _wallets(text: str) -> Iterator[str]:
+def _wallets(text: str, left: Left | None) -> Iterator[str]:
     try:
         from ..person.crypto import classify  # late: a broken person package must not stop media
     except ImportError:
         return
     for rx in (_BTC, _ETH):
-        for v in dedupe(m[1] for m in rx.finditer(text))[:MAX_TRIES]:
+        for v in _few((m[1] for m in rx.finditer(text)), MAX_TRIES, "crypto_address", left):
             if classify(v).get("valid"):
                 yield v
 
@@ -213,23 +226,60 @@ def _korean_phones(text: str) -> Iterator[str]:
             yield f"+82{m[1]}{m[2]}{m[3]}"
 
 
-def candidates(text: str) -> Iterator[tuple[str, str]]:
+def candidates(text: str, left: Left | None = None) -> Iterator[tuple[str, str]]:
     text = text[:MAX_SCAN]
-    yield from (("email", e) for e in dedupe(emails(text))[:MAX_PER_TYPE])
-    urls = dedupe(_trim_url(m.group(0)) for m in _URL.finditer(text))[:MAX_PER_TYPE]
-    yield from (("url", u) for u in urls)
     plus = [m.group(0) for m in _PHONE.finditer(text)]
-    yield from (("phone", p) for p in dedupe(plus + list(_korean_phones(text)))[:MAX_PER_TYPE])
-    yield from (("username", h) for h in dedupe(m.group(1) for m in _HANDLE.finditer(text))[:MAX_PER_TYPE])
-    text = _URL.sub(" ", _EMAIL.sub(" ", text))     # their hosts are part of the hits above
-    for type_, hits in (("ip", _ips(text)), ("domain", _domains(text)), ("geo", _positions(text)),
-                        ("crypto_address", _wallets(text))):
-        yield from ((type_, v) for v in dedupe(hits)[:MAX_PER_TYPE])
+    bare = _URL.sub(" ", _EMAIL.sub(" ", text))     # their hosts are part of the hits above
+    hits: tuple[tuple[str, Iterable[str]], ...] = (
+        ("email", emails(text)), ("url", (_trim_url(m.group(0)) for m in _URL.finditer(text))),
+        ("phone", plus + list(_korean_phones(text))),
+        ("username", (m.group(1) for m in _HANDLE.finditer(text))),
+        ("ip", _ips(bare)), ("domain", _domains(bare)), ("geo", _positions(bare)),
+        ("crypto_address", _wallets(bare, left)))
+    for type_, values in hits:
+        yield from ((type_, v) for v in _few(values, MAX_PER_TYPE, type_, left))
 
 
-def findings(source: Entity, text: str, module: str, evidence: str) -> Iterator[Entity | Relation]:
-    """Entities found in ``text``, each linked to ``source`` with a ``mentions`` relation."""
-    for type_, value in candidates(text):
+@dataclass(slots=True)
+class Clues:
+    """What is in a text, and what did not fit."""
+    hits: list[tuple[str, str]]
+    fields: dict[str, str]
+    dates: list[str]
+    left: Left = field(default_factory=Counter)
+    unread: int = 0             # characters behind ``MAX_SCAN``
+
+
+def _look(text: str) -> Clues:
+    left: Left = Counter()
+    cuts.note(text, MAX_SCAN, ("dates", "fields", "mentions"))
+    return Clues(list(candidates(text, left)), fields(text, left), dates(text, left), left,
+                 max(0, len(text) - MAX_SCAN))
+
+
+async def look(text: str) -> Clues:
+    """Everything in ``text``. In a thread: a long one takes seconds, and Studio has to answer meanwhile."""
+    return await asyncio.to_thread(_look, text)
+
+
+def left_out(left: Left, unread: int = 0) -> Iterator[LogEvent]:
+    """What the limits have cut, in words: the two kinds with the most, the others together."""
+    rows = sorted(((n, what) for what, n in left.items() if n > 0), reverse=True)
+    if not rows and unread <= 0:
+        return
+    cuts.note(range(len(rows) + unread), 0)     # also what was cut in a child process
+    yield part()
+    if unread > 0:
+        yield say("text_end", warning=True, read=MAX_SCAN, left=unread)
+    for n, what in rows[:2]:
+        yield say("text_more", left=n, what=REASONS[f"kind_{what}"][0])
+    if len(rows) > 2:
+        yield say("text_more", left=sum(n for n, _ in rows[2:]), what=REASONS["kind_other"][0])
+
+
+def findings(source: Entity, clues: Clues, module: str, evidence: str) -> Iterator[Entity | Relation]:
+    """The entities of ``clues``, each linked to ``source`` with a ``mentions`` relation."""
+    for type_, value in clues.hits:
         e = mk(type_, value, module, evidence=evidence)
         if e is not None and e.id != source.id:
             yield e

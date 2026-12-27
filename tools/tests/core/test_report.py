@@ -146,7 +146,7 @@ def test_draft_and_options(case: Case) -> None:
     from osint_os.core.report_options import SECTIONS
     d = case.report_draft()
     assert d == {"title": "", "author": "", "summary": "", "sections": list(SECTIONS), "appendix": [],
-                 "mask": []}
+                 "mask": [], "tz": "UTC"}
     case.save_report_draft({"title": " A\u202e  title ", "summary": "one\r\ntwo", "mask": ["names", "phones",
                                                             "names"]})
     d = case.report_draft()
@@ -529,3 +529,36 @@ def test_a_check_for_another_kind_of_input_is_no_gap() -> None:
             "module": "media.codes", "outcome": "not_checked",
             "notes": [{"level": "info", "message": "m", "code": c} for c in codes]}]}
         assert bool(report._unchecked([], [run], [])) is not out
+
+
+def test_times_are_in_the_chosen_zone_and_it_is_named(case: Case, capsys, monkeypatch) -> None:
+    from osint_os import cli
+    at = 1_700_000_000.0            # 2023-11-14 22:13:20 UTC
+    case.store.upsert_entity(Entity("domain", "example.org", first_seen=at, last_seen=at))
+    with case.store.tx() as c:
+        c.execute("UPDATE evidence SET retrieved_at = ?", (at,))
+    for fmt in ("html", "md"):
+        text = render(case, fmt, options=ALL).decode()
+        assert "2023-11-14 22:13" in text and "Saved (UTC)" in text and "time zone UTC" in text
+        text = render(case, fmt, options={**ALL, "tz": "Asia/Seoul"}).decode()
+        assert "2023-11-15 07:13" in text and "2023-11-14" not in text and "UTC" not in text
+        assert "Saved (Asia/Seoul)" in text and "Last seen (Asia/Seoul)" in text
+    assert "Asia/Seoul 시간대" in render(case, "html", "ko", {"tz": "Asia/Seoul"}).decode()
+    for bad in ("Seoul", "../etc/passwd", "/etc/localtime", "Asia", "", None, 9):
+        with pytest.raises(ValueError, match="time zone"):
+            render(case, "md", options={"tz": bad})
+    # a name that is hidden does not take the zone with it
+    case.store.upsert_entity(Entity("username", "Seoul"))
+    hidden = render(case, "html", options={"tz": "Asia/Seoul", "mask": ["names"]}).decode()
+    assert "time zone Asia/Seoul" in hidden
+
+    case.save_report_draft({"tz": "Asia/Seoul"})
+    assert case.report_draft()["tz"] == "Asia/Seoul"
+    assert "tz" not in case.store.settings()["report"]          # 0.9.0 refuses a draft with an unknown key
+    monkeypatch.setattr(cli, "_open", lambda name: case)
+    monkeypatch.setattr(Case, "close", lambda self: None)
+    assert cli.main(["report", "--format", "md", "--tz", "America/New_York"]) == 0
+    assert "2023-11-14 17:13" in Path(capsys.readouterr().out.strip()).read_text()
+    assert cli.main(["report", "--tz", "Nowhere/Land"]) == 1
+    case.store.set_settings({"report_tz": "Nowhere/Land"})
+    assert case.report_draft()["tz"] == "UTC"

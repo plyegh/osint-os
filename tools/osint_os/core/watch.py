@@ -29,7 +29,7 @@ from . import audit
 from .entities import Entity, Relation
 from .errors import CaseNotFound
 from .module import Module, RunEvent
-from .store import Store, merge_attrs
+from .store import Store, merge_attrs, why
 
 if TYPE_CHECKING:
     from .case import Case
@@ -68,6 +68,7 @@ class Given:
         self.items: dict[str, dict[str, dict[str, Any]]] = {}
         self.rejected: set[str] = set()     # a finding could not be stored: the answer has a hole
         self.about: dict[str, int] = {}     # goes into the record of the run
+        self.error = ""                     # the comparison could not be stored
         self.holes: dict[str, tuple[dict[str, str], set[str]]] = {}     # module -> (why, what is incomplete)
 
     def note(self, module: str, level: str, message: str, code: str, about: tuple[str, ...]) -> None:
@@ -355,20 +356,50 @@ def _tie(store: Store, entity_id: str, subject: str, module: str) -> tuple[str, 
 def gone(store: Store) -> dict[str, dict[str, Any]]:
     """id of an entity or a relation -> {since, module, watch_id}: a watch saw it leave, and no source has
     shown it since the beginning of that check. An entity with a relation that is not marked is still
-    current somewhere (a name server of two domains, of which one has dropped it): it has no mark."""
+    current somewhere (a name server of two domains, of which one has dropped it): it has no mark.
+
+    A clock can be set back or forward in between. What the watches say is taken in the order in which it was
+    written down; times are only compared for what other runs have shown."""
     last: dict[str, sqlite3.Row] = {}
-    for r in store._q("SELECT c.subject, c.ts, c.module, c.watch_id, c.entity_id, c.run_id,"
-                      " COALESCE(r.started, c.ts) AS started FROM changes c"
-                      " LEFT JOIN runs r ON r.id = c.run_id WHERE c.kind = 'removed' ORDER BY c.id"):
-        last[r["subject"]] = r
+    back: dict[str, sqlite3.Row] = {}           # said to be new after it was said to be gone
+    for r in store._q("SELECT c.kind, c.subject, c.ts, c.module, c.watch_id, c.entity_id, c.run_id,"
+                      " COALESCE(r.started, c.ts) AS started, r.rowid AS run FROM changes c"
+                      " LEFT JOIN runs r ON r.id = c.run_id WHERE c.kind != 'changed' ORDER BY c.id"):
+        if r["kind"] == "removed":
+            last[r["subject"]] = r
+            back.pop(r["subject"], None)
+        elif r["subject"] in last:
+            back[r["subject"]] = r
     out: dict[str, dict[str, Any]] = {}
-
-    def mark(id_: str, seen: float, r: sqlite3.Row | None) -> None:
-        if r is not None and seen < r["started"]:
-            out[id_] = {"since": r["ts"], "module": r["module"], "watch_id": r["watch_id"]}
-
     if not last:
         return out
+    runs = store._q("SELECT rowid AS run, started, COALESCE(finished, started) AS ended FROM runs")
+    known: dict[tuple[int, str], set[str]] = {}
+
+    def shows(r: sqlite3.Row, item: str) -> bool:
+        """Is it in the newest answer that the watch and module of this change have?"""
+        key = (r["watch_id"], r["module"])
+        if key not in known:
+            known[key] = {x[0] for x in store._q("SELECT item FROM watch_items WHERE watch_id = ? AND"
+                                                 " module = ? AND missed < 2", key)}
+        return item in known[key]
+
+    def since(seen: float, r: sqlite3.Row) -> bool:
+        if seen < r["started"]:
+            return False
+        # an earlier run whose clock was ahead has seen it, not a later one
+        return r["run"] is None or not any(x["run"] < r["run"] and r["started"] < x["started"] <= seen
+                                           <= x["ended"] for x in runs)
+
+    def mark(id_: str, seen: float, r: sqlite3.Row | None, *ends: str) -> None:
+        if r is None or since(seen, r):
+            return
+        item = _NO_ID.join(ends) or id_
+        news = [back[s] for s in (r["subject"], id_, *ends[::2]) if s in back]
+        if id_ in back or any(shows(x, item) for x in (r, *news)):
+            return
+        out[id_] = {"since": r["ts"], "module": r["module"], "watch_id": r["watch_id"]}
+
     current: set[str] = set()
     for x in store._q("SELECT id, src, kind, dst, ts FROM relations"):
         r = last.get(f"{x['src']} -{x['kind']}-> {x['dst']}")
@@ -380,7 +411,7 @@ def gone(store: Store) -> dict[str, dict[str, Any]]:
                 r = a if x["dst"] == a["entity_id"] else None
             elif b is not None:
                 r = b if x["src"] == b["entity_id"] else None
-        mark(x["id"], x["ts"], r)
+        mark(x["id"], x["ts"], r, x["src"], x["kind"], x["dst"])
         if x["id"] not in out:
             current |= {x["src"], x["dst"]}
     for e in store._q("SELECT id, last_seen FROM entities"):
@@ -458,8 +489,12 @@ async def check(case: Case, watch_id: int, *, actor: str,
             elif ev.kind == "log" and ev.data.get("skipped"):
                 missed[ev.module] = _reason(ev.data.get("code", ""), ev.data.get("reason", ""))
             elif ev.kind == "finished":
-                result = _keep(store, runtime.registry, watch, checks, given, done, missed, ev.run_id,
-                               started, actor)
+                try:
+                    result = await store.write(_keep, store, runtime.registry, watch, checks, given, done,
+                                               missed, ev.run_id, started, actor)
+                except Exception as e:
+                    given.error = why(e)
+                    raise
                 if left := result.pop("left_out"):
                     yield RunEvent(kind="log", run_id=ev.run_id, ts=time.time(), data={
                         "level": "warning", "code": "partial",
@@ -714,9 +749,9 @@ def only_one(root: Path, name: str = LOCK) -> Iterator[bool]:
 
 
 def case_names(root: Path) -> list[str]:
-    from .case import NAME_RE
+    from .case import NAME_RE, may_have_db
     return sorted(p.name for p in root.iterdir()
-                  if NAME_RE.fullmatch(p.name) and not p.is_symlink() and (p / "case.db").is_file())
+                  if NAME_RE.fullmatch(p.name) and not p.is_symlink() and may_have_db(p))
 
 
 def auto_counts(root: Path) -> dict[str, int]:

@@ -148,3 +148,19 @@ page:   /auth (static, own JS file): read fragment, history.replaceState('/auth'
 * Text that was typed and not saved is kept in the memory of the page only, never in local storage or on disk.
   Closing the window asks (`beforeunload`, shown by the shell as a native dialog with its own words). A page that
   does not answer within 2 s is closed.
+
+## Idle connections, guides, Tor, time zone (1.0.0)
+
+* `connections.py`: uvicorn counts idle connections against `limit_concurrency=64` too, so 70 of them, opened by any local
+  program without a token, made Studio answer 503. A new connection that stays silent for 10 s is closed, and
+  of more than 24 idle ones (half a request counts as idle) the one that was silent longest. A running request or event stream is never closed.
+* `GET /api/docs/{GUIDE|INSTALL}/view` serves the offline guides of the image from one fixed folder (names and languages
+  are fixed lists) with the same closed policy and `<iframe sandbox="">` as a finished report.
+* `third-party.txt` is written by the vite build and shown as text.
+* `GET /api/approvals` opens no case whose database files are unchanged since nothing was waiting in it. A database that
+  was written within the last 2 s is always read, so a coarse file clock hides no approval.
+* A case that cannot be opened now (disk full, no permission, in use) answers 503 `case_unavailable` and is never called
+  damaged, so nobody replaces a sound case by an old backup.
+* The dialog before a link opens in Firefox says that Firefox does not use Tor. In `tor-strict` it offers no opening,
+  also in the native dialog of the shell. When the network mode is not known, the text for a direct connection is used.
+* The time zone is a name checked against a pattern and `zoneinfo`; the browser's own zone is never used or sent.

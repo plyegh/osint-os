@@ -10,7 +10,7 @@ const ICON = { works: 'ok', changed: 'attention', unreachable: 'attention', limi
 
 const sourceTitle = (s, lang) => visible((lang === 'ko' && s.title_ko) || s.title || s.name);
 
-function SourceRow({ s, now, busy, onAgain, utc }) {
+function SourceRow({ s, now, busy, onAgain, tz }) {
   const { t, lang } = useT();
   const state = sourceState(s);
   const title = sourceTitle(s, lang);
@@ -24,7 +24,7 @@ function SourceRow({ s, now, busy, onAgain, utc }) {
         <span className={bad ? 'warn-text' : ''}>{now ? t('sc.asking') : t(`sc.state.${state}`)}</span>
         {!now && why && <> · {t(`sc.why.${why}`)}</>}
         {!now && ['works', 'changed'].includes(state) && s.ms > 0 && <> · {t('sc.seconds', { s: (s.ms / 1000).toFixed(1) })}</>}
-        {!now && s.at > 0 && <span className="sr-only"> · {formatTs(s.at, utc)}</span>}
+        {!now && s.at > 0 && <span className="sr-only"> · {formatTs(s.at, tz)}</span>}
         {!now && bad && String(s.detail).includes('(') && <RawNote text={s.detail} />}
       </span>
       {bad && !now ? <button type="button" className="btn ghost small" disabled={busy} onClick={() => onAgain(s.name)}
@@ -34,7 +34,7 @@ function SourceRow({ s, now, busy, onAgain, utc }) {
 }
 
 /** Settings, Sources: does each outside source still answer (contract S1)? Only the button starts it. */
-export function SourceCheck({ utc }) {
+export function SourceCheck({ tz }) {
   const { t, lang } = useT();
   const [data, setData] = useState(null);
   const [run, setRun] = useState(null);             // {id, names, done, stopping}
@@ -109,7 +109,7 @@ export function SourceCheck({ utc }) {
   const groups = groupSources(data?.sources);
   const asking = now && data?.sources.find((s) => s.name === now);
   const total = run?.names.length || 0;
-  const row = (s) => <SourceRow key={s.name} s={s} now={s.name === now} busy={!!run} onAgain={(n) => start([n])} utc={utc} />;
+  const row = (s) => <SourceRow key={s.name} s={s} now={s.name === now} busy={!!run} onAgain={(n) => start([n])} tz={tz} />;
   return (
     <section className="source-check" aria-labelledby="sc-h">
       <h3 id="sc-h">{t('sc.title')}</h3>
@@ -123,7 +123,7 @@ export function SourceCheck({ utc }) {
             <span className="muted" role="status">{t(run.stopping ? 'sc.stopping' : 'sc.progress', { done: run.done.length, total: total || '…' })}</span>
             {asking && <span className="muted small">{sourceTitle(asking, lang)}</span>}
           </>
-        ) : data && <span className="muted" role="status">{data.checked_at ? t('sc.last', { time: formatTs(data.checked_at, utc) }) : t('sc.never')}</span>}
+        ) : data && <span className="muted" role="status">{data.checked_at ? t('sc.last', { time: formatTs(data.checked_at, tz) }) : t('sc.never')}</span>}
       </div>
       {error && <p className="inline-error" role="alert">{t(error)}</p>}
       {!data && !error && <div className="skeleton block" />}

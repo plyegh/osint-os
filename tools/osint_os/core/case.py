@@ -6,6 +6,8 @@ import hashlib
 import os
 import re
 import shutil
+import sqlite3
+import stat
 import tempfile
 import time
 import unicodedata
@@ -17,7 +19,7 @@ from ..config import Config, load_config
 from . import ocr_langs
 from .detect import INVISIBLE, detect, file_extension, mask_sensitive, sensitive_kind, typed_value
 from .entities import ENTITY_TYPES, Entity
-from .errors import CaseNotFound, InvalidCaseName, SensitiveInput
+from .errors import CaseNotFound, CaseUnavailable, InvalidCaseName, SensitiveInput
 from .evidence import EvidenceFiles
 from .fsutil import ensure_private_dir
 from .module import Module, RunEvent
@@ -49,6 +51,16 @@ def cases_root(config: Config | None = None) -> Path:
         return Path(env).expanduser()
     cfg = config or load_config()
     return Path(cfg.cases_dir).expanduser() if cfg.cases_dir else Path.home() / "cases"
+
+
+def may_have_db(folder: Path) -> bool:
+    """False only when there is certainly no case in it: one that must not be read is still one."""
+    try:
+        return stat.S_ISREG(os.stat(folder / "case.db").st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return True
 
 
 def clean_title(v: Any) -> str:
@@ -215,6 +227,15 @@ def resolve_input(text: str, *, allow_local_files: bool = False, type: str | Non
     return Entity(type=cands[0]["type"], value=cands[0]["value"])
 
 
+def missing_file(text: str) -> bool:
+    """Is it the bare name of a file (``contract_kim.pdf``) that is not here? Such a name must not go out as a
+    search word or a domain name. ``example.com/a.pdf`` and ``kim@example.md`` are something else."""
+    if "://" in text or not file_extension(text) or _resolve_local(text, None) is not None:
+        return False
+    return next((c["type"] for c in detect(text)), "") in ("keyword", "domain", "username", "person",
+                                                           "organization")
+
+
 async def _sha256_of(path: str) -> str:
     import asyncio  # not at the top: slows every start of the CLI
     return await asyncio.to_thread(file_sha256, path)
@@ -281,10 +302,14 @@ class Case:
     def open(cls, root: Path, name: str, **kw: Any) -> Case:
         validate_name(name)
         path = root / name
-        if path.is_symlink() or not (path / "case.db").is_file():
+        if path.is_symlink() or not may_have_db(path):
             raise CaseNotFound(f"no case named {name!r} in {root}")
         case = cls(path, **kw)
-        case.store.mark_interrupted()
+        from .removal import tidy
+        tidy(root)
+        tidy(path, case=True)
+        with contextlib.suppress(sqlite3.OperationalError, CaseUnavailable):    # read-only, or disk full
+            case.store.mark_interrupted(wait=False)
         return case
 
     def close(self) -> None:
@@ -332,6 +357,10 @@ class Case:
         bad = [(sha, "missing or modified") for sha in sorted(known) if not self.files.verify(sha)]
         return bad + [(sha, "not listed in the case") for sha in self.files.stored() if sha not in known]
 
+    def verify_database(self) -> list[str]:
+        """What is wrong in the database itself, [] when it is whole."""
+        return self.store.problems()
+
     def findings(self) -> list[dict[str, Any]]:
         from .findings import findings
         return findings(self)
@@ -342,8 +371,11 @@ class Case:
 
     # ----------------------------------------------------------------- graph data
     def entities(self, *, type: str | None = None, q: str | None = None,
-                 limit: int = 1000) -> list[dict[str, Any]]:
-        return self.store.list_entities(type=type, q=q, limit=limit)
+                 limit: int = 1000, offset: int = 0) -> list[dict[str, Any]]:
+        return self.store.list_entities(type=type, q=q, limit=limit, offset=offset)
+
+    def count_entities(self, q: str | None = None, type: str | None = None) -> int:
+        return self.store.count_entities(q, type)
 
     def entity(self, entity_id: str) -> dict[str, Any] | None:
         ent = self.store.get_entity(entity_id)
@@ -408,7 +440,8 @@ class Case:
     def timeline(self) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []
         for r in self.store.runs():
-            again = {k: r["stats"][k] for k in ("watch_id", "changes", "not_checked") if k in r["stats"]}
+            more = ("watch_id", "changes", "not_checked", "reason")
+            again = {k: r["stats"][k] for k in more if k in r["stats"]}
             items.append({"ts": r["started"], "kind": "run", "run_id": r["id"], "actor": r["actor"],
                           "input": r["input"], "status": r["status"], "level_max": r["level_max"], **again})
         for a in self.store.audit_rows(limit=1_000_000):

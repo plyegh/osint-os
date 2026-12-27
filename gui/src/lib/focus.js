@@ -3,6 +3,18 @@
 const CAN = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, a[href], [tabindex="0"]';
 const visible = (el) => !el.checkVisibility || el.checkVisibility();
 
+/** `onKeyDown` of a list of tabs: the arrow keys, Home and End go to another tab and open it. */
+export function tabKeys(e) {
+  const tabs = [...e.currentTarget.querySelectorAll('[role="tab"]')];
+  const i = tabs.indexOf(e.target.closest('[role="tab"]'));
+  const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+  if (i < 0 || to === undefined || e.ctrlKey || e.altKey || e.metaKey) return;
+  e.preventDefault();
+  const tab = tabs[(to + tabs.length) % tabs.length];
+  tab.focus();
+  tab.click();
+}
+
 /** Watch `root`; `fallback()` gives the element to use when nothing near is left. Returns a function that ends it. */
 export function guardFocus(root, fallback) {
   let trail = [];                // the focused element with its ancestors, and which of the focusable things in each it was

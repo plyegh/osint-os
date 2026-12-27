@@ -180,3 +180,8 @@ service.sandbox.probe.osint-net-resume
 selftest.unit_view
 openers.no_postscript
 update.finished
+osint.locks
+desktop.guide
+openers.probe.osint-firefox
+openers.bus.osint-firefox
+openers.open.guide

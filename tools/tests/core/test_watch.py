@@ -1128,3 +1128,24 @@ def test_auto_says_what_it_covers(cases, timer, capsys) -> None:
     assert "2 watch(es) in 2 case(s)" in out
     for fact in ("ALL cases", "network mode that is active at that moment", "your IP address", "3 am"):
         assert fact in err
+
+
+@pytest.mark.parametrize("jump", [-86400.0, 0.0, 86400.0])
+def test_what_is_gone_follows_the_order_of_the_checks_not_the_clock(case, monkeypatch, jump: float) -> None:
+    """The clock is set (back or forward) between two checks, as a virtual machine does after its start."""
+    real, off = time.time, [0.0]
+    monkeypatch.setattr(time, "time", lambda: real() + off[0])
+    a = [ent("domain:a.net"), rel(DOM, "links_to", "domain:a.net")]
+    b = [ent("domain:b.net"), rel(DOM, "links_to", "domain:b.net")]
+    link = Relation(DOM, "domain:b.net", "links_to").id
+    w = new(case)
+    SAYS["test.src"] = a + b
+    check(case, w)
+    off[0] += jump
+    SAYS["test.src"] = a
+    assert check(case, w)["changes"] == 1
+    assert set(case.gone()) == {"domain:b.net", link}
+    off[0] += jump
+    SAYS["test.src"] = a + b
+    assert check(case, w)["changes"] == 1
+    assert case.gone() == {}

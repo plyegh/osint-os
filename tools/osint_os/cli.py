@@ -126,9 +126,12 @@ def cmd_catalog(a: argparse.Namespace) -> int:
         out_json(stats()) if a.json else out(json.dumps(stats(), indent=2, ensure_ascii=False))
         return EXIT_OK
     if a.action == "search":
-        for it in search(a.arg or "", limit=a.limit):
+        found = search(a.arg or "", limit=a.limit)
+        for it in found:
             out_json(it) if a.json else out(f"{it.get('id')}: {it.get('name')} — {it.get('url')}")
-        return EXIT_OK
+        if not found:
+            err(f"nothing in the catalog matches {a.arg[:200]!r}")
+        return EXIT_OK if found else EXIT_NOT_FOUND
     for it in load().get("items", []):
         if it.get("id") == a.arg:
             out_json(it) if a.json else out(json.dumps(it, indent=2, ensure_ascii=False))
@@ -161,9 +164,9 @@ def cmd_case(a: argparse.Namespace) -> int:
         return EXIT_OK
     if a.action == "list":
         cur = _current_file().read_text().strip() if _current_file().is_file() else ""
-        damaged = False
+        failed = False
         for c in _api().list_cases(include_damaged=True):
-            damaged = damaged or bool(c.get("damaged"))
+            failed = failed or "error" in c
             if a.json:
                 out_json(c)
             else:
@@ -172,8 +175,10 @@ def cmd_case(a: argparse.Namespace) -> int:
                 what = f"{c['entities']:6} entities  {about}"
                 if c.get("damaged"):
                     what = f"DAMAGED: {c['error']}"
+                elif c.get("unavailable"):
+                    what = f"NOT AVAILABLE: {c['error']}"
                 out(f"{mark} {c['name']:24} {what}")
-        return EXIT_PARTIAL if damaged else EXIT_OK
+        return EXIT_PARTIAL if failed else EXIT_OK
     if a.action == "use":
         _api().open_case(validate_name(a.name)).close()
         ensure_private_dir(user_config_dir())
@@ -217,13 +222,7 @@ def cmd_case(a: argparse.Namespace) -> int:
             out_json(info) if a.json else out(json.dumps(info, indent=2, ensure_ascii=False))
             return EXIT_OK
         if a.action == "verify":
-            ok, msg = c.verify_audit()
-            bad = c.verify_evidence()
-            out(f"audit: {'OK' if ok else 'BROKEN'} — {msg}")
-            out(f"evidence: {'OK' if not bad else f'{len(bad)} problem(s)'}")
-            for sha, problem in bad:
-                out(f"  bad evidence {sha}: {problem}")
-            return EXIT_OK if ok and not bad else EXIT_PARTIAL
+            return _verify(c)
         dest = Path(a.output) if a.output else c.path / "exports"
         if a.format != "archive":
             if a.format == "csv" and not dest.is_dir() and dest.suffix.lower() != ".zip":
@@ -241,6 +240,29 @@ def cmd_case(a: argparse.Namespace) -> int:
             f"WARNING: this archive CANNOT be imported again, do not use it as a backup: {bad['message']} "
             f"[{bad['code']}]. Look for damage with: osint case verify {c.name}")
         return EXIT_PARTIAL
+
+
+def _verify(c: Case) -> int:
+    from .core.errors import CaseDamaged
+    try:
+        ok, msg = c.verify_audit()
+    except CaseDamaged:
+        ok, msg = False, "it cannot be read, the database is damaged"
+    out(f"audit: {'OK' if ok else 'BROKEN'} — {msg}")
+    bad: list[tuple[str, str]] = []
+    try:
+        bad = c.verify_evidence()
+        out(f"evidence: {'OK' if not bad else f'{len(bad)} problem(s)'}")
+        for sha, problem in bad:
+            out(f"  bad evidence {sha}: {problem}")
+    except CaseDamaged:
+        ok = False
+        out("evidence: NOT CHECKED — the list of it cannot be read, the database is damaged")
+    broken = c.verify_database()
+    out(f"database: {'OK' if not broken else 'DAMAGED'}")
+    for line in broken:
+        out(f"  {line}")
+    return EXIT_OK if ok and not bad and not broken else EXIT_PARTIAL
 
 
 def _confirm_removal(a: argparse.Namespace, title: str, text: str, challenge: str) -> int:
@@ -416,6 +438,11 @@ def _options(a: argparse.Namespace) -> dict[str, str] | None:
 
 
 def cmd_run(a: argparse.Namespace) -> int:
+    from .core.case import missing_file
+    if a.type is None and missing_file(a.input):
+        raise FileNotFoundError(f"file not found: {a.input.strip()[:300]}. It looks like the name of a file, "
+                                "so nothing was looked up. If it is none, say what it is: --type keyword or "
+                                "--type domain")
     with _open(a.case) as c:
         if a.active and not _confirm_active(c, a.input):
             return EXIT_DENIED
@@ -594,9 +621,13 @@ def cmd_watch(a: argparse.Namespace) -> int:
             return EXIT_OK
         if a.action == "changes":
             only = _watch_id(a) if a.arg else None
-            rows = c.changes(since=_since(a.since), watch_id=only, limit=a.limit)
+            rows = c.changes(since=_since(a.since), watch_id=only, limit=a.limit + 1)
+            if more := len(rows) > a.limit:
+                rows.pop()
             for row in rows:
                 out_json(row) if a.json else _print_change(row)
+            if more:
+                err(f"only the newest {a.limit} changes are shown; for more: --limit N")
             if rows and not a.json:
                 c.mark_changes_seen(rows[0]["id"], watch_id=only)
             elif not rows:
@@ -625,12 +656,15 @@ def cmd_watch(a: argparse.Namespace) -> int:
 # --------------------------------------------------------------------------- looking at a case
 def cmd_entities(a: argparse.Namespace) -> int:
     with _open(a.case) as c:
-        gone = c.gone()
+        gone, shown = c.gone(), 0
         for e in c.entities(type=a.type, q=a.q, limit=a.limit):
+            shown += 1
             brief = brief_attrs(e["attrs"], 4)
             mark = f"  ({_gone(gone[e['id']])})" if e["id"] in gone else ""
             out_json({**e, "gone": gone.get(e["id"])}) if a.json else out(
                 e["id"] + mark + (f"\n      {brief}" if brief else ""))
+        if shown < (total := c.count_entities(a.q, a.type)):
+            err(f"{shown} of {total} items shown; for all of them: --limit {total}")
     return EXIT_OK
 
 
@@ -782,7 +816,8 @@ def cmd_guide(a: argparse.Namespace) -> int:
 
 def _report_options(a: argparse.Namespace) -> dict[str, Any]:
     """The options that were given; the others come from the draft of the case."""
-    given: dict[str, Any] = {k: v for k in ("title", "author", "summary") if (v := getattr(a, k)) is not None}
+    given: dict[str, Any] = {k: v for k in ("title", "author", "summary", "tz")
+                             if (v := getattr(a, k)) is not None}
     if a.summary_file:
         from .core.report_options import MAX_SUMMARY
         with sys.stdin.buffer if a.summary_file == "-" else open(a.summary_file, "rb") as fh:
@@ -866,11 +901,12 @@ def cmd_tools(a: argparse.Namespace) -> int:
 def cmd_net(a: argparse.Namespace) -> int:
     args = [a.action] + ([a.value] if a.value else [])
     if a.action in ("tor", "lan") and not a.value:
-        err(f"usage: osint net {a.action} " + ("on|off" if a.action == "tor" else "allow|deny"))
+        err(f"usage: osint net {a.action} " + ("on|off|strict" if a.action == "tor" else "allow|deny"))
         return EXIT_USAGE
-    allowed = {"status": {None}, "tor": {"on", "off"}, "lan": {"allow", "deny"}}
+    allowed = {"status": (None,), "tor": ("on", "off", "strict"), "lan": ("allow", "deny")}
     if a.value not in allowed[a.action]:
-        err(f"invalid value {a.value!r} for `net {a.action}`")
+        words = "|".join(v for v in allowed[a.action] if v)
+        err(f"invalid value {a.value!r} for `net {a.action}`" + (f" ({words})" if words else ""))
         return EXIT_USAGE
     return sysc.cmd_net(args)
 
@@ -1047,7 +1083,7 @@ _CASE_HELP = """\
   list          all cases, * marks the selected one
   use NAME      select a case for the other commands
   show          settings and counts
-  verify        check the audit log and the evidence files
+  verify        check the audit log, the evidence files and the database
   export        the whole case as one archive, or its data with --format
   import FILE   a new case from such an archive
   delete NAME   the folder of the case with everything in it, for good (no secure erase)
@@ -1065,6 +1101,11 @@ case. The network mode that is active is used. Sources that would contact a targ
   skipped       not asked, with the reason
 
 exit code 4 when one is changed, unreachable or limited"""
+_NET_HELP = """\
+  status               the mode now
+  tor on|off|strict    on: Studio and osint use Tor; Firefox and other programs do not and show your address
+                       strict: Tor only, everything else is blocked, Firefox too
+  lan allow|deny       whether computers in the local network can be reached"""
 _WATCH_HELP = """\
   add ID        watch an entity of the case (ids: osint entities)
   list          the watches of the case
@@ -1171,6 +1212,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("-o", "--output", help="file to write")
     sp.add_argument("--title", help="title (this and the following: default as saved in Studio)")
     sp.add_argument("--author")
+    sp.add_argument("--tz", metavar="ZONE", help="zone of the times in it, e.g. Asia/Seoul (default UTC)")
     text = sp.add_mutually_exclusive_group()
     text.add_argument("--summary", help="summary and conclusion, in your words")
     text.add_argument("--summary-file", metavar="FILE", help="read the summary from a text file (- = stdin)")
@@ -1188,9 +1230,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp = cmd("tools", cmd_tools, "external tools from tools.lock.json", js=True)
     sp.add_argument("action", choices=["list", "install", "verify"])
     sp.add_argument("name", nargs="?")
-    sp = cmd("net", cmd_net, "network mode (Tor / LAN)")
+    sp = cmd("net", cmd_net, "how this computer connects (Tor / LAN)", about=_NET_HELP)
     sp.add_argument("action", choices=["status", "tor", "lan"])
-    sp.add_argument("value", nargs="?")
+    sp.add_argument("value", nargs="?", help="tor: on|off|strict; lan: allow|deny")
     cmd("doctor", cmd_doctor, "self-test", js=True)
     sp = cmd("update", cmd_update, "update OS, catalog and run a vulnerability scan")
     sp.add_argument("--check", action="store_true")

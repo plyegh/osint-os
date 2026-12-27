@@ -82,9 +82,10 @@ def test_empty_case(case: Case, tmp_path: Path, fmt: str) -> None:
 
 @pytest.mark.parametrize(("value", "cell"), [
     ("=1+1", "'=1+1"), ("+821012345678", "'+821012345678"), ("-33.8,151.2", "'-33.8,151.2"), ("@SUM(1)", "'@SUM(1)"),
-    ("\t=1", "'\t=1"), ("\rx", "'\rx"), ("\nx", "'\nx"), ("  =1", "'  =1"), ("\u00a0=1", "'\u00a0=1"),
+    ("\t=1", "'\t'=1"), ("\rx", "'\rx"), ("\nx", "'\nx"), ("  =1", "'  =1"), ("\u00a0=1", "'\u00a0=1"),
     ('"=1', "'\"=1"), ("'=1", "''=1"), (" \"' +1", "' \"' +1"), ("\uff1d1", "'\uff1d1"), ("\ufeff=1", "'\ufeff=1"),
     ("a;=1", "a;'=1"), ("a\n =1", "a\n '=1"), ("010-1234-5678", "010-1234-5678"), ("a@b.org", "a@b.org"),
+    ("\n=1", "'\n'=1"), (" \r\n+1", "' \r\n'+1"), (";=1", "';'=1"), ("\n;=1", "'\n;'=1"), ("\n\t'=1", "'\n\t''=1"),
     ("a=1", "a=1"), ("'quoted'", "'quoted'"), ("", ""), ("a\x00b\x1b", "a\ufffdb\ufffd")])
 def test_csv_cell(value: str, cell: str) -> None:
     assert csv_cell(value) == cell
@@ -242,3 +243,16 @@ def test_cli_format(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     out = tmp_path / "x.geojson"
     assert cli.main(["case", "export", "demo", "--format", "geojson", "-o", str(out)]) == 0 and out.is_file()
     assert cli.main(["case", "export", "demo", "--format", "geojson", "-o", str(out)]) == 1
+
+
+@pytest.mark.parametrize("separator", [";", ",", "\t"])
+def test_no_cell_begins_with_a_sign_whatever_the_separator(separator: str) -> None:
+    import csv
+    import io
+    from itertools import product
+
+    from osint_os.core.export_formats import _csv
+    values = ["".join(x) + "=cmd|'/C calc'!A0" for n in range(4) for x in product("\n\r\t ;'\"a", repeat=n)]
+    text = _csv(["v"], [[v] for v in values]).decode("utf-8-sig")
+    for row in csv.reader(io.StringIO(text, newline=""), delimiter=separator):
+        assert not [c for c in row if c.strip(" \t\r\n\"")[:1] == "="]

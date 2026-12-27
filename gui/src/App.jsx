@@ -3,7 +3,7 @@ import { addAll, AddFilesButton } from './components/AddFiles.jsx';
 import { AIPanel } from './components/AIPanel.jsx';
 import { caseLabel, CasesPage, NewCaseDialog } from './components/Cases.jsx';
 import { DeleteCaseDialog, RemoveItemDialog } from './components/Remove.jsx';
-import { Dialog, ExternalLinkDialog, ImportedNote, Toasts } from './components/common.jsx';
+import { Dialog, ExternalLinkDialog, ImportedNote, LiveNote, LoadError, Toasts } from './components/common.jsx';
 import { FindingsView, useFindings } from './components/Findings.jsx';
 import { GraphView, loadDrawing, TableView } from './components/Graph.jsx';
 import { MapView } from './components/Map.jsx';
@@ -21,36 +21,41 @@ import { api, onAuthLost, path, uploadFile } from './lib/api.js';
 import { anyDraft, dropDrafts } from './lib/drafts.js';
 import { problem } from './lib/errors.js';
 import { isOpenCheck } from './lib/findings.js';
-import { guardFocus } from './lib/focus.js';
+import { guardFocus, tabKeys } from './lib/focus.js';
 import { I18nContext, translate, useT } from './lib/i18n.js';
 import { hintKey } from './lib/input.js';
+import { loadItems, missing } from './lib/items.js';
 import { lazyPage } from './lib/lazy.jsx';
 import { parsePlace, placeHash } from './lib/place.js';
 import { createQueue } from './lib/queue.js';
 import { forgetReport } from './lib/report.js';
 import { altered, inputName, jobName, mergeRuns, newRun, reduceRun, retryJob, runName, runNotice, totals } from './lib/run.js';
-import { formatDay, middle, suggestTitle, visible } from './lib/safe.js';
+import { count, formatDay, middle, suggestTitle, visible } from './lib/safe.js';
 import { LEVEL_ORDER } from './lib/visual.js';
+import { zoneOf } from './lib/zones.js';
 
 // loaded when they are opened for the first time
 const GuidesPage = lazyPage(() => import('./components/Guides.jsx').then((m) => m.GuidesPage));
 const ToolsPage = lazyPage(() => import('./components/Tools.jsx').then((m) => m.ToolsPage));
 const ReportsPage = lazyPage(() => import('./components/Report.jsx').then((m) => m.ReportsPage));
 
-const emptyGraph = () => ({ nodes: new Map(), edges: new Map(), reset: true });
+/** `total`: items of the case, more than `nodes` when not all are loaded. */
+const emptyGraph = (more) => ({ nodes: new Map(), edges: new Map(), total: 0, reset: true, ...more });
 const VIEWS = [['findings', 'find.view'], ['graph', 'graph.view'], ['map', 'map.view'], ['table', 'table.view'], ['log', 'log.view']];
 // narrower than this, Details lies over the page instead of beside it (styles.css)
 const roomForDetails = () => window.innerWidth >= 1280;
 const isTyping = (el) => el && (['input', 'textarea', 'select'].includes(el.tagName.toLowerCase()) || el.isContentEditable);
 
+const PICTURES = ['graph', 'map', 'table'];        // what is made from the loaded items
 const NEEDS_CASE = ['evidence', 'timeline', 'reports'];
 const ADDRESS_AFTER = 400;         // WebKit refuses more than 100 changes of the address in 30 s
 
 export default function App() {
-  const [prefs, setPrefsState] = useState({ lang: 'en', theme: 'dark', reduceMotion: false, utc: false, ceilings: {}, lastCase: null, phoneCountry: null });
+  const [prefs, setPrefsState] = useState({ lang: 'en', theme: 'dark', reduceMotion: false, tz: null, ceilings: {}, lastCase: null, phoneCountry: null });
   const [loc, setLoc] = useState(() => parsePlace(window.location.hash));
   const [sessionLost, setSessionLost] = useState(false);
   const [version, setVersion] = useState('');
+  const [liveSystem, setLiveSystem] = useState(false);      // nothing outlives the shutdown
   const [cases, setCases] = useState([]);
   const [casesState, setCasesState] = useState({ loading: true, error: null });
   const [caseName, setCaseName] = useState(loc.case);
@@ -122,6 +127,7 @@ export default function App() {
   const ceiling = (caseName && prefs.ceilings[caseName]) || 'passive';
   const netMode = net?.mode || (net || systemError ? 'unknown' : 'loading');
   const status = securityStatus(system, systemError);
+  const tz = zoneOf(prefs);
   const live = !!run && !run.done;
   const inspecting = loc.route === 'investigate' && !!caseName && !!selected;
   const dockOpen = dock.open && (dock.tab === 'ai' || inspecting);
@@ -207,7 +213,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    api.get('/api/health').then((h) => setVersion(h.version)).catch(() => {});
+    api.get('/api/health').then((h) => { setVersion(h.version); setLiveSystem(h.live === true); }).catch(() => {});
     api.get('/api/prefs').then((p) => { setPrefsState((cur) => ({ ...cur, ...p })); if (p.lastCase && !loc.case) setCaseName(p.lastCase); }).catch(() => {}).finally(() => setPrefsRead(true));
     loadCases();
     loadSystem();
@@ -221,23 +227,21 @@ export default function App() {
   const loadGraph = useCallback(async (name, reset) => {
     if (!name) { setGraph(emptyGraph()); return; }
     try {
-      const [ents, g] = await Promise.all([
-        api.get(`/api/cases/${encodeURIComponent(name)}/entities?limit=10000`),
-        api.get(`/api/cases/${encodeURIComponent(name)}/graph`),
-      ]);
-      const nodes = new Map(ents.map((e) => [e.id, e]));
+      const [read, g] = await Promise.all([loadItems(name, () => caseRef.current === name), api.get(`${path.case(name)}/graph`)]);
+      if (!read) return;
+      const nodes = new Map(read.items.map((e) => [e.id, e]));
       const edges = new Map(g.edges.map(({ data: d }) => [d.id, { id: d.id, src: d.source, dst: d.target, kind: d.kind, role: d.role }]));
       if (caseRef.current !== name) return;
-      setGraph({ nodes, edges, reset });
+      setGraph({ nodes, edges, total: read.total, reset });
       const item = back.current?.case === name && back.current.route !== 'evidence' && back.current.item;
       if (reset) back.current = null;
-      if (reset && item && nodes.has(item)) { setSelected(item); setDock({ open: true, tab: 'inspector' }); }
-    } catch {
+      if (reset && item && (nodes.has(item) || read.total > nodes.size)) { setSelected(item); setDock({ open: true, tab: 'inspector' }); }
+    } catch (e) {
       if (caseRef.current !== name) return;
       back.current = null;
-      setGraph(emptyGraph());
+      setGraph((cur) => ({ ...(reset ? emptyGraph() : cur), reset, loading: false, failed: problem(e, say) }));
     }
-  }, []);
+  }, [say]);
 
   useEffect(() => {
     caseRef.current = caseName;
@@ -252,7 +256,7 @@ export default function App() {
     before.current = null;
     if (curRun.current?.case !== caseName) setResults([]);
     setCaseInfo(null);
-    setGraph(emptyGraph());
+    setGraph(emptyGraph({ loading: !!caseName }));
     if (!caseName) { back.current = null; return; }
     api.get(path.case(caseName)).then((info) => { if (caseRef.current === caseName) setCaseInfo(info); })
       .catch((e) => { if (caseRef.current === caseName) { setCaseName(null); if (e.status !== 404) toast(say('top.openFailed', { msg: problem(e, say) }), 'error', 'case'); } });
@@ -289,7 +293,7 @@ export default function App() {
       const e2 = new Map(g.edges);
       nodes.forEach((n) => n2.set(n.id, n));
       edges.forEach((e) => e2.set(e.id, e));
-      return { nodes: n2, edges: e2, reset: false };
+      return { ...g, nodes: n2, edges: e2, reset: false };
     });
   }, []);
 
@@ -619,7 +623,8 @@ export default function App() {
       </I18nContext.Provider>
     );
   }
-  const hasPlaces = [...graph.nodes.values()].some((n) => n.type === 'geo');
+  const more = missing(graph);
+  const hasPlaces = more > 0 || [...graph.nodes.values()].some((n) => n.type === 'geo');
   const openChecks = (findings.list || []).filter(isOpenCheck).length;
   const emptyCase = caseInfo?.counts?.entities === 0 && !graph.nodes.size && findings.list?.length === 0 && !live;
   const caseTitleNow = caseInfo ? caseLabel(caseInfo, cases, t) : '';
@@ -638,7 +643,7 @@ export default function App() {
           addFiles={<AddFilesButton pickRef={fileRef} onFiles={(files) => addFiles(files)} busy={adding} />}
           netMode={netMode} status={status} pending={pendingCount} onApprovals={focusQueue}
           aiOpen={dockOpen && dock.tab === 'ai'} onToggleAI={() => setDock((d) => ({ open: !(d.open && d.tab === 'ai'), tab: 'ai' }))}
-          onSettings={(s) => go('settings', s)} />
+          onSettings={(s) => go('settings', s)} onHelp={() => setShowKeys(true)} />
         <NavRail route={route} go={go} hasCase={!!caseName} news={news} />
         <main id="main" tabIndex={-1} className="main">
           <RunStrip run={run} queue={queue} caseTitle={run && run.case !== caseName ? caseTitleOf(run.case) : ''} modules={modules} onSkip={cancelRun} onStop={stopRun} />
@@ -654,6 +659,7 @@ export default function App() {
               <button type="button" className="btn ghost icon-btn" aria-label={t('guide.leave')} onClick={() => setGuide(null)}>×</button></div>
           )}
           <div className="main-scroll" ref={pageBody}>
+          {liveSystem && ['cases', 'start', 'reports'].includes(route) && <LiveNote />}
           {route === 'cases' && <CasesPage cases={cases} {...casesState} onOpen={openCase} onNew={() => setNewCase({ title: '' })}
             onImported={async ({ name, imported, before }) => {
               await loadCases();
@@ -662,7 +668,7 @@ export default function App() {
               toast([t('imp.done'), lost > 0 && t('imported.missing', { n: lost }),
                 before?.length > 0 && t('imported.again', { names: before.slice(0, 3).map((x) => middle(x, 40)).join(', ') })].filter(Boolean).join(' '),
               lost || before?.length ? 'warn' : 'ok', 'import');
-            }} onRetry={loadCases} onDelete={setDeleting} utc={prefs.utc} />}
+            }} onRetry={loadCases} onDelete={setDeleting} tz={tz} />}
           {route === 'start' && prefsRead && <StartScreen onGuide={(id) => go('guides', id)} onChoose={(types) => omniRef.current?.choose(types)}
             onPickFile={() => fileRef.current?.click()} busy={adding}
             saves={!caseName ? t('start.savesNew') : caseInfo ? t('start.saves', { title: middle(caseTitleNow, 60) }) : ''} />}
@@ -675,7 +681,7 @@ export default function App() {
             onOpenExternal={setExtUrl} onNewCase={() => setNewCase({ title: '', stay: true })} onAdded={changed} toast={toast} />}
           {route === 'investigate' && caseName && (
             <div className="investigate">
-              <div className="view-switch" role="tablist" aria-label={t('nav.investigate')}>
+              <div className="view-switch" role="tablist" onKeyDown={tabKeys} aria-label={t('nav.investigate')}>
                 {VIEWS.map(([v, key]) => (
                   <button key={v} type="button" role="tab" aria-selected={view === v && !tiles} className={view === v && !tiles ? 'on' : ''}
                     onClick={() => { setView(v); setTiles(false); }}>
@@ -683,41 +689,44 @@ export default function App() {
                 ))}
                 {!emptyCase && <button type="button" className={`btn ghost small more-tiles ${tiles ? 'on' : ''}`} aria-pressed={tiles} onClick={() => setTiles((x) => !x)}>
                   <span aria-hidden="true">＋</span> {t('start.more')}</button>}
-                {caseInfo && <span className="muted small case-line">{middle(caseLabel(caseInfo, cases, t), 60)}{caseInfo.imported && ` · ${t('imported.short', { date: formatDay(caseInfo.imported.at, prefs.utc) })}`}</span>}
+                {caseInfo && <span className="muted small case-line">{middle(caseLabel(caseInfo, cases, t), 60)}{caseInfo.imported && ` · ${t('imported.short', { date: formatDay(caseInfo.imported.at, tz) })}`}</span>}
               </div>
+              {!tiles && PICTURES.includes(view) && (graph.failed ? <LoadError text={t('items.failed')} why={graph.failed} retry={() => loadGraph(caseName, true)} />
+                : more > 0 && <p className="banner info part-note" role="note">{t('items.part', { n: count(graph.nodes.size, prefs.lang), total: count(graph.total, prefs.lang) })}</p>)}
+              {!tiles && PICTURES.includes(view) && graph.loading && !graph.nodes.size && <p className="muted part-note" role="status">{t('common.loading')}</p>}
               {(tiles || (view === 'findings' && emptyCase)) && <div className="start-scroll">{start}</div>}
               {!tiles && view === 'findings' && !emptyCase && <FindingsView findings={findings} graph={graph} modules={modules} onSelect={selectEntity} onRetry={retryChecks} onShowType={showType} imported={caseInfo?.imported}
                 onInvestigate={(value) => omniRef.current?.fill(value)} busy={live}
-                top={<>{(findings.list || []).some((f) => f.status !== 'open') && <ImportedNote imported={caseInfo?.imported} utc={prefs.utc} />}
+                top={<>{(findings.list || []).some((f) => f.status !== 'open') && <ImportedNote imported={caseInfo?.imported} tz={tz} />}
                   {!live && ended[caseName] && <RunResults runs={ended[caseName]} modules={modules} onSelect={selectEntity} onClose={() => setEnded((e) => ({ ...e, [caseName]: undefined }))} onOcrLangs={ocrLangs}
                     next={{ more: (id) => setPivotFor({ id }), tools: () => { setToolWord(''); go('tools', 'people'); }, again: (value) => omniRef.current?.fill(value) }} />}</>} />}
-              {!tiles && view === 'graph' && <GraphView graph={graph} selected={selected} onSelect={selectEntity}
+              {!tiles && view === 'graph' && <GraphView caseName={caseName} graph={graph} selected={selected} onSelect={selectEntity}
                 onOpenInspector={(id) => { setSelected(id); setDock({ open: true, tab: 'inspector' }); }}
                 onPivot={(id) => setPivotFor({ id })} reduceMotion={prefs.reduceMotion} apiRef={graphApi} positions={positions.current} gone={watches.gone} />}
               {!tiles && view === 'map' && <MapView graph={graph} selected={selected} onSelect={selectEntity} aim={mapAim} />}
-              {!tiles && view === 'table' && <TableView graph={graph} selected={selected} onSelect={selectEntity} modules={modules} utc={prefs.utc} gone={watches.gone} type={tableType} setType={setTableType} imported={caseInfo?.imported} />}
+              {!tiles && view === 'table' && <TableView caseName={caseName} graph={graph} selected={selected} onSelect={selectEntity} modules={modules} tz={tz} gone={watches.gone} type={tableType} setType={setTableType} imported={caseInfo?.imported} />}
               {!tiles && view === 'log' && <RunLogView results={run?.case === caseName ? results : []} onSelect={selectEntity} caseName={caseName}
-                version={dataVersion} modules={modules} utc={prefs.utc} imported={caseInfo?.imported} />}
+                version={dataVersion} modules={modules} tz={tz} imported={caseInfo?.imported} />}
             </div>
           )}
           {route === 'evidence' && <EvidencePage caseName={caseName} version={dataVersion} modules={modules} focusSha={evidenceFocus} onFocus={setEvidenceFocus}
-            onSelectEntity={(id) => { selectEntity(id); go('investigate'); }} onOpenExternal={setExtUrl} utc={prefs.utc} imported={caseInfo?.imported} />}
-          {route === 'timeline' && <TimelinePage caseName={caseName} imported={caseInfo?.imported} version={dataVersion} modules={modules} utc={prefs.utc}
+            onSelectEntity={(id) => { selectEntity(id); go('investigate'); }} onOpenExternal={setExtUrl} tz={tz} imported={caseInfo?.imported} />}
+          {route === 'timeline' && <TimelinePage caseName={caseName} imported={caseInfo?.imported} version={dataVersion} modules={modules} tz={tz}
             tab={loc.sub} setTab={(tab) => go('timeline', tab)} graph={graph} watches={watches} busy={live} onRun={(w) => runWatch(caseName, w)} onSeen={watches.reload}
             onSelect={(id) => { selectEntity(id); go('investigate'); }} onSettings={() => go('settings', 'watch')} />}
           {route === 'reports' && <ReportsPage key={caseName} caseName={caseName} caseTitle={caseTitleNow} findings={findings.list}
             onKept={(saved) => toast(t(saved ? 'rep.draft.saved' : 'rep.draft.kept'), saved ? 'ok' : 'error', 'draft')}
-            onFindings={() => openView('findings')} imported={caseInfo?.imported} hasPlaces={hasPlaces} utc={prefs.utc} />}
+            onFindings={() => openView('findings')} imported={caseInfo?.imported} hasPlaces={hasPlaces} tz={tz} />}
           {route === 'settings' && <SettingsPage section={loc.sub} setSection={(s) => go('settings', s)} system={system} net={net}
             systemError={systemError} refreshSystem={loadSystem} caseInfo={caseInfo}
             onCaseSaved={(info) => { setCaseInfo(info); loadCases(); }} prefs={prefs} setPrefs={setPrefs} ceiling={ceiling}
             setCeiling={(l) => setPrefs({ ceilings: { ...prefs.ceilings, [caseName]: l } })} running={live}
-            version={version} utc={prefs.utc} onDelete={() => setDeleting(caseInfo)} />}
+            version={version} tz={tz} onOpenExternal={setExtUrl} onKeys={() => setShowKeys(true)} onDelete={() => setDeleting(caseInfo)} />}
           </div>
         </main>
         {dockOpen && (
           <aside className="dock" aria-label={dock.tab === 'ai' ? t('ai.title') : t('insp.title')}>
-            <div className="dock-tabs" role="tablist">
+            <div className="dock-tabs" role="tablist" onKeyDown={tabKeys}>
               {inspecting && <button type="button" role="tab" aria-selected={dock.tab === 'inspector'} className={dock.tab === 'inspector' ? 'on' : ''}
                 onClick={() => setDock({ open: true, tab: 'inspector' })} aria-keyshortcuts="Control+I">{t('insp.title')}</button>}
               <button type="button" role="tab" aria-selected={dock.tab === 'ai'} className={dock.tab === 'ai' ? 'on' : ''}
@@ -732,17 +741,17 @@ export default function App() {
                 onPhoneCountry={(c) => setPrefs({ phoneCountry: c })} onPivot={(id) => setPivotFor({ id })} onOpenExternal={setExtUrl}
                 watches={watches} onWatch={setWatchFor} imported={caseInfo?.imported} onRemove={setRemoving} onShowOnMap={showOnMap}
                 failed={(findings.list || []).filter((f) => f.kind === 'module_failed' && f.status === 'open' && f.entity_id === selected)} onRetry={retryChecks} onWatchRun={(w) => runWatch(caseName, w)} onShowChanges={() => go('timeline', 'changes')}
-                onOcrLangs={ocrLangs} onShowEvidence={(sha) => { setEvidenceFocus(sha); go('evidence'); }} utc={prefs.utc} />
+                onOcrLangs={ocrLangs} onShowEvidence={(sha) => { setEvidenceFocus(sha); go('evidence'); }} tz={tz} />
             </div>
             <div className="dock-body" hidden={dock.tab !== 'ai'}>
               <AIPanel key={caseName || ''} caseInfo={caseInfo} onOpenExternal={setExtUrl} onOpenSettings={() => go('settings', 'ai')}
                 approvals={approvals} approvalsError={approvalsError} receipts={receipts} netMode={netMode}
-                onResolve={resolveApproval} reduceMotion={prefs.reduceMotion} utc={prefs.utc} queueRef={queueRef}
+                onResolve={resolveApproval} reduceMotion={prefs.reduceMotion} tz={tz} queueRef={queueRef}
                 onApprovalHint={loadApprovals} composerRef={composerRef} active={dock.tab === 'ai'} />
             </div>
           </aside>
         )}
-        <StatusBar run={run} ceiling={ceiling} netMode={netMode} utc={prefs.utc} setUtc={(v) => setPrefs({ utc: v })} />
+        <StatusBar run={run} ceiling={ceiling} netMode={netMode} tz={tz} live={liveSystem} onTime={() => go('settings', 'appearance')} />
       </div>
       <div className="sr-only" role="status" aria-live="polite">{announce}</div>
       <Toasts toasts={toasts} dismiss={(id) => setToasts((xs) => xs.filter((x) => x.id !== id))} />

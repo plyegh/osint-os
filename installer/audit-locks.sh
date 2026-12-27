@@ -8,6 +8,8 @@
 # vulnerability (pip-audit has no severity filter; every finding is triaged by role 10 and
 # either fixed, overridden in installer/requirements/<tool>.overrides.txt, or recorded in
 # docs/security/exceptions.md with an expiry).
+# Then asks OSV once more by Git repository (audit-git.py, OUTDIR/git.json): some advisories exist only there. Those fail
+# only when there is a fixed release.
 # No pip is invoked (--disable-pip): the locks are fully pinned and hashed, nothing is installed.
 set -euo pipefail
 
@@ -61,4 +63,7 @@ for lock in "$HERE"/locks/*.txt; do
 		fi
 	done
 done
+ign=()
+for i in "${!IGN_ID[@]}"; do ign+=(--ignore "${IGN_ID[$i]} ${IGN_PKG[$i]} ${IGN_VER[$i]}"); done
+"${PYTHON:-python3}" -I "$HERE/audit-git.py" ${OUTDIR:+--json "$OUTDIR/git.json"} ${ign[@]+"${ign[@]}"} "$HERE"/locks/*.txt || rc=1
 exit "$rc"

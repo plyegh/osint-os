@@ -166,29 +166,37 @@ export function ExternalLinkDialog({ url, netMode, onClose }) {
   const { t } = useT();
   const cancelRef = useRef(null);
   const info = externalUrl(url);
+  const blocked = netMode === 'tor-strict';       // Firefox does not go through Tor, so nothing would load
   const open = () => {
-    if (info.ok) window.open(info.href, '_blank', 'noopener,noreferrer');
+    if (info.ok && !blocked) window.open(info.href, '_blank', 'noopener,noreferrer');
     onClose();
   };
   return (
     <Dialog title={t('ext.title')} onClose={onClose} initialFocus={cancelRef}
       footer={<>
         <button ref={cancelRef} type="button" className="btn secondary" onClick={onClose}>{t('common.cancel')}</button>
-        <button type="button" className="btn primary" onClick={open} disabled={!info.ok}>{t('ext.open')}</button>
+        <button type="button" className="btn primary" onClick={open} disabled={!info.ok || blocked}>{t('ext.open')}</button>
       </>}>
       {!info.ok ? <p className="inline-error">{t('ext.invalid')}</p> : (
         <>
-          <p className="mono wrap url-full">{visible(info.href)}</p>
+          <p className="mono wrap url-full">{visible(info.href)} <CopyButton value={info.href} /></p>
           <dl className="kv">
             <dt>{t('ext.host')}</dt><dd className="mono host-hl">{visible(info.idn.unicode)}</dd>
             {info.idn.isIdn && <><dt>{t('ext.punycode')}</dt><dd className="mono">{info.idn.ascii}</dd></>}
           </dl>
           {info.idn.mixedScript && <p className="warn-chip">{t('insp.mixed')}</p>}
-          <p className="muted">{t('ext.network', { mode: t(`net.${netMode || 'unknown'}.short`) })} · {t('ext.warn')}</p>
+          <p className="muted">{t('ext.network', { mode: t(`net.${netMode || 'unknown'}.short`) })}</p>
+          {blocked || netMode === 'tor' ? <p className="banner warn" role="note">{t(blocked ? 'ext.blocked' : 'ext.warnTor')}</p> : <p className="muted">{t('ext.warn')}</p>}
         </>
       )}
     </Dialog>
   );
+}
+
+/** The system runs from the USB stick or the ISO: nothing outlives the shutdown (contract U2). */
+export function LiveNote() {
+  const { t } = useT();
+  return <p className="banner warn live-banner" role="note">{t('live.text')}</p>;
 }
 
 export function Toasts({ toasts, dismiss }) {
@@ -217,12 +225,12 @@ export function Switch({ checked, onChange, label, disabled, describedBy }) {
 }
 
 /** Contract E4: what is older than the import came with the file. */
-export function ImportedNote({ imported, utc }) {
+export function ImportedNote({ imported, tz }) {
   const { t } = useT();
   if (!imported) return null;
   const missing = Number(imported.missing_evidence) || 0;
   return (
-    <p className={`banner ${missing ? 'warn' : 'info'} imported-note`}>{t('imported.note', { date: formatDay(imported.at, utc) })}{missing > 0 && ` ${t('imported.missing', { n: missing })}`}</p>
+    <p className={`banner ${missing ? 'warn' : 'info'} imported-note`}>{t('imported.note', { date: formatDay(imported.at, tz) })}{missing > 0 && ` ${t('imported.missing', { n: missing })}`}</p>
   );
 }
 

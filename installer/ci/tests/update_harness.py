@@ -104,14 +104,22 @@ run() {
 		maigret) test -e "$R/opt/osint-os/tools/maigret/lib/maigret==1" ;;
 		tool-python) (cd "$R/opt/osint-os/tools/maigret/lib" && ls | grep == | grep -vxFf "$H/lock" | sed 's/==.*//' || true) ;;
 		app-python)
+			site="$A/lib/python3.x/site-packages"
 			case "$*" in
 				*__version__*) cat "$A/lib/python3.x/site-packages/osint_os/version" ;;
-				*" uninstall "*) while [ "$1" != -y ]; do shift; done; shift
-					for n in "$@"; do rm -f "$R/opt/osint-os/tools/maigret/lib/$n=="*; done ;;
+				*" uninstall "*)
+					case "$*" in *" --python "*) site="$R/opt/osint-os/tools/maigret/lib" ;; esac
+					while [ "$1" != -y ]; do shift; done; shift
+					for n in "$@"; do rm -f "$site/$n=="*; done ;;
+				*" --dry-run "*libraries.req) test -s libraries/x-2-py3-none-any.whl ;;
+				*" install "*libraries.req) rm -f "$site/x==1"; [ -e "$H/lazy" ] || echo lib > "$site/x==2"; echo lib > "$site/added==1" ;;
 				*" --dry-run "*) test -s wheels/osint_new-1-py3-none-any.whl ;;
 				*" --python "*" check") cat "$H/check"; [ ! -s "$H/check" ] ;;
 				*" install "*) echo new > "$A/lib/python3.x/site-packages/osint_os/new.py"
 					echo '@NEW@' > "$A/lib/python3.x/site-packages/osint_os/version" ;;
+				"-I - "*/locks/osint-os.txt)
+					while read -r n; do [ -e "$site/$n" ] || exit 1; done < "$3"
+					echo pip; (cd "$site" && ls | grep == | grep -vxFf "$3" | sed 's/==.*//' || true) ;;
 				"-I - "*) shift; exec python3 -I "$@" ;;
 			esac ;;
 		*) "$name" "$@" ;;
@@ -210,6 +218,8 @@ class System:
         app = r / "opt/osint-os/venv/lib/python3.x/site-packages/osint_os"
         write(app / "version", OLD + "\n")
         write(app / "__pycache__/x.pyc", "old")
+        for name in ("x==1", "gone==1"):
+            write(app.parent / name, "lib")
         (r / "opt/osint-os/venv/lib64").symlink_to("lib")
         for name in ("maigret==1", "flask==1"):
             write(r / "opt/osint-os/tools/maigret/lib" / name, name)
@@ -221,7 +231,7 @@ class System:
         (r / "run").mkdir()
         (r / "boot").mkdir()
         share = r / "usr/share/osint-os"
-        write(share / "locks/osint-os.txt", "x==1\n")
+        write(share / "locks/osint-os.txt", "gone==1\nx==1\n")
         write(share / "locks/maigret.txt", "flask==1\nmaigret==1\n")
         write(share / "BUILDINFO", f"app_version={OLD}\npython=3.x\n")
         write(r / "etc/migrated.conf", "old\n")
@@ -246,13 +256,17 @@ class System:
         wheel = f"osint_os-{NEW}-py3-none-any.whl"
         write(b / wheel, "wheel")
         write(b / "BUILDINFO", f"app_version={NEW}\nupdate_from={OLD}\napp_wheel={wheel}\ngit_commit=c\n")
-        write(b / "osint-os.lock", "x==1\n")
+        write(b / "osint-os.lock", "gone==1\nx==1\n")
+        write(b / "libraries.req", "".join(f"{pin} \\\n    --hash=sha256:{'0' * 64}\n" for pin in ("added==1", "x==2")))
+        write(b / "libraries.gone", "gone\n")
+        write(b / "libraries/x-2-py3-none-any.whl", "wheel")
         write(b / "packages.txt", "new-lang\nnew-tool\n")
         write(b / "debs/new-lang_1_all.deb", "deb")
         write(b / "new-tools.txt", "osint-new\n")
         write(b / "wheels/osint_new-1-py3-none-any.whl", "wheel")
         write(b / "remove.txt", "remove old-tool\nunused idle-tool\nunused wished-tool\nunused needed-tool\nunused panel-tool\n")
         rows = [("0644", "usr/share/osint-os/locks/osint-new.txt", "lock"),
+                ("0644", "usr/share/osint-os/locks/osint-os.txt", "added==1\nx==2"),
                 ("0644", "usr/lib/osint-os/tool-shims/osint-new.py", "new"), ("0755", "usr/lib/osint-os/changed", "new"), ("0644", "usr/lib/osint-os/added", "new"),
                 ("0644", "etc/kept.conf", "new"), ("0440", "etc/sudoers.d/osint", "new"),
                 ("0644", "etc/apparmor.d/osint-x", "new"), ("0644", "usr/share/osint-os/locks/maigret.txt", "maigret==1"),

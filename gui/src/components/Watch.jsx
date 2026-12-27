@@ -27,11 +27,11 @@ export function useWatches(caseName, version) {
 }
 
 /** A repeated check saw this item or connection leave its source; it stays in the case, but it may be history. */
-export function GoneMark({ gone, link, modules, utc }) {
+export function GoneMark({ gone, link, modules, tz }) {
   const { t, lang } = useT();
   if (!gone) return null;
-  return <span className="gone-mark small" title={formatTs(gone.since, utc)}>
-    {t(link ? 'gone.link' : 'gone.mark', { source: visible(moduleTitle(gone.module, lang, modules)), date: formatDay(gone.since, utc) })}</span>;
+  return <span className="gone-mark small" title={formatTs(gone.since, tz)}>
+    {t(link ? 'gone.link' : 'gone.mark', { source: visible(moduleTitle(gone.module, lang, modules)), date: formatDay(gone.since, tz) })}</span>;
 }
 
 const names = (list, lang, modules) => list.map((m) => visible(moduleTitle(m, lang, modules))).join(', ');
@@ -130,14 +130,14 @@ function reason(code, t) {
   return code === 'not_checked' || !code ? '' : t(`err.code.${errorCode(code)}`);
 }
 
-function LastCheck({ w, modules, utc }) {
+function LastCheck({ w, modules, tz }) {
   const { t, lang } = useT();
   const missed = Array.isArray(w.not_checked) ? w.not_checked : [];
   const waiting = Array.isArray(w.waiting) ? w.waiting : [];
   return (
     <>
       <span className="muted small wrap">{t('watch.sources', { n: w.modules.length, names: names(w.modules, lang, modules) })}</span>
-      <span className="muted small">{w.last_run ? t('watch.last', { time: formatTs(w.last_run, utc) }) : t('watch.never')}</span>
+      <span className="muted small">{w.last_run ? t('watch.last', { time: formatTs(w.last_run, tz) }) : t('watch.never')}</span>
       {missed.length > 0 && (
         <div className="missed small"><span className="warn-text">{t('watch.missed', { n: missed.length })}</span>
           <ul>{missed.map((m, i) => { const why = reason(m.code, t); return <li key={`${m.module}-${i}`}>{visible(moduleTitle(m.module, lang, modules))}{why && <span className="muted"> · {why}</span>}</li>; })}</ul></div>
@@ -171,12 +171,12 @@ function WatchButtons({ caseName, w, onRun, reload }) {
 }
 
 /** In the details of an item that is watched. */
-export function WatchBox({ caseName, w, modules, busy, onRun, reload, onShowChanges, utc }) {
+export function WatchBox({ caseName, w, modules, busy, onRun, reload, onShowChanges, tz }) {
   const { t } = useT();
   return (
     <section className="watch-box" id={`watch-${w.id}`} tabIndex={-1} aria-label={t('watch.watched')}>
       <strong>{t('watch.watched')}</strong>
-      <LastCheck w={w} modules={modules} utc={utc} />
+      <LastCheck w={w} modules={modules} tz={tz} />
       <div className="row"><WatchButtons caseName={caseName} w={w} onRun={onRun} reload={reload} /></div>
       <div>
         <button type="button" className="btn ghost small" onClick={onShowChanges}>{t('watch.show')}{w.unseen > 0 && <span className="count-badge">{w.unseen}</span>}</button></div>
@@ -222,7 +222,7 @@ function Change({ c, watched, graph, onSelect }) {
 }
 
 /** What is new, gone or different, since when, and what could not be checked. */
-export function ChangesView({ caseName, version, modules, graph, watches, busy, onRun, onSelect, onSeen, onSettings, utc }) {
+export function ChangesView({ caseName, version, modules, graph, watches, busy, onRun, onSelect, onSeen, onSettings, tz }) {
   const { t, lang } = useT();
   const [kind, setKind] = useState('');
   const [days, setDays] = useState(0);
@@ -250,7 +250,7 @@ export function ChangesView({ caseName, version, modules, graph, watches, busy, 
             return (
               <li key={w.id} className="watch-row">
                 <div className="watch-what"><EntityChip type={type} value={graph.nodes.get(w.entity_id)?.value || value} onClick={() => onSelect(w.entity_id)} />
-                  <LastCheck w={w} modules={modules} utc={utc} /></div>
+                  <LastCheck w={w} modules={modules} tz={tz} /></div>
                 <WatchButtons caseName={caseName} w={w} onRun={onRun} reload={watches.reload} />
               </li>
             );
@@ -275,7 +275,7 @@ export function ChangesView({ caseName, version, modules, graph, watches, busy, 
           <ol className="plain check-list">
             {checks.map((g) => (
               <li key={`${g.run_id}|${g.watch_id}`} className="check-group">
-                <h3>{t('chg.check', { time: formatTs(g.ts, utc), item: middle(splitId(g.entity_id).value, 50) })}</h3>
+                <h3>{t('chg.check', { time: formatTs(g.ts, tz), item: middle(splitId(g.entity_id).value, 50) })}</h3>
                 <ul className="plain">{g.items.map((c) => <Change key={c.id} c={c} watched={g.entity_id} graph={graph} onSelect={onSelect} />)}</ul>
                 <p className="muted small">{t('chg.by', { names: names(g.modules, lang, modules) })}</p>
               </li>

@@ -26,10 +26,10 @@ from ...core.entities import Entity, Finding
 from ...core.module import BinResult, Context, Module, ModuleError
 from ._common import clip, dedupe, info, mk, opt, opt_int, warn
 from ._files import input_path, read_all, safe_suffix
-from ._notes import SECRETS, say
+from ._notes import SECRETS, part, say
 from ._picture import SCALE, TooBig, check_size, fixed_size, grey, image_size, one_at_a_time, picture_kind
 from ._secrets import without_secrets
-from ._textscan import TYPES, dates, findings
+from ._textscan import TYPES, findings, left_out, look
 
 DEFAULT_MAX = 256 * 1024**2
 DEFAULT_LANGS = ("eng", "kor")
@@ -209,6 +209,8 @@ class Ocr(Module):
         except TooBig as e:
             yield e.note
             return
+        if fname == "first.pgm":
+            yield part()
         best = ("", 0, 0.0)
         for psm, limit in (("3", 130.0), ("11", 60.0)):
             try:
@@ -235,6 +237,9 @@ class Ocr(Module):
         text, kinds = await asyncio.to_thread(without_secrets, mask_sensitive(text), "[…]")
         for kind in kinds:
             yield say("text_secret", warning=True, kind=SECRETS[kind][0])
+        clues = await look(text)
+        for note in left_out(clues.left, clues.unread):
+            yield note
         ev = await ctx.save_evidence(text.encode("utf-8"), content_type="text/plain",
                                      note=f"{n}: recognised text ({langs})", entity_ids=[entity.id])
         yield ev
@@ -243,8 +248,8 @@ class Ocr(Module):
             yield upd
         upd = mk(entity.type, entity.value, n, text_evidence=ev.sha256, ocr_text=clip(text, 2000),
                  ocr_words=words, ocr_confidence=round(conf), ocr_languages=langs,
-                 ocr_langs_used=langs.split("+"), dates=dates(text))
+                 ocr_langs_used=langs.split("+"), dates=clues.dates)
         if upd:
             yield upd
-        for f in findings(entity, text, n, ev.sha256):
+        for f in findings(entity, clues, n, ev.sha256):
             yield f

@@ -55,7 +55,7 @@ class RunContext:
         ev = Evidence(sha256=sha, module=self.module, url=str(url)[:4096],
                       content_type=(content_type or "application/octet-stream")[:200], size=size,
                       retrieved_at=time.time(), entity_ids=list(entity_ids or []), note=str(note)[:4096])
-        self._store.add_evidence(ev)
+        await self._store.write(self._store.add_evidence, ev)
         self._sink("evidence", self.module, ev.to_dict())
         return ev
 

@@ -20,7 +20,7 @@
 > **{{ masked }}** {{ limits }}
 
 {% endif %}
-> {{ t.untrusted }}
+> {{ t.untrusted }} {{ t.zone }}
 
 {% if imported %}
 > **{{ t.imported }}.** {{ fill("imported_note", date=imported.at|iso) }}{% if imported.missing_evidence %} {{ fill("missing_evidence", n=imported.missing_evidence) }}{% endif %}
@@ -83,7 +83,7 @@
 {% endif %}
 {% elif part == "notes" %}
 {% for n in notes %}
-**{{ n.ts|when }} UTC** · {{ n.entity_id|thing }}{% if n.actor.startswith("imported:") %} · {{ t.from_sender }}{% endif %}
+**{{ n.ts|when }} {{ zone }}** · {{ n.entity_id|thing }}{% if n.actor.startswith("imported:") %} · {{ t.from_sender }}{% endif %}
 
 
 {{ n.text|prose }}
@@ -111,10 +111,14 @@
 {% if evidence %}
 {{ t.evidence_note }}
 
+{% if bad_files %}
+**{{ fill("evidence_bad", n=bad_files) }}**
+
+{% endif %}
 | {{ t.number }} | {{ t.file }} | SHA-256 | {{ t.size }} | {{ t.retrieved }} | {{ t.source }} |
 |---|---|---|---|---|---|
 {% for ev in evidence %}
-| {{ ev.number|ours }} | {{ about(ev.entity_ids)[:max_items]|map("thing")|join(", ") }}{% if about(ev.entity_ids)|length > max_items %} {{ fill("more", n=about(ev.entity_ids)|length - max_items) }}{% endif %} {{ ev.content_type }} | {{ ev.sha256 }} | {{ ev.size|size }} | {{ ev.retrieved_at|when }} | {{ title(ev.module) }} {{ ev.url }} |
+| {{ ev.number|ours }} | {{ about(ev.entity_ids)[:max_items]|map("thing")|join(", ") }}{% if about(ev.entity_ids)|length > max_items %} {{ fill("more", n=about(ev.entity_ids)|length - max_items) }}{% endif %} {{ ev.content_type }} | {{ ev.sha256 }}{% if ev.state != "ok" %} **{{ t["file_" ~ ev.state] }}**{% endif %} | {{ ev.size|size }} | {{ ev.retrieved_at|when }} | {{ title(ev.module) }} {{ ev.url }} |
 {% endfor %}
 
 {% else %}

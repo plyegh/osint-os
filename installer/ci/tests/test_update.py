@@ -471,6 +471,52 @@ def test_a_power_cut_while_dpkg_unpacks_a_new_package(tmp_path):
     assert s.run().returncode == 0 and s.app() == NEW
 
 
+def libraries(s: System) -> set[str]:
+    return {p.name for p in (s.root / "opt/osint-os/venv/lib/python3.x/site-packages").glob("*==*")}
+
+
+def test_libraries_of_the_app_come_with_the_bundle(tmp_path):
+    s = System(tmp_path / "s")
+    said = s.run(args=("--check",)).stdout
+    assert re.search(r"to replace or add, from this bundle:\n  added 1\n  x 2\n", said)
+    assert re.search(r"no longer needs, to remove:\n  gone\n", said) and libraries(s) == {"x==1", "gone==1"}
+    assert s.run().returncode == 0 and libraries(s) == {"x==2", "added==1"}
+    lines = [x for _, x in s.steps() if x.startswith("app-python") and x.endswith("libraries.req")]
+    assert len(lines) == 2
+    for line in lines:
+        assert {"--no-index", "--no-deps", "--require-hashes", "--force-reinstall"} <= set(line.split())
+    assert [line for _, line in s.steps() if " compileall " in line][0].endswith("/opt/osint-os/venv/lib")
+
+
+def test_no_change_of_the_libraries_leaves_them_alone(tmp_path):
+    s = System(tmp_path / "s")
+    for name in ("libraries.req", "libraries.gone"):
+        (s.bundle / name).write_text("")
+    lock = "gone==1\nx==1\n"
+    (s.bundle / "rootfs/usr/share/osint-os/locks/osint-os.txt").write_text(lock)
+    s.seal()
+    r = s.run()
+    assert r.returncode == 0 and "Python libraries of OSINT OS" not in r.stdout, r.stdout
+    assert libraries(s) == {"x==1", "gone==1"}
+    assert not [x for _, x in s.steps() if " pip " in x and "libraries.req" in x]
+
+
+def test_a_library_that_is_missing_afterwards_stops_the_update(tmp_path):
+    s = System(tmp_path / "s")
+    old = s.state()
+    (s.home / "lazy").write_text("")
+    r = s.run()
+    assert r.returncode == 1 and f"{OLD} is back" in r.stdout and s.state() == old
+
+
+def test_other_libraries_than_the_bundle_was_built_for(tmp_path):
+    s = System(tmp_path / "s")
+    (s.root / "usr/share/osint-os/locks/osint-os.txt").write_text("x==0\n")
+    old = s.state()
+    r = s.run()
+    assert r.returncode == 2 and "the installed libraries differ" in r.stdout and s.state() == old
+
+
 def test_a_package_that_dpkg_wants_again_is_named(tmp_path):
     s = System(tmp_path / "s")
     (s.home / "unpacked").write_text("foreign\n")

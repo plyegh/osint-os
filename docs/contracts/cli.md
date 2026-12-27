@@ -16,12 +16,12 @@ osint watch add <entity-id> [-m mod1,mod2] [--every manual|daily|weekly] | list 
 osint watch run [<n>] [-v] | run --due [--all-cases] | changes [<n>] [--since 7d|12h|2026-12-24] [--limit N]
 osint watch auto on|off|status
 osint graph [--format json|dot]
-osint report [--format html|md|json] [--lang en|ko] [-o FILE] [--title T] [--author A] [--summary TEXT | --summary-file FILE]
+osint report [--format html|md|json] [--lang en|ko] [-o FILE] [--tz ZONE] [--title T] [--author A] [--summary TEXT | --summary-file FILE]
              [--section summary,findings,unchecked,notes,changes,evidence,method] [--appendix values,log|none]
              [--mask phones,emails,names|none]
 osint approvals list | approve <id> | deny <id>   # approve/deny open a GUI confirmation dialog
 osint tools list | install <name> | verify       # external tools from /etc/osint-os/tools.lock.json (⑨)
-osint net status | tor on|off | lan allow|deny   # (③) needs sudo; prints firewall/Tor state
+osint net status | tor on|off|strict | lan allow|deny   # (③) needs sudo; prints firewall/Tor state
 osint doctor                                     # self-test of hardening + runtime (③/⑬)
 osint update [--check]                           # apt + catalog + vulnerability scan (⑨)
 osint update --data [--check]                    # newest signed data pack (catalog, maigret DB), gpgv-verified (⑨)
@@ -93,3 +93,11 @@ osint item remove ID [--yes]       # an item with its relations, notes and the e
 osint case delete NAME [--yes]     # the whole case folder and its watches
 ```
 Both ask first unless `--yes` is given, and exit with an error while a run goes on.
+
+## 1.0.0
+* `case verify` prints a third line, `database:`; exit 4 when any of the three fails.
+* `case list` marks a case that cannot be opened now as unavailable, not as damaged, and shows all others.
+* `entities` and `watch changes` say on stderr when `--limit` cut the list.
+* `run NAME.ext` with a file ending and no such file: refused (`missing_file`), nothing is sent. `--type` overrides.
+* `report --tz ZONE` (IANA name, default UTC); the zone is named in the report.
+* `catalog search` without a hit says so, exit 2.

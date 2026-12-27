@@ -10,6 +10,8 @@
 | `/usr/local/share/applications` | our order of default openers; hides openers we do not confine | ③ |
 | `/usr/share/osint-os/catalog/catalog.json` | parsed cipher387 catalog (GPL-3.0, attribution) | ④ |
 | `/usr/share/osint-os/branding/` | logo, wallpapers, icons | ⑭ |
+| `/usr/share/osint-os/docs/{GUIDE,INSTALL}.{ko,en}.html` | guides for reading offline, made from `docs/*.md` | ⑨ |
+| `/usr/lib/osint-os/lang.sh` | Korean or English texts for the system's own windows | ③ |
 | `/usr/share/osint-os/LICENSES/` | third-party licences, SBOM | ⑨ |
 | `/etc/osint-os/osint.toml` | system config (UA, rate limits, concurrency) | ⑤ |
 | `/etc/osint-os/policy.toml` | AI gateway policy (defaults safest) | ⑪ |

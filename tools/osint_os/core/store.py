@@ -5,6 +5,7 @@ connection guarded by a lock) because the Studio backend may call in from worker
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import os
@@ -18,9 +19,9 @@ from typing import Any
 
 from . import audit
 from .entities import Entity, Evidence, Relation
-from .errors import CaseDamaged
+from .errors import CaseDamaged, CaseUnavailable
 from .fsutil import boot_and_start, pid_namespace, private_umask, process_alive
-from .schema import migrate, schema_version
+from .schema import check_version, migrate, schema_version
 
 _JSON_LIMIT = 2_000_000  # bytes per JSON column
 PENDING_APPROVAL_TTL = 24 * 3600  # a pending approval older than this can no longer be approved
@@ -119,33 +120,95 @@ def _when_unlocked(fn: Callable[[], Any]) -> Any:
             time.sleep(0.02)
 
 
+def is_busy(e: BaseException) -> bool:
+    """Another program holds the lock."""
+    return isinstance(e, sqlite3.OperationalError) and "locked" in str(e)
+
+
+def why(e: BaseException) -> str:
+    """For the record of a run that ended through an error."""
+    return ("another program was writing to the case for too long" if is_busy(e)
+            else (str(e) or type(e).__name__)[:300])
+
+
+_DAMAGED = frozenset({sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB})
+_NOT_NOW = {sqlite3.SQLITE_FULL: "the disk is full", sqlite3.SQLITE_IOERR: "the disk is full or has a fault",
+            **dict.fromkeys((sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_READONLY, sqlite3.SQLITE_PERM),
+                            "no permission, or the folder can only be read")}
+
+
+@contextlib.contextmanager
+def _named(path: Path) -> Iterator[None]:
+    """Errors of SQLite that say something about the case as a whole get our names."""
+    try:
+        yield
+    except sqlite3.Error as e:
+        code = (getattr(e, "sqlite_errorcode", None) or 0) & 0xFF
+        if code in _DAMAGED:
+            raise CaseDamaged(f"{path} is damaged: {e}") from e
+        if code in _NOT_NOW:
+            raise CaseUnavailable(f"the case cannot be opened or changed now: {_NOT_NOW[code]} ({e})") from e
+        raise
+
+
+def _may_write(db_path: Path) -> bool:
+    return all(os.access(p, os.W_OK, effective_ids=True) for p in (db_path, db_path.parent))
+
+
+def _has_log(db_path: Path) -> bool:
+    """Is there something in the write-ahead log, or can that not be seen?"""
+    try:
+        return os.stat(f"{db_path}-wal").st_size > 0
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+
+
 class Store:
     def __init__(self, db_path: Path, *, must_exist: bool = False) -> None:
         """``must_exist``: open an existing case. A missing file or one without our schema is an
-        error then, never silently replaced by an empty database."""
+        error then, never silently replaced by an empty database. A case that this user cannot change
+        (read-only disk, somebody else's) is opened for reading."""
         self.path = db_path
         self._lock = threading.RLock()
-        with private_umask():
-            conn = sqlite3.connect(f"{db_path.absolute().as_uri()}?mode={'rw' if must_exist else 'rwc'}",
-                                   uri=True, isolation_level=None, check_same_thread=False,
-                                   timeout=BUSY_TIMEOUT)
         try:
-            db_path.chmod(0o600)
-            conn.row_factory = sqlite3.Row
-            if must_exist and _when_unlocked(lambda: schema_version(conn)) == 0:
-                raise CaseDamaged(f"{db_path} has no case data in it (emptied or replaced)")
-            _when_unlocked(lambda: conn.execute("PRAGMA journal_mode=WAL").fetchone())
-            conn.execute("PRAGMA foreign_keys=ON")
-            conn.execute("PRAGMA secure_delete=ON")
-            conn.execute("PRAGMA synchronous=NORMAL")
-            conn.execute("PRAGMA trusted_schema=OFF")
-            migrate(conn)
-        except BaseException as e:
-            conn.close()
-            if isinstance(e, sqlite3.DatabaseError) and not isinstance(e, sqlite3.OperationalError):
-                raise CaseDamaged(f"{db_path} is damaged: {e}") from e
-            raise
-        self._conn = conn
+            self._conn = self._connect(db_path, "rw" if must_exist else "rwc", must_exist)
+        except CaseUnavailable:
+            if not must_exist or _may_write(db_path):
+                raise
+            try:
+                self._conn = self._connect(db_path, "ro", True)
+            except CaseUnavailable:
+                if _has_log(db_path):       # its newest part could not be read: that must not go unsaid
+                    raise
+                self._conn = self._connect(db_path, "ro&immutable=1", True)
+
+    @staticmethod
+    def _connect(db_path: Path, mode: str, must_exist: bool) -> sqlite3.Connection:
+        with _named(db_path):
+            with private_umask():
+                conn = sqlite3.connect(f"{db_path.absolute().as_uri()}?mode={mode}", uri=True,
+                                       isolation_level=None, check_same_thread=False, timeout=BUSY_TIMEOUT)
+            try:
+                with contextlib.suppress(OSError):          # somebody else's, or a read-only disk
+                    db_path.chmod(0o600)
+                conn.row_factory = sqlite3.Row
+                if must_exist and _when_unlocked(lambda: schema_version(conn)) == 0:
+                    raise CaseDamaged(f"{db_path} has no case data in it (emptied or replaced)")
+                conn.execute("PRAGMA trusted_schema=OFF")
+                if mode.startswith("ro"):
+                    check_version(conn)
+                    return conn
+                _when_unlocked(lambda: conn.execute("PRAGMA journal_mode=WAL").fetchone())
+                conn.execute("PRAGMA foreign_keys=ON")
+                conn.execute("PRAGMA secure_delete=ON")
+                conn.execute("PRAGMA synchronous=NORMAL")
+                migrate(conn)
+            except BaseException:
+                conn.close()
+                raise
+            return conn
 
     # ------------------------------------------------------------------ plumbing
     def close(self) -> None:
@@ -154,21 +217,79 @@ class Store:
 
     @contextlib.contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:
-        with self._lock:
-            self._conn.execute("BEGIN IMMEDIATE")
+        """One transaction. Inside another one of the same thread it is a part of that, undone on its own."""
+        with self._lock, _named(self.path):
+            inner = self._conn.in_transaction
+            self._conn.execute("SAVEPOINT part" if inner else "BEGIN IMMEDIATE")
             try:
                 yield self._conn
+                self._conn.execute("RELEASE part" if inner else "COMMIT")
             except BaseException:
-                self._conn.execute("ROLLBACK")
+                if self._conn.in_transaction:       # SQLite rolls back by itself when the disk is full
+                    with contextlib.suppress(sqlite3.Error):        # what went wrong first is said
+                        self._conn.execute("ROLLBACK TO part" if inner else "ROLLBACK")
+                        if inner:
+                            self._conn.execute("RELEASE part")
                 raise
+
+    def _begin_now(self) -> bool:
+        """Begin a transaction, with our own lock held, or say at once that somebody else is writing."""
+        if not self._lock.acquire(blocking=False):
+            return False
+        try:
+            self._conn.execute("PRAGMA busy_timeout=0")
+            try:
+                self._conn.execute("BEGIN IMMEDIATE")
+            finally:
+                self._conn.execute(f"PRAGMA busy_timeout={int(BUSY_TIMEOUT * 1000)}")
+        except BaseException as e:
+            self._lock.release()
+            if is_busy(e):
+                return False
+            raise
+        return True
+
+    async def write[T](self, fn: Callable[..., T], *args: Any) -> T:
+        """``fn(*args)`` as one transaction. While another program is writing, the event loop goes on; after
+        ``BUSY_TIMEOUT`` it is the usual error. ``fn`` has not begun then."""
+        end = time.monotonic() + BUSY_TIMEOUT
+        with _named(self.path):
+            while not self._begin_now():
+                if time.monotonic() > end:
+                    raise sqlite3.OperationalError("database is locked")
+                await asyncio.sleep(0.02)
+            return self._finish(fn, *args)
+
+    def _finish[T](self, fn: Callable[..., T], *args: Any) -> T:
+        """The rest of the transaction that ``_begin_now`` has begun."""
+        try:
+            out = fn(*args)
             self._conn.execute("COMMIT")
+            return out
+        except BaseException:
+            if self._conn.in_transaction:
+                with contextlib.suppress(sqlite3.Error):
+                    self._conn.execute("ROLLBACK")
+            raise
+        finally:
+            self._lock.release()
 
     def _q(self, sql: str, args: tuple[Any, ...] | dict[str, Any] = ()) -> list[sqlite3.Row]:
-        with self._lock:
+        with self._lock, _named(self.path):
             return self._conn.execute(sql, args).fetchall()
 
+    def problems(self) -> list[str]:
+        """What SQLite finds wrong in the database, at most 20 lines."""
+        try:
+            bad = [str(r[0]) for r in self._q("PRAGMA integrity_check(20)") if r[0] != "ok"]
+            if not bad and (lost := self._q("PRAGMA foreign_key_check")):
+                bad = [f"{len(lost)} row(s) belong to something that is not there"]
+        except CaseDamaged as e:
+            bad = [str(e.__cause__)]
+        return [line for text in bad for line in text.splitlines()][:20]
+
     def backup(self, dest: Path) -> None:
-        with private_umask(), self._lock:
+        with private_umask(), self._lock, _named(self.path):
             target = sqlite3.connect(dest)
             try:
                 self._conn.backup(target)
@@ -244,8 +365,20 @@ class Store:
         return _entity_row(rows[0]) if rows else None
 
     def list_entities(self, *, type: str | None = None, q: str | None = None,
-                      limit: int = 1000) -> list[dict[str, Any]]:
-        sql, args = "SELECT * FROM entities WHERE 1=1", []
+                      limit: int = 1000, offset: int = 0) -> list[dict[str, Any]]:
+        where, args = self._entity_filter(q, type)
+        return [_entity_row(r) for r in _each(self._q(
+            f"SELECT * FROM entities{where} ORDER BY type, value, id LIMIT ? OFFSET ?",  # nosec B608
+            (*args, *(max(0, min(int(n), 1_000_000)) for n in (limit, offset)))))]
+
+    def count_entities(self, q: str | None = None, type: str | None = None) -> int:
+        """How many ``list_entities`` would give without a limit."""
+        where, args = self._entity_filter(q, type)
+        return int(self._q(f"SELECT COUNT(*) FROM entities{where}", args)[0][0])  # nosec B608 - own text
+
+    @staticmethod
+    def _entity_filter(q: str | None, type: str | None) -> tuple[str, tuple[str, ...]]:
+        sql, args = " WHERE 1=1", []
         if type:
             sql += " AND type = ?"
             args.append(type)
@@ -253,9 +386,7 @@ class Store:
             esc = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             sql += " AND value LIKE ? ESCAPE '\\'"
             args.append(f"%{esc}%")
-        sql += " ORDER BY type, value LIMIT ?"
-        args.append(max(0, min(int(limit), 1_000_000)))
-        return [_entity_row(r) for r in _each(self._q(sql, tuple(args)))]
+        return sql, tuple(args)
 
     def known_values(self, types: tuple[str, ...]) -> list[tuple[str, str]]:
         """(type, value) of the entities of these types, the oldest first."""
@@ -369,9 +500,10 @@ class Store:
                       (run_id, actor, text[:4096], entity_id, level_max, _dumps(modules), time.time(),
                        _dumps(owner)))
 
-    def mark_interrupted(self) -> int:
+    def mark_interrupted(self, *, wait: bool = True) -> int:
         """Runs still "running" whose process is gone (killed, power cut) become ``interrupted``.
-        Their end is the time of their last audit entry: when it really stopped is not known."""
+        Their end is the time of their last audit entry: when it really stopped is not known.
+        Without ``wait`` it is left for the next time when another program is writing."""
         boot, ns = boot_and_start()[0], pid_namespace()
         dead = []
         for r in self._q("SELECT id, started, stats_json FROM runs WHERE status = 'running'"):
@@ -383,21 +515,25 @@ class Store:
                 alive = time.time() - r["started"] < 86400
             if not alive:
                 dead.append((r["id"], r["started"]))
-        if not dead:
-            return 0
-        with self.tx() as c:
-            for run_id, started in dead:
-                last = c.execute("SELECT MAX(ts) FROM audit WHERE instr(params_json, ?)",
-                                 (run_id,)).fetchone()[0]
-                if c.execute("UPDATE runs SET status = 'interrupted', finished = ?, stats_json = '{}'"
-                             " WHERE id = ? AND status = 'running'", (last or started, run_id)).rowcount:
-                    audit.append(c, "system", "run.interrupted", {"run_id": run_id}, "interrupted")
-        return len(dead)
 
-    def finish_run(self, run_id: str, status: str, stats: dict[str, Any]) -> None:
+        def interrupt() -> int:
+            with self.tx() as c:
+                for run_id, started in dead:
+                    last = c.execute("SELECT MAX(ts) FROM audit WHERE instr(params_json, ?)",
+                                     (run_id,)).fetchone()[0]
+                    if c.execute("UPDATE runs SET status = 'interrupted', finished = ?, stats_json = '{}'"
+                                 " WHERE id = ? AND status = 'running'", (last or started, run_id)).rowcount:
+                        audit.append(c, "system", "run.interrupted", {"run_id": run_id}, "interrupted")
+            return len(dead)
+
+        if not dead or not (wait or self._begin_now()):
+            return 0
+        return interrupt() if wait else self._finish(interrupt)
+
+    def finish_run(self, run_id: str, status: str, stats: dict[str, Any], at: float | None = None) -> None:
         with self.tx() as c:
             c.execute("UPDATE runs SET finished = ?, status = ?, stats_json = ? WHERE id = ?",
-                      (time.time(), status, _dumps(stats), run_id))
+                      (at or time.time(), status, _dumps(stats), run_id))
 
     def runs(self) -> list[dict[str, Any]]:
         return [{"id": r["id"], "actor": r["actor"], "input": r["input"], "entity_id": r["entity_id"],
@@ -519,5 +655,5 @@ class Store:
         return out
 
     def verify_audit(self) -> tuple[bool, str]:
-        with self._lock:
+        with self._lock, _named(self.path):
             return audit.verify(self._conn)

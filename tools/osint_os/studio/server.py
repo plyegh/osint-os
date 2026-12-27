@@ -16,6 +16,7 @@ import errno
 import hashlib
 import hmac
 import importlib
+import json
 import logging
 import os
 import re
@@ -45,10 +46,18 @@ from .. import __version__, api, catalog
 from ..config import user_config_dir
 from ..core import guides, ocr_langs
 from ..core import sources as source_check
-from ..core.case import Case, clean_options, clean_title, generated_names, local_file_entity, resolve_input
+from ..core.case import (
+    Case,
+    clean_options,
+    clean_title,
+    generated_names,
+    local_file_entity,
+    resolve_input,
+    validate_name,
+)
 from ..core.detect import INVISIBLE, mask_sensitive, sensitive_kind
 from ..core.entities import ENTITY_TYPES, LEVEL_ORDER, Entity, InvalidEntity, normalize
-from ..core.errors import CaseBusy, CaseDamaged, CaseNotFound, InvalidCaseName, MaskTimeout
+from ..core.errors import CaseBusy, CaseDamaged, CaseNotFound, CaseUnavailable, InvalidCaseName, MaskTimeout
 from ..core.findings import findings, set_status
 from ..core.fsutil import ensure_private_dir, private_umask, write_private
 from ..core.registry import entity_from_id
@@ -77,7 +86,10 @@ UPLOAD_PATH = re.compile(r"/api/cases/(?:import|[^/]{1,64}/files)")
 IMPORT_PREFIX = ".tmp-import-"
 UPLOAD_IDLE = 60.0         # seconds without a single byte: an upload that stalled is given up
 IMPORT_STALE = 6 * 3600.0  # seconds; an archive this old was left by a Studio that was killed
-REPORT_VIEW_PATH = re.compile(r"/api/cases/[^/]{1,64}/reports/[^/]{1,128}/view")
+VIEW_PATH = re.compile(r"/api/(?:cases/[^/]{1,64}/reports/[^/]{1,128}|docs/[A-Z]{1,20})/view")
+DOCS = Path("/usr/share/osint-os/docs")     # the guides of the system, made when the image is built
+DOC_NAMES = ("GUIDE", "INSTALL")
+TZ_RE = r"^[A-Za-z][A-Za-z0-9_+-]{0,31}(/[A-Za-z0-9_+-]{1,31}){0,2}$"
 VIEW_TYPES = {".html": "text/html; charset=utf-8", ".md": "text/plain; charset=utf-8"}
 UPLOAD_RESERVE = 256 << 20  # free space that must remain after an upload
 MAX_CASE_FILES = 2000
@@ -201,6 +213,7 @@ class ReportOptions(_Model):
     sections: list[ReportSection] = Field(default_factory=list, max_length=7)
     appendix: list[Literal["values", "log"]] = Field(default_factory=list, max_length=2)
     mask: list[Literal["phones", "emails", "names"]] = Field(default_factory=list, max_length=3)
+    tz: str = Field(default="UTC", pattern=TZ_RE)
 
 
 class ReportRequest(_Model):
@@ -251,7 +264,7 @@ class Prefs(_Model):
     lang: Literal["en", "ko"] = "en"
     theme: Literal["dark", "light"] = "dark"
     reduceMotion: bool = False  # noqa: N815 - JSON field names shared with the frontend
-    utc: bool = False
+    tz: str | None = Field(default=None, pattern=TZ_RE)      # IANA name; None: nothing chosen yet
     ceilings: dict[Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")], Level] = Field(
         default_factory=dict, max_length=1000)
     lastCase: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")  # noqa: N815
@@ -266,8 +279,12 @@ def load_prefs() -> Prefs:
     p = prefs_path()
     try:
         if p.is_file() and not p.is_symlink() and p.stat().st_size < 256_000:
-            return Prefs.model_validate_json(p.read_bytes())
-    except (OSError, ValueError):
+            saved = json.loads(p.read_bytes())
+            if saved.pop("utc", False):         # 0.9.0 and older: "UTC" or the time zone of the system
+                saved.setdefault("tz", "UTC")
+            # a setting of another version does not take the rest with it
+            return Prefs.model_validate({k: v for k, v in saved.items() if k in Prefs.model_fields})
+    except (OSError, ValueError, AttributeError):
         log.warning("ignoring unreadable %s", p)
     return Prefs()
 
@@ -352,6 +369,29 @@ class CodedError(HTTPException):
         self.more = {"code": code, **more}
 
 
+#: What SQLite says when the disk is full, the file cannot be read or written, or permission is refused.
+_NOT_NOW = {sqlite3.SQLITE_FULL, sqlite3.SQLITE_IOERR, sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_READONLY,
+            sqlite3.SQLITE_PERM, sqlite3.SQLITE_AUTH}
+_BROKEN = {sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB}
+
+
+def _unavailable() -> CodedError:
+    return CodedError(503, "the case cannot be opened now: disk full or no permission", CaseUnavailable.code)
+
+
+def _database_error(e: sqlite3.Error) -> HTTPException:
+    """Only a file that SQLite calls broken is damaged (contract 1.0.0, E4): a user who reads that word
+    replaces good work with a backup."""
+    code = (getattr(e, "sqlite_errorcode", None) or 0) & 0xFF
+    if code in _BROKEN:
+        return _err(409, "the database of this case is damaged")
+    if code in _NOT_NOW:
+        return _unavailable()
+    if code in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED) or "locked" in str(e):
+        return _err(503, "the case is busy; try again")
+    return _err(500, "the database of this case gave an error")
+
+
 @contextlib.contextmanager
 def _mapped_errors() -> Iterator[None]:
     try:
@@ -363,6 +403,8 @@ def _mapped_errors() -> Iterator[None]:
     except InvalidCaseName as e:
         raise _err(400, str(e)[:300]) from e
     except PermissionError as e:
+        if e.errno is not None:                 # refused by the system, not by a rule of ours
+            raise _unavailable() from e
         raise _err(403, str(e)[:300]) from e
     except FileExistsError as e:
         raise _err(409, str(e)[:300]) from e
@@ -370,15 +412,15 @@ def _mapped_errors() -> Iterator[None]:
         raise CodedError(409, str(e)[:300], CaseBusy.code) from e
     except CaseDamaged as e:
         raise _err(409, "the database of this case is damaged") from e
-    except sqlite3.DatabaseError as e:
-        if isinstance(e, sqlite3.OperationalError) and "locked" in str(e):
-            raise _err(503, "the case is busy; try again") from e
-        if getattr(e, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL:
-            raise CodedError(507, "not enough free disk space", "no_space") from e
-        raise _err(409, "the database of this case is damaged") from e
+    except CaseUnavailable as e:
+        raise _unavailable() from e
+    except sqlite3.Error as e:
+        raise _database_error(e) from e
     except OSError as e:
         if e.errno in (errno.ENOSPC, errno.EDQUOT):
             raise CodedError(507, "not enough free disk space", "no_space") from e
+        if e.errno in (errno.EROFS, errno.EIO):
+            raise _unavailable() from e
         raise
     except MaskTimeout as e:
         raise CodedError(503, "hiding took too long; no file was written", MaskTimeout.code) from e
@@ -429,11 +471,26 @@ def approval_view(studio: Studio, case: Case, ap: dict[str, Any]) -> dict[str, A
     return view
 
 
+LEVEL_WORDS = {"en": {"passive": "Indirect", "direct": "Contacts target", "active": "Scans target"},
+               "ko": {"passive": "간접 수집", "direct": "대상에 접속", "active": "대상을 스캔"}}
+CONFIRM_TEXT = {
+    "en": ("OSINT Studio: approve a request", "Approve",
+           "Approve this request?\n\nCase: {case}\nLevel: {level}\nRequested by: {actor}\nTool: {tool}\n"
+           "Target: {target}\n{dns}Reason (from the AI, unverified): {reason}\nNumber: {id}",
+           "Name sent to outside DNS servers: {name}\n"),
+    "ko": ("OSINT Studio: 요청 승인", "승인",
+           "이 요청을 승인할까요?\n\n케이스: {case}\n수준: {level}\n요청한 쪽: {actor}\n도구: {tool}\n"
+           "대상: {target}\n{dns}이유 (AI 제공, 검증되지 않음): {reason}\n번호: {id}",
+           "외부 DNS 서버로 보낼 이름: {name}\n"),
+}
+
+
 def _native_confirm(text: str) -> bool | None:
     from ..core.confirm import confirm_dialog, has_display
     if not (has_display() and shutil.which("zenity")):
         return None
-    return confirm_dialog("OSINT Studio — approve request", text, ok_label="Approve")
+    title, ok, *_ = CONFIRM_TEXT[load_prefs().lang]
+    return confirm_dialog(title, text, ok_label=ok)
 
 
 def _ai(module: str) -> Any:
@@ -595,7 +652,7 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
     # -------------------------------------------------------------- health / system
     @app.get("/api/health", dependencies=authed)
     def health() -> dict[str, Any]:
-        return {"ok": True, "version": __version__}
+        return {"ok": True, "version": __version__, "live": system.is_live()}
 
     @app.get("/api/system", dependencies=authed)
     def get_system(refresh: bool = False) -> dict[str, Any]:
@@ -686,7 +743,7 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
         """The answers that are not empty; a case that cannot be read never hides the others."""
         out = []
         for name in _usable_cases():
-            with contextlib.suppress(CaseNotFound, CaseDamaged, sqlite3.DatabaseError):
+            with contextlib.suppress(CaseNotFound, CaseDamaged, CaseUnavailable, sqlite3.Error, OSError):
                 with studio.case(name) as case:
                     out.append(ask(case))
         return [x for x in out if x]
@@ -696,13 +753,18 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
         with _mapped_errors():
             out = []
             for c in api.list_cases(include_damaged=True):
-                if not c.get("damaged"):
+                state = "damaged" if c.get("damaged") else "unavailable" if c.get("unavailable") else ""
+                if not state:
                     try:
-                        out.append(_case_row(c))
+                        with _mapped_errors():
+                            out.append(_case_row(c))
                         continue
-                    except (CaseDamaged, sqlite3.DatabaseError):  # one damaged case never hides the others
-                        log.warning("damaged case: %s", c["name"])
-                out.append({"name": c["name"], "title": c.get("title") or c["name"], "damaged": True})
+                    except HTTPException as e:              # one case never hides the others
+                        log.warning("case %s: %s", c["name"], e.detail)
+                        if e.status_code == 404:
+                            continue
+                        state = "damaged" if e.status_code == 409 else "unavailable"
+                out.append({"name": c["name"], "title": c.get("title") or c["name"], state: True})
             return out
 
     @app.post("/api/cases", dependencies=authed, status_code=201)
@@ -796,9 +858,16 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
     @app.get("/api/cases/{name}/entities", dependencies=authed)
     def entities(name: str, type: str | None = Query(None, max_length=40),
                  q: str | None = Query(None, max_length=1000),
-                 limit: int = Query(1000, ge=1, le=10_000)) -> list[dict[str, Any]]:
+                 limit: int = Query(1000, ge=1, le=10_000),
+                 offset: int = Query(0, ge=0, le=10_000_000)) -> list[dict[str, Any]]:
         with _mapped_errors(), studio.case(name) as case:
-            return case.entities(type=type, q=q, limit=limit)
+            return case.entities(type=type, q=q, limit=limit, offset=offset)
+
+    @app.get("/api/cases/{name}/entities/count", dependencies=authed)
+    def count_entities(name: str, type: str | None = Query(None, max_length=40),
+                       q: str | None = Query(None, max_length=1000)) -> dict[str, int]:
+        with _mapped_errors(), studio.case(name) as case:
+            return {"total": case.count_entities(q=q, type=type)}
 
     @app.post("/api/cases/{name}/entities", dependencies=authed, status_code=201)
     def add_entity(name: str, body: EntityCreate) -> dict[str, Any]:
@@ -876,13 +945,16 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
     @app.get("/api/cases/{name}/thumbnails/{entity_id:path}", dependencies=authed)
     async def thumbnail(name: str, entity_id: str) -> Response:
         """Preview of a picture in <case>/files, decoded and re-encoded in the sandbox."""
-        with _mapped_errors():
+        def find() -> tuple[Path, Any]:
             with studio.case(name) as case:
                 ent = case.entity(entity_id[:4200])
-                root = case.path / "files"
-                raw = ent["attrs"].get("path") if ent and ent["type"] in ("image", "file") else None
                 if ent and (frame := case.frame_path(ent)):
-                    root, raw = frame.parent, str(frame)
+                    return frame.parent, str(frame)
+                return case.path / "files", (
+                    ent["attrs"].get("path") if ent and ent["type"] in ("image", "file") else None)
+
+        with _mapped_errors():
+            root, raw = await asyncio.to_thread(find)
             if not isinstance(raw, str):
                 raise NoThumbnail("no preview")
             try:
@@ -937,7 +1009,7 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
         if level == "active" and not authorised:
             raise _err(400, "level 'active' needs the 'I am authorised to test this target' confirmation")
         with _mapped_errors():
-            case = studio.open_case(name)
+            case = await asyncio.to_thread(studio.open_case, name)
         try:
             with _mapped_errors():
                 try:
@@ -955,11 +1027,20 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
         filename: Annotated[str, Query(alias="name", min_length=1, max_length=1000)],
     ) -> dict[str, Any]:
         """Copy a file of the investigator into the case (raw body). Returns the run input."""
-        with _mapped_errors(), studio.case(name) as case:
+        def folder() -> Path:
+            with studio.case(name) as case:
+                return case.path / "files"
+
+        def note(file: str, size: int, sha: str) -> None:
+            with studio.case(name) as case:
+                case.audit_event(ACTOR, "file.add", {"file": file, "size": size, "sha256": sha})
+
+        with _mapped_errors():
             renamed = sensitive_kind(filename) != ""        # upload_name stars such a number out
-            path, size, sha = await save_upload(request, case.path / "files", upload_name(filename))
-            case.audit_event(ACTOR, "file.add", {"file": path.name, "size": size, "sha256": sha})
-            ent = local_file_entity(str(path))
+            root = await asyncio.to_thread(folder)
+            path, size, sha = await save_upload(request, root, upload_name(filename))
+            await asyncio.to_thread(note, path.name, size, sha)
+            ent = await asyncio.to_thread(local_file_entity, str(path))
             return {"input": str(path), "name": path.name, "size": size, "sha256": sha,
                     "type": ent.type if ent else "file", "renamed": renamed}
 
@@ -1085,6 +1166,26 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
         file = _download(name, "reports", filename)
         return FileResponse(file.path, media_type=media, content_disposition_type="inline")
 
+    # -------------------------------------------------------------- the guides of the system, offline
+    def _doc_file(name: str, lang: str) -> Path | None:
+        """In the language of Studio, else in the other one."""
+        if name not in DOC_NAMES:
+            return None
+        files = (DOCS / f"{name}.{x}.html" for x in (lang, "en" if lang == "ko" else "ko"))
+        return next((f for f in files if f.is_file()), None)
+
+    @app.get("/api/docs", dependencies=authed)
+    def docs(lang: Literal["en", "ko"] = "en") -> list[str]:
+        """Those that are on this computer."""
+        return [name for name in DOC_NAMES if _doc_file(name, lang)]
+
+    @app.get("/api/docs/{name}/view", dependencies=authed)
+    def doc_view(name: str, lang: Literal["en", "ko"] = "en") -> FileResponse:
+        file = _doc_file(name, lang)
+        if file is None:
+            raise _err(404, "no such document")
+        return FileResponse(file, media_type=VIEW_TYPES[".html"], content_disposition_type="inline")
+
     # -------------------------------------------------------------- exports (contract E3)
     def _export_title(case: Case, filename: str) -> str:
         """Name of the copy that is saved: the title of the case instead of the name of its folder."""
@@ -1105,6 +1206,7 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
                 raise _err(503, str(e)[:300]) from e
             case.audit_event(ACTOR, "export.request", {"format": body.format, "file": path.name})
             made: dict[str, Any] = {"name": _export_title(case, path.name), "size": path.stat().st_size,
+                                    "path": str(path),
                                     "url": f"/api/cases/{name}/exports/{path.name}"}
             if body.format == "archive":        # a backup that cannot be read back must not look like one
                 from ..core.importer import problem
@@ -1193,25 +1295,70 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
     def _find_approval(approval_id: str, case_name: str | None) -> tuple[Case, dict[str, Any]]:
         if not APPROVAL_RE.fullmatch(approval_id):
             raise _err(400, "invalid approval id")
-        names = [case_name] if case_name else _usable_cases()
-        for n in names:
-            with _mapped_errors():
-                c = studio.open_case(n)
+        for n in [case_name] if case_name else _case_names():
+            try:
+                with _mapped_errors():
+                    c = studio.open_case(n)
+            except HTTPException:
+                if case_name:
+                    raise
+                continue
             ap = c.get_approval(approval_id)
             if ap is not None:
                 return c, ap
             c.close()
         raise _err(404, "approval not found")
 
+    no_approvals: dict[str, tuple[Any, ...]] = {}       # case -> _database_state when nothing was waiting
+
+    def _case_names() -> list[str]:
+        """Folders that look like a case, without opening one: the window asks every few seconds."""
+        root = api.cases_root()
+        out = []
+        for p in sorted(root.iterdir()) if root.is_dir() else ():
+            with contextlib.suppress(InvalidCaseName, OSError):
+                validate_name(p.name)
+                if not p.is_symlink() and (p / "case.db").is_file():
+                    out.append(p.name)
+        for gone in no_approvals.keys() - set(out):
+            no_approvals.pop(gone, None)
+        return out
+
+    def _database_state(name: str) -> tuple[Any, ...] | None:
+        """Changes with every write to the case. None: written a moment ago, and the clock of the file system
+        is too coarse to tell the next write from the last one."""
+        state: list[tuple[int, int, int]] = []
+        for file in ("case.db", "case.db-wal"):
+            try:
+                st = (api.cases_root() / name / file).stat()
+            except FileNotFoundError:
+                continue
+            except OSError:
+                return None
+            if abs(time.time() - st.st_mtime) < 2:
+                return None
+            state.append((st.st_ino, st.st_size, st.st_mtime_ns))
+        return tuple(state)
+
     @app.get("/api/approvals", dependencies=authed)
     def approvals(case: str | None = Query(None, max_length=64),
                   status: Literal["pending", "approved", "denied"] | None = "pending",
                   ) -> list[dict[str, Any]]:
-        names = [case] if case else _usable_cases()
         out: list[dict[str, Any]] = []
-        for n in names:
-            with _mapped_errors(), studio.case(n) as c:
-                out.extend(approval_view(studio, c, ap) for ap in c.approvals(status))
+        for n in [case] if case else _case_names():
+            state = _database_state(n) if status == "pending" else None
+            if state is not None and no_approvals.get(n) == state:
+                continue
+            try:
+                with _mapped_errors(), studio.case(n) as c:
+                    found = [approval_view(studio, c, ap) for ap in c.approvals(status)]
+            except HTTPException:
+                if case:
+                    raise
+                continue                                    # one case never hides the others
+            out.extend(found)
+            if state is not None and not found:
+                no_approvals[n] = state
         return sorted(out, key=lambda a: a.get("created") or 0)
 
     @app.post("/api/approvals/{approval_id}/approve", dependencies=authed)
@@ -1240,11 +1387,12 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
                 if not body.authorised:
                     raise refuse("ACTIVE needs the 'I am authorised to test this target' confirmation", 400)
             if studio.native_confirm == "always" or (studio.native_confirm == "active" and level == "active"):
-                name = f"DNS name sent out: {ap['args'].get('dns_name')}\n" if level == "passive" else ""
-                text = (f"Approve {level.upper()} request {approval_id} in case {case.name}?\n"
-                        f"Requested by: {ap['actor']}\nTool: {ap['tool']}\n"
-                        f"Target: {target['raw']}\n{name}"
-                        f"Reason (from the AI, unverified): {ap['reason'][:300]}")
+                lang = load_prefs().lang
+                _, _, question, dns = CONFIRM_TEXT[lang]
+                text = question.format(
+                    case=case.name, level=f"{LEVEL_WORDS[lang][level]} ({level.upper()})", id=approval_id,
+                    actor=ap["actor"], tool=ap["tool"], target=target["raw"], reason=ap["reason"][:300],
+                    dns=dns.format(name=ap["args"].get("dns_name")) if level == "passive" else "")
                 answer = _native_confirm(text)
                 if answer is None:
                     raise refuse("this approval needs the desktop confirmation dialog (zenity), "
@@ -1399,7 +1547,7 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
         chat = _ai("chat")
         provider = _provider(body.provider)
         with _mapped_errors():
-            studio.open_case(body.case).close()      # 404 early for unknown cases
+            (await asyncio.to_thread(studio.open_case, body.case)).close()      # 404 early for unknown cases
             session = chat.ChatSession(body.case, provider, actor=f"ai:{provider}")
         messages = [m.model_dump() for m in body.messages]
         return StreamingResponse(sse_relay(session.stream(messages)), media_type="text/event-stream",
@@ -1434,7 +1582,7 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
 
     return GuardMiddleware(app, allowed_host=lambda: studio.host, max_body=max_body,
                            upload_path=UPLOAD_PATH, max_upload=max_upload,
-                           frame_path=REPORT_VIEW_PATH)  # type: ignore[return-value]
+                           frame_path=VIEW_PATH)  # type: ignore[return-value]
 
 
 # --------------------------------------------------------------------------- entry point
@@ -1445,6 +1593,16 @@ def bind_socket(port: int) -> socket.socket:
     sock.listen(64)
     sock.set_inheritable(False)
     return sock
+
+
+def http_config(app: Any) -> Any:
+    import uvicorn
+
+    from .connections import QuietProtocol
+    return uvicorn.Config(app, log_level="warning", access_log=False, server_header=False,
+                          date_header=False, proxy_headers=False, http=QuietProtocol,
+                          ws="none", lifespan="on", limit_concurrency=64, timeout_keep_alive=5,
+                          timeout_graceful_shutdown=3)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1469,10 +1627,7 @@ def main(argv: list[str] | None = None) -> int:
     port = sock.getsockname()[1]
     app = create_app(Auth(token), host=f"127.0.0.1:{port}", native_confirm=a.native_confirm)
     del token
-    config = uvicorn.Config(app, log_level="warning", access_log=False, server_header=False,
-                            date_header=False, proxy_headers=False, ws="none", lifespan="on",
-                            limit_concurrency=64, timeout_keep_alive=5, timeout_graceful_shutdown=3)
-    server = uvicorn.Server(config)
+    server = uvicorn.Server(http_config(app))
     print(port, flush=True)
     os.umask(0o077)
     asyncio.run(server.serve(sockets=[sock]))

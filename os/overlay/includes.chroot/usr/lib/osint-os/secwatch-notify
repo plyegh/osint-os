@@ -8,16 +8,25 @@
 # Read-only; prints nothing else. The status file is root-written key=value text; only
 # whitelisted values are used.
 set -u
+# shellcheck source=SCRIPTDIR/lang.sh
+. /usr/lib/osint-os/lang.sh
 msgs=""
 urgency=normal
 add() { if [ -n "$msgs" ]; then msgs="$msgs
 $1"; else msgs="$1"; fi; }
 
 sec="$(/usr/local/bin/osint security --brief 2>/dev/null)" || sec=""
-if [ -n "$sec" ]; then add "$sec"; urgency=critical; fi
+if [ -n "$sec" ]; then
+	# the numbers of its English sentence (osint_os.secwatch.brief); another sentence is shown as it is
+	n="$(printf '%s\n' "$sec" | sed -nE 's/^([0-9]+) actively exploited and ([0-9]+) likely exploited vulnerabilities .*/이 시스템에 실제 공격에 쓰이는 취약점이 \1개, 곧 쓰일 가능성이 큰 취약점이 \2개 있어요./p')"
+	now="$(printf '%s\n' "$sec" | sed -nE 's/.* ([0-9]+) can be fixed now: .*/ \1개는 지금 고칠 수 있어요: OSINT OS 메뉴의 업데이트./p')"
+	if [ -n "$n" ]; then add "$(t "$sec" "$n$now 자세히 보기: osint security")"; else add "$sec"; fi
+	urgency=critical
+fi
 
 if ! systemctl is-active --quiet nftables.service; then
-	add "The firewall did not start, so the network stays off. Restart the computer; if this message comes back, see: systemctl status nftables osint-net-boot"
+	add "$(t "The firewall did not start, so the network stays off. Restart the computer; if this message comes back, see: systemctl status nftables osint-net-boot" \
+		"방화벽이 켜지지 않아서 인터넷 연결을 막아 뒀어요. 컴퓨터를 다시 시작하세요. 이 알림이 또 나오면 확인하세요: systemctl status nftables osint-net-boot")"
 	urgency=critical
 fi
 
@@ -27,20 +36,24 @@ if [ -r "$S" ]; then
 	result="$(val result | tr -cd 'a-z-')"
 	pending="$(val pending | tr -cd '0-9' | cut -c1-6)"
 	case "$result" in
-		install-failed) add "The automatic security update failed: run 'osint update' in a terminal."; urgency=critical ;;
-		plan-refused) add "Security updates are waiting but need your review: run 'osint update'."; urgency=critical ;;
+		install-failed)
+			add "$(t "The automatic security update failed: open 'Updates' in the OSINT OS menu." "자동 보안 업데이트에 실패했어요. OSINT OS 메뉴에서 '업데이트'를 여세요.")"
+			urgency=critical ;;
+		plan-refused)
+			add "$(t "Security updates are waiting but need your review: open 'Updates' in the OSINT OS menu." "직접 확인해야 하는 보안 업데이트가 있어요. OSINT OS 메뉴에서 '업데이트'를 여세요.")"
+			urgency=critical ;;
 	esac
 	if [ -n "$pending" ] && [ "$pending" -gt 0 ] 2>/dev/null; then
-		add "$pending other package update(s) are downloaded: install them with 'osint update'."
+		add "$(t "$pending other package update(s) are downloaded: open 'Updates' in the OSINT OS menu to install them." "다른 업데이트 ${pending}개를 내려받아 뒀어요. OSINT OS 메뉴의 '업데이트'에서 설치하세요.")"
 	fi
 fi
 if [ -e /run/reboot-required ]; then
-	add "Security updates were installed (kernel / C library / systemd / OpenSSL): restart OSINT OS to apply them."
+	add "$(t "Security updates were installed (kernel / C library / systemd / OpenSSL): restart OSINT OS to apply them." "보안 업데이트를 설치했어요. 적용하려면 컴퓨터를 다시 시작하세요.")"
 fi
 
 [ -n "$msgs" ] || exit 0
 if command -v notify-send >/dev/null 2>&1; then
 	exec notify-send --app-name="OSINT OS" --urgency="$urgency" --icon=security-high \
-		"Security" "$msgs"
+		"$(t Security "보안")" "$msgs"
 fi
 exit 0

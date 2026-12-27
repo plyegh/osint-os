@@ -7,19 +7,18 @@ from __future__ import annotations
 import contextlib
 import logging
 import pathlib
-import sqlite3
 from typing import Any
 
 from .config import user_config_dir
-from .core.case import Case, validate_name
+from .core.case import Case, may_have_db, validate_name
 from .core.case import cases_root as _cases_root
 from .core.detect import detect as _detect
-from .core.errors import CaseBusy, CaseDamaged, CaseNotFound, InvalidCaseName, SensitiveInput
+from .core.errors import CaseBusy, CaseDamaged, CaseNotFound, CaseUnavailable, InvalidCaseName, SensitiveInput
 from .core.module import RunEvent
 from .core.registry import default_registry, missing_bins, unavailable_reason
 
-__all__ = ["Case", "CaseBusy", "CaseDamaged", "CaseNotFound", "InvalidCaseName", "RunEvent",
-           "SensitiveInput", "cases_root", "create_case", "delete_case", "detect", "import_case",
+__all__ = ["Case", "CaseBusy", "CaseDamaged", "CaseNotFound", "CaseUnavailable", "InvalidCaseName",
+           "RunEvent", "SensitiveInput", "cases_root", "create_case", "delete_case", "detect", "import_case",
            "list_cases", "list_modules", "open_case", "suggest"]
 
 log = logging.getLogger(__name__)
@@ -63,31 +62,36 @@ def cases_root() -> pathlib.Path:
 
 
 def list_cases(*, include_damaged: bool = False) -> list[dict[str, Any]]:
-    """All cases that can be read. One damaged case never hides the others: it is logged, or listed
-    with ``"damaged": True`` when the caller asks for it."""
+    """All cases that can be read. One that cannot never hides the others: it is logged, or listed when the
+    caller asks for it, with ``"damaged": True`` or, when nothing is known to be broken (no permission, disk
+    full, another program), with ``"unavailable": True``."""
     root = cases_root()
     if not root.is_dir():
         return []
-    from .core.removal import sweep
+    from .core.removal import sweep, tidy
     sweep(root)
+    tidy(root)
     out = []
     for p in sorted(root.iterdir()):
         try:
             validate_name(p.name)
         except InvalidCaseName:
             continue
-        if p.is_symlink() or not (p / "case.db").is_file():
+        if p.is_symlink() or not may_have_db(p):
             continue
         try:
             with Case.open(root, p.name) as c:
                 s = c.settings
                 out.append({"name": c.name, "title": s["title"], "path": str(c.path), "created": s["created"],
                             "entities": c.store.count("entities"), "description": s["description"]})
-        except (CaseDamaged, RuntimeError, sqlite3.Error) as e:
+        except CaseNotFound:
+            continue                    # deleted since the list was made
+        except Exception as e:  # noqa: BLE001 - whatever it is, the others are shown
             log.warning("case %s cannot be read: %s", p.name, e)
             if include_damaged:
                 out.append({"name": p.name, "title": "", "path": str(p), "created": 0.0, "entities": 0,
-                            "description": "", "damaged": True, "error": str(e)[:300]})
+                            "description": "", "error": (str(e) or type(e).__name__)[:300],
+                            "damaged" if isinstance(e, CaseDamaged) else "unavailable": True})
     return out
 
 

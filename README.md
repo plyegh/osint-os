@@ -12,10 +12,11 @@ services, reproducible and attested releases.
 > SHA-256 + 빌드 출처 증명(attestation)으로 검증합니다. 아래 "Verify" 절차를 꼭 거친 뒤 VM에서
 > NAT 네트워크로 부팅하세요. 기본 계정 `osint` / `osint` — 첫 부팅 마법사에서 비밀번호를 바꾸세요.
 
-<!-- Screenshots: placeholders until role 14/12 provide final captures -->
-| OSINT Studio (graph) | First-boot wizard | `osint` CLI |
+| Key findings | A report | Deleting an item |
 |---|---|---|
-| *screenshot: docs/design/screenshots/studio.png (TBD)* | *screenshot: firstboot.png (TBD)* | *screenshot: cli.png (TBD)* |
+| ![findings](docs/design/screenshots/findings.png) | ![report](docs/design/screenshots/report.png) | ![remove](docs/design/screenshots/remove.png) |
+
+한국어 문서: [설치 설명서](docs/INSTALL.ko.md), [사용 설명서](docs/GUIDE.ko.md) · English: [installation](docs/INSTALL.md), [user guide](docs/GUIDE.md)
 
 ## Features
 
@@ -30,11 +31,11 @@ services, reproducible and attested releases.
   ([docs/contracts/ai-gateway.md](docs/contracts/ai-gateway.md)).
 * **Tool catalog**: ~1,960 tools parsed from cipher387's *OSINT stuff tool collection*, searchable
   with `osint catalog` / `osint suggest`, enriched with Kali/PyPI/GitHub metadata.
-* **Pinned tools**: Kali packages (theHarvester, dnsrecon, gallery-dl, gitleaks,
+* **Pinned tools**: Kali packages (theHarvester, dnsrecon, gallery-dl,
   waymore, exiftool, yt-dlp, gitxray, …) plus hash-locked Python tools: Maigret preinstalled;
   openSquat, Carbon14, MetaDetective, gitcolombo on demand (`osint tools install <name>`), see
   [installer/tools.lock.json](installer/tools.lock.json).
-* **Network modes**: direct, Tor, Tor-strict (firewall-enforced) via `osint net`.
+* **Connection**: direct, Tor (Studio and `osint` only, not Firefox), Tor only (firewall-enforced, `osint net tor strict`).
 
 ## Security model (summary)
 
@@ -52,7 +53,8 @@ services, reproducible and attested releases.
 ## Download and verify
 
 From the [Releases](https://github.com/plyegh/osint-os/releases) page download
-`osint-os-<version>-amd64.iso` and `SHA256SUMS`, then:
+`osint-os-<version>-arm64.iso` (Apple Silicon Macs) or `osint-os-<version>-amd64.iso` (Intel and AMD) and
+`SHA256SUMS`, then:
 
 ```sh
 sha256sum -c SHA256SUMS --ignore-missing

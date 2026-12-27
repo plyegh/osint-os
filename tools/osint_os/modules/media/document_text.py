@@ -17,7 +17,7 @@ from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
 from ._common import clip, info, mk, opt_int, warn
 from ._files import input_path, read_all, safe_suffix
-from ._textscan import TYPES, dates, fields, findings
+from ._textscan import TYPES, findings, left_out, look
 
 DEFAULT_MAX = 256 * 1024**2
 MAX_TEXT_FILE = 10 * 1024**2
@@ -90,11 +90,15 @@ class DocumentText(Module):
         ev = await ctx.save_evidence(text.encode("utf-8"), content_type="text/plain",
                                      note=f"{n}: extracted text", entity_ids=[entity.id])
         yield ev
-        text = mask_sensitive(text)         # identity and card numbers stay in the evidence file only
+        # identity and card numbers stay in the evidence file only
+        text = await asyncio.to_thread(mask_sensitive, text)
+        clues = await look(text)
+        for note in left_out(clues.left, clues.unread):
+            yield note
         flat = " ".join(text.split())
         upd = mk(entity.type, entity.value, n, text_evidence=ev.sha256, pages=pages, words=len(flat.split()),
-                 fields=fields(text) or None, dates=dates(text), text=clip(flat, EXCERPT))
+                 fields=clues.fields or None, dates=clues.dates, text=clip(flat, EXCERPT))
         if upd:
             yield upd
-        for f in findings(entity, text, n, ev.sha256):
+        for f in findings(entity, clues, n, ev.sha256):
             yield f

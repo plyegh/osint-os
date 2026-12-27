@@ -6,6 +6,8 @@ import { problem } from '../lib/errors.js';
 import { LANGS, useT } from '../lib/i18n.js';
 import { formatTs, MAX_TITLE, visible } from '../lib/safe.js';
 import { LEVELS } from '../lib/visual.js';
+import { usualZone, zones } from '../lib/zones.js';
+import { AboutSection } from './About.jsx';
 import { ScopeEditor } from './Cases.jsx';
 import { SourceCheck } from './SourceCheck.jsx';
 import { AutoCheck } from './Watch.jsx';
@@ -14,7 +16,7 @@ import { ConfirmDialog, CommandLine, LevelBadge, StateIcon, Switch } from './com
 const SECTIONS = ['security', 'network', 'ai', 'sources', 'watch', 'case', 'appearance', 'about'];
 
 export function SettingsPage({ section, setSection, system, net = system?.net, systemError, refreshSystem, caseInfo, onCaseSaved, prefs,
-  setPrefs, ceiling, setCeiling, running, version, utc, onDelete }) {
+  setPrefs, ceiling, setCeiling, running, version, tz, onOpenExternal, onKeys, onDelete }) {
   const { t } = useT();
   const cur = SECTIONS.includes(section) ? section : 'security';
   return (
@@ -30,10 +32,10 @@ export function SettingsPage({ section, setSection, system, net = system?.net, s
       </nav>
       <section className="settings-body" aria-labelledby="set-h">
         <h2 id="set-h">{t(`set.${cur}`)}</h2>
-        {cur === 'security' && <SecuritySection system={system} error={systemError} refresh={refreshSystem} utc={utc} />}
+        {cur === 'security' && <SecuritySection system={system} error={systemError} refresh={refreshSystem} tz={tz} />}
         {cur === 'network' && <NetworkSection net={net} refresh={refreshSystem} running={running} />}
         {cur === 'ai' && <ProvidersSection />}
-        {cur === 'sources' && <><SourceCheck utc={utc} /><SanctionsLists /><h3>{t('src.keys')}</h3><SourcesSection /></>}
+        {cur === 'sources' && <><SourceCheck tz={tz} /><SanctionsLists /><h3>{t('src.keys')}</h3><SourcesSection /></>}
         {cur === 'watch' && <AutoCheck />}
         {cur === 'case' && <CaseSection info={caseInfo} onSaved={onCaseSaved} ceiling={ceiling} setCeiling={setCeiling} onDelete={onDelete} />}
         {cur === 'appearance' && (
@@ -42,6 +44,12 @@ export function SettingsPage({ section, setSection, system, net = system?.net, s
             <select id="lang" className="input" value={prefs.lang} onChange={(e) => setPrefs({ lang: e.target.value })}>
               {LANGS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
             </select>
+            <label htmlFor="tz">{t('set.tz')}</label>
+            <select id="tz" className="input" value={prefs.tz || ''} aria-describedby="tz-hint" onChange={(e) => setPrefs({ tz: e.target.value || null })}>
+              <option value="">{t('set.tz.auto', { zone: usualZone(prefs.lang) })}</option>
+              {zones(prefs.tz).map((z) => <option key={z} value={z}>{z}</option>)}
+            </select>
+            <p id="tz-hint" className="muted small">{t('set.tz.hint')}</p>
             <label htmlFor="theme">{t('set.theme')}</label>
             <select id="theme" className="input" value={prefs.theme} onChange={(e) => setPrefs({ theme: e.target.value })}>
               {['dark', 'light'].map((v) => <option key={v} value={v}>{t(`set.theme.${v}`)}</option>)}
@@ -49,7 +57,7 @@ export function SettingsPage({ section, setSection, system, net = system?.net, s
             <Switch checked={prefs.reduceMotion} onChange={(v) => setPrefs({ reduceMotion: v })} label={t('set.reduceMotion')} />
           </div>
         )}
-        {cur === 'about' && <p>OSINT Studio · {t('set.version', { v: version || '?' })}</p>}
+        {cur === 'about' && <AboutSection version={version} onOpenExternal={onOpenExternal} onKeys={onKeys} />}
       </section>
     </div>
   );
@@ -76,7 +84,7 @@ function CheckRow({ c }) {
 }
 
 /** Only WARN and FAIL ask for something (contract C6); the rest is there to be read. */
-export function SecuritySection({ system, error, refresh, utc }) {
+export function SecuritySection({ system, error, refresh, tz }) {
   const { t } = useT();
   const [busy, setBusy] = useState(false);
   const doc = system?.doctor;
@@ -89,8 +97,8 @@ export function SecuritySection({ system, error, refresh, utc }) {
   return (
     <div className="security">
       <div className="row">
-        {doc && <span className="muted">{t('set.lastCheck', { time: formatTs(doc.checked_at, utc) })}
-          {doc.root_checked_at && <> · {t('set.rootCheck', { time: formatTs(doc.root_checked_at, utc) })}</>}</span>}
+        {doc && <span className="muted">{t('set.lastCheck', { time: formatTs(doc.checked_at, tz) })}
+          {doc.root_checked_at && <> · {t('set.rootCheck', { time: formatTs(doc.root_checked_at, tz) })}</>}</span>}
         <button type="button" className="btn secondary small" onClick={recheck} disabled={busy}>{t('set.recheck')}</button>
       </div>
       {error && <p className="inline-error" role="alert">{t('set.doctorError')}</p>}

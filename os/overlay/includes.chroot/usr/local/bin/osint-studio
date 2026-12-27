@@ -14,9 +14,12 @@ readonly VENV_PY=/opt/osint-os/venv/bin/python
 readonly SYS_PY=/usr/bin/python3
 
 die() {
+	local text="$*"
+	case "${LC_ALL:-${LANG:-}}" in ko*) text="OSINT Studio를 시작할 수 없어요.
+($*)" ;; esac
 	printf 'osint-studio: %s\n' "$*" >&2
 	if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v zenity >/dev/null 2>&1; then
-		zenity --error --no-markup --title="OSINT Studio" --text="$*" 2>/dev/null || true
+		zenity --error --no-markup --title="OSINT Studio" --text="$text" 2>/dev/null || true
 	fi
 	exit 1
 }

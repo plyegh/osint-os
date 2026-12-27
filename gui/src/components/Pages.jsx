@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, path } from '../lib/api.js';
 import { problem } from '../lib/errors.js';
+import { tabKeys } from '../lib/focus.js';
 import { useT } from '../lib/i18n.js';
 import { useLoad } from '../lib/load.js';
 import { moduleTitle } from '../lib/modules.js';
@@ -23,7 +24,7 @@ function DownloadLink({ href, children }) {
   return <a className="btn secondary small" href={href} download rel="noopener noreferrer">{children}</a>;
 }
 
-export function EvidencePage({ caseName, version, focusSha, onFocus, modules, onSelectEntity, onOpenExternal, utc, imported }) {
+export function EvidencePage({ caseName, version, focusSha, onFocus, modules, onSelectEntity, onOpenExternal, tz, imported }) {
   const { t, lang } = useT();
   const { data, error, loading, retry } = useLoad(`/api/cases/${encodeURIComponent(caseName)}/evidence`, [version]);
   const [sel, setSel] = useState(focusSha || null);
@@ -48,7 +49,7 @@ export function EvidencePage({ caseName, version, focusSha, onFocus, modules, on
         <div className="page-head"><h1>{t('ev.title')}</h1>
           <input type="search" className="input search" placeholder={t('ev.filter')} aria-label={t('ev.filter')} value={q}
             onChange={(e) => setQ(e.target.value)} /></div>
-        <ImportedNote imported={imported} utc={utc} />
+        <ImportedNote imported={imported} tz={tz} />
         {error && <LoadError text={t('ev.loadFailed')} why={error} retry={retry} />}
         {!data && error ? null : loading && !data ? <div className="skeleton block" /> : rows.length === 0 ? <EmptyState title={t(data?.length ? 'ev.noMatch' : 'ev.empty')} /> : (
           <table className="data-table">
@@ -63,7 +64,7 @@ export function EvidencePage({ caseName, version, focusSha, onFocus, modules, on
                       {item && <EntityIcon type={item.type} size={14} />} {middle(item?.value || e.url || e.note || '—', 44)}</button></td>
                     <td className="small">{visible(moduleTitle(e.module, lang, modules))}</td>
                     <td className="small nowrap">{formatSize(e.size)}</td>
-                    <td className="small nowrap">{formatTs(e.retrieved_at, utc)}</td>
+                    <td className="small nowrap">{formatTs(e.retrieved_at, tz)}</td>
                     <td className="mono small nowrap" title={e.sha256}>{shortHash(e.sha256)}</td>
                   </tr>
                 );
@@ -83,7 +84,7 @@ export function EvidencePage({ caseName, version, focusSha, onFocus, modules, on
                 {/^https?:/i.test(cur.url || '') && <button type="button" className="btn ghost small" onClick={() => onOpenExternal(cur.url)}>{t('common.open')}</button>}</dd>
               <dt>{t('ev.type')}</dt><dd>{visible(cur.content_type)}</dd>
               <dt>{t('ev.size')}</dt><dd>{formatSize(cur.size)}</dd>
-              <dt>{t('ev.retrieved')}</dt><dd>{formatTs(cur.retrieved_at, utc)}</dd>
+              <dt>{t('ev.retrieved')}</dt><dd>{formatTs(cur.retrieved_at, tz)}</dd>
             </dl>
             <div className="row">
               <button type="button" className="btn secondary small" onClick={() => doVerify(cur.sha256)} disabled={verify[cur.sha256] === 'busy'}>{t('ev.verify')}</button>
@@ -108,7 +109,7 @@ export function EvidencePage({ caseName, version, focusSha, onFocus, modules, on
 
 const TABS = ['runs', 'changes', 'audit'];
 /** What was done, one row per run and day (ux 22), what repeated checks found different, and the audit log. */
-export function TimelinePage({ caseName, version, modules, utc, tab: asked, setTab, imported, ...changes }) {
+export function TimelinePage({ caseName, version, modules, tz, tab: asked, setTab, imported, ...changes }) {
   const { t } = useT();
   const tab = TABS.includes(asked) ? asked : 'runs';
   const news = (changes.watches?.list || []).reduce((n, w) => n + (w.unseen || 0), 0);
@@ -119,16 +120,16 @@ export function TimelinePage({ caseName, version, modules, utc, tab: asked, setT
   return (
     <div className="page page-narrow">
       <h1>{t('tl.title')}</h1>
-      <ImportedNote imported={imported} utc={utc} />
-      <div className="tabs" role="tablist" aria-label={t('tl.title')}>{TABS.map(tabBtn)}</div>
-      {tab === 'runs' ? <RunHistory caseName={caseName} version={version} modules={modules} utc={utc} imported={imported} notes />
-        : tab === 'changes' ? <ChangesView caseName={caseName} version={version} modules={modules} utc={utc} {...changes} />
-        : <AuditLog caseName={caseName} version={version} utc={utc} imported={imported} />}
+      <ImportedNote imported={imported} tz={tz} />
+      <div className="tabs" role="tablist" onKeyDown={tabKeys} aria-label={t('tl.title')}>{TABS.map(tabBtn)}</div>
+      {tab === 'runs' ? <RunHistory caseName={caseName} version={version} modules={modules} tz={tz} imported={imported} notes />
+        : tab === 'changes' ? <ChangesView caseName={caseName} version={version} modules={modules} tz={tz} {...changes} />
+        : <AuditLog caseName={caseName} version={version} tz={tz} imported={imported} />}
     </div>
   );
 }
 
-function AuditLog({ caseName, version, utc, imported }) {
+function AuditLog({ caseName, version, tz, imported }) {
   const { t } = useT();
   const au = useLoad(`/api/cases/${encodeURIComponent(caseName)}/audit?limit=500`, [version]);
   const [actor, setActor] = useState('');
@@ -152,7 +153,7 @@ function AuditLog({ caseName, version, utc, imported }) {
         <thead><tr><th scope="col">#</th><th scope="col">{t('tl.time')}</th><th scope="col">{t('tl.actor')}</th><th scope="col">{t('tl.action')}</th><th scope="col">{t('tl.result')}</th></tr></thead>
         <tbody>
           {entries.filter((e) => !actor || e.actor === actor).map((e) => (
-            <tr key={e.seq}><td className="mono small">{e.seq}</td><td className="small nowrap">{formatTs(e.ts, utc)}</td>
+            <tr key={e.seq}><td className="mono small">{e.seq}</td><td className="small nowrap">{formatTs(e.ts, tz)}</td>
               <td><ActorBadge actor={e.actor} before={e.seq < came} /></td><td className="mono small">{visible(e.action)}</td><td className="small">{visible(e.result)}</td></tr>
           ))}
         </tbody>

@@ -1,4 +1,5 @@
-"""Content-addressed evidence files: ``<case>/evidence/<aa>/<sha256>``, 0600, never overwritten."""
+"""Content-addressed evidence files: ``<case>/evidence/<aa>/<sha256>``, 0600. A file with the
+right content is never written again."""
 from __future__ import annotations
 
 import hashlib
@@ -35,7 +36,7 @@ class EvidenceFiles:
         return self.root / sha[:2] / sha
 
     def put(self, data: bytes) -> tuple[str, int]:
-        """Store bytes; returns (sha256, size). Existing content is never rewritten."""
+        """Store bytes; returns (sha256, size). A file with this name and other content is replaced."""
         if not isinstance(data, (bytes, bytearray, memoryview)):
             raise TypeError("evidence must be bytes")
         data = bytes(data)
@@ -44,9 +45,16 @@ class EvidenceFiles:
         sha = hashlib.sha256(data).hexdigest()
         path = self.path_for(sha)
         ensure_private_dir(self.root, within=self.root.parent)
-        if not path.exists():
-            write_private(path, data, overwrite=False, within=self.root.parent)
+        if not self.verify(sha):
+            write_private(path, data, within=self.root.parent)
         return sha, len(data)
+
+    def state(self, sha256: str) -> str:
+        """``ok`` | ``missing`` (or not readable) | ``changed``"""
+        try:
+            return "ok" if self.verify(sha256) else "changed" if self.path_for(sha256).exists() else "missing"
+        except OSError:
+            return "missing"
 
     def stored(self) -> list[str]:
         """The names of all files in the store."""

@@ -35,6 +35,14 @@ _SAFE_ENV_KEYS = ("PATH", "HOME", "LANG", "LC_ALL", "DISPLAY", "WAYLAND_DISPLAY"
                   "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "USER", "LOGNAME")
 
 
+LIVE_MEDIUM = Path("/run/live/medium")
+
+
+def is_live() -> bool:
+    """Started from the USB stick or the ISO: what is saved is gone when the computer is switched off."""
+    return LIVE_MEDIUM.exists()
+
+
 def _env(**extra: str) -> dict[str, str]:
     env = {k: os.environ[k] for k in _SAFE_ENV_KEYS if k in os.environ}
     env.setdefault("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")

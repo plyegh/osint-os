@@ -57,7 +57,9 @@ L=en
 case "$(head -c 5 "$LOCALE_FILE" 2>/dev/null || true)${LANG:-}" in ko*) L=ko ;; esac
 declare -A T
 load_texts() {
+	UILANG=en_US.UTF-8
 	if [ "$L" = ko ]; then
+		UILANG=ko_KR.UTF-8
 		T=(
 			[title]="OSINT OS 처음 설정"
 			[next]="다음" [skip]="나중에" [done]="마침" [close]="닫기" [set]="정하기"
@@ -76,11 +78,13 @@ load_texts() {
 			[mode]="연결 방식" [what]="설명"
 			[direct]="직접 연결" [direct_d]="빠르고 모든 기능이 됩니다. 접속한 곳에 내 IP 주소가 보여요."
 			[tor]="Tor (조사 도구만)" [tor_d]="Studio와 osint 명령만 Tor를 써요. Firefox와 다른 프로그램은 보호되지 않아요."
-			[strict]="Tor 전용 (권장: 신원 보호)" [strict_d]="Tor가 아닌 연결은 모두 막아요. 느리고 일부 기능이 안 돼요."
+			[strict]="Tor 전용 (권장: 신원 보호)" [strict_d]="Tor가 아닌 연결은 모두 막아요. Firefox도 막혀요. 느리고 일부 기능이 안 돼요."
 			[torwait]="Tor를 시작하고 있어요…"
 			[torpw]="'Tor (조사 도구만)'은 비밀번호를 정한 뒤에 쓸 수 있어요. 지금은 연결 방식을 바꾸지 않았어요.
 ('Tor 전용'은 비밀번호 없이도 쓸 수 있어요.)"
 			[netfail]="연결 방식을 바꾸지 못했어요."
+			[live]="라이브로 실행 중이에요. 컴퓨터를 끄면 케이스가 모두 사라져요. 남기려면 케이스를 내보내
+다른 저장 장치에 저장하거나 OSINT OS를 설치하세요."
 		)
 	else
 		T=(
@@ -99,13 +103,15 @@ At least 12 characters, with two or more of: lower case, upper case, digits, sym
 			[pwfail]="The password was not set." [pwok]="Password changed."
 			[net]="How should this system connect? You can change this later in Studio's settings."
 			[mode]="Connection" [what]="What it means"
-			[direct]="Normal connection" [direct_d]="Fast, everything works. Sites you visit see your IP address."
+			[direct]="Direct connection" [direct_d]="Fast, everything works. Sites you visit see your IP address."
 			[tor]="Tor (investigation tools only)" [tor_d]="Only Studio and the osint command use Tor. Firefox and other programs are NOT protected."
-			[strict]="Tor only (best for anonymity)" [strict_d]="Everything that does not go through Tor is blocked. Slower; some features do not work."
+			[strict]="Tor only (best for anonymity)" [strict_d]="Everything that does not go through Tor is blocked, also Firefox. Slower; some features do not work."
 			[torwait]="Starting Tor…"
 			[torpw]="'Tor (investigation tools only)' needs your own password first. The connection was not changed.
 ('Tor only' works without a password.)"
 			[netfail]="The connection could not be changed."
+			[live]="This is a live session: when you shut down, all cases are gone. To keep them, export a case
+and save it on another drive, or install OSINT OS."
 		)
 	fi
 }
@@ -115,9 +121,7 @@ STEP="" STEPS=3
 # GSK_RENDERER=cairo: GTK4's GL renderer (Mesa llvmpipe in GPU-less VMs) segfaulted every
 # dialog in the QEMU live test; these dialogs are simple, software rendering is enough.
 z() {
-	local lang=en_US.UTF-8
-	[ "$L" != ko ] || lang=ko_KR.UTF-8
-	LANG="$lang" LC_ALL="" GSK_RENDERER=cairo zenity --title="${T[title]}${STEP:+  (${STEP}/${STEPS})}" --width=640 "$@" 2>/dev/null
+	LANG="$UILANG" LC_ALL="" GSK_RENDERER=cairo zenity --title="${T[title]}${STEP:+  (${STEP}/${STEPS})}" --width=640 "$@" 2>/dev/null
 }
 # zenity exit codes: 0 = OK, 1 = Cancel/closed, 5 = timeout, anything else = it failed.
 problem() { z --error --no-markup --ok-label="${T[close]}" --text="$1" || true; }
@@ -218,14 +222,14 @@ set_initial_password() {
 		form=""
 		if [ -z "$new" ]; then problem "${T[pwempty]}"; continue; fi
 		if [ "$new" != "$confirm" ]; then new="" confirm=""; problem "${T[pwdiff]}"; continue; fi
-		if out="$(printf '%s\n%s\n' "$new" "$confirm" | pkexec "$SETPASS" 2>&1)"; then
+		if out="$(printf '%s\n%s\n' "$new" "$confirm" | LANG="$UILANG" pkexec "$SETPASS" 2>&1)"; then
 			new="" confirm=""
 			return 0
 		fi
 		new="" confirm=""
 		problem "${T[pwfail]}
 
-${out}"
+${out#set-initial-password: }"
 	done
 }
 
@@ -240,7 +244,7 @@ change_password() {
 		if [ -z "$cur" ] || [ -z "$new" ]; then problem "${T[pwempty]}"; continue; fi
 		if [ "$new" != "$confirm" ]; then problem "${T[pwdiff]}"; continue; fi
 		if [ "${#new}" -lt 12 ]; then problem "${T[pwshort]}"; continue; fi
-		if out="$(printf '%s\n%s\n' "$cur" "$new" | "$CHPASS" 2>&1)"; then
+		if out="$(printf '%s\n%s\n' "$cur" "$new" | LANG="$UILANG" "$CHPASS" 2>&1)"; then
 			cur="" new="" confirm=""
 			z --info --no-markup --ok-label="${T[close]}" --text="${T[pwok]}" || true
 			return 0
@@ -253,12 +257,25 @@ ${out}"
 }
 
 # ---- 3. connection --------------------------------------------------------------------------
+# forgets: 0 on a live session that keeps nothing (tmpfs on top). With persistence the home directory is on a disk.
+# When in doubt: yes.
+forgets() {
+	[ -e /run/live/medium ] || return 1
+	local fs="" opts=""
+	read -r fs opts < <(findmnt -nro FSTYPE,OPTIONS -T "$HOME" 2>/dev/null) || true
+	case "$fs" in ""|tmpfs|overlay) ;; *) return 1 ;; esac
+	[[ "$opts" != *upperdir=*/persistence/* ]]
+}
+
 network_step() {
-	local cur choice out bar rc=0 d=FALSE t=FALSE s=FALSE args=()
+	local cur choice out bar rc=0 d=FALSE t=FALSE s=FALSE args=() text="${T[net]}" height=380
+	if forgets; then text="${T[live]}
+
+$text" height=460; fi
 	cur="$(head -c 16 /run/osint-os/net-mode 2>/dev/null | tr -cd 'a-z-')" || cur=""
 	case "$cur" in tor) t=TRUE ;; tor-strict) s=TRUE ;; *) cur=direct d=TRUE ;; esac
-	choice="$(z --list --radiolist --width=860 --height=380 --print-column=2 --hide-column=2 \
-		--text="${T[net]}" --ok-label="${T[done]}" --cancel-label="${T[skip]}" \
+	choice="$(z --list --radiolist --width=860 --height="$height" --print-column=2 --hide-column=2 \
+		--text="$text" --ok-label="${T[done]}" --cancel-label="${T[skip]}" \
 		--column="" --column=id --column="${T[mode]}" --column="${T[what]}" \
 		"$d" direct "${T[direct]}" "${T[direct_d]}" \
 		"$t" tor "${T[tor]}" "${T[tor_d]}" \

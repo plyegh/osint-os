@@ -81,7 +81,7 @@ export const knownNote = (code) => NOTES.includes(code);
 const VALUES = {
   link_target: /address at (?<host>\S+?)\. It/, link_sharer: /received it: (?<names>.+)\. Remove/, link_tracking: /tracking: (?<names>.+)$/,
   chat_summary: /^(?<messages>\d+) messages, (?<people>\d+) people /, chat_period: /^from (?<first>[-\d: ]+) to (?<last>[-\d: ]+) \(/, chat_secret: /^(?<count>\d+) /,
-  chat_more: /^(?<left>\d+) .* the (?<kept>\d+) /, chat_more_people: /^(?<left>\d+) .* the (?<kept>\d+) /, chat_unreadable: /^(?<count>\d+) /,
+  chat_more: /^(?<left>\d+) .* the (?<kept>\d+) /, chat_more_people: /^(?<left>\d+) .* the (?<kept>\d+) /, chat_long: /^(?<count>\d+) /, chat_unreadable: /^(?<count>\d+) /,
 };
 const WHEN = /^(?<time>[-\d]+ [\d:]+ UTC): /;
 /** Key and values of what a module said, or null when there are no words of ours for it. The values are untrusted text. */

@@ -85,7 +85,7 @@ function ToolCallCard({ c }) {
 }
 
 export function AIPanel({ caseInfo, onOpenExternal, onOpenSettings, approvals, approvalsError, receipts, netMode,
-  onResolve, reduceMotion, utc, queueRef, onApprovalHint, composerRef, active }) {
+  onResolve, reduceMotion, tz, queueRef, onApprovalHint, composerRef, active }) {
   const { t } = useT();
   const [providers, setProviders] = useState(null);
   const [perr, setPerr] = useState(null);
@@ -153,7 +153,7 @@ export function AIPanel({ caseInfo, onOpenExternal, onOpenSettings, approvals, a
 
   const queue = (
     <ApprovalQueue approvals={caseApprovals} error={approvalsError} receipts={receipts} netMode={netMode}
-      onResolve={onResolve} reduceMotion={reduceMotion} utc={utc} queueRef={queueRef} />
+      onResolve={onResolve} reduceMotion={reduceMotion} tz={tz} queueRef={queueRef} />
   );
   if (perr || (providers && !usableProviders.length)) {
     return (

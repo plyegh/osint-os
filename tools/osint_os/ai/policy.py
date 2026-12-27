@@ -16,6 +16,7 @@ Rules enforced here:
 * external actors (any ``mcp:*``, ``ai:anthropic|openai|xai``) only see cases whose
   ``allow_external_llm`` is true; local ``ai:ollama`` sees all;
 * every call / denial is audited in the case (hash-chained) and in the gateway log;
+* no answer or error holds a path of this computer (``local_paths``);
 * results are wrapped as untrusted data; the gateway never interprets a result and never
   issues a call by itself (no auto-chaining).
 """
@@ -30,6 +31,7 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import time
 import tomllib
 from collections.abc import AsyncIterator, Callable, Mapping
@@ -40,6 +42,7 @@ from typing import Any
 from ..core.detect import mask_all, sensitive_kind
 from ..core.report_options import MASKS, default
 from . import tools as T
+from .local_paths import hider
 from .untrusted import clean_text, envelope
 
 log = logging.getLogger(__name__)
@@ -291,15 +294,16 @@ class PolicyGateway:
                 data = await getattr(self, f"_t_{tool}")(actor, clean, case)
             except Denied as e:
                 self._audit(case, actor, tool, clean, f"denied: {e}")
-                return self._err(tool, f"denied: {e}")
-            except (LookupError, ValueError, PermissionError, FileExistsError, TypeError) as e:
-                msg = str(e.args[0]) if e.args else type(e).__name__
-                self._audit(case, actor, tool, clean, f"error: {msg}")
-                return self._err(tool, msg)
+                return self._err(tool, f"denied: {e}", case)
             except TimeoutError:
                 self._audit(case, actor, tool, clean, "error: timeout")
                 return self._err(tool, "timed out")
+            except (LookupError, ValueError, TypeError, RuntimeError, OSError, sqlite3.Error) as e:
+                msg = getattr(e, "strerror", None) or (str(e.args[0]) if e.args else type(e).__name__)
+                self._audit(case, actor, tool, clean, f"error: {msg}")
+                return self._err(tool, msg, case)
             self._audit(case, actor, tool, clean, "ok")
+            data = hider(case)(data)
         finally:
             if case is not None:
                 with contextlib.suppress(Exception):
@@ -308,8 +312,8 @@ class PolicyGateway:
                         max_chars=p.max_result_chars)
 
     # ------------------------------------------------------------------ plumbing
-    def _err(self, tool: str, msg: str) -> dict[str, Any]:
-        return envelope(tool, msg, ok=False, max_string=2000)
+    def _err(self, tool: str, msg: str, case: Any = None) -> dict[str, Any]:
+        return envelope(tool, hider(case)(msg), ok=False, max_string=2000)
 
     def _case(self, name: str) -> Any:
         if self._open is not None:
@@ -417,7 +421,7 @@ class PolicyGateway:
         if not in_scope(entity, scope):
             raise Denied(f"{entity.id} is outside the case scope")
 
-    async def _collect(self, gen: AsyncIterator[Any]) -> dict[str, Any]:
+    async def _collect(self, gen: AsyncIterator[Any], hide: Callable[[Any], Any]) -> dict[str, Any]:
         summary: dict[str, Any] = {"run_id": None, "status": "unknown", "stats": {}, "entities": [],
                                    "relations": 0, "errors": [], "notes": [], "notes_left_out": 0}
         async with self._runs, asyncio.timeout(self.policy.run_timeout_seconds):
@@ -431,13 +435,15 @@ class PolicyGateway:
                     elif kind == "relation":
                         summary["relations"] += 1
                     elif kind == "module_error" and len(summary["errors"]) < 50:
-                        summary["errors"].append({"module": d.get("module"), "message": data.get("message")})
+                        summary["errors"].append({"module": d.get("module"),
+                                                  "message": hide(data.get("message"))})
                     elif kind == "log" and (data.get("code") == "private_not_sent" if data.get("skipped") else
                                               data.get("code") or data.get("level") in ("warning", "error")):
                         if len(summary["notes"]) < MAX_NOTES:   # what was not checked or is incomplete
                             summary["notes"].append({
                                 "module": d.get("module"), "level": data.get("level"),
-                                "code": data.get("code", ""), "message": str(data.get("message"))[:300]})
+                                "code": data.get("code", ""),
+                                "message": hide(str(data.get("message")))[:300]})
                         else:
                             summary["notes_left_out"] += 1
                     elif kind == "finished":
@@ -492,7 +498,7 @@ class PolicyGateway:
         self._check_modules(a.get("modules"), ent.type, level)
         modules, note = self._passive_modules(case, ent, a.get("modules"), level)
         gen = case.run(a["input"], modules=modules, level_max=level, actor=actor)
-        return {**await self._collect(gen), **note}
+        return {**await self._collect(gen, hider(case)), **note}
 
     async def _t_pivot_passive(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         level = self._check_level(a.get("level", "passive"))
@@ -501,7 +507,7 @@ class PolicyGateway:
         self._check_modules(a.get("modules"), ent.type, level)
         modules, note = self._passive_modules(case, ent, a.get("modules"), level)
         gen = case.pivot(a["entity_id"], modules=modules, level_max=level, actor=actor)
-        return {**await self._collect(gen), **note}
+        return {**await self._collect(gen, hider(case)), **note}
 
     async def _t_graph_query(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         limit = min(a.get("limit", 100), self.policy.max_items)
@@ -529,7 +535,9 @@ class PolicyGateway:
 
     async def _t_changes(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         # reads only: what the investigator has not seen yet stays marked as new
-        rows = case.changes(since=a.get("since", 0), limit=min(a.get("limit", 100), self.policy.max_items))
+        rows = [r for r in case.changes(since=a.get("since", 0),
+                                        limit=min(a.get("limit", 100), self.policy.max_items))
+                if r["attr"].rpartition(".")[2] != "path"]
         keep = ("id", "entity_id", "last_run", "not_checked")
         return {"changes": rows, "watches": [{k: w[k] for k in keep} for w in case.watches()]}
 
@@ -538,8 +546,9 @@ class PolicyGateway:
         # for, and everything that can be hidden is, whatever the draft says.
         options = {**default(), "mask": list(MASKS)}
         path = await asyncio.to_thread(partial(case.report, a.get("format", "md"), options=options))
-        return {"path": str(path), "bytes": path.stat().st_size, "hidden": list(MASKS),
-                "note": "Without the investigator's title, author and summary; names, phone numbers and "
+        return {"file": path.name, "bytes": path.stat().st_size, "hidden": list(MASKS),
+                "note": "For the investigator, in the folder 'reports' of the case. Without the "
+                        "investigator's title, author and summary; names, phone numbers and "
                         "e-mail addresses are hidden. For another report the investigator uses OSINT "
                         "Studio or `osint report`."}
 
@@ -602,4 +611,4 @@ class PolicyGateway:
             gen = case.run(target, modules=modules, level_max=level, actor=actor)
         else:
             gen = case.pivot(target, modules=modules, level_max=level, actor=actor)
-        return {"approval_id": ap["id"], **(await self._collect(gen))}
+        return {"approval_id": ap["id"], **(await self._collect(gen, hider(case)))}

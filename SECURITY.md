@@ -31,8 +31,8 @@ exploitable way.
 
 OSINT OS is a rolling, live-boot distribution. Inside a running system `osint update`
 (`/usr/lib/osint-os/osint-update`) applies signed Kali package updates and prints a
-vulnerability summary (debsecan + OSV for the pinned Python environments). Pinned Python tools
-and the catalog change only with a new release. An installed system reaches a new release with its
+vulnerability summary (debsecan + OSV for the pinned Python environments). Pinned Python libraries
+and tools and the catalog change only with a new release. An installed system reaches a new release with its
 update bundle ([docs/INSTALL.md section 5](docs/INSTALL.md)) or the new ISO.
 
 ## Verifying a release

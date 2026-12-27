@@ -144,3 +144,9 @@ delete_case(name, *, actor) -> None        # CaseNotFound (also for a symlink), 
 ```
 `actor` is `gui` or `cli`. Close every open `Case` object first; `delete_case` does not ask, the caller does.
 The audit log keeps type and value of a removed item; texts, notes and evidence of other items, and reports made before, can still name it. No secure erase.
+
+## 1.0.0
+* `CaseUnavailable` (code `case_unavailable`): disk full, no permission, input/output error, or a case of a newer version. `CaseDamaged` only for SQLITE_CORRUPT, SQLITE_NOTADB or an emptied database. Case lists carry `"unavailable": True`.
+* `Case.entities(..., limit, offset, q)`, `Case.count_entities(q=None, type=None)`, `Case.verify_database()`.
+* `Case.report` option `tz` (default `UTC`). It is kept apart from the draft, so that 0.9.0 can read the case. JSON has `evidence[].state`: `ok|missing|changed`.
+* A run that ends through an error has status `error` and the reason in `stats.reason`.
