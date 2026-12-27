@@ -140,7 +140,12 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-fund
           npm audit --audit-level=high
-          npm audit signatures
+          # npm sometimes cannot fetch the registry's key list (EMISSINGSIGNATUREKEY): ask again, never go on without it
+          for try in 1 2 3; do
+            npm audit signatures && break
+            [ "$try" -lt 3 ] || exit 1
+            sleep 20
+          done
       - name: vitest (GUI unit tests, offline)
         if: steps.gui.outputs.present == 'true'
         working-directory: gui
