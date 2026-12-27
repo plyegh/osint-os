@@ -24,7 +24,8 @@ else
 	for run in $runs; do
 		names="$(gh api "repos/$REPO/actions/runs/$run/artifacts?per_page=100" --jq \
 			'.artifacts[] | select(.expired | not) | .name | select(startswith("sbom-"))')"
-		[ -n "$names" ] || continue
+		# a build of one architecture says nothing about the other
+		[[ "$names" == *sbom-amd64* && "$names" == *sbom-arm64* ]] || continue
 		gh run download "$run" --repo "$REPO" --pattern 'sbom-*' --dir "$dir/parts" >&2
 		find "$dir/parts" -type f -name '*.spdx.json' -exec mv -n -t "$dir" -- {} +
 		rm -rf -- "$dir/parts"

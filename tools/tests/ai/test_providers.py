@@ -327,6 +327,20 @@ async def test_a_packed_answer_is_limited_after_unpacking(chat, provider, monkey
     assert any(e["type"] == "error" and "HTTP 500" in e["message"] and len(e["message"]) < 700 for e in got)
 
 
+async def test_what_follows_the_end_of_a_packed_answer_is_not_read(chat) -> None:
+    sent = 0
+
+    async def stream():
+        nonlocal sent
+        yield gzip.compress(anthropic_text("Hi"))
+        for _ in range(1000):
+            sent += 1
+            yield b"x" * 1000
+    answer = httpx.Response(200, headers={"content-encoding": "gzip"}, content=stream())
+    got = await collect(chat("anthropic", Recorder([answer])))
+    assert "".join(e["text"] for e in got if e["type"] == "delta") == "Hi" and sent <= 1
+
+
 @pytest.mark.parametrize("encoding", ["br", "zstd", "gzip, gzip"])
 async def test_an_unknown_packing_is_refused(chat, encoding) -> None:
     got = await collect(chat("openai", Recorder([packed(b"xx", encoding)])))

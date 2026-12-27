@@ -103,7 +103,7 @@ install from this ISO, easy or manual, gets the hardening listed above
   Settings, About. It works offline: [GUIDE.md](GUIDE.md), Korean: [GUIDE.ko.md](GUIDE.ko.md).
 * Terminal: `osint doctor` (self-test), `osint case new demo --scope example.com`,
   `osint run example.com`, `osint report --format html`. AI agents: `osint ai setup claude`.
-* Updates: the system looks for security updates of Kali every day; install them with **Update** in the menu
+* Updates: the system looks for security updates of Kali every day; install them with **Updates** in the menu
   or `osint update`. `osint update --check` only shows them.
 * A new OSINT OS version, without reinstalling: section 5.
 * Security: a weekly security watch ranks known vulnerabilities of the installed packages

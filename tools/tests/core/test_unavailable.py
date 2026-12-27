@@ -310,7 +310,7 @@ def test_leftovers_of_a_killed_program_go_at_the_next_start(case: Case, monkeypa
     files = [folder / ".tmp-abcdefg1", case.path / "exports" / ".tmp-export-abcdefg1",
              case.path / "reports" / ".tmp-abcdefg1"]
     others = [root / ".import-my own", temp / "osint-notes", case.path / "exports" / "kept.zip"]
-    young, held = folder / ".tmp-young", root / ".import-heldheld"
+    young, held = folder / ".tmp-youngest", root / ".import-heldheld"
     for d in (*dirs, held, others[0]):
         d.mkdir()
     for f in (*files, *others[1:], young):
@@ -326,3 +326,17 @@ def test_leftovers_of_a_killed_program_go_at_the_next_start(case: Case, monkeypa
         os.close(fd)
     assert not [p for p in (*dirs, *files) if p.exists()]
     assert all(p.exists() for p in (*others, young, held))
+
+
+def test_files_of_the_investigator_are_never_taken_for_ours(case) -> None:
+    """They can have any name, and unpacked ones an old date."""
+    mine = [case.path / "files" / ".tmp-list.txt", case.path / "files" / ".tmp-abcdefg1" / "proof.txt",
+            case.path / "exports" / ".tmp-ABCDEFGH"]
+    for p in mine:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("x")
+        for q in (p, p.parent):
+            os.utime(q, (1, 1))
+    removal._tidied.clear()
+    removal.tidy(case.path, case=True)
+    assert all(p.is_file() for p in mine)

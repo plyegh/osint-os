@@ -319,6 +319,8 @@ class Adapter:
                 if dec is None:
                     piece, data = data[:PIECE], data[PIECE:]
                 else:
+                    if dec.eof:         # what follows the end is no part of the answer
+                        return
                     try:
                         piece, data = dec.decompress(data, PIECE), dec.unconsumed_tail
                     except zlib.error:

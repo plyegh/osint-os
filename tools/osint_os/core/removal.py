@@ -245,6 +245,8 @@ def sweep(root: Path) -> None:
 
 DAY = 86400
 _TEMP = re.compile(r"(?:\.(?:new|import)|osint-(?:export|check))-[a-z0-9_]{8}")
+# the names tempfile gives ours: the folders of a case also hold files of the investigator
+_PART = re.compile(r"\.tmp-(?:export-|import-)?[a-z0-9_]{8}")
 _tidied: set[Path] = set()
 
 
@@ -262,10 +264,10 @@ def tidy(folder: Path, *, case: bool = False) -> None:
     for name in ("evidence", "reports", "exports", "files"):
         with contextlib.suppress(OSError):
             for e in [] if (folder / name).is_symlink() else list(os.scandir(folder / name)):
-                if e.name.startswith(".tmp-"):
+                if _PART.fullmatch(e.name) and e.is_file(follow_symlinks=False):
                     remove_old([Path(e.path)], DAY)
                 elif name == "evidence" and len(e.name) == 2 and e.is_dir(follow_symlinks=False):
-                    remove_old([Path(x.path) for x in os.scandir(e.path) if x.name.startswith(".tmp-")], DAY)
+                    remove_old([Path(x.path) for x in os.scandir(e.path) if _PART.fullmatch(x.name)], DAY)
 
 
 def delete_case(root: Path, name: str, actor: str) -> None:

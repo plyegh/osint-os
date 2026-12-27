@@ -91,15 +91,18 @@ def test_sbom_of_the_last_build_while_nothing_is_published(hub, tmp_path):
             "workflow_runs": [
                 build(9, "pull_request"),
                 build(8, fork=True),
+                build(10),
                 build(7),
                 build(6, "workflow_dispatch"),
             ]
         },
     )
     hub.answer("actions/runs/7/artifacts", {"artifacts": [{"name": "sbom-amd64", "expired": True}]})
+    # the newest build is of one architecture only
+    hub.answer("actions/runs/10/artifacts", {"artifacts": [{"name": "sbom-amd64", "expired": False}]})
     hub.answer(
         "actions/runs/6/artifacts",
-        {"artifacts": [{"name": "build-log", "expired": False}, {"name": "sbom-amd64", "expired": False}]},
+        {"artifacts": [{"name": n, "expired": False} for n in ("build-log", "sbom-amd64", "sbom-arm64")]},
     )
     r = hub.run("latest-sbom.sh", tmp_path / "out")
     assert r.returncode == 0 and r.stdout.startswith("build-iso run 6 "), r.stderr

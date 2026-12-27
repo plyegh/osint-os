@@ -18,7 +18,7 @@ _FOLDERS = r"(?:[^/\n\"'<>|:;]{0,254}[^/\s\"'<>|:;]/)*"
 _ONE_NAME = re.compile(r"[^/\n\"'<>|:;]{0,255}")
 _WEB = r"(?P<web>https?://[^\s\"'<>]+)"          # the path of a web address is none of this computer
 _PLACES = (rf"\bfile:/{{1,3}}{_FOLDERS}"
-           rf"|(?<![\w.:/-])(?:~|/(?:home|Users|root|media|mnt|tmp|run|var/tmp))/{_FOLDERS}")
+           rf"|(?<![\w./-])(?:~|/(?:home|Users|root|media|mnt|tmp|run|var/tmp))/{_FOLDERS}")
 # lengths our own code cuts texts to: there the end can be half the name of a folder
 _CUT_AT = frozenset({200, 300, 500, 1000, 2000, 4000, 4096})
 
@@ -42,7 +42,7 @@ def hider(case: Any = None) -> Callable[[Any], Any]:
         except Exception as e:  # noqa: BLE001 - a damaged case: the places every system has are still known
             log.warning("folders of the case not readable: %s", type(e).__name__)
     own = "|".join(map(re.escape, sorted(roots, key=len, reverse=True)))
-    rx = re.compile(rf"{_WEB}|(?<![\w.:/-])(?:{own})(?:/{_FOLDERS}|(?![\w-]))|{_PLACES}")
+    rx = re.compile(rf"{_WEB}|(?<![\w./-])(?:{own})(?:/{_FOLDERS}|(?![\w-]))|{_PLACES}")
 
     def text(s: str) -> str:
         if "/" not in s:

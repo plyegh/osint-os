@@ -43,7 +43,7 @@ Change it under **Settings**, **Connection**. Some sites block Tor, so you may f
 
 ## 4. Backup and restore
 
-1. Open the case and create **The whole case** under **Reports**, in the export part.
+1. Open the case and create **Whole case** under **Reports**, in the export part.
 2. Use **Save copy** to put it on another storage device. A file that stays in the case folder is deleted together with the case.
 3. To restore, choose **Import case** on the **Cases** page and pick the file.
 
@@ -71,7 +71,7 @@ The computer's clock stays in UTC, because a browser tells the sites you visit t
 
 ## 7. Updates
 
-- The system looks for security updates every day. Install them with **Update** in the menu.
+- The system looks for security updates every day. Install them with **Updates** in the menu.
 - A new version of OSINT OS comes as an update file. See section 5 of the installation guide.
 - For live sessions, download the new ISO.
 

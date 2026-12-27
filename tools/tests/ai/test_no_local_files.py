@@ -141,7 +141,7 @@ async def test_no_local_path_in_errors_and_notes_of_a_run(make_gw, make_case, op
      "https://e.example/home/kim/a.html and b.txt"),
     ("url:https://example.org/?next=/home/kim/a", "url:https://example.org/?next=/home/kim/a"),
     ("file:///srv/kim/a.txt", "a.txt"), ("~/kim/a.txt", "a.txt"),
-    ("/media/osint/USB 1/a.txt: bad", "a.txt: bad"),
+    ("/media/osint/USB 1/a.txt: bad", "a.txt: bad"), ("error:/home/kim/divorce/a.txt", "error:a.txt"),
     ("and/or 1/2 /wiki/Main", "and/or 1/2 /wiki/Main"),
 ])
 def test_only_local_folders_are_taken_out(text, want) -> None:
