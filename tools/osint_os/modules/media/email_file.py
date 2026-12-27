@@ -23,10 +23,11 @@ import json
 import re
 import resource
 import sys
+from collections import Counter
 from collections.abc import AsyncIterator
 from datetime import UTC
 from email import policy
-from email.errors import InvalidHeaderDefect
+from email.errors import InvalidHeaderDefect, MessageError
 from email.message import EmailMessage
 from email.parser import BytesParser
 from email.utils import parsedate_to_datetime
@@ -39,7 +40,7 @@ from ...core.module import Context, Module, ModuleError
 from ...core.sandbox import run_worker
 from ._common import clip, dedupe, info, is_subdomain, mk, opt, rel, warn
 from ._files import input_path, read_all, safe_suffix
-from ._textscan import TYPES, findings
+from ._textscan import TYPES, Left, findings, left_out, look
 
 MAX_BYTES = 25 * 1024**2
 MAX_PARTS = 200
@@ -51,8 +52,12 @@ PARSE_TIMEOUT = 45.0
 PARSE_MEMORY = 2 * 1024**3
 MAX_LINE_CHECKS = 20_000_000    # lines x open boundaries: the work of the parser
 MAX_HOPS = 50
-MAX_ATTACHMENTS = 50
-MAX_BODY = 1_000_000
+MAX_AUTH = 50
+MAX_ADDRESSES = 1000        # of one header
+MAX_BODY = 4_000_000
+MAX_LINKS = 2000            # of one HTML part
+MAX_SIGNS = 20              # links that name another site
+MAX_HEAD = 1_000_000        # bytes of the header block that are kept as evidence
 EXCERPT = 2000
 
 _COMMENT = re.compile(r"\([^()]{0,2000}\)")
@@ -82,6 +87,10 @@ _ADDRESS_HEADERS = ("From", "Sender", "Reply-To", "Return-Path", "To", "Cc")
 _AUTH = ("authentication-results", "arc-authentication-results", "received-spf")
 
 
+#: what the parser raises on a damaged message; HeaderParseError is no ValueError
+_BROKEN = (RecursionError, ValueError, LookupError, AttributeError, TypeError, MessageError)
+
+
 class _TooMuch(ValueError):
     pass
 
@@ -94,6 +103,7 @@ def parse_message(data: bytes) -> EmailMessage:
         raise ModuleError("the message has too many lines and parts to read safely", code="bad_input")
     count = {"parts": 0, "headers": 0}
     cut: list[str] = []
+    left: Left = Counter()
 
     class Limited(EmailMessage):
         def __init__(self, policy: Any = None) -> None:
@@ -109,15 +119,21 @@ def parse_message(data: bytes) -> EmailMessage:
             limit = MAX_MIME_HEADER if name.lower().startswith("content-") else MAX_HEADER
             if len(value) > limit == MAX_MIME_HEADER:
                 cut.append(name)
-            super().set_raw(name, value[:limit])   # type: ignore[misc]
+            short = value[:limit]
+            if len(value) > limit:
+                if name.lower() in ("to", "cc"):        # half an address would be a wrong one
+                    short = short.rpartition(",")[0] or short
+                left["header_chars"] += len(value) - len(short)
+            super().set_raw(name, short)   # type: ignore[misc]
 
     try:
         msg = BytesParser(Limited, policy=policy.default.clone(message_factory=Limited)).parsebytes(data)
         msg.cut_headers = cut                       # type: ignore[attr-defined]
+        msg.left = left                             # type: ignore[attr-defined]
         return msg
     except _TooMuch as e:
         raise ModuleError(f"the message was not read: {e}", code="bad_input") from e
-    except (RecursionError, ValueError, LookupError, AttributeError, TypeError) as e:
+    except _BROKEN as e:
         raise ModuleError(f"the message cannot be parsed ({type(e).__name__})", code="bad_input") from e
 
 
@@ -131,7 +147,7 @@ def _decoded(name: str, raw: str) -> str:
     text = _clean(raw)
     try:
         text = str(policy.default.header_factory(name, text))
-    except (RecursionError, ValueError, LookupError, AttributeError, TypeError):
+    except _BROKEN:
         pass
     return _HIDDEN.sub("", text)
 
@@ -179,7 +195,7 @@ def read_addresses(name: str, raw: str) -> tuple[str, list[str], bool]:
         header = policy.default.header_factory("To", text)      # Return-Path has the same form
         broken = any(isinstance(d, InvalidHeaderDefect) for d in header.defects)
         found = [a.addr_spec for a in header.addresses]
-    except (RecursionError, ValueError, LookupError, AttributeError, TypeError):
+    except _BROKEN:
         broken, found = True, []
     if broken and text not in ("", "<>"):
         bare = _unquoted(text)
@@ -187,7 +203,7 @@ def read_addresses(name: str, raw: str) -> tuple[str, list[str], bool]:
         if name not in ("To", "Cc"):
             found = found[-1:]
     # shown as it stands: the rules drop comments and re-write names
-    return _decoded("Subject", text), dedupe(e for a in found if (e := _email(a)))[:50], not broken
+    return _decoded("Subject", text), dedupe(e for a in found if (e := _email(a))), not broken
 
 
 def _ip(text: str) -> str | None:
@@ -234,9 +250,11 @@ def trusted_hop(hops: list[dict[str, Any]], trusted_hosts: list[str]) -> int:
     return next((i for i, hop in enumerate(hops) if "from" in hop), -1)
 
 
-def read_headers(msg: EmailMessage, trusted_hosts: list[str]) -> dict[str, Any]:
+def read_headers(msg: EmailMessage, trusted_hosts: list[str], left: Left) -> dict[str, Any]:
     raw = [(str(k), str(v)) for k, v in msg.raw_items()]
-    where = [i for i, (k, _) in enumerate(raw) if k.lower() == "received"][:MAX_HOPS]
+    where = [i for i, (k, _) in enumerate(raw) if k.lower() == "received"]
+    left["hops"] += max(0, len(where) - MAX_HOPS)
+    where = where[:MAX_HOPS]
     hops = [parse_received(raw[i][1]) for i in where]
     last = trusted_hop(hops, trusted_hosts)
     line = where[last] if last >= 0 else -1     # headers after this one can be forged
@@ -247,7 +265,9 @@ def read_headers(msg: EmailMessage, trusted_hosts: list[str]) -> dict[str, Any]:
     dkim: list[dict[str, Any]] = []
     for i, (name, value) in enumerate(raw):
         low = name.lower()
-        if low in _AUTH and len(auth) < 20:
+        if low in _AUTH and len(auth) >= MAX_AUTH or low == "dkim-signature" and len(dkim) >= MAX_AUTH:
+            left["auth"] += 1
+        elif low in _AUTH:
             text = _COMMENT.sub(" ", _clean(value))
             if low == "received-spf":
                 server, results = "", {"spf": (text.split() or ["none"])[0].lower()[:20]}
@@ -264,7 +284,7 @@ def read_headers(msg: EmailMessage, trusted_hosts: list[str]) -> dict[str, Any]:
             if server and server == receiver:
                 entry["same_server_as_trusted_hop"] = True
             auth.append({k: v for k, v in entry.items() if v is not None})
-        elif low == "dkim-signature" and len(dkim) < 10:
+        elif low == "dkim-signature":
             tags = dict(p.strip().split("=", 1) for p in _clean(value).split(";") if "=" in p)
             dkim.append({"domain": clip(tags.get("d", "").strip(), 255),
                          "selector": clip(tags.get("s", "").strip(), 255), "forgeable": i > line})
@@ -276,7 +296,9 @@ def read_headers(msg: EmailMessage, trusted_hosts: list[str]) -> dict[str, Any]:
         if not key or key in basic:
             continue
         if key in _ADDRESS_HEADERS:
-            shown, addresses[key], good = read_addresses(key, value)
+            shown, found, good = read_addresses(key, value)
+            left["header"] += max(0, len(found) - MAX_ADDRESSES)
+            addresses[key] = found[:MAX_ADDRESSES]
             basic[key] = clip(shown, 1000)
             if key == "From":
                 signs = _from_signs(addresses[key], _decoded("Subject", value), good)
@@ -370,7 +392,7 @@ def link_signs(source: str) -> list[dict[str, Any]]:
     """Links of an HTML part whose text names another site than the one they open."""
     source = source[:MAX_BODY]
     low = source.lower()
-    out: list[dict[str, Any]] = []
+    out: dict[tuple[str, str], dict[str, Any]] = {}
     for m in _ANCHOR.finditer(source):
         href = _ANCHOR_HREF.search(html.unescape(m[0]))
         if not href:
@@ -384,18 +406,17 @@ def link_signs(source: str) -> list[dict[str, Any]]:
             continue
         if named and target and known_tld(named[1]) and not file_extension(named[1]) \
                 and _site(named[1]) != _site(target):
-            sign = _sign("link_text", named[1].lower(), target)
-            if sign not in out:
-                out.append(sign)
-                if len(out) >= 5:
-                    break
-    return out
+            out.setdefault((named[1].lower(), target), _sign("link_text", named[1].lower(), target))
+    return list(out.values())
 
 
-def html_text(source: str) -> str:
+def html_text(source: str, left: Left | None = None) -> str:
     """Visible text and link targets of an HTML part. Nothing is rendered or loaded."""
     source = source[:MAX_BODY]
-    links = dedupe(html.unescape(m[1]) for m in _HREF.finditer(source))[:200]
+    links = dedupe(html.unescape(m[1]) for m in _HREF.finditer(source))
+    if left is not None:
+        left["url"] += max(0, len(links) - MAX_LINKS)
+    links = links[:MAX_LINKS]
     low = source.lower()
     kept, pos = [], 0
     while True:
@@ -412,15 +433,16 @@ def html_text(source: str) -> str:
     return html.unescape(_TAG.sub(" ", "".join(kept))) + "\n" + "\n".join(links)
 
 
-def _payload(part: EmailMessage) -> bytes:
+def _payload(part: EmailMessage) -> bytes | None:
+    """None: it cannot be decoded."""
     try:
         data = part.get_payload(decode=True)
-    except (ValueError, LookupError, AttributeError, TypeError, RecursionError):
-        return b""
-    return data if isinstance(data, bytes) else b""
+    except _BROKEN:
+        return None
+    return data if isinstance(data, bytes) else None
 
 
-def read_parts(msg: EmailMessage) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]]]:
+def read_parts(msg: EmailMessage, left: Left) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]]]:
     """(text of the body, list of attachments, signs in its links)."""
     plain: list[str] = []
     rich: list[str] = []
@@ -433,18 +455,20 @@ def read_parts(msg: EmailMessage) -> tuple[str, list[dict[str, Any]], list[dict[
         try:
             ctype, disposition = part.get_content_type(), part.get_content_disposition()
             name, charset = part.get_filename(), part.get_content_charset() or "utf-8"
-        except (RecursionError, ValueError, LookupError, AttributeError, TypeError):
+        except _BROKEN:
             ctype, disposition, name, charset = "unreadable header", None, None, "utf-8"
         attached = ctype == "message/rfc822"
         if part.is_multipart() and not attached:
             stack.extend((p, depth + 1) for p in reversed(part.get_payload()))
             continue
         if ctype in ("text/plain", "text/html") and not name and disposition != "attachment":
-            data = _payload(part)[:MAX_BODY]
+            data = _payload(part) or b""
             try:
                 text = data.decode(charset, "replace")
             except (LookupError, ValueError):
                 text = data.decode("utf-8", "replace")
+            left["body_chars"] += max(0, len(text) - MAX_BODY)
+            text = text[:MAX_BODY]
             (plain if ctype == "text/plain" else rich).append(text)
             continue
         raw = str(name or "")
@@ -452,8 +476,9 @@ def read_parts(msg: EmailMessage) -> tuple[str, list[dict[str, Any]], list[dict[
         entry: dict[str, Any] = {"name": shown or None, "type": clip(ctype, 100)}
         if attached:
             entry["note"] = "attached message; save it on its own to read it"
+        elif (data := _payload(part)) is None:
+            entry["note"] = "damaged; its content could not be read"
         else:
-            data = _payload(part)
             entry |= {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
         flags = [text for text, hit in (
             ("hidden characters in the name", _HIDDEN.search(raw)),
@@ -462,14 +487,19 @@ def read_parts(msg: EmailMessage) -> tuple[str, list[dict[str, Any]], list[dict[
         if flags:
             entry["flags"] = flags
         files.append({k: v for k, v in entry.items() if v is not None})
-    body = "\n".join(plain) + "\n" + "\n".join(html_text(h) for h in rich)
-    return body[:MAX_BODY], files, [sign for h in rich[:20] for sign in link_signs(h)][:5]
+    body = "\n".join(plain) + "\n" + "\n".join(html_text(h, left) for h in rich)
+    left["body_chars"] += max(0, len(body) - MAX_BODY)
+    signs = list({(x["shown"], x["real"]): x for h in rich for x in link_signs(h)}.values())
+    left["links"] += max(0, len(signs) - MAX_SIGNS)
+    return body[:MAX_BODY], files, signs[:MAX_SIGNS]
 
 
 def analyse(data: bytes, trusted_hosts: list[str]) -> dict[str, Any]:
     msg = parse_message(data)
-    out = read_headers(msg, trusted_hosts)
-    out["body"], out["attachments"], links = read_parts(msg)
+    left: Left = msg.left                           # type: ignore[attr-defined]
+    out = read_headers(msg, trusted_hosts, left)
+    out["body"], out["attachments"], links = read_parts(msg, left)
+    out["left"] = dict(left)
     out["signs"] += links
     if cut := dedupe(msg.cut_headers):              # type: ignore[attr-defined]
         out["signs"].append(_sign("long_header", ", ".join(cut[:5])))
@@ -487,6 +517,10 @@ def worker(args: list[str]) -> None:
         out: dict[str, Any] = {"result": analyse(sys.stdin.buffer.read(), json.loads(args[0]))}
     except ModuleError as e:
         out = {"error": str(e), "code": e.code}
+    except MemoryError:
+        raise
+    except Exception as e:  # noqa: BLE001 - untrusted file: the reason goes to the user, the process ends
+        out = {"error": f"the message cannot be parsed ({type(e).__name__})", "code": "bad_input"}
     json.dump(out, sys.stdout)
 
 
@@ -543,7 +577,13 @@ class EmailFile(Module):
         if not r["headers"] and not r["hops"]:
             raise ModuleError("no e-mail headers in this file", code="bad_input")
         end = re.search(rb"\r?\n\r?\n|\r\r", data)
-        ev = await ctx.save_evidence(data[:end.start() if end else len(data)][:1_000_000],
+        head = data[:end.start() if end else len(data)]
+        clues = await look(r["body"])
+        left = Counter(r["left"]) + clues.left
+        left["header_chars"] += max(0, len(head) - MAX_HEAD)
+        for note in left_out(left, clues.unread):
+            yield note
+        ev = await ctx.save_evidence(head[:MAX_HEAD],
                                      content_type="text/plain", note=f"{n}: header block",
                                      entity_ids=[entity.id])
         yield ev
@@ -555,7 +595,7 @@ class EmailFile(Module):
         upd = mk(entity.type, entity.value, n, evidence=ev.sha256, email={
             "headers": r["headers"], "hops": r["hops"], "auth_recorded": r["auth"],
             "dkim_signatures": r["dkim"], "suspicious": r["suspicious"], "signs": r["signs"],
-            "attachments": r["attachments"][:MAX_ATTACHMENTS], "attachment_count": len(r["attachments"]),
+            "attachments": r["attachments"], "attachment_count": len(r["attachments"]),
             "text": clip(" ".join(r["body"].split()), EXCERPT),
             "note": "SPF, DKIM and DMARC are as recorded by the receiving server, not checked again. "
                     "'forgeable' lines, and all of From, To, Subject and Date, are the sender's claim. "
@@ -566,13 +606,13 @@ class EmailFile(Module):
             yield upd
         for f in self._addresses(entity, r, ev.sha256):
             yield f
-        for a in r["attachments"][:MAX_ATTACHMENTS]:
+        for a in r["attachments"]:
             h = mk("hash", a.get("sha256"), n, evidence=ev.sha256, algorithm="sha256",
                    attachment=a.get("name"), size=a.get("size"), flags=a.get("flags"))
             if h:
                 yield h
                 yield rel(h, entity, "derived_from", n, algorithm="sha256")
-        for f in findings(entity, r["body"], n, ev.sha256):
+        for f in findings(entity, clues, n, ev.sha256):
             yield f
 
     def _addresses(self, entity: Entity, r: dict[str, Any], evidence: str) -> list[Any]:

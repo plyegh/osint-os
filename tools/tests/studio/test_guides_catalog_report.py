@@ -136,7 +136,8 @@ def test_found_item_with_a_bad_address(client, url):  # noqa: F811
 # ----------------------------------------------------------------------------- report
 def test_report_draft_and_options(client):  # noqa: F811
     make_case(client)
-    empty = {"title": "", "author": "", "summary": "", "sections": ALL, "appendix": [], "mask": []}
+    empty = {"title": "", "author": "", "summary": "", "sections": ALL, "appendix": [], "mask": [],
+             "tz": "UTC"}
     assert client.get(f"{BASE}/report/draft", headers=AUTH).json() == empty
     draft = {"title": "T", "summary": "한 줄\n두 줄", "mask": ["phones"], "sections": ["summary"]}
     assert client.put(f"{BASE}/report/draft", headers=AUTH, json=draft).status_code == 204
@@ -191,4 +192,5 @@ def test_a_full_disk_is_not_called_a_damaged_case(client, monkeypatch, error):  
         raise full if error == "database" else OSError(errno.ENOSPC, "No space left", SECRET)
     monkeypatch.setattr(Case, "save_report_draft", refuse)
     r = client.put(f"{BASE}/report/draft", headers=AUTH, json={"title": "T"})
-    assert r.status_code == 507 and r.json()["code"] == "no_space" and SECRET not in r.text
+    want = (507, "no_space") if error == "disk" else (503, "case_unavailable")      # contract 1.0.0, E4
+    assert (r.status_code, r.json()["code"]) == want and SECRET not in r.text and "damaged" not in r.text

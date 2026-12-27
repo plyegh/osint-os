@@ -8,13 +8,14 @@
 # prove self-consistency. This script makes the *repository checkout* the trust root again:
 #   1. the payload is self-consistent (MANIFEST.sha256 covers exactly the regular files present)
 #   2. BUILDINFO git_commit == `git rev-parse HEAD` of <repo> and source=git-archive
-#   3. every non-wheel file (locks/*, tools.lock.json, ai-clis/**, shims/*, catalog/*, LICENSES/*)
+#   3. every non-wheel file (locks/*, tools.lock.json, ai-clis/**, shims/*, catalog/*)
 #      is byte-identical to its source in that commit, and nothing else is present
 #   4. the osint_os wheel is rebuilt from the commit (installer/build-app-wheel.sh, same
 #      SOURCE_DATE_EPOCH, hash-locked setuptools) and must be byte-identical to the staged wheel,
 #      to BUILDINFO app_wheel_sha256 and to osint-os.req; the source tree hash must match too
 #   5. every dependency wheel's sha256 is pinned in the commit's locks (osint-os.txt + the
 #      preinstalled tools' locks), and every pinned requirement has exactly one wheel
+#   6. LICENSES/* and docs/* are what the scripts of that commit make out of its files and these wheels
 # Exit 0 only if all checks pass.
 #
 # The build backend (setuptools, installer/locks/build.txt) is installed with --require-hashes,
@@ -77,14 +78,13 @@ src_of() { # payload-relative path -> trusted source path, or "" if not an allow
 		./shims/*.py)       awk -v f="${1#./shims/}" -v t="$T" '$1 == f { print t "/" $2 }' <<<"$shims" ;;
 		./catalog/catalog.json) echo "$T/data/catalog/catalog.json" ;;
 		./catalog/NOTICE.md)    echo "$T/data/catalog/NOTICE.md" ;;
-		./LICENSES/OSINT-OS-GPL-3.0-or-later.txt) echo "$T/LICENSE" ;;
-		./LICENSES/cipher387-catalog-NOTICE.md)   echo "$T/data/catalog/NOTICE.md" ;;
 		*) echo "" ;;
 	esac
 }
 n=0
 while IFS= read -r -d '' f; do
-	case "$f" in ./MANIFEST.sha256 | ./BUILDINFO | ./osint-os.req | ./wheels/*.whl) continue ;; esac
+	case "$f" in ./MANIFEST.sha256 | ./BUILDINFO | ./osint-os.req | ./wheels/*.whl) continue ;;
+		./LICENSES/* | ./docs/*) continue ;; esac      # step 6
 	case "$f" in *..*) die "suspicious path $f" ;; esac
 	src="$(src_of "$f")"
 	[ -n "$src" ] || die "unexpected file in payload: $f"
@@ -162,5 +162,12 @@ if missing or extra or dupes:
     sys.exit(f"wheel set mismatch: missing={missing} extra={extra} duplicates={dupes}")
 print(f"[verify-payload] {len(found)} dependency wheels pinned by the repo locks", file=sys.stderr)
 PY
+
+# ---- 6. generated texts ------------------------------------------------------------------------
+read -ra tools <<<"$(bi preinstalled_tools)"
+for t in "${tools[@]}"; do [[ "$t" =~ ^[a-z0-9][a-z0-9._-]{0,63}$ ]] || die "bad preinstalled_tools"; done
+"$PYTHON" -I "$T/installer/licences.py" "$T" wheels "$WORK/LICENSES" osint-os "${tools[@]}" || die "cannot make the licence texts"
+"$PYTHON" -I "$T/installer/docs-html.py" "$T/docs" "$WORK/docs" || die "cannot make the guides"
+for d in LICENSES docs; do diff -rq "$WORK/$d" "$d" >&2 || die "$d differs from what the repo makes"; done
 
 log "OK: payload matches commit $HEAD"

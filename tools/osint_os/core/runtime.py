@@ -3,11 +3,15 @@ streaming merge into the case store, RunEvents and audit entries."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import re
+import sqlite3
+import threading
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable, Collection, Mapping
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -17,6 +21,7 @@ from . import cuts
 from .context import RunContext
 from .egress import LOCAL_SUFFIXES, EgressPolicy, is_public_ip, parse_ip_literal
 from .entities import LEVEL_ORDER, Entity, Evidence, InvalidEntity, Level, LogEvent, Relation
+from .errors import CaseDamaged, CaseUnavailable
 from .evidence import EvidenceFiles
 from .module import EgressDenied, Module, ModuleError, RunEvent
 from .net import PolicyDnsResolver, PolicyHttpClient, SharedNet
@@ -24,7 +29,7 @@ from .registry import check_level, default_registry, entity_from_id, missing_bin
 from .sandbox import SandboxLimits
 from .scope import in_scope
 from .secrets_store import lookup_secret
-from .store import CHECKED_HERE, FROM_SENDER, Store, from_sender
+from .store import CHECKED_HERE, FROM_SENDER, Store, from_sender, why
 
 if TYPE_CHECKING:
     from .watch import Given
@@ -79,6 +84,24 @@ def internal_name(entity: Entity) -> bool:
         words = re.split(r"[\s/\\@:,;()<>\"']+", v)
         hosts += [w for w in words if "." in w.strip(".") or w.lower() == "localhost"]
     return any(_internal_host(h.strip("[]")) for h in hosts)
+
+
+RETRY = 2.0         # seconds
+
+
+def _end_later(path: Path, run_id: str, end: Callable[[Store], None]) -> None:
+    """The case could not be written when the run ended: disk full, or another program has the lock. Without
+    this the run would count as going on until this program is closed."""
+    while path.is_file():
+        try:
+            with contextlib.closing(Store(path, must_exist=True)) as store, store.tx() as c:
+                if c.execute("SELECT 1 FROM runs WHERE id = ? AND status = 'running'", (run_id,)).fetchone():
+                    end(store)
+            return
+        except CaseDamaged:
+            return
+        except (sqlite3.Error, CaseUnavailable, OSError):
+            time.sleep(RETRY)
 
 
 class Runtime:
@@ -147,12 +170,16 @@ class Runtime:
             entity.trust = "analyst" if actor in ("cli", "gui") else "untrusted"
             if "input" not in entity.sources:
                 entity.sources.append("input")
-            self.store.seed_entity(entity)
         names = [m.name for m in selected]
-        self.store.start_run(run_id, actor, input_text, entity.id, lvl, names)
-        self.store.audit_append(actor, "run.start", {"run_id": run_id, "input": input_text[:1000],
-                                                     "entity": entity.id, "level_max": lvl,
-                                                     "modules": names, "net": self._net()})
+
+        def begin() -> None:
+            if seed:
+                self.store.seed_entity(entity)
+            self.store.start_run(run_id, actor, input_text, entity.id, lvl, names)
+            self.store.audit_append(actor, "run.start", {"run_id": run_id, "input": input_text[:1000],
+                                                         "entity": entity.id, "level_max": lvl,
+                                                         "modules": names, "net": self._net()})
+        await self.store.write(begin)       # every write of a run: the event loop never waits for the lock
         stats: dict[str, Any] = {"modules": len(selected), "errors": 0, "skipped": 0, "entities": 0,
                                  "relations": 0, "evidence": 0}
         self._evidence_seen = set()
@@ -180,7 +207,7 @@ class Runtime:
                         "module": cls.name, "code": "private_not_sent", "outcome": "not_checked",
                         "notes": [{"level": "info", "message": note, "code": "private_not_sent"}]})
                     stats["skipped"] += 1
-                    self.store.audit_append(actor, "module.skip", {
+                    await self.store.write(self.store.audit_append, actor, "module.skip", {
                         "run_id": run_id, "module": cls.name, "reason": note,
                         "code": "private_not_sent"}, "skipped")
                     yield self._ev("log", run_id, cls.name, {
@@ -190,9 +217,9 @@ class Runtime:
                 reason = self._unrunnable(cls, lvl)
                 if reason and reason[0] == "module_skipped":
                     stats["skipped"] += 1
-                    self.store.audit_append(actor, "module.skip", {"run_id": run_id, "module": cls.name,
-                                                                   "reason": reason[1],
-                                                                   "code": reason[2]}, "skipped")
+                    await self.store.write(self.store.audit_append, actor, "module.skip", {
+                        "run_id": run_id, "module": cls.name, "reason": reason[1], "code": reason[2]},
+                        "skipped")
                     self._results.append({"module": cls.name, "code": reason[2], "outcome": "not_checked",
                                           "notes": [{"level": "warning", "message": reason[1][:NOTE_TEXT],
                                                      "code": ""}]})
@@ -200,7 +227,8 @@ class Runtime:
                         "level": "warning", "message": f"skipped {cls.name}: {reason[1]}",
                         "skipped": True, "reason": reason[1], "code": reason[2]})
                 elif reason:
-                    ev = self._handle(run_id, actor, reason[0], cls.name, {"message": reason[1]}, stats)
+                    ev = await self.store.write(self._handle, run_id, actor, reason[0], cls.name,
+                                                {"message": reason[1]}, stats)
                     if ev is not None:
                         yield ev
                 else:
@@ -219,20 +247,41 @@ class Runtime:
                 if kind == _DONE:
                     pending -= 1
                     continue
-                ev = self._handle(run_id, actor, kind, module, data, stats)
+                ev = await self.store.write(self._handle, run_id, actor, kind, module, data, stats)
                 if ev is not None:
                     yield ev
             status = "nothing_to_run" if not runnable else "partial" if stats["errors"] else "ok"
             yield self._ev("finished", run_id, data={"status": status, **stats})
+        except Exception as e:
+            status, stats["reason"] = "error", why(e)
+            raise
         finally:
-            for t in tasks:
-                t.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
-            await shared.aclose()
-            about = given.about if given is not None else {}
-            self.store.finish_run(run_id, status, {**stats, **about, "results": self._results})
-            self.store.audit_append(actor, "run.finish", {"run_id": run_id, "status": status, **stats},
-                                    "ok" if status == "ok" else status)
+            try:
+                for t in tasks:
+                    t.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                await shared.aclose()
+            finally:
+                if given is not None and given.error:
+                    status, stats["reason"] = "error", given.error
+                await self._end(run_id, actor, status, stats, given.about if given is not None else {})
+
+    async def _end(self, run_id: str, actor: str, status: str, stats: dict[str, Any],
+                   about: Mapping[str, Any]) -> None:
+        at = time.time()
+
+        def end(store: Store) -> None:
+            store.finish_run(run_id, status, {**stats, **about, "results": self._results}, at)
+            store.audit_append(actor, "run.finish", {"run_id": run_id, "status": status, **stats},
+                               "ok" if status == "ok" else status)
+        try:
+            await self.store.write(end, self.store)
+        except BaseException as e:
+            threading.Thread(target=_end_later, args=(self.store.path, run_id, end), daemon=True,
+                             name="osint-run-end").start()
+            if not isinstance(e, sqlite3.Error | CaseUnavailable | CaseDamaged):
+                raise
+            log.warning("the end of run %s could not be written yet: %s", run_id, e)
 
     def _net(self) -> str:
         """How this run reaches the network; the report says so."""

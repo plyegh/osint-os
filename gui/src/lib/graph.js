@@ -6,6 +6,16 @@ export function findHits(nodes, q) {
   return [...nodes].map((n) => [rank(String(n.value).toLowerCase()), n]).filter(([r]) => r < 3).sort((a, b) => a[0] - b[0]).map(([, n]) => n);
 }
 
+export const DRAWN = 10_000;       // more would keep the window busy for half a minute
+/** `graph` with at most `most` items, those with the most connections. */
+export function mostConnected(graph, most = DRAWN) {
+  if (graph.nodes.size <= most) return graph;
+  const n = new Map();
+  for (const e of graph.edges.values()) for (const id of [e.src, e.dst]) n.set(id, (n.get(id) || 0) + 1);
+  const keep = [...graph.nodes].sort((a, b) => (n.get(b[0]) || 0) - (n.get(a[0]) || 0)).slice(0, most);
+  return { ...graph, nodes: new Map(keep) };
+}
+
 /** Ids of the labels that do not cover each other, the first ones first. `boxes`: [{id, x, y, w}] with the place of the item, `size` of the letters. */
 export function labelsThatFit(boxes, size) {
   const out = [];

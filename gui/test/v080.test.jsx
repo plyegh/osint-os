@@ -104,7 +104,7 @@ describe('network badge', () => {
     view = await mount(bar());
     const pill = (s) => view.host.querySelector(`.pill[class*="${s}"]`);
     expect(pill('net-').textContent).toContain('Tor');
-    expect(pill('net-').getAttribute('aria-label')).toContain('Tor: investigation traffic');
+    expect(pill('net-').getAttribute('aria-label')).toContain('Tor: only Studio');
     expect(pill('net-').className).not.toContain('loading');
     expect(pill('sec-').textContent).toContain('…');
     await view.done();

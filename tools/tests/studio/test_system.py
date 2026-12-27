@@ -62,7 +62,7 @@ def test_slow_selftest_falls_back_to_the_root_results(selftest, monkeypatch) -> 
     monkeypatch.setattr(system, "_run", lambda argv, timeout, **env: (-1, b"TimeoutExpired"))
     monkeypatch.setattr(system, "root_results", lambda path=None: None)
     d = system.doctor()
-    assert d["overall"] == "unknown" and d["checks"][0]["detail"] == "not finished in time"
+    assert d["overall"] == "unknown" and d["checks"][0]["id"] == "selftest.timeout"
     monkeypatch.setattr(system, "root_results",
                         lambda path=None: (1.0, [{"id": "a", "state": "ok", "detail": ""}]))
     d = system.doctor()
@@ -101,3 +101,10 @@ def test_root_results_only_from_a_root_owned_file(tmp_path: Path) -> None:
     assert system.root_results(link) is None and system.root_results(tmp_path / "nope") is None
     p.write_text('{"results": []}')
     assert system.root_results(p) is None
+
+
+def test_self_test_gives_way_to_the_window(monkeypatch) -> None:
+    rc, out = system._run(["/bin/sh", "-c", "sleep 0.3; nice"], 10.0, background=True)
+    assert rc == 0 and int(out) >= 15
+    assert system._run(["/bin/sh", "-c", "sleep 5"], 0.2) == (-1, b"TimeoutExpired")
+    assert system._run(["/nonexistent"], 1.0) == (-1, b"FileNotFoundError")

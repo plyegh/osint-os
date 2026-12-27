@@ -10,6 +10,8 @@
   deny @{HOME}/.{xprofile,xsession,xsessionrc,xinitrc,pam_environment} wl,
   deny @{HOME}/.config/{autostart,systemd,environment.d}/{,**} wl,
   deny @{HOME}/.local/bin/{,**} wl,
+  # Python reads modules from here (site-packages, usercustomize.py) in every program that does not run with -I
+  deny @{HOME}/.local/lib/{,**} wl,
   deny @{HOME}/.local/share/applications/{,**} wl,
   deny @{HOME}/.local/share/{systemd,dbus-1}/{,**} wl,
   deny @{HOME}/{.config,.local/share}/user-tmpfiles.d/{,**} wl,

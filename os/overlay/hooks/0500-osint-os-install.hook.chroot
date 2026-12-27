@@ -10,6 +10,7 @@
 #   /usr/share/osint-os/catalog/        catalog.json + NOTICE.md
 #   /usr/share/osint-os/locks/          hash locks for on-demand installs
 #   /usr/share/osint-os/LICENSES/       licences
+#   /usr/share/osint-os/docs/           guides as HTML, for reading offline (menu, Studio)
 #   /usr/lib/osint-os/tool-shims/       launcher shims for external tools
 #   /etc/osint-os/tools.lock.json       external tool pins
 #   /var/lib/osint-os/manifests/        sha256 manifests (`osint tools verify`)
@@ -67,12 +68,13 @@ info "installing osint_os $app_version (hash-pinned wheel)"
 	|| fail "compileall failed"
 
 # ---- 3. data, configs, helpers --------------------------------------------------------------------
-install -d -m 0755 -o root -g root "$SHARE" "$SHARE/catalog" "$SHARE/locks" "$SHARE/LICENSES" \
+install -d -m 0755 -o root -g root "$SHARE" "$SHARE/catalog" "$SHARE/locks" "$SHARE/LICENSES" "$SHARE/docs" \
 	"$LIBEXEC" "$LIBEXEC/tool-shims" /etc/osint-os /var/lib/osint-os /var/lib/osint-os/manifests \
 	"$APP/tools"
 install -m 0644 -o root -g root "$PAYLOAD/catalog/catalog.json" "$PAYLOAD/catalog/NOTICE.md" "$SHARE/catalog/"
 install -m 0644 -o root -g root "$PAYLOAD"/locks/*.txt "$SHARE/locks/"
 install -m 0644 -o root -g root "$PAYLOAD"/LICENSES/* "$SHARE/LICENSES/"
+install -m 0644 -o root -g root "$PAYLOAD"/docs/*.html "$SHARE/docs/"
 install -m 0644 -o root -g root "$PAYLOAD"/shims/*.py "$LIBEXEC/tool-shims/"
 install -m 0644 -o root -g root "$PAYLOAD/tools.lock.json" /etc/osint-os/tools.lock.json
 for d in "$PAYLOAD"/ai-clis/*/; do

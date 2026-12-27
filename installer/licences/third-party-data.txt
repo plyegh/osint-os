@@ -1,0 +1,31 @@
+What OSINT OS contains from others
+==================================
+
+C2PA Trust List and C2PA TSA Trust List (osint_os/modules/media/c2pa_trust)
+  C2PA Conformance Program, https://github.com/c2pa-org/conformance-public
+  Creative Commons Attribution 4.0 International, https://creativecommons.org/licenses/by/4.0/
+  Unchanged; the files are renamed. Commit and hashes: source.json beside them.
+
+Word lists for recovery phrases, English and Korean (osint_os/modules/media/bip39)
+  python-mnemonic, https://github.com/trezor/python-mnemonic
+  MIT, text in the file word-lists-bip39.txt. Unchanged.
+
+Top-level domains (osint_os/core/_tlds.py)
+  Names from the ICANN section of the Public Suffix List, https://publicsuffix.org/
+  Mozilla Public License 2.0, https://www.mozilla.org/MPL/2.0/
+
+Outlines of the world map in OSINT Studio
+  Natural Earth 1:110m, https://www.naturalearthdata.com/. Public domain.
+
+Tool catalog (/usr/share/osint-os/catalog)
+  cipher387/osint_stuff_tool_collection, GPL-3.0. See cipher387-catalog-NOTICE.md.
+
+Logo, wallpapers and icons of OSINT OS (/usr/share/osint-os/branding)
+  Creative Commons Attribution-ShareAlike 4.0 International. See LICENSE there.
+
+Programs in the window of OSINT Studio (React, Cytoscape.js and others)
+  Settings > About in OSINT Studio, or osint_os/studio/static/third-party.txt
+
+Python packages: the files python-*.txt beside this one.
+
+Packages of Kali and Debian: /usr/share/doc/<package>/copyright

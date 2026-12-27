@@ -40,7 +40,7 @@ function ReportView({ caseName, name, onClose }) {
 }
 
 /** Contract G3: the investigator writes the conclusion and chooses what goes in; the draft saves itself. */
-export function ReportsPage({ caseName, caseTitle = '', findings, onFindings, hasPlaces, utc, imported, onKept }) {
+export function ReportsPage({ caseName, caseTitle = '', findings, onFindings, hasPlaces, tz, imported, onKept }) {
   const { t, lang } = useT();
   const { draft, state, why, change, flush, reload } = useDraft(caseName, onKept);
   const [fmt, setFmt] = useState('html');
@@ -61,7 +61,7 @@ export function ReportsPage({ caseName, caseTitle = '', findings, onFindings, ha
     setSt({ state: 'busy' });
     await flush();
     try {
-      const r = await api.post(`${path.case(caseName)}/report?lang=${lang}`, { format: fmt, options: draft });
+      const r = await api.post(`${path.case(caseName)}/report?lang=${lang}`, { format: fmt, options: { ...draft, tz } });
       setSt({ state: 'ok', r });
       setN((x) => x + 1);
     } catch (e) {
@@ -82,7 +82,7 @@ export function ReportsPage({ caseName, caseTitle = '', findings, onFindings, ha
           {state === 'saved' && <span className="ok-text">✓ {t('rep.draft.saved')}</span>}
           {state === 'unsaved' && <span className="inline-error">{t('rep.draft.failed')} {t(`why.${why}`)} {why !== 'long' && <button type="button" className="btn secondary small" onClick={flush}>{t('common.retry')}</button>}</span>}
         </span></div>
-      <ImportedNote imported={imported} utc={utc} />
+      <ImportedNote imported={imported} tz={tz} />
       {state === 'unsaved' && <p className="muted small">{t('rep.draft.here')}</p>}
       <p className="muted">{t('rep.hint')}</p>
       {state === 'loading' && <div className="skeleton block" />}
@@ -138,7 +138,7 @@ export function ReportsPage({ caseName, caseTitle = '', findings, onFindings, ha
       {prev.data?.length > 0 && <details className="previous"><summary>{t('rep.previous')} ({prev.data.length})</summary><ul className="plain">
         {prev.data.slice().reverse().map((r) => (
           <li key={r.name} className="row"><span className="mono">{visible(r.name)}</span>
-            <span className="muted small">{formatSize(r.size)} · {formatTs(r.mtime, utc)}</span>
+            <span className="muted small">{formatSize(r.size)} · {formatTs(r.mtime, tz)}</span>
             {canShow(r.name) && <button type="button" id={`rep-open-${r.name}`} className="btn secondary small" onClick={(e) => open(e, r.name)}>{t('rep.open')}</button>}
             <a className="btn secondary small" href={`${path.case(caseName)}/reports/${encodeURIComponent(r.name)}`} download rel="noopener noreferrer">{t('ev.save')}</a></li>
         ))}

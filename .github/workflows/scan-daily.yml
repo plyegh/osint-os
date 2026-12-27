@@ -1,6 +1,7 @@
-# OSINT OS daily 1-day scan (role 9; docs/guidelines.md 7.1): re-scan the latest release's SBOM
-# and every hash lock against newly published advisories, and open (or update) an issue when
-# something is found. Role 10 triages the issue. No code from the release is executed.
+# OSINT OS daily 1-day scan (role 9; docs/guidelines.md 7.1): re-scan the SBOM of the latest release
+# (while none is published: of the latest build-iso run), every hash lock and the three npm locks
+# against newly published advisories, and open (or update) an issue when something is found or could
+# not be checked. Role 10 triages the issue. No code from the release is executed.
 name: scan-daily
 
 on:
@@ -23,6 +24,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      actions: read         # artifact "sbom-<arch>" of build-iso
     timeout-minutes: 45
     outputs:
       findings: ${{ steps.result.outputs.findings }}
@@ -44,20 +46,36 @@ jobs:
         run: |
           mkdir -p scan
           installer/audit-locks.sh scan/locks > scan/locks.txt 2>&1 || { cat scan/locks.txt; exit 1; }
-      - name: Fetch the latest release SBOM
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - name: npm audit over the three npm locks (GUI, AI CLIs)
+        id: npm
+        continue-on-error: true
+        run: |
+          rc=0
+          for d in gui installer/locks/ai-clis/*/; do
+            echo "== $d"
+            (cd "$d" && npm audit --package-lock-only --audit-level=high) || rc=1
+          done > scan/npm.txt 2>&1
+          cat scan/npm.txt
+          exit "$rc"
+      - name: Fetch the SBOM of the latest image
         id: sbom
+        continue-on-error: true   # an error is a finding, see "Result"
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          mkdir -p scan/sbom
-          if gh release download --repo "$REPO" --pattern '*.spdx.json' --dir scan/sbom 2>/dev/null; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
+          from="$(installer/ci/latest-sbom.sh scan/sbom)"
+          if [ -n "$from" ]; then
+            echo "SBOM of $from"
+            { echo "present=true"; echo "from=$from"; } >> "$GITHUB_OUTPUT"
           else
-            echo "no published release with an SBOM yet"
+            echo "::warning::no published release and no build-iso run with an SBOM: the packages of the image were not checked"
             echo "present=false" >> "$GITHUB_OUTPUT"
           fi
-      - name: grype (Kali-archive package, fresh DB) on the release SBOM
+      - name: grype (Kali-archive package, fresh DB) on that SBOM
         id: grype
         if: steps.sbom.outputs.present == 'true'
         continue-on-error: true
@@ -81,6 +99,9 @@ jobs:
         id: result
         env:
           LOCKS: ${{ steps.locks.outcome }}
+          NPM: ${{ steps.npm.outcome }}
+          SBOM: ${{ steps.sbom.outcome }}
+          FROM: ${{ steps.sbom.outputs.from }}
           GRYPE: ${{ steps.grype.outcome }}
         run: |
           {
@@ -90,12 +111,18 @@ jobs:
             # ~~~~ fences + backticks stripped: scanner output must not break out of the block
             echo '~~~~'; tail -n 60 scan/locks.txt 2>/dev/null | tr -d '`~' || true; echo '~~~~'
             echo
-            echo "## Latest release SBOM (grype + release gate, docs/security/release-gate.md): ${GRYPE:-skipped}"
+            echo "## npm locks (npm audit, high and critical): ${NPM}"
+            echo '~~~~'; tail -n 60 scan/npm.txt 2>/dev/null | tr -d '`~' || true; echo '~~~~'
+            echo
+            echo "## Packages of the image, ${FROM:-no SBOM} (grype + release gate with CISA KEV, docs/security/release-gate.md): ${GRYPE:-skipped}"
             echo '~~~~'
-            if [ -f scan/grype.txt ]; then head -n 80 scan/grype.txt | tr -d '`~'; else echo '(no release SBOM yet)'; fi
+            if [ "$SBOM" != success ]; then echo 'NOT CHECKED: the SBOM could not be fetched (error, see the log of the run)'
+            elif [ -z "$FROM" ]; then echo 'NOT CHECKED: no published release and no build-iso run with an SBOM'
+            elif [ -f scan/grype.txt ]; then head -n 80 scan/grype.txt | tr -d '`~'
+            else echo 'NOT CHECKED: the scanner did not run (see the log of the run)'; fi
             echo '~~~~'
           } > scan/report.md
-          if [ "$LOCKS" = failure ] || [ "$GRYPE" = failure ]; then
+          if [ "$LOCKS" != success ] || [ "$NPM" != success ] || [ "$SBOM" != success ] || [ "$GRYPE" = failure ]; then
             echo "findings=true" >> "$GITHUB_OUTPUT"
           else
             echo "findings=false" >> "$GITHUB_OUTPUT"

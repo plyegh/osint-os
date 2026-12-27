@@ -39,10 +39,10 @@ from typing import IO, Any
 from . import audit, ocr_langs
 from .case import MAX_NOTE, Case, clean_title, looks_like_local_path, validate_name
 from .entities import LEVEL_ORDER, Entity, InvalidEntity, Relation, entity_id
-from .errors import InvalidCaseName
+from .errors import CaseDamaged, InvalidCaseName
 from .export import allowed_name
 from .findings import SEEN_KEY, STATUS_KEY, STATUSES
-from .fsutil import ensure_private_dir, private_umask
+from .fsutil import ensure_private_dir, held_dir, private_umask, remove_old
 from .schema import MIGRATIONS, _split, migrate
 from .store import _JSON_LIMIT, CHECKED_HERE, FILE_FACTS, FROM_SENDER, IMPORTED, PARTS, Store, _dumps
 
@@ -353,7 +353,7 @@ def _foreign(db: Path) -> Iterator[tuple[sqlite3.Connection, int]]:
             if conn.execute("PRAGMA integrity_check(1)").fetchone()[0] != "ok":
                 raise ImportRefused("damaged", "the database in the archive is damaged")
             yield conn, version
-        except (sqlite3.Error, UnicodeError) as e:
+        except (sqlite3.Error, UnicodeError, CaseDamaged) as e:
             raise ImportRefused("damaged", f"the database in the archive cannot be read: {e}") from e
 
 
@@ -687,12 +687,13 @@ def _look_at(conn: sqlite3.Connection, table: str, lo: int, hi: int) -> None:
         where["evidence_links"] = f"sha256 IN (SELECT sha256 FROM main.evidence WHERE {here})"  # nosec B608
     for name, rows in where.items():
         conn.execute(f"DROP VIEW IF EXISTS temp.{name}")
-        conn.execute(f"CREATE TEMP VIEW {name} AS SELECT * FROM main.{name} WHERE {rows}")  # nosec B608
+        conn.execute(f"CREATE TEMP VIEW {name} AS SELECT {'rowid, ' * (name == 'runs')}*"  # nosec B608
+                     f" FROM main.{name} WHERE {rows}")
 
 
 def _check_usable(case_dir: Path) -> None:
     """Draw every page once, a part at a time: attributes of a shape no module writes may break them."""
-    from .report import render
+    from .report import render, report_data
     from .report_options import APPENDICES, MASKS, SECTIONS
     whole = {"sections": SECTIONS, "appendix": APPENDICES, "mask": MASKS}
     end = time.monotonic() + CHECK_SECONDS
@@ -703,7 +704,8 @@ def _check_usable(case_dir: Path) -> None:
                 for lo, hi in list(_parts(conn, table)):
                     _look_at(conn, table, lo, hi)
                     render(case, "html", options=whole)
-                    render(case, "json")
+                    # the JSON report, but not in pieces and not indented: that takes much longer
+                    json.dumps(report_data(case), ensure_ascii=False, sort_keys=True).encode("utf-8")
                     if time.monotonic() > end:
                         raise ImportRefused("too_large", "the case takes too long to show")
         except ImportRefused:
@@ -713,20 +715,6 @@ def _check_usable(case_dir: Path) -> None:
 
 
 # --------------------------------------------------------------------------- the way in
-def _sweep(root: Path) -> None:
-    """Remove what a killed import has left (a private copy of the case)."""
-    for p in root.glob(".import-*"):
-        with contextlib.suppress(OSError):
-            if time.time() - p.lstat().st_mtime < STALE:
-                continue
-            fd = os.open(p, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)      # held while an import is at work
-                shutil.rmtree(p, ignore_errors=True)
-            finally:
-                os.close(fd)
-
-
 @contextlib.contextmanager
 def _opened(archive: Path) -> Iterator[tuple[IO[bytes], int]]:
     fd = os.open(archive, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)       # a FIFO must not block us
@@ -787,8 +775,8 @@ def problem(archive: Path) -> dict[str, str] | None:
     same way as an import, up to the end, and keeps nothing. ``code``: as in ``ImportRefused``, or
     ``unchecked`` when this computer could not find out."""
     try:
-        with _opened(archive) as (fh, size), tempfile.TemporaryDirectory(prefix="osint-check-") as tmp:
-            _rebuild(fh, size, Path(tmp), None, None, "system")
+        with _opened(archive) as (fh, size), held_dir("osint-check-") as tmp:
+            _rebuild(fh, size, tmp, None, None, "system")
     except ImportRefused as e:
         return {"code": "unchecked" if e.code == "no_space" else e.code, "message": str(e)[:300]}
     except (OSError, RuntimeError, ValueError, sqlite3.Error, subprocess.SubprocessError) as e:
@@ -804,7 +792,7 @@ def import_case(root: Path, archive: Path, *, name: str | None = None, actor: st
         validate_name(name)
     with _opened(archive) as (fh, size):
         ensure_private_dir(root)
-        _sweep(root)
+        remove_old(root.glob(".import-*"), STALE)       # a private copy of the case, of a killed import
         with private_umask():
             tmp = Path(tempfile.mkdtemp(prefix=".import-", dir=root))
         lock = os.open(tmp, os.O_RDONLY | os.O_DIRECTORY)

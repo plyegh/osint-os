@@ -7,8 +7,10 @@ import struct
 import pytest
 from conftest import FakeContext, run_module
 
+from osint_os.core import cuts
 from osint_os.core.entities import Entity
 from osint_os.core.module import BinResult, ModuleError
+from osint_os.core.report import note_text
 from osint_os.modules.media import _textscan as ts
 from osint_os.modules.media._notes import NOTES
 from osint_os.modules.media.document_text import DocumentText, decode_text
@@ -306,3 +308,38 @@ async def test_ocr_langs_used_are_of_the_last_run(tmp_path):
             store.upsert_entity(x)
         assert store.get_entity(e.id)["attrs"]["ocr_langs_used"] == langs
     store.close()
+
+
+# ------------------------------------------------------------------ nothing is left out in silence (1.0.0 E2)
+async def _read(tmp_path, text: str):
+    p = tmp_path / "a.txt"
+    p.write_text(text)
+    cut = cuts.begin()
+    return await run_module(DocumentText, FakeContext(DocumentText), _file_entity(p)), cut
+
+
+async def test_many_addresses_are_all_kept(tmp_path):
+    r, cut = await _read(tmp_path, "".join(f"a{i}@example.org +4420794{i:05d}\n" for i in range(1000)))
+    assert len(r.values("email")) == len(r.values("phone")) == 1000 and not cut and not r.logs
+
+
+async def test_what_a_limit_cuts_is_said_with_its_number(tmp_path, monkeypatch):
+    for name, cap in (("MAX_PER_TYPE", 3), ("MAX_FIELDS", 2), ("MAX_DATES", 1), ("MAX_SCAN", 1000)):
+        monkeypatch.setattr(ts, name, cap)
+    r, cut = await _read(tmp_path, "\n".join(
+        [f"a{i}@example.org" for i in range(10)] + [f"Label {'abcdef'[i]}: x" for i in range(6)]
+        + [f"0{i}/01/2006" for i in range(1, 4)] + [f"@user_{i}" for i in range(4)] + ["y" * 1000]))
+    said = [x.message for x in r.logs if x.code in ("text_more", "text_end")]
+    assert said[0].startswith("only the first 1000 characters were looked through; the ")
+    assert said[1:] == [f"{x} were found; there were too many to keep them all" for x in (
+        "7 more e-mail addresses", "4 more labelled lines", "3 more clues of other kinds")]
+    assert cut and "partial" in {x.code for x in r.logs}        # the report then names the gap
+    assert note_text("text_more", said[1], True).startswith("이메일 주소 7개를 더 찾았지만")
+    assert len(r.values("email")) == 3
+
+
+@pytest.mark.parametrize("digits", ["١٩٢.0.2.1", "1٩2.0.2.1", "１９２.0.2.1", "٢٠٢٤-٠١-٠٢",
+                                    "٣٧.5665, 126.9780", "010-١٢٣٤-5678", "+٨٢ 10 1234 5678", "²³.0.2.1"])
+async def test_digits_of_another_script_do_not_stop_a_file(tmp_path, digits):
+    r, _ = await _read(tmp_path, f"see {digits} and then b@example.org")
+    assert r.values("email") == {"b@example.org"} and not r.values("ip")

@@ -27,6 +27,8 @@ profile osint-firefox /{usr/lib/firefox{,-esr,-beta,-devedition,-nightly},opt/fi
   include <abstractions/osint/deny-persistence>
   include <abstractions/osint/deny-escape>
   deny /usr/bin/sudo x,
+  # the keyring holds the API keys. Firefox keeps nothing there: the policy turns its password and card storage off
+  deny dbus send bus=session path=/org/freedesktop/secrets{,/**},
 
   # A downloaded file opened from the browser: the viewers have a profile of their own (no network). The wrappers
   # leave this one (PUx) because they build the viewer's mount namespace; they start nothing else.

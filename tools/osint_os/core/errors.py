@@ -7,7 +7,13 @@ class CaseNotFound(LookupError):
 
 
 class CaseDamaged(RuntimeError):
-    """The case database cannot be read (not a database, emptied, or broken pages)."""
+    """The case database cannot be read (not a database, emptied, or broken pages). Never
+    for a full disk or a missing permission: people restore an older copy when they read "damaged"."""
+
+
+class CaseUnavailable(RuntimeError):
+    """The case cannot be opened or changed now: disk full, no permission, read-only. Nothing is damaged."""
+    code = "case_unavailable"
 
 
 class CaseBusy(RuntimeError):

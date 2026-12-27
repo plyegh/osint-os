@@ -1,5 +1,5 @@
-One directory per release that changed more than overlay files, the app, and packages that an external tool no longer
-needs (apply.sh uninstalls what is not in the new lock of a tool):
+One directory per release that changed more than overlay files, the app with its Python libraries, and packages that an
+external tool no longer needs (apply.sh uninstalls what is not in the new lock of a tool):
 
   <version>/migrate.sh   effects of changed build hooks on an installed system. bash, called by apply.sh:
                            check            before anything changes; exit != 0 stops the update
@@ -31,5 +31,7 @@ needs (apply.sh uninstalls what is not in the new lock of a tool):
   <version>/debs.txt     "SHA256 pool/PATH": new packages without an architecture that travel in the bundle, so
                          that the update needs no network. Hash from the signed Kali index. The package must not
                          need anything that is not installed: apply.sh stops if apt would change something else.
+  <version>/from         commit of the release before, for the build of a tag (installer/ci/previous-release.sh). Only needed
+                         when that release has no tag vX.Y.Z.
   <version>/reviewed     fingerprint of the build inputs that migrate.sh was written for. build-update.sh stops
                          when they changed again, and prints the new value. Update it only after reading the diff.

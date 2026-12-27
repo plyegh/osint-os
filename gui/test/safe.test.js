@@ -51,7 +51,7 @@ describe('misc', () => {
   });
   it('formats UTC timestamps with a zone', () => {
     expect(formatTs(0)).toBe('—');
-    expect(formatTs(1765289551, true)).toBe('2025-12-09 14:12:31 UTC');
+    expect(formatTs(1765289551, 'UTC')).toBe('2025-12-09 14:12:31 UTC');
   });
   it('parses SSE chunks and ignores comments / bad JSON', () => {
     expect(parseSSEChunk(': ping')).toBeNull();

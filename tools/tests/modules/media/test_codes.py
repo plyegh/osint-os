@@ -15,6 +15,7 @@ import pytest
 from conftest import FakeContext, run_module
 from real_tools import RealContext, need
 
+from osint_os.core import cuts
 from osint_os.core.detect import mask_sensitive
 from osint_os.core.entities import Entity
 from osint_os.core.module import BinResult, ModuleError
@@ -343,7 +344,7 @@ async def test_module_offline(tmp_path):
     argv = ctx.bin_calls[0]["argv"]
     assert argv[argv.index("-f") + 1] == "png_pipe" and argv.index("-max_pixels") < argv.index("-i")
     assert all(c["network"] is False for c in ctx.bin_calls)
-    assert {x.code for x in r.logs} == {"code_secret", "code_hidden", "code_cut", "codes_more"}
+    assert {x.code for x in r.logs} == {"code_secret", "code_hidden", "code_cut", "codes_more", "partial"}
     assert [c["kind"] for c in r.get("image", "a.jpg").attrs["codes"]] == ["two_factor", "url", "binary"]
     assert r.values("url") == {"https://example.org/%E2%80%AEa"}
     assert "SECRETKEY" not in str(r.findings) and not any(b"SECRETKEY" in e for e in ctx.evidence.values())
@@ -417,3 +418,17 @@ async def test_real_hostile_pictures(tmp_path):
         with pytest.raises(ModuleError, match="cannot be decoded") as e:
             await run_module(Codes, RealContext(Codes), picture(p))
         assert e.value.code == "bad_input"
+
+
+def test_fifty_codes_in_one_picture_take_a_moment(monkeypatch):
+    """The time goes with the characters that are looked at: nearly a million before 1.0.0."""
+    looked = []
+    monkeypatch.setattr("osint_os.modules.media.codes.secret_kind", lambda s: looked.append(len(s)))
+    assert joined_secrets([f"{'1 2 ' * 20}{i}" for i in range(50)], {}) == {}
+    assert sum(looked) < 500_000
+
+
+async def test_a_contact_with_too_many_numbers_says_so():
+    cut = cuts.begin()
+    card = "BEGIN:VCARD\n" + "".join(f"EMAIL:a{i}@example.org\n" for i in range(25)) + "END:VCARD"
+    assert len(read_payload(card, "QR")[2]) == 20 and cut

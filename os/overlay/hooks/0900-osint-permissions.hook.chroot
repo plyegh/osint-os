@@ -37,7 +37,7 @@ else
 fi
 chmod 0644 /usr/lib/osint-os/selftest/lib.sh /usr/lib/osint-os/selftest/tools_sandbox.py /usr/lib/osint-os/selftest/hangul_typing.py /usr/lib/osint-os/selftest/opener_probe.py \
 	/usr/lib/osint-os/selftest/media_probe.py /usr/lib/osint-os/selftest/samples/* \
-	/usr/lib/osint-os/net-lib.sh /usr/lib/osint-os/removed-packages.txt /usr/lib/osint-os/apt-tor.conf /usr/lib/osint-os/selftest/checks.d/*.sh
+	/usr/lib/osint-os/net-lib.sh /usr/lib/osint-os/lang.sh /usr/lib/osint-os/removed-packages.txt /usr/lib/osint-os/apt-tor.conf /usr/lib/osint-os/selftest/checks.d/*.sh
 
 for f in /etc/nftables.conf /etc/sysctl.d/90-osint-hardening.conf /etc/modprobe.d/osint-blacklist.conf \
 	/etc/firefox-esr/policies/policies.json /etc/live/config.conf.d/osint.conf \
@@ -65,6 +65,7 @@ for f in /etc/nftables.conf /etc/sysctl.d/90-osint-hardening.conf /etc/modprobe.
 	/usr/share/desktop-directories/osint-os.directory /usr/share/desktop-directories/osint-apps.directory /usr/share/desktop-directories/osint-kali-tools.directory \
 	/usr/share/applications/osint-cases.desktop /usr/share/applications/osint-security.desktop \
 	/usr/share/applications/osint-setup.desktop /usr/share/applications/osint-update.desktop \
+	/usr/share/applications/osint-guide.desktop \
 	/usr/lib/systemd/user/osint-watch.service /usr/lib/systemd/user/osint-watch.timer \
 	/usr/local/share/applications/mimeapps.list /usr/local/share/applications/gcr-viewer.desktop \
 	/usr/local/share/applications/vim.desktop /usr/local/share/applications/panel-desktop-handler.desktop \

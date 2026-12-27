@@ -13,7 +13,7 @@ export const PAGES = PAGE_IDS.map((id, i) => [id, GLYPHS[id], `Alt+${i + 1}`]);
 
 /** `status`: {state: ok|attention|problem|unknown|loading, n: items to do}. */
 export function TopBar({ cases, caseName, onCase, onNewCase, omni, addFiles, netMode, status, pending, onApprovals,
-  aiOpen, onToggleAI, onSettings }) {
+  aiOpen, onToggleAI, onSettings, onHelp }) {
   const { t } = useT();
   const loading = status.state === 'loading';
   const netWait = netMode === 'loading';              // each badge waits only for its own answer (contract 0.8.0, P3)
@@ -27,7 +27,7 @@ export function TopBar({ cases, caseName, onCase, onNewCase, omni, addFiles, net
         if (e.target.value === '__new__') onNewCase(); else onCase(e.target.value || null);
       }}>
         <option value="">{t('top.noCase')}</option>
-        {cases.filter((c) => !c.damaged).map((c) => <option key={c.name} value={c.name}>{caseLabel(c, cases, t)}</option>)}
+        {cases.filter((c) => !c.damaged && !c.unavailable).map((c) => <option key={c.name} value={c.name}>{caseLabel(c, cases, t)}</option>)}
         <option value="__new__">{t('top.newCase')}</option>
       </select>
       {omni}
@@ -47,6 +47,7 @@ export function TopBar({ cases, caseName, onCase, onNewCase, omni, addFiles, net
         </button>
         <button type="button" className={`pill ${aiOpen ? 'on' : ''}`} aria-pressed={aiOpen} onClick={onToggleAI}
           title={t('ai.toggle')} aria-keyshortcuts="Control+J">AI</button>
+        <button type="button" className="pill" onClick={onHelp} title={t('help.button')} aria-label={t('help.button')} aria-keyshortcuts="?">?</button>
       </div>
     </header>
   );
@@ -113,7 +114,7 @@ export function RunStrip({ run, queue, caseTitle, modules, onSkip, onStop }) {
   );
 }
 
-export function StatusBar({ run, ceiling, netMode, utc, setUtc }) {
+export function StatusBar({ run, ceiling, netMode, tz, onTime, live }) {
   const { t } = useT();
   let state = t('status.idle');
   if (run && !run.done) state = t('status.running', { done: run.modules_done, total: run.modules_total });
@@ -124,9 +125,10 @@ export function StatusBar({ run, ceiling, netMode, utc, setUtc }) {
       <span>{t('status.level')}</span><LevelBadge level={ceiling} />
       <span className="sep" aria-hidden="true">·</span>
       <span>{t(`net.${netMode}.short`)}</span>
+      {live && <><span className="sep" aria-hidden="true">·</span><span className="live-note" title={t('live.text')}>{t('live.short')}</span></>}
       <span className="spacer" />
-      <button type="button" className="btn ghost small" onClick={() => setUtc(!utc)} aria-pressed={utc}>
-        {utc ? t('status.utc') : t('status.local')}
+      <button type="button" className="btn ghost small" onClick={onTime} title={t('status.timeHint')}>
+        {t('status.time', { zone: tz })}
       </button>
     </footer>
   );

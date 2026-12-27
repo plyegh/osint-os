@@ -9,7 +9,8 @@
 #      the configured, signed Kali archive
 #   2. system files (rootfs.list), the osint_os wheel, the release's own steps
 #      (migrate.sh; see installer/update/migrations/README), and out of the external tools the Python
-#      packages that their new hash lock no longer has. New tools (new-tools.txt) come with their wheels
+#      packages that their new hash lock no longer has. New tools (new-tools.txt) come with their wheels, and so do
+#      the Python libraries of the app that changed (libraries.req; libraries.gone: those that go)
 #   3. packages that the release dropped: only names in the reviewed remove.txt, simulated first. "unused" ones
 #      stay where the owner of the machine installed them, or something that uses them; the self-test finds in
 #      /var/lib/osint-os/kept-packages which ones and why
@@ -87,7 +88,10 @@ for p in "${packages[@]}" "${removals[@]}" "${orphans[@]}" "${unused[@]}"; do
 	[[ "$p" =~ ^[a-z0-9][a-z0-9.+-]+$ ]] || die "bad package name"
 done
 mapfile -t added < new-tools.txt
+mapfile -t gone < libraries.gone
+mapfile -t libraries < <(sed -nE 's/^([a-z0-9._-]+)==([^ ]+) .*/\1 \2/p' libraries.req)
 readonly TOOL_NAME='^[a-z0-9][a-z0-9._-]{0,63}$'
+for p in "${gone[@]}"; do [[ "$p" =~ $TOOL_NAME ]] || die "bad libraries.gone"; done
 for t in "${added[@]}"; do
 	[[ "$t" =~ $TOOL_NAME ]] && [ -s "rootfs/usr/share/osint-os/locks/$t.txt" ] || die "bad new-tools.txt"
 done
@@ -104,10 +108,10 @@ migrate() { if [ -f "${2:-.}/migrate.sh" ]; then bash "${2:-.}/migrate.sh" "$1";
 installed() { [ "$(dpkg-query -W -f '${db:Status-Status}' "$1" 2>/dev/null)" = installed ]; }      # also when it is on hold
 present() { local p; for p in "$@"; do ! installed "$p" || printf '%s\n' "$p"; done; }
 APT=(apt-get -q -o DPkg::Lock::Timeout=300)
-# unlocked <tool> <lock>: installed Python packages that the lock does not have. Fails when one that it has
+# unlocked <venv> <lock>: installed Python packages that the lock does not have. Fails when one that it has
 # is missing or has another version.
 unlocked() {
-	"$TOOLS/$1/bin/python" -I - "$2" <<'PY'
+	"$1/bin/python" -I - "$2" <<'PY'
 import re, sys
 from importlib.metadata import distributions
 def canon(name):
@@ -489,7 +493,7 @@ while read -r _ _ path; do
 	[[ "$path" =~ ^usr/share/osint-os/locks/([a-z0-9][a-z0-9._-]*)\.txt$ ]] && [ -d "$TOOLS/${BASH_REMATCH[1]}" ] || continue
 	t="${BASH_REMATCH[1]}"
 	[[ " ${added[*]} " != *" $t "* ]] || continue
-	names="$(unlocked "$t" "rootfs/$path")" || die "$t is not the one that $new was built for; use the new ISO"
+	names="$(unlocked "$TOOLS/$t" "rootfs/$path")" || die "$t is not the one that $new was built for; use the new ISO"
 	[ -z "$names" ] || smaller[$t]="$names"
 done < rootfs.list
 for t in "${added[@]}"; do
@@ -498,8 +502,13 @@ for t in "${added[@]}"; do
 		--only-binary :all: --no-deps -r "rootfs/usr/share/osint-os/locks/$t.txt" >/dev/null \
 		|| die "$t in this bundle does not fit this computer; use the new ISO"
 done
+if [ "${#libraries[@]}" -gt 0 ]; then
+	"$VENV/bin/python" -I -m pip install -q --dry-run --force-reinstall --no-index --find-links libraries --require-hashes \
+		--only-binary :all: --no-deps -r libraries.req >/dev/null \
+		|| die "the libraries in this bundle do not fit this computer; use the new ISO"
+fi
 # space for two copies of what the update can put back (the backup, and the one that takes its place), and 1 GB for the rest
-copies=("$VENV")
+copies=("$VENV" libraries)
 for t in "${!smaller[@]}"; do copies+=("$TOOLS/$t"); done
 need="$(du -sck -- "${copies[@]}" | tail -n 1 | cut -f1)" files="$(du -sc --inodes -- "${copies[@]}" | tail -n 1 | cut -f1)"
 need=$((need * 2 / 1024 + 1024)) files=$((files * 2 + 5000))
@@ -560,6 +569,8 @@ L "OSINT OS $cur can be updated to $new" "OSINT OS $cur 버전을 $new 버전으
 list "$(L "packages to install, from this bundle:" "설치할 패키지 (이 파일에 들어 있음):")" "${brought[@]}"
 list "$(L "packages to install from Kali:" "Kali에서 내려받아 설치할 패키지:")" "${missing[@]}"
 list "$(L "new tools, from this bundle:" "새 도구 (이 파일에 들어 있음):")" "${added[@]}"
+list "$(L "Python libraries of OSINT OS to replace or add, from this bundle:" "바꾸거나 더할 OSINT OS의 Python 라이브러리 (이 파일에 들어 있음):")" "${libraries[@]}"
+list "$(L "Python libraries that OSINT OS no longer needs, to remove:" "OSINT OS에 더는 필요 없어서 지울 Python 라이브러리:")" "${gone[@]}"
 list "$(L "packages to remove (no longer part of OSINT OS):" "지울 패키지 (OSINT OS에서 빠짐):")" "${going[@]}" "${idle[@]}"
 list "$(L "packages that OSINT OS no longer needs, but that stay here:" "OSINT OS에는 필요 없지만 여기서는 남겨 둘 패키지:")" "${stays[@]}"
 for t in "${!smaller[@]}"; do
@@ -666,9 +677,16 @@ printf 'osint-os==%s --hash=sha256:%s\n' "$new" "$sum" > "$BACKUP/app.req"
 find "$VENV"/lib/python3*/site-packages/osint_os -type d -name __pycache__ -prune -exec rm -rf {} +
 "$VENV/bin/python" -I -m pip install -q --no-index --find-links . --require-hashes --only-binary :all: \
 	--no-deps --no-compile -r "$BACKUP/app.req"
+compile=("$VENV"/lib/python3*/site-packages/osint_os)
+if [ "${#gone[@]}" -gt 0 ]; then "$VENV/bin/python" -I -m pip uninstall -q -y "${gone[@]}"; fi
+if [ "${#libraries[@]}" -gt 0 ]; then
+	# from the bundle only; pip compares every file with the hashes of the lock
+	"$VENV/bin/python" -I -m pip install -q --force-reinstall --no-index --find-links libraries --require-hashes \
+		--only-binary :all: --no-deps --no-compile -r libraries.req
+	compile=("$VENV/lib")
+fi
 "$VENV/bin/python" -I -m pip check >/dev/null
-"$VENV/bin/python" -I -m compileall -q -f --invalidation-mode checked-hash \
-	"$VENV"/lib/python3*/site-packages/osint_os >/dev/null
+"$VENV/bin/python" -I -m compileall -q -f --invalidation-mode checked-hash "${compile[@]}" >/dev/null
 while read -r mode old path; do
 	case " ${kept[*]} ${kept_removed[*]} " in
 		*" /$path "*) [ "$mode" = delete ] || put "$mode" "rootfs/$path" "/$path.dpkg-dist"; continue ;;
@@ -687,6 +705,8 @@ while read -r mode old path; do
 		etc/nftables.conf) nft -c -f /etc/nftables.conf ;;
 	esac
 done < rootfs.list
+left="$(unlocked "$VENV" "$SHARE/locks/osint-os.txt")"      # every library has the version of the lock ...
+for p in "${gone[@]}"; do [[ $'\n'"$left"$'\n' != *$'\n'"$p"$'\n'* ]]; done      # ... and those that go are gone
 { cat BUILDINFO; grep -E '^(python|preinstalled_tools)=' "$BACKUP/files/${SHARE#/}/BUILDINFO"; } > "$BACKUP/BUILDINFO"
 [ "${#added[@]}" -eq 0 ] || sed -i "s/^preinstalled_tools=.*/& ${added[*]}/" "$BACKUP/BUILDINFO"
 put 0644 "$BACKUP/BUILDINFO" "$SHARE/BUILDINFO"
@@ -702,7 +722,7 @@ done
 for t in "${!smaller[@]}"; do
 	mapfile -t names <<<"${smaller[$t]}"
 	"$VENV/bin/python" -I -m pip --python "$TOOLS/$t/bin/python" uninstall -q -y "${names[@]}"
-	left="$(unlocked "$t" "$SHARE/locks/$t.txt")"
+	left="$(unlocked "$TOOLS/$t" "$SHARE/locks/$t.txt")"
 	[ -z "$left" ]
 	check_requirements "$t"
 	starts "$t"

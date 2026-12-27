@@ -84,26 +84,43 @@ export function externalUrl(raw) {
   }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') return { ok: false, reason: 'scheme' };
   if (u.username || u.password) return { ok: false, reason: 'credentials' };
-  return { ok: true, href: u.href, host: u.hostname, protocol: u.protocol, idn: idnInfo(u.hostname) };
+  // URL turns the host into punycode; which letters it mixes shows only in the text as it was written
+  const written = /^https?:\/\/([^/?#\\:]+)/i.exec(String(raw).trim())?.[1] || '';
+  const idn = idnInfo(punycodeHost(written) === u.hostname ? written.toLowerCase() : u.hostname);
+  return { ok: true, href: u.href, host: u.hostname, protocol: u.protocol, idn };
 }
 
-const pad = (n) => String(n).padStart(2, '0');
-/** ISO-8601-ish timestamp with explicit zone (ux.md §10). ts in seconds. */
-export function formatTs(ts, utc = false) {
+const two = (n) => String(n).padStart(2, '0');
+const formats = new Map();
+/** Never the clock settings of this computer or browser: they stay in UTC, so that a site cannot read them (contract U5). */
+function formatIn(tz) {
+  let f = formats.get(tz);
+  if (!f) {
+    const as = (timeZone) => new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+    try { f = as(tz); } catch { f = as('UTC'); }
+    formats.set(tz, f);
+  }
+  return f;
+}
+/** ISO-8601-ish timestamp that always names its zone (ux.md §10). ts in seconds; `tz`: name of a time zone. */
+export function formatTs(ts, tz = 'UTC') {
   if (!ts) return '—';
   const d = new Date(Number(ts) * 1000);
   if (Number.isNaN(d.getTime())) return '—';
-  if (utc) {
-    return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())} UTC`;
-  }
-  const off = -d.getTimezoneOffset();
-  const zone = off === 540 ? 'KST' : `UTC${off >= 0 ? '+' : '-'}${pad(Math.floor(Math.abs(off) / 60))}:${pad(Math.abs(off) % 60)}`;
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} ${zone}`;
+  const p = Object.fromEntries(formatIn(tz).formatToParts(d).map((x) => [x.type, Number(x.value)]));
+  const off = Math.round((Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(d.getTime() / 1000) * 1000) / 60_000);
+  const zone = tz === 'Asia/Seoul' && off === 540 ? 'KST'
+    : !off && (tz === 'UTC' || formatIn(tz).resolvedOptions().timeZone === 'UTC') ? 'UTC'
+      : `UTC${off >= 0 ? '+' : '-'}${two(Math.floor(Math.abs(off) / 60))}:${two(Math.abs(off) % 60)}`;
+  return `${p.year}-${two(p.month)}-${two(p.day)} ${two(p.hour)}:${two(p.minute)}:${two(p.second)} ${zone}`;
 }
 
-export const formatDay = (ts, utc) => formatTs(ts, utc).slice(0, 10);
+export const formatDay = (ts, tz) => formatTs(ts, tz).slice(0, 10);
 /** Time of day without date and zone, for lists that are grouped by day. */
-export const formatTime = (ts, utc) => formatTs(ts, utc).slice(11, 19);
+export const formatTime = (ts, tz) => formatTs(ts, tz).slice(11, 19);
+
+/** 12,345 */
+export const count = (n, lang) => Number(n).toLocaleString(lang);
 
 export function formatSize(n) {
   const v = Number(n) || 0;

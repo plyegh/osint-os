@@ -56,6 +56,7 @@ export function ExportSection({ caseName, hasPlaces }) {
                   {mine?.state === 'ok' && <span className="ok-text">✓ {t('exp.done', { name: visible(mine.file.name), size: formatSize(mine.file.size) })}</span>}
                   {mine?.state === 'error' && <span className="inline-error">{t('exp.failed', { msg: visible(mine.msg) })}</span>}
                 </div>
+                {mine?.state === 'ok' && f === 'archive' && <div className="banner warn"><div>{t('exp.archiveWhere')}{mine.file.path && <p className="mono small wrap">{visible(mine.file.path)}</p>}</div></div>}
                 {mine?.state === 'ok' && mine.file.import_problem && <ImportProblem problem={mine.file.import_problem} caseName={caseName} />}</div>
               {mine?.state === 'ok'
                 ? <a className="btn primary small" href={mine.file.url} download rel="noopener noreferrer">{t('ev.save')}</a>

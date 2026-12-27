@@ -1,7 +1,10 @@
 # ruff: noqa: E501  (long literal protocol fixtures)
 from __future__ import annotations
 
+import gzip
 import json
+import tracemalloc
+import zlib
 from pathlib import Path
 
 import httpx
@@ -289,3 +292,56 @@ def test_store_key_uses_stdin_not_argv(monkeypatch) -> None:
         P.store_key("ollama", KEY)
     P.delete_key("xai")
     assert calls[-1][0][1:] == ["clear", "service", "osint-os", "key", "llm.xai"]
+
+
+# ------------------------------------------------------------------ size of an answer (1.0.0 S5)
+def packed(body: bytes, encoding: str = "gzip", status: int = 200) -> httpx.Response:
+    """As it comes from the network: not read yet."""
+    async def stream():
+        for i in range(0, len(body), 1000):
+            yield body[i:i + 1000]
+    return httpx.Response(status, headers={"content-encoding": encoding}, content=stream())
+
+
+async def test_plain_answers_are_asked_for_and_packed_ones_still_read(chat) -> None:
+    long = "Hello " * 50_000
+    rec = Recorder([packed(gzip.compress(anthropic_text(long))), packed(anthropic_text("Hi"), "identity"),
+                    packed(zlib.compress(anthropic_text("Ho")), "deflate")])
+    for want in (long, "Hi", "Ho"):
+        assert "".join(e["text"] for e in await collect(chat("anthropic", rec)) if e["type"] == "delta") == want
+    assert {r.headers["accept-encoding"] for r in rec.requests} == {"identity"}
+
+
+@pytest.mark.parametrize("provider", ["anthropic", "openai", "ollama"])
+async def test_a_packed_answer_is_limited_after_unpacking(chat, provider, monkeypatch) -> None:
+    monkeypatch.setattr(P, "MAX_STREAM_BYTES", 1_000_000)
+    bomb = gzip.compress(b"x" * 200_000_000, 9)     # one line without an end, 200 KB on the way
+    tracemalloc.start()
+    try:
+        got = await collect(chat(provider, Recorder([packed(bomb)])))
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert {"type": "error", "message": "provider response too large"} in got and peak < 20_000_000
+    got = await collect(chat(provider, Recorder([packed(bomb, status=500)])))
+    assert any(e["type"] == "error" and "HTTP 500" in e["message"] and len(e["message"]) < 700 for e in got)
+
+
+async def test_what_follows_the_end_of_a_packed_answer_is_not_read(chat) -> None:
+    sent = 0
+
+    async def stream():
+        nonlocal sent
+        yield gzip.compress(anthropic_text("Hi"))
+        for _ in range(1000):
+            sent += 1
+            yield b"x" * 1000
+    answer = httpx.Response(200, headers={"content-encoding": "gzip"}, content=stream())
+    got = await collect(chat("anthropic", Recorder([answer])))
+    assert "".join(e["text"] for e in got if e["type"] == "delta") == "Hi" and sent <= 1
+
+
+@pytest.mark.parametrize("encoding", ["br", "zstd", "gzip, gzip"])
+async def test_an_unknown_packing_is_refused(chat, encoding) -> None:
+    got = await collect(chat("openai", Recorder([packed(b"xx", encoding)])))
+    assert any("not asked for" in e.get("message", "") for e in got)

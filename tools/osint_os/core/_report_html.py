@@ -1,6 +1,6 @@
 # ruff: noqa
 # Made by osint_os.core.report_made. Do not edit.
-MADE_FROM = '59ea25de0f1f65fb6308e244f0b80f032c43853e7c7ec45f4db9fab03c321aa0 jinja2 3.1.6'
+MADE_FROM = '3b49e487eca7ca822c00fd6e1595d51015260a6d974d89c322b2093df63238b3 jinja2 3.1.6'
 from jinja2.runtime import LoopContext, Macro, Markup, Namespace, TemplateNotFound, TemplateReference, TemplateRuntimeError, Undefined, escape, identity, internalcode, markup_join, missing, str_join
 name = 'report.html.j2'
 
@@ -206,6 +206,8 @@ def root(context, missing=missing, environment=environment):
         yield '</p>\n'
     yield '<p class="small">'
     yield escape(environment.getattr((undefined(name='t') if l_0_t is missing else l_0_t), 'untrusted'))
+    yield ' '
+    yield escape(environment.getattr((undefined(name='t') if l_0_t is missing else l_0_t), 'zone'))
     yield '</p>\n'
     if (undefined(name='imported') if l_0_imported is missing else l_0_imported):
         pass
@@ -229,6 +231,7 @@ def root(context, missing=missing, environment=environment):
         l_1_counts = resolve('counts')
         l_1_watched = resolve('watched')
         l_1_evidence = resolve('evidence')
+        l_1_bad_files = resolve('bad_files')
         l_1_files = resolve('files')
         l_1_method = resolve('method')
         l_1_scope = resolve('scope')
@@ -355,11 +358,14 @@ def root(context, missing=missing, environment=environment):
             pass
             t_14 = 1
             for l_2_n in (undefined(name='notes') if l_1_notes is missing else l_1_notes):
+                l_2_zone = resolve('zone')
                 _loop_vars = {}
                 pass
                 yield '<div class="note"><p class="small">'
                 yield escape(t_10(environment.getattr(l_2_n, 'ts')))
-                yield ' UTC · '
+                yield ' '
+                yield escape((undefined(name='zone') if l_2_zone is missing else l_2_zone))
+                yield ' · '
                 yield escape(t_9(environment.getattr(l_2_n, 'entity_id')))
                 if context.call(environment.getattr(environment.getattr(l_2_n, 'actor'), 'startswith'), 'imported:', _loop_vars=_loop_vars):
                     pass
@@ -369,7 +375,7 @@ def root(context, missing=missing, environment=environment):
                 yield escape(environment.getattr(l_2_n, 'text'))
                 yield '</div></div>\n'
                 t_14 = 0
-            l_2_n = missing
+            l_2_n = l_2_zone = missing
             if t_14:
                 pass
                 yield '<p class="small">'
@@ -436,7 +442,13 @@ def root(context, missing=missing, environment=environment):
                 pass
                 yield '<p class="small">'
                 yield escape(environment.getattr((undefined(name='t') if l_0_t is missing else l_0_t), 'evidence_note'))
-                yield '</p>\n<table>\n<thead><tr><th style="width:9%">'
+                yield '</p>\n'
+                if (undefined(name='bad_files') if l_1_bad_files is missing else l_1_bad_files):
+                    pass
+                    yield '<p class="bad">'
+                    yield escape(context.call((undefined(name='fill') if l_0_fill is missing else l_0_fill), 'evidence_bad', n=(undefined(name='bad_files') if l_1_bad_files is missing else l_1_bad_files), _loop_vars=_loop_vars))
+                    yield '</p>\n'
+                yield '<table>\n<thead><tr><th style="width:9%">'
                 yield escape(environment.getattr((undefined(name='t') if l_0_t is missing else l_0_t), 'number'))
                 yield '</th><th>'
                 yield escape(environment.getattr((undefined(name='t') if l_0_t is missing else l_0_t), 'file'))
@@ -465,7 +477,13 @@ def root(context, missing=missing, environment=environment):
                     yield escape(t_8(environment.getattr(l_2_ev, 'size')))
                     yield '</span><code class="sha">SHA-256 '
                     yield escape(environment.getattr(l_2_ev, 'sha256'))
-                    yield '</code></td><td>'
+                    yield '</code>'
+                    if (environment.getattr(l_2_ev, 'state') != 'ok'):
+                        pass
+                        yield '<span class="bad">'
+                        yield escape(environment.getitem((undefined(name='t') if l_0_t is missing else l_0_t), markup_join(('file_', environment.getattr(l_2_ev, 'state'), ))))
+                        yield '</span>'
+                    yield '</td><td>'
                     yield escape(context.call((undefined(name='title') if l_2_title is missing else l_2_title), environment.getattr(l_2_ev, 'module'), _loop_vars=_loop_vars))
                     if environment.getattr(l_2_ev, 'url'):
                         pass
@@ -529,7 +547,7 @@ def root(context, missing=missing, environment=environment):
                 for (l_2_k, l_2_n), l_2_loop in LoopContext(context.call(environment.getattr(environment.getattr((undefined(name='method') if l_1_method is missing else l_1_method), 'network'), 'items'), _loop_vars=_loop_vars), undefined):
                     _loop_vars = {}
                     pass
-                    yield escape((', ' if (not environment.getattr(l_2_loop, 'first')) else cond_expr_undefined("the inline if-expression on line 175 in 'report.html.j2' evaluated to false and no else section was defined.")))
+                    yield escape((', ' if (not environment.getattr(l_2_loop, 'first')) else cond_expr_undefined("the inline if-expression on line 178 in 'report.html.j2' evaluated to false and no else section was defined.")))
                     yield escape(context.call((undefined(name='fill') if l_0_fill is missing else l_0_fill), markup_join(('net_', l_2_k, )), n=l_2_n, _loop_vars=_loop_vars))
                 l_2_loop = l_2_k = l_2_n = missing
                 yield '</td></tr>'
@@ -589,7 +607,7 @@ def root(context, missing=missing, environment=environment):
                 yield escape(environment.getattr((undefined(name='t') if l_0_t is missing else l_0_t), 'no_modules'))
                 yield '</p>\n'
         yield '</section>\n'
-    l_1_loop = l_1_part = l_1_confirmed = l_1_opened = l_1_gaps = l_1_unchecked = l_1_notes = l_1_changes = l_1_counts = l_1_watched = l_1_evidence = l_1_files = l_1_method = l_1_scope = l_1_generated = l_1_audit = missing
+    l_1_loop = l_1_part = l_1_confirmed = l_1_opened = l_1_gaps = l_1_unchecked = l_1_notes = l_1_changes = l_1_counts = l_1_watched = l_1_evidence = l_1_bad_files = l_1_files = l_1_method = l_1_scope = l_1_generated = l_1_audit = missing
     for l_1_part in environment.getattr((undefined(name='report') if l_0_report is missing else l_0_report), 'appendix'):
         l_1_entities_by_type = resolve('entities_by_type')
         l_1_relations = resolve('relations')
@@ -747,4 +765,4 @@ def root(context, missing=missing, environment=environment):
     yield '</body>\n</html>'
 
 blocks = {}
-debug_info = '2=81&8=83&57=85&58=103&60=141&61=152&63=159&67=173&69=179&71=181&73=189&74=193&77=197&78=200&80=205&81=207&82=210&84=219&86=237&87=239&88=243&89=245&91=256&92=259&93=261&95=263&96=265&97=268&98=270&99=272&100=275&102=277&103=280&104=282&105=284&107=286&108=289&110=291&111=293&112=296&113=298&115=301&119=314&121=317&123=323&128=349&130=351&131=354&132=358&133=366&135=373&137=375&138=377&139=380&141=386&143=392&147=428&149=430&150=432&151=435&153=437&155=445&159=480&161=482&162=485&164=487&166=493&170=507&173=510&174=514&175=523&177=534&178=538&179=542&180=546&182=559&184=562&186=568&190=586&195=590&197=597&198=599&199=601&200=604&201=609&203=613&205=621&209=665&211=668&212=670&214=673&216=681&220=712&223=716&225=719&227=725&231=740'
+debug_info = '2=81&8=83&57=85&58=103&60=141&61=152&63=159&67=173&69=179&71=181&73=189&74=193&77=197&78=200&80=205&81=209&82=212&84=221&86=240&87=242&88=246&89=248&91=259&92=262&93=264&95=266&96=268&97=271&98=273&99=275&100=278&102=280&103=283&104=285&105=287&107=289&108=292&110=294&111=296&112=299&113=301&115=304&119=317&121=320&123=326&128=352&130=354&131=357&132=362&133=372&135=379&137=381&138=383&139=386&141=392&143=398&147=434&149=436&150=438&151=441&152=443&153=446&156=449&158=457&162=498&164=500&165=503&167=505&169=511&173=525&176=528&177=532&178=541&180=552&181=556&182=560&183=564&185=577&187=580&189=586&193=604&198=608&200=615&201=617&202=619&203=622&204=627&206=631&208=639&212=683&214=686&215=688&217=691&219=699&223=730&226=734&228=737&230=743&234=758'

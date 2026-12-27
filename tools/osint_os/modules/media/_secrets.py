@@ -176,8 +176,10 @@ def _plain(s: str, between: str = "") -> str:
     """NFKC without anything invisible. ``between`` stands for control characters."""
     s = unicodedata.normalize("NFKC", s.replace("\r\n", "\n").replace("\r", "\n"))
     s = _BLANK.sub("", s).replace("\u2028", "\n").replace("\u2029", "\n")
-    return "".join("" if (kind := unicodedata.category(c)) in ("Cf", "Cs", "Co", "Cn") else between
-                   if kind == "Cc" and c not in "\n\t" else c for c in s).strip()
+    # each character is looked up once, however often it stands in the text
+    kinds = {c: unicodedata.category(c) for c in set(s) if c not in "\n\t"}
+    return s.translate({ord(c): between if kind == "Cc" else "" for c, kind in kinds.items()
+                        if kind in ("Cc", "Cf", "Cs", "Co", "Cn")}).strip()
 
 
 def forms(s: str) -> tuple[list[str], bool]:
@@ -211,6 +213,8 @@ def _listed(words: list[str]) -> bool:
     """12 words in a row of which 10 are on one list, or 12 that are shortened to four letters."""
     for known, short in _lists():
         full = [w in known for w in words]
+        if sum(w in known or w in short for w in words) < 10:
+            continue
         cut = [a or w in short for a, w in zip(full, words, strict=True)]
         for i in range(len(words) - 11):
             if sum(full[i:i + 12]) >= 10 or all(cut[i:i + 12]):
@@ -270,7 +274,8 @@ def _long_run(s: str, least: int) -> int:
 def recovery_phrase(s: str, shape: bool = True) -> bool:
     """``shape``: also 12, 15, ... short words of no list, when there is nothing else in the text."""
     apart = re.sub(r"([a-z])([A-Z])", r"\1 \2", s)
-    s = "".join(c for c in s.casefold() if unicodedata.category(c) != "Mn")
+    s = s.casefold()
+    s = s.translate({ord(c): None for c in set(s) if unicodedata.category(c) == "Mn"})
     for text in dict.fromkeys((s, apart.casefold())):
         found = _WORD.findall(text)
         if _listed(found) or _listed([w for w in found if len(w) > 1]) or _listed(_cut_up(text)):

@@ -1,66 +1,61 @@
-# Image package CVE cross-check: OSINT OS 0.1.0 test build (`out-b2`)
+# Image packages and known vulnerabilities: OSINT OS 0.9.0
 
-Checked **2026-12-09** by role ⑩. Inputs:
-- Package manifest `/srv/builder/build/out-b2/osint-os-0.1.0-amd64.packages`: 1781 binary packages (name, version), mapped to 1115 source packages. The binary-to-source mapping comes from the Kali rolling `main/binary-amd64/Packages.gz` fetched on 2026-12-09. Unmapped binaries (`amd64-microcode, intel-microcode, torbrowser-launcher`) were treated as their own source.
-- Debian Security Tracker JSON (`https://security-tracker.debian.org/tracker/data/json`, fetched 2026-12-09), release **`sid`**.
-- CISA KEV catalogue 2026.12.08 (1 815 entries). EPSS from api.first.org (2026-12-08).
-- Script: Debian-policy version comparison, and our source version is compared with the tracker's `fixed_version` for `sid`. Scripts were kept under `/tmp/sec-scripts/` and are not in the repo.
+Checked **2026-12-27**. Inputs: package list of the 0.9.0 image (amd64, 1,259 binary packages, 815 source packages); Debian Security Tracker, release
+`sid`; Kali index of 2026-12-25; CISA KEV 2026.12.23; EPSS of 2026-12-26. 1.0.0 adds and removes no package; check again with its own list before
+the release. The arm64 list was not checked.
 
-> **Approximation.** Kali rolling tracks Debian testing/unstable but adds Kali-only packages and its own kernel (`7.2.15-1kali1`). The Debian tracker does not cover those, and it has no entries for Kali-specific version suffixes. A *fixable* row means that Debian sid ships a fix newer than our version. It does **not** prove that Kali has the fix yet: for all but one CVE, the current kali-rolling archive (2026-12-09) has the same version as our image. For `sid`, the tracker almost never sets `urgency` on resolved entries, so the severity column below uses Debian urgency where it is set. Use the release gate's grype/debsecan output for CVSS-based severities.
+> **Approximation.** Kali rolling follows Debian testing and sid, and builds some packages itself. *Fixable* means that Debian sid has a newer version with
+> a fix, not that Kali has it. 425 of the 815 source packages have no entry in the tracker: many simply without CVEs, some only known to Kali. For
+> severities by CVSS, use `*.grype.json` and `*.gate.txt` of the build ([release-gate.md](release-gate.md)).
 
-## Counts
-
-| Bucket | CVE entries | Source packages |
+| | CVE entries | Source packages |
 |---|---|---|
-| Fixed in sid in a version newer than ours (*fixable*) | 3393 | 25 |
-|  of which already fixed in current kali-rolling (a rebuild picks it up) | 1 | 1 (`jpeg-xl` CVE-2026-82522) |
-| Open in sid, no fix yet | 807 | 151 |
+| Fixed in sid, in a version newer than ours | 1,364 | 18 |
+| of these fixed in Kali already (a rebuild would take them) | 0 | 0 |
+| Open in sid, no fix yet | 612 | 119 |
 
-Debian urgency of *open* entries: unimportant: 486, not yet assigned: 316, low: 5. All 3393 *fixable* entries have urgency `not yet assigned` in sid.
+No package in the image is older than the one in Kali, so a rebuild changes nothing today. Of the open entries, Debian calls 341 unimportant and
+5 low; 266 have no grade.
 
-### Fixable, by source package
+## Fixable, by source package
 
-| Source package | Our version | sid fixed version(s) | CVEs | Relevance to OSINT OS |
-|---|---|---|---|---|
-| linux | 7.2.15-1kali1 | 7.3.6-1, 7.3.4-1, 7.3.7-1 | 2826 | kernel; Kali ships its own kernel and lags sid (7.2 → 7.3). Most entries are kernel-CNA bulk assignments. |
-| webkit2gtk | 2.52.6-1 | 2.54.0-1, 2.54.3-1 | 261 | **Studio shell renderer**. It renders only our own CSP-locked localhost pages, so hostile web content never reaches it. KEV hit, see below. |
-| firefox-esr | 153.8.0esr-2 | 153.9.0esr-1 | 103 | **The investigator's browser for hostile sites**: highest exposure |
-| ffmpeg | 7:9.0.2-6 | 7:9.1-3 | 89 | media parsing (yt-dlp/gallery-dl post-processing, thumbnails) |
-| imagemagick | 8:7.1.2.35+dfsg1-2 | 8:7.1.2.36+dfsg1-1 | 27 | image parsing (desktop thumbnails, tools) |
-| python-filelock | 4.2.8-1 | 4.3.1-1 | 27 | python3-filelock (Kali packaged tools) |
-| qtbase-opensource-src | 5.15.19+dfsg-5 | 5.15.19+dfsg-10, 5.15.19+dfsg-9, 5.15.19+dfsg-7 | 13 | Qt5 (keepassxc, qterminal) |
-| qt6-base | 6.11.2+dfsg-5 | 6.11.2+dfsg-8, 6.11.2+dfsg-9, 6.11.2+dfsg-6 | 7 | Qt6 apps |
-| jxrlib | 1.2~git20261102.1ef17dd-1 | 1.4.7-1 | 6 | image codec |
-| python3.14 | 3.14.10-1 | 3.14.11-1 | 6 | system python (Studio shell, app venv interpreter) |
-| python3.15 | 3.15.2-1 | 3.15.3-1 | 6 | python3.15 (pulled in by Kali) |
-| glib2.0 | 2.90.1-2 | 2.90.2-1 | 4 | core desktop library |
-| djvulibre | 3.5.30.1-2 | 3.5.30.1-3 | 3 | document parser |
-| dbus | 1.16.4-1 | 1.16.6-1 | 2 | IPC daemon |
-| alsa-lib | 1.2.16.1-2 | 1.2.16.1-3 | 2 | audio |
-| glibc | 2.43-8 | 2.43-9 | 2 | C library |
-| bzip2 | 1.0.8-6 | 1.0.8-7 | 1 | compression |
-| cups | 2.4.20-3 | 2.4.21-1 | 1 | printing (cups.service masked) |
-| libdata-dump-perl | 1.25-1 | 1.28-1 | 1 | perl lib |
-| jpeg-xl | 0.11.2-5.1 | 0.13.0-1 | 1 | image codec (fixed in current kali-rolling) |
-| libnfs | 5.0.2-1.1 | 5.0.2-2 | 1 | NFS client lib |
-| qt6-declarative | 6.11.2+dfsg-4 | 6.11.2+dfsg-5 | 1 | Qt6 |
-| zbar | 0.23.95-3 | 0.23.95-4 | 1 | barcode lib |
-| libzstd | 1.5.7+dfsg-4 | 1.6.0+dfsg-0.4 | 1 | compression (case export) |
-| vim | 2:9.2.0858-1 | 2:9.2.1417-1 | 1 | editor |
+| Source package | Our version | Fixed in sid | CVEs | Highest EPSS | Meaning for OSINT OS |
+|---|---|---|---|---|---|
+| linux | 7.3.7-1kali4 | 7.3.10-1, 7.3.11-1, 7.3.8-1, 7.3.9-1 | 1174 | 0.013 (CVE-2026-143522) | kernel; Kali has its own and is behind sid. Mostly bulk entries of the kernel CNA |
+| firefox-esr | 153.8.0esr-2 | 153.9.0esr-1 | 103 | 0.009 (CVE-2026-147076) | **the browser for hostile sites**: highest exposure. 15 are described as sandbox escapes |
+| sqlite3 | 3.54.1-2 | 3.55.0-1 | 29 | 0.016 (CVE-2026-119586) | library of the case database (`libsqlite3-0`; the shell is not in the image) |
+| python-aiohttp | 3.14.3-1 | 3.14.5-1 | 17 | 0.008 (CVE-2026-128127) | Kali's `python3-aiohttp`, for Kali tools; Maigret has its own 3.14.5 |
+| libclone-perl | 0.51-1 | 0.53-1 | 9 | 0.010 (CVE-2026-151078) | Perl library |
+| qt6-base | 6.11.2+dfsg-5 | 6.11.2+dfsg-10, 6.11.2+dfsg-6, 6.11.2+dfsg-8, 6.11.2+dfsg-9 | 8 | 0.004 (CVE-2026-116337) | Qt programs of the desktop |
+| sudo | 1.9.17p2-12 | 1.9.17p2-13, 1.9.17p2-14 | 5 | 0.013 (CVE-2026-150135) | sudo_logsrvd, SSSD rules and intercept mode; one entry has no text. Our sudoers were not checked for them |
+| glibc | 2.43-9 | 2.43-10, 2.44-7 | 4 | 0.004 (CVE-2026-148716) | C library |
+| starlette | 1.10.0-1 | 1.11.2-1 | 3 | 0.011 (CVE-2026-155725) | Kali's package; the app has its own 1.11.2 |
+| game-music-emu | 0.6.5-1 | 0.6.6-1 | 2 | 0.005 (CVE-2026-151647) | media codec |
+| pango1.0 | 1.58.2-1 | 1.58.3-1 | 2 | 0.006 (CVE-2026-147323) | text layout |
+| python-multipart | 0.0.34-1 | 0.0.37-1 | 2 | 0.007 (CVE-2026-149228) | Kali's package; the app has its own 0.0.37 |
+| curl | 8.24.0~rc2-1 | 8.24.0~rc3-1 | 1 | 0.008 (CVE-2026-125700) | command and library |
+| djvulibre | 3.5.30.1-3 | 3.5.30.1-4 | 1 | 0.003 (CVE-2026-149829) | document parser |
+| glib2.0 | 2.90.2-1 | 2.90.3-1 | 1 | 0.009 (CVE-2026-140063) | desktop library |
+| libimage-exiftool-perl | 13.55+dfsg-1 | 13.68+dfsg-1 | 1 | 0.113 (CVE-2026-151084) | **reads collected files**. CVE-2026-151084 runs code from metadata when tags are *copied*; our module only reads, and it is confined |
+| libnet-ssleay-perl | 1.96-2 | 2.00-1 | 1 | 0.007 (CVE-2026-92292) | Perl library |
+| librabbitmq | 0.18.1-1 | 0.18.2-1 | 1 | - | message queue client library |
 
-## CISA KEV hits
+## Open without a fix
 
-| CVE | Package | Our version | Tracker status (sid) | KEV (added) | EPSS (pct) | Assessment |
-|---|---|---|---|---|---|---|
-| CVE-2026-3909 (Skia OOB write) | webkit2gtk (`libwebkit2gtk-4.1-0`) | 2.52.6-1 | resolved, fixed 2.54.0-1 (sid has 2.54.4-1) | Google Skia, 2026-03-13 | 0.0252 (85.4th) | Fixable upstream, but **not in Kali yet**. Exploitation needs attacker HTML in a WebKitGTK view. Studio shows only its own bundle under `script-src 'self'`, with navigation locked to the backend origin. Other WebKitGTK consumers in the image (e.g. help viewers, mail previews) may render remote HTML. Guideline §7.4: KEV → 48 h. Upgrade as soon as Kali ships ≥ 2.54.0, and until then record a time-boxed exception (see review H-2). |
-| CVE-2023-5217 (libvpx VP8 heap overflow) | firefox-esr | 153.8.0esr-2 | open, urgency *unimportant* (Debian builds Firefox with system libvpx, fixed separately) | Chromium libvpx, 2023-10-02 | 0.4901 (98.9th) | Not affected in practice: the Debian tracker marks Firefox *unimportant* because the system `libvpx` (fixed) is used. No action. |
+Source packages with more than three entries that are not "unimportant": ffmpeg 65, busybox 26, linux 20, perl 10, bluez 9, krb5 8, poppler 8, libxml2 7, wpa 7, git 6, libsndfile 6, openjpeg2 6, avahi 5, expat 5, lmdb 5, samba 5, sqlite3 5, libtirpc 4, python3.14 4.
 
-## Top items to act on
+ffmpeg, poppler and openjpeg2 parse collected files. Our modules run ffmpeg and poppler in a sandbox without a network ([deps.lock.md](deps.lock.md)). Highest EPSS among the open entries
+that are not "unimportant": 0.033.
 
-1. **webkit2gtk 2.52.6 → ≥ 2.54.0** (KEV CVE-2026-3909 plus 260 other fixed CVEs). Track Kali. The release gate (grype `--only-fixed --fail-on high`, `debian:unstable`) should already fail on this, so record an exception with an expiry if a release is needed before Kali catches up.
-2. **firefox-esr 153.8.0esr → 153.9.0esr** (103 CVEs fixed in sid). Firefox is the main tool for visiting hostile sites. Track Kali, or as an interim measure document the risk in the release notes.
-3. **linux 7.2.15-1kali1** (2 826 sid-fixed entries in 7.3.x). Kali kernel cadence: rebuild as soon as Kali publishes 7.3.x. The guest kernel is the VM's main isolation boundary towards the hypervisor (guidelines §8.2).
-4. **ffmpeg 7:9.0.2 → 7:9.1-3** (89), **imagemagick** (27), **python-filelock** (27): parsers of untrusted media and libraries of shipped tools.
-5. **jpeg-xl CVE-2026-82522**: already fixed in current kali-rolling, so a plain rebuild fixes it.
+## CISA KEV
 
-Raw results (JSON, not committed): `/tmp/sec-out/oscve.json`.
+| CVE | Package | State | Assessment |
+|---|---|---|---|
+| CVE-2023-5217 (libvpx, VP8), EPSS 0.490 | firefox-esr 153.8.0esr-2 | open in the tracker, "unimportant" | false positive: Debian builds Firefox with the system `libvpx12`, which is 1.17.0-1 here and has the fix. Accepted for this one version ([exceptions.md](exceptions.md)) |
+
+## What to do
+
+1. **firefox-esr 153.9.0esr-1**: take it as soon as Kali has it. Its exception for CVE-2023-5217 has to be approved first, or the gate stops the build
+   ([exceptions.md](exceptions.md)). Until then the release notes and the installation guide have to say that Firefox is behind.
+2. **libimage-exiftool-perl 13.68**: take it as soon as Kali has it.
+3. **linux 7.3.11**: rebuild when Kali has it.

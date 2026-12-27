@@ -184,6 +184,9 @@ for d in /etc/skel/.config /etc/skel/.local/share; do
 	[ -d "$d" ] && [ ! -L "$d" ] || fail "$d missing"
 done
 
+# ---- user guide of the menu, offline -------------------------------------------------------------
+for l in ko en; do [ -s "/usr/share/osint-os/docs/GUIDE.$l.html" ] || fail "user guide ($l) missing"; done
+
 # ---- languages and documentation (hook 0975) -------------------------------------------------
 [ -s /etc/dpkg/dpkg.cfg.d/osint-slim ] || fail "/etc/dpkg/dpkg.cfg.d/osint-slim missing"
 [ -e /usr/share/locale/ko/LC_MESSAGES/gtk30.mo ] && [ -d /usr/share/man/ko/man1 ] || fail "Korean texts missing"

@@ -26,7 +26,7 @@ from . import audit
 from .detect import detect
 from .errors import CaseBusy, CaseDamaged, CaseNotFound
 from .findings import SEEN_KEY, STATUS_KEY, findings
-from .fsutil import private_umask
+from .fsutil import private_umask, remove_old
 from .store import BUSY_TIMEOUT, Store, _dumps
 from .watch import _NO_ID, HUMANS
 
@@ -108,6 +108,8 @@ def _forget(c: sqlite3.Connection, entity_id: str) -> None:
         "SELECT id, stats_json FROM runs WHERE entity_id = ?", (entity_id,)
     ).fetchall():
         st = json.loads(stats)  # that something ran, when and how stays: the method of the case
+        if "reason" in st:
+            st["reason"] = ""
         for r in st.get("results") or []:
             for n in r.get("notes") or []:
                 if isinstance(n, dict) and "message" in n:
@@ -239,6 +241,33 @@ def sweep(root: Path) -> None:
             st = p.lstat()
             if stat.S_ISDIR(st.st_mode) and time.time() - st.st_mtime >= TRASH_STALE:
                 shutil.rmtree(p)
+
+
+DAY = 86400
+_TEMP = re.compile(r"(?:\.(?:new|import)|osint-(?:export|check))-[a-z0-9_]{8}")
+# the names tempfile gives ours: the folders of a case also hold files of the investigator
+_PART = re.compile(r"\.tmp-(?:export-|import-)?[a-z0-9_]{8}")
+_tidied: set[Path] = set()
+
+
+def tidy(folder: Path, *, case: bool = False) -> None:
+    """Once per program and folder: remove what a killed program has left (contract E10), in the folder of the
+    cases and the temporary folder, or in a ``case``."""
+    if folder in _tidied:
+        return
+    _tidied.add(folder)
+    if not case:
+        for place in (folder, Path(tempfile.gettempdir())):
+            with contextlib.suppress(OSError):
+                remove_old([p for p in place.iterdir() if _TEMP.fullmatch(p.name)], DAY)
+        return
+    for name in ("evidence", "reports", "exports", "files"):
+        with contextlib.suppress(OSError):
+            for e in [] if (folder / name).is_symlink() else list(os.scandir(folder / name)):
+                if _PART.fullmatch(e.name) and e.is_file(follow_symlinks=False):
+                    remove_old([Path(e.path)], DAY)
+                elif name == "evidence" and len(e.name) == 2 and e.is_dir(follow_symlinks=False):
+                    remove_old([Path(x.path) for x in os.scandir(e.path) if _PART.fullmatch(x.name)], DAY)
 
 
 def delete_case(root: Path, name: str, actor: str) -> None:

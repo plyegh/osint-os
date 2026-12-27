@@ -42,6 +42,12 @@ def test_new_routes_need_the_token(client):  # noqa: F811
         assert client.request(method, url).status_code == 401, (method, url)
 
 
+def broken_pages() -> sqlite3.DatabaseError:
+    e = sqlite3.DatabaseError("database disk image is malformed")
+    e.sqlite_errorcode = sqlite3.SQLITE_CORRUPT
+    return e
+
+
 # ----------------------------------------------------------------------------- watches
 class Moving(EchoModule):
     """Gives other addresses on every call."""
@@ -158,7 +164,7 @@ def test_export_is_a_private_download(client, monkeypatch):  # noqa: F811
         r = client.post(f"{BASE}/exports", headers=AUTH, json={"format": fmt})
         assert r.status_code == 201, r.text
         d = r.json()
-        assert set(d) == {"name", "url", "size"} and d["name"].endswith(ext) and d["name"] not in seen
+        assert set(d) == {"name", "url", "size", "path"} and d["name"].endswith(ext) and d["name"] not in seen
         seen.add(d["name"])
         got = client.get(d["url"], headers=AUTH)
         assert got.text == fmt and got.headers["content-type"] == "application/octet-stream"
@@ -196,7 +202,7 @@ def test_archive_says_whether_it_can_be_imported_again(client, static_dir):  # n
 
 
 @pytest.mark.parametrize(("exc", "status"), [(RuntimeError("zstd is required"), 503), (CaseDamaged("x"), 409),
-                                             (sqlite3.DatabaseError("malformed"), 409)])
+                                             (broken_pages(), 409)])
 def test_export_failures(client, monkeypatch, exc, status):  # noqa: F811
     make_case(client)
 

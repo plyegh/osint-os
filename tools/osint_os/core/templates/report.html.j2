@@ -77,7 +77,7 @@ p,.text{orphans:3;widows:3}
 {% if report.mask %}
 <p class="hidden">{{ masked }} {{ limits }}</p>
 {% endif %}
-<p class="small">{{ t.untrusted }}</p>
+<p class="small">{{ t.untrusted }} {{ t.zone }}</p>
 {% if imported %}
 <p class="small"><strong>{{ t.imported }}.</strong> {{ fill("imported_note", date=imported.at|iso) }}{% if imported.missing_evidence %} {{ fill("missing_evidence", n=imported.missing_evidence) }}{% endif %}</p>
 {% endif %}
@@ -129,7 +129,7 @@ p,.text{orphans:3;widows:3}
 {% endif %}
 {% elif part == "notes" %}
 {% for n in notes %}
-<div class="note"><p class="small">{{ n.ts|when }} UTC · {{ n.entity_id|thing }}{% if n.actor.startswith("imported:") %} · {{ t.from_sender }}{% endif %}</p>
+<div class="note"><p class="small">{{ n.ts|when }} {{ zone }} · {{ n.entity_id|thing }}{% if n.actor.startswith("imported:") %} · {{ t.from_sender }}{% endif %}</p>
 <div class="text">{{ n.text }}</div></div>
 {% else %}
 <p class="small">{{ t.no_notes }}</p>
@@ -149,10 +149,13 @@ p,.text{orphans:3;widows:3}
 {% elif part == "evidence" %}
 {% if evidence %}
 <p class="small">{{ t.evidence_note }}</p>
+{% if bad_files %}
+<p class="bad">{{ fill("evidence_bad", n=bad_files) }}</p>
+{% endif %}
 <table>
 <thead><tr><th style="width:9%">{{ t.number }}</th><th>{{ t.file }}</th><th style="width:34%">{{ t.source }}</th><th style="width:17%">{{ t.retrieved }}</th></tr></thead>
 <tbody>
-{% for ev in evidence %}<tr><th>{{ ev.number }}</th><td>{{ about(ev.entity_ids)[:max_items]|map("thing")|join(", ") or "–" }}{% if about(ev.entity_ids)|length > max_items %} {{ fill("more", n=about(ev.entity_ids)|length - max_items) }}{% endif %}<br><span class="tag">{{ ev.content_type }} · {{ ev.size|size }}</span><code class="sha">SHA-256 {{ ev.sha256 }}</code></td><td>{{ title(ev.module) }}{% if ev.url %}<br><code>{{ ev.url|short(500) }}</code>{% endif %}</td><td>{{ ev.retrieved_at|when }}</td></tr>
+{% for ev in evidence %}<tr><th>{{ ev.number }}</th><td>{{ about(ev.entity_ids)[:max_items]|map("thing")|join(", ") or "–" }}{% if about(ev.entity_ids)|length > max_items %} {{ fill("more", n=about(ev.entity_ids)|length - max_items) }}{% endif %}<br><span class="tag">{{ ev.content_type }} · {{ ev.size|size }}</span><code class="sha">SHA-256 {{ ev.sha256 }}</code>{% if ev.state != "ok" %}<span class="bad">{{ t["file_" ~ ev.state] }}</span>{% endif %}</td><td>{{ title(ev.module) }}{% if ev.url %}<br><code>{{ ev.url|short(500) }}</code>{% endif %}</td><td>{{ ev.retrieved_at|when }}</td></tr>
 {% endfor %}
 </tbody></table>
 {% else %}

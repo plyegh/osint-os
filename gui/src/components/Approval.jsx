@@ -114,9 +114,9 @@ export function ApprovalCard({ a, netMode, onResolve, index, total, reduceMotion
   );
 }
 
-export function Receipt({ r, utc }) {
+export function Receipt({ r, tz }) {
   const { t } = useT();
-  const time = formatTs(r.resolved_at, utc);
+  const time = formatTs(r.resolved_at, tz);
   return (
     <p className={`receipt ${r.status}`} role="status">
       {r.status === 'approved' ? `✓ ${t('appr.approved', { time })}` : `✕ ${t('appr.denied', { time })}`}
@@ -126,13 +126,13 @@ export function Receipt({ r, utc }) {
 }
 
 /** Oldest first, one card expanded at a time (ux.md §6.2 "ApprovalQueue"). Fails closed on errors. */
-export function ApprovalQueue({ approvals, error, receipts, netMode, onResolve, reduceMotion, utc, queueRef }) {
+export function ApprovalQueue({ approvals, error, receipts, netMode, onResolve, reduceMotion, tz, queueRef }) {
   const { t } = useT();
   const pending = approvals.filter((a) => a.status === 'pending');
   return (
     <section className="approval-queue" aria-label={t('appr.queueTitle')} ref={queueRef}>
       {error && <p className="banner danger" role="alert">{t('appr.loadError')}</p>}
-      {receipts.map((r) => <Receipt key={r.id} r={r} utc={utc} />)}
+      {receipts.map((r) => <Receipt key={r.id} r={r} tz={tz} />)}
       {pending.length > 0 && (
         <ApprovalCard key={pending[0].id} a={pending[0]} index={0} total={pending.length} netMode={netMode}
           onResolve={onResolve} reduceMotion={reduceMotion} />

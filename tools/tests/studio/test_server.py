@@ -572,7 +572,7 @@ def test_static_and_auth_page(client: TestClient) -> None:
 
 def test_prefs_roundtrip(client: TestClient) -> None:
     assert client.get("/api/prefs", headers=AUTH).json()["lang"] == "en"
-    r = client.put("/api/prefs", headers=AUTH, json={"lang": "ko", "reduceMotion": True, "utc": False,
+    r = client.put("/api/prefs", headers=AUTH, json={"lang": "ko", "reduceMotion": True, "tz": "Asia/Seoul",
                                                      "ceilings": {"acme": "direct"}, "lastCase": "acme"})
     assert r.status_code == 200
     assert client.get("/api/prefs", headers=AUTH).json()["ceilings"] == {"acme": "direct"}

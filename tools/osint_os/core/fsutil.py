@@ -2,9 +2,13 @@
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import os
+import shutil
+import stat
 import tempfile
-from collections.abc import Iterator
+import time
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 
@@ -80,6 +84,44 @@ def ensure_parent_dir(path: Path, *, within: Path | None = None) -> Path:
     return parent
 
 
+def hold(fd: int) -> None:
+    """Mark a temporary file or folder as in use, as long as ``fd`` is open."""
+    with contextlib.suppress(OSError):              # a file system without locks
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+@contextlib.contextmanager
+def held_dir(prefix: str) -> Iterator[Path]:
+    """A private temporary folder that ``remove_old`` of another program leaves alone."""
+    with tempfile.TemporaryDirectory(prefix=prefix) as name:
+        fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        try:
+            hold(fd)
+            yield Path(name)
+        finally:
+            os.close(fd)
+
+
+def remove_old(paths: Iterable[Path], age: float) -> None:
+    """Remove temporary files and folders that a killed program has left: our own ones that are older than
+    ``age`` seconds and held by nobody."""
+    for p in paths:
+        with contextlib.suppress(OSError):
+            st = p.lstat()
+            if st.st_uid != os.geteuid() or time.time() - st.st_mtime < age or not (
+                    stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode)):
+                continue
+            fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if stat.S_ISDIR(st.st_mode):
+                    shutil.rmtree(p)
+                else:
+                    p.unlink()
+            finally:
+                os.close(fd)
+
+
 def write_private(path: Path, data: bytes, *, overwrite: bool = True, within: Path | None = None) -> bool:
     """Atomically write ``data`` to ``path`` with mode 0600.
 
@@ -92,6 +134,7 @@ def write_private(path: Path, data: bytes, *, overwrite: bool = True, within: Pa
         fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-")
     try:
         with os.fdopen(fd, "wb") as fh:
+            hold(fh.fileno())
             fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())

@@ -26,6 +26,7 @@ import shutil
 import subprocess  # nosec B404 - argv lists only, no shell
 import tomllib
 import uuid
+import zlib
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -56,7 +57,9 @@ PROVIDERS: dict[str, dict[str, Any]] = {
 }
 MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")
 KEY_RE = re.compile(r"^[\x21-\x7e]{8,1024}$")
-MAX_STREAM_BYTES = 32 * 1024 * 1024
+MAX_STREAM_BYTES = 32 * 1024 * 1024      # of one answer, after decoding
+MAX_ERROR_BYTES = 20_000
+PIECE = 64 * 1024               # decoded at a time: a small packed answer can become gigabytes
 MAX_TOKENS = 16000
 
 
@@ -270,6 +273,10 @@ def _fn_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
                                               "parameters": t["input_schema"]}} for t in tools]
 
 
+async def _once(data: bytes) -> AsyncIterator[bytes]:
+    yield data
+
+
 class Adapter:
     provider_id = ""
 
@@ -279,7 +286,7 @@ class Adapter:
         self._key = key
         self.base_url = base_url
         kw: dict[str, Any] = {"timeout": httpx.Timeout(120.0, connect=15.0), "follow_redirects": False,
-                              "trust_env": False}
+                              "trust_env": False, "headers": {"accept-encoding": "identity"}}
         if transport is not None:
             kw["transport"] = transport
         elif proxy:
@@ -294,13 +301,42 @@ class Adapter:
             text = text.replace(self._key, "***")
         return clean_text(text, 500)
 
+    async def _body(self, resp: httpx.Response, limit: int) -> AsyncIterator[bytes]:
+        """The answer in small pieces. We ask for plain text; gzip and deflate are read all the same, and
+        ``limit`` counts what comes out of them."""
+        enc = resp.headers.get("content-encoding", "").strip().lower()
+        dec = None
+        if resp.is_stream_consumed:             # an answer without a network behind it: already decoded
+            enc = ""
+        if enc in ("gzip", "x-gzip", "deflate"):
+            dec = zlib.decompressobj(zlib.MAX_WBITS + (0 if enc == "deflate" else 16))
+        elif enc not in ("", "identity"):
+            raise ProviderError(f"{self.provider_id}: the answer is packed in a way that was not asked for")
+        total = 0
+        async for data in _once(resp.content) if resp.is_stream_consumed else resp.aiter_raw():
+            more = True
+            while more:
+                if dec is None:
+                    piece, data = data[:PIECE], data[PIECE:]
+                else:
+                    if dec.eof:         # what follows the end is no part of the answer
+                        return
+                    try:
+                        piece, data = dec.decompress(data, PIECE), dec.unconsumed_tail
+                    except zlib.error:
+                        raise ProviderError(f"{self.provider_id}: the answer is damaged") from None
+                total += len(piece)
+                if total > limit:
+                    raise ProviderError("provider response too large")
+                if piece:
+                    yield piece
+                more = bool(data) or dec is not None and len(piece) == PIECE    # zlib can still hold some
+
     async def _error(self, resp: httpx.Response) -> ProviderError:
         body = b""
-        with contextlib.suppress(httpx.HTTPError):
-            async for chunk in resp.aiter_bytes():
-                body += chunk
-                if len(body) > 20_000:
-                    break
+        with contextlib.suppress(httpx.HTTPError, ProviderError):
+            async for piece in self._body(resp, MAX_ERROR_BYTES):
+                body += piece
         msg = body.decode("utf-8", "replace")
         with contextlib.suppress(ValueError, AttributeError, TypeError):
             j = json.loads(msg)
@@ -309,12 +345,15 @@ class Adapter:
         return ProviderError(f"{self.provider_id} HTTP {resp.status_code}: {self._redact(msg)}")
 
     async def _lines(self, resp: httpx.Response) -> AsyncIterator[str]:
-        total = 0
-        async for line in resp.aiter_lines():
-            total += len(line) + 1
-            if total > MAX_STREAM_BYTES:
-                raise ProviderError("provider response too large")
-            yield line
+        rest = bytearray()
+        async for piece in self._body(resp, MAX_STREAM_BYTES):
+            rest += piece
+            if b"\n" in piece:
+                *lines, rest = rest.split(b"\n")
+                for line in lines:
+                    yield line.removesuffix(b"\r").decode("utf-8", "replace")
+        if rest:
+            yield rest.decode("utf-8", "replace")
 
     async def _sse(self, resp: httpx.Response) -> AsyncIterator[str]:
         data: list[str] = []

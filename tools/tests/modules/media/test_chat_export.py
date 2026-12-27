@@ -8,6 +8,7 @@ import json
 import time
 import zipfile
 from datetime import UTC, date, datetime
+from email.errors import HeaderParseError
 
 import pytest
 from conftest import FakeContext, run_module
@@ -462,9 +463,9 @@ def test_hostile_files_take_linear_time():
         (mail, mail + "From: " + "=?a?q?b?= " * 700 + "\n\n"),
         (mail + part, "--B\nContent-Type: text/html\n\n" + "<style" * 5000 + "\n"),
     ):
-        start = time.monotonic()
+        start = time.process_time()
         read(head + unit * (size // len(unit)))
-        assert time.monotonic() - start < 8, unit[:40]
+        assert time.process_time() - start < 8, unit[:40]
 
 
 # ------------------------------------------------------------------ the module
@@ -526,3 +527,50 @@ async def test_too_large_and_no_result(tmp_path, monkeypatch):
 def test_words_right_behind_a_link_are_no_part_of_it(head):
     r = read(head + "https://naver.me/abcd비밀번호는hunter2야 https://b.example/%ED%95%9C?a=1입니다\n")
     assert items(r) == {"https://naver.me/abcd": 1, "https://b.example/%ED%95%9C?a=1": 1}
+
+
+# ------------------------------------------------------------------ one bad mail (1.0.0 E3), long ones (E2)
+def _mails(*texts: str) -> bytes:
+    return "".join(f"From - Mon Jan  1 00:00:00 2024\n{t}\n\n" for t in texts).encode()
+
+
+GOOD = "From: Lee <lee@b.example>\nSubject: x\n\nhttps://b.example/1"
+
+
+def test_a_broken_name_does_not_stop_a_mailbox():
+    r = read(_mails(GOOD, "From: =?utf-8?B?QW5uA?= <ann@a.example>\n\nhi", GOOD))
+    assert r["messages"] == 3 and people(r) == {"lee@b.example": 2, "ann@a.example": 1}
+    assert {p["value"]: p["name"] for p in r["people"]}["ann@a.example"] == "Ann" and r["unreadable"] == 0
+
+
+def test_a_mail_that_breaks_the_reader_is_counted(monkeypatch):
+    def words(value):
+        if "bad" in value:
+            raise HeaderParseError("x")
+        return value
+    _chat._few_addresses.cache_clear()
+    monkeypatch.setattr(_chat, "_words", words)
+    r = read(_mails(GOOD, "From: bad <c@c.example>\n\nhttps://c.example/", GOOD))
+    assert r["unreadable"] == 1 and people(r)["lee@b.example"] == 2 and items(r) == {"https://b.example/1": 2}
+
+
+def test_a_zero_byte_in_a_mailbox():
+    assert read(_mails("From: a@a.example\n\nx\0y", GOOD))["messages"] == 2
+
+
+async def test_what_is_left_out_of_a_mailbox_is_said(tmp_path, monkeypatch):
+    many = ", ".join(f"r{i}@example.net" for i in range(900))
+    r = read(_mails(f"From: a@a.example\nTo: {many}\n\nhi"))
+    assert r["people_total"] == 901 and r["long"] == 0
+    monkeypatch.setattr(_chat, "MAX_HEADER", 1000)
+    monkeypatch.setattr(_chat, "MAX_PEOPLE", 10)
+    r = read(_mails(f"From: a@a.example\nTo: {many}\n\nhi", GOOD))
+    assert r["long"] == 1 and all(p["value"].endswith(".example") or p["value"].endswith("example.net")
+                                  for p in r["people"])
+
+    async def apart(_path):
+        return r
+    monkeypatch.setattr(chat_export, "analyse_apart", apart)
+    got = await run_module(ChatExport, FakeContext(ChatExport), entity(tmp_path, b"From "))
+    codes = {x.code for x in got.logs}
+    assert {"partial", "chat_long", "chat_more_people"} <= codes

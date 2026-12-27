@@ -29,9 +29,18 @@ Approved exceptions (`docs/security/exceptions.md`, mirrored in `installer/ci/gr
 applied by grype before the gate.
 
 Every release carries `*.grype.json`, `*.scan-summary.txt`, `*.gate.txt` and `*.debsecan.txt`,
-so the WAIT list is public. The daily scan (`scan-daily.yml`) re-runs the gate against the latest
-release SBOM; when a WAIT item becomes BLOCK (Kali shipped the fix), the issue it opens asks for
-a rebuild.
+so the WAIT list is public. The daily scan (`scan-daily.yml`) re-runs the gate against the SBOM of the latest
+published release; while none is published, against the one that the latest `build-iso` run left (artifact
+`sbom-<architecture>`, 90 days). When a WAIT item becomes BLOCK (Kali shipped the fix), the issue it opens asks for
+a rebuild. An SBOM that cannot be fetched is a finding; "there is none" is a warning in the run.
+
+The hash locks have their own check, `installer/audit-locks.sh`: any advisory by package name fails; one that OSV has only
+for the Git repository fails when there is a fixed release. The three npm locks: `npm audit`, High and Critical.
+
+## Before the release build
+
+A tag starts the build only when the workflow `ci` passed for the same commit (`installer/ci/ci-green.sh`). The draft
+release needs both images, the update bundle for the previous release and the attestation.
 
 ## Not covered
 

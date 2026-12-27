@@ -3,16 +3,17 @@
 #
 #   installer/build-update.sh <from-commit> <out-dir>
 #
-# <from-commit> is the commit of the release being updated. The bundle is only possible when the
-# hash-locked Python libraries of the app did not change since then, and the locks of the external tools
-# only lost packages (apply.sh uninstalls them, without a network); more needs a new ISO. A tool that is new in
-# the image travels as its hash-locked wheels, for both architectures. Changed build hooks, a changed kernel
+# <from-commit> is the commit of the release being updated. Changed and new Python libraries of the app travel as
+# their hash-locked wheels, for both architectures and the Python version of the image, and so does a tool that is new
+# in the image. The locks of the other external tools may only have lost packages (apply.sh uninstalls them, without a
+# network); more needs a new ISO, and so do changed locks of the AI CLIs. Changed build hooks, a changed kernel
 # command line or removed packages need a reviewed migration: installer/update/migrations/<version>/ (README
 # there; its debs.txt pins new Kali packages that travel in the bundle). A release that only changes the app and
 # overlay files (a hotfix) needs none, and no network on the installed system.
 # Built from `git archive HEAD`: commit first. The result, osint-os-update-<version>.tar.gz, is
 # reproducible (same commits = same bytes) and works on amd64 and arm64 (pure-Python wheel, tool wheels for
 # both, packages without an architecture; others come from Kali).
+# The guides and the licence texts (/usr/share/osint-os/{docs,LICENSES}) are in every bundle.
 # Network: PyPI, and KALI_MIRROR for debs.txt. DEB_CACHE=<dir>: packages that are there already (Kali deletes old
 # versions); the pinned hashes apply either way.
 #
@@ -35,9 +36,9 @@ SOURCE_DATE_EPOCH="$(git -C "$REPO" log -1 --format=%ct "$HEAD")"
 export SOURCE_DATE_EPOCH
 [ -z "$(git -C "$REPO" status --porcelain --untracked-files=no)" ] || die "commit your changes first"
 
-same=(installer/locks/osint-os.txt installer/locks/ai-clis installer/shims data/catalog/NOTICE.md)
+same=(installer/locks/ai-clis installer/shims)
 git -C "$REPO" diff --quiet "$FROM" "$HEAD" -- "${same[@]}" \
-	|| die "libraries, tool shims or the catalog licence note changed since $FROM: this release needs a new ISO"
+	|| die "the locks of the AI CLIs or the tool shims changed since $FROM: this release needs a new ISO"
 OVERLAY=os/overlay/includes.chroot
 version="$(git -C "$REPO" show "$HEAD:VERSION")" from_version="$(git -C "$REPO" show "$FROM:VERSION")"
 [ "$version" != "$from_version" ] || die "VERSION is still $version"
@@ -75,7 +76,7 @@ tools="$(python3 -I "$WORK/tree/installer/update/only-removals.py" "$WORK/from/i
 smaller="$(sed -n '/^[^+]/p' <<<"$tools")" added="$(sed -n 's/^+//p' <<<"$tools")"
 shims="$(python3 -I "$WORK/tree/installer/tool-shims.py" "$WORK/tree")" || die "bad shims in tools.lock.json"
 name="osint-os-update-$version" B="$WORK/osint-os-update-$version"
-mkdir -p "$B/rootfs" "$B/wheels" "$B/debs"
+mkdir -p "$B/rootfs" "$B/wheels" "$B/libraries" "$B/debs"
 
 "${PYTHON:-python3}" -m venv "$WORK/venv"
 "$WORK/venv/bin/python" -I -m pip install -q --no-cache-dir --require-hashes --only-binary :all: --no-deps \
@@ -83,18 +84,27 @@ mkdir -p "$B/rootfs" "$B/wheels" "$B/debs"
 wheel="$("$HERE/build-app-wheel.sh" "$WORK/tree" "$WORK/dist" "$WORK/venv/bin/python")"
 cp "$wheel" "$B/"
 cp "$WORK/tree/installer/update/apply.sh" "$B/"
-cp "$WORK/tree/installer/locks/osint-os.txt" "$B/osint-os.lock"
+cp "$WORK/from/installer/locks/osint-os.txt" "$B/osint-os.lock"      # what has to be installed before
 
-# new tools: the wheels of their lock for both architectures (tags as in stage-payload.sh)
+# fetch <architecture> <requirements> <dir>: the wheels, for the Python of the image (tags as in stage-payload.sh)
+fetch() {
+	local m platforms=()
+	for m in {28..5}; do platforms+=(--platform "manylinux_2_${m}_$1"); done
+	platforms+=(--platform "manylinux2014_$1")
+	[ "$1" != x86_64 ] || platforms+=(--platform manylinux2010_x86_64 --platform manylinux1_x86_64)
+	"$WORK/venv/bin/python" -I -m pip download -q --no-cache-dir --require-hashes --no-deps --only-binary :all: \
+		--python-version 3.14 --implementation cp "${platforms[@]}" -d "$3" -r "$2"
+}
+# libraries of the app that are new or changed, and the names of those that are gone
+python3 -I "$WORK/tree/installer/update/libraries.py" changed "$B/osint-os.lock" "$WORK/tree/installer/locks/osint-os.txt" "$B"
+if [ -s "$B/libraries.req" ]; then
+	for arch in x86_64 aarch64; do fetch "$arch" "$B/libraries.req" "$B/libraries"; done
+fi
+python3 -I "$WORK/tree/installer/update/libraries.py" check "$B/libraries.req" "$B/libraries" || die "the libraries are not complete"
+# new tools: the wheels of their lock
 printf '%s' "${added:+$added$'\n'}" > "$B/new-tools.txt"
 for t in $added; do
-	for arch in x86_64 aarch64; do
-		platforms=()
-		for m in {28..17}; do platforms+=(--platform "manylinux_2_${m}_$arch"); done
-		"$WORK/venv/bin/python" -I -m pip download -q --no-cache-dir --require-hashes --no-deps --only-binary :all: \
-			--python-version 3.14 --implementation cp "${platforms[@]}" --platform "manylinux2014_$arch" \
-			-d "$B/wheels" -r "$WORK/tree/installer/locks/$t.txt"
-	done
+	for arch in x86_64 aarch64; do fetch "$arch" "$WORK/tree/installer/locks/$t.txt" "$B/wheels"; done
 done
 
 # packages: new entries of the image's list, and the reviewed list of removals
@@ -124,6 +134,8 @@ fi
 : > "$B/rootfs.list"
 # the files outside the overlay that the image has as they are
 declare -A outside=([data/catalog/catalog.json]=usr/share/osint-os/catalog/catalog.json
+	[data/catalog/NOTICE.md]=usr/share/osint-os/catalog/NOTICE.md
+	[installer/locks/osint-os.txt]=usr/share/osint-os/locks/osint-os.txt
 	[installer/tools.lock.json]=etc/osint-os/tools.lock.json)
 for t in $smaller $added; do outside[installer/locks/$t.txt]=usr/share/osint-os/locks/$t.txt; done
 while read -r file path; do outside[$path]=usr/lib/osint-os/tool-shims/$file; done <<<"$shims"
@@ -149,6 +161,23 @@ while IFS= read -r -d '' path; do
 	install -D -m "$mode" "$WORK/tree/$path" "$B/rootfs/$rel"
 	printf '%s %s %s\n' "$mode" "$old" "$rel" >> "$B/rootfs.list"
 done < <(git -C "$REPO" diff -z --name-only --no-renames "$FROM" "$HEAD" -- "$OVERLAY" "${!outside[@]}")
+
+# what the image makes out of its sources: the guides, and the licence texts of all wheels in it (the same for both
+# architectures). Texts of packages that are gone go.
+in_image() { python3 -I -c 'import json, sys
+print("osint-os", *(t["name"] for t in json.load(open(sys.argv[1]))["tools"] if t.get("preinstalled")))' "$1/installer/tools.lock.json"; }
+python3 -I "$WORK/tree/installer/docs-html.py" "$WORK/tree/docs" "$WORK/share/docs" || die "the guides cannot be converted"
+read -ra locks < <(in_image "$WORK/tree")
+for t in "${locks[@]}"; do fetch x86_64 "$WORK/tree/installer/locks/$t.txt" "$WORK/all-wheels"; done
+python3 -I "$WORK/tree/installer/licences.py" "$WORK/tree" "$WORK/all-wheels" "$WORK/share/LICENSES" "${locks[@]}" || die "licence texts are not complete"
+read -ra locks < <(in_image "$WORK/from")
+while IFS= read -r file; do
+	[ -e "$WORK/share/LICENSES/$file" ] || printf 'delete - usr/share/osint-os/LICENSES/%s\n' "$file" >> "$B/rootfs.list"
+done < <(for t in "${locks[@]}"; do sed -nE 's/^([a-z0-9-]+)==.*/python-\1.txt/p' "$WORK/from/installer/locks/$t.txt"; done | sort -u)
+while IFS= read -r file; do
+	install -D -m 0644 "$WORK/share/$file" "$B/rootfs/usr/share/osint-os/$file"
+	printf '0644 - usr/share/osint-os/%s\n' "$file" >> "$B/rootfs.list"
+done < <(cd "$WORK/share" && find docs LICENSES -type f | sort)
 
 {
 	echo "version=$version"

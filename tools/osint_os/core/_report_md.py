@@ -1,6 +1,6 @@
 # ruff: noqa
 # Made by osint_os.core.report_made. Do not edit.
-MADE_FROM = '6d74a7082355bf01c1cbc62d71802fd16c941bde00120e8152cc5e50de56908b jinja2 3.1.6'
+MADE_FROM = '0766191d4820269f139b6c0ac468d0b9b5d36f33584d3b0cc8a4ee414f3dcda0 jinja2 3.1.6'
 from jinja2.runtime import LoopContext, Macro, Markup, Namespace, TemplateNotFound, TemplateReference, TemplateRuntimeError, Undefined, escape, identity, internalcode, markup_join, missing, str_join
 name = 'report.md.j2'
 
@@ -172,6 +172,8 @@ def root(context, missing=missing, environment=environment):
         yield '\n\n'
     yield '> '
     yield str(environment.finalize(environment.getattr((undefined(name='t') if l_0_t is missing else l_0_t), 'untrusted')))
+    yield ' '
+    yield str(environment.finalize(environment.getattr((undefined(name='t') if l_0_t is missing else l_0_t), 'zone')))
     yield '\n\n'
     if (undefined(name='imported') if l_0_imported is missing else l_0_imported):
         pass
@@ -195,6 +197,7 @@ def root(context, missing=missing, environment=environment):
         l_1_counts = resolve('counts')
         l_1_watched = resolve('watched')
         l_1_evidence = resolve('evidence')
+        l_1_bad_files = resolve('bad_files')
         l_1_files = resolve('files')
         l_1_method = resolve('method')
         l_1_scope = resolve('scope')
@@ -305,11 +308,14 @@ def root(context, missing=missing, environment=environment):
             pass
             t_14 = 1
             for l_2_n in (undefined(name='notes') if l_1_notes is missing else l_1_notes):
+                l_2_zone = resolve('zone')
                 _loop_vars = {}
                 pass
                 yield '**'
                 yield str(environment.finalize(t_11(environment.getattr(l_2_n, 'ts'))))
-                yield ' UTC** · '
+                yield ' '
+                yield str(environment.finalize((undefined(name='zone') if l_2_zone is missing else l_2_zone)))
+                yield '** · '
                 yield str(environment.finalize(t_10(environment.getattr(l_2_n, 'entity_id'))))
                 if context.call(environment.getattr(environment.getattr(l_2_n, 'actor'), 'startswith'), 'imported:', _loop_vars=_loop_vars):
                     pass
@@ -319,7 +325,7 @@ def root(context, missing=missing, environment=environment):
                 yield str(environment.finalize(t_7(environment.getattr(l_2_n, 'text'))))
                 yield '\n\n'
                 t_14 = 0
-            l_2_n = missing
+            l_2_n = l_2_zone = missing
             if t_14:
                 pass
                 yield str(environment.finalize(environment.getattr((undefined(name='t') if l_0_t is missing else l_0_t), 'no_notes')))
@@ -387,7 +393,13 @@ def root(context, missing=missing, environment=environment):
             if (undefined(name='evidence') if l_1_evidence is missing else l_1_evidence):
                 pass
                 yield str(environment.finalize(environment.getattr((undefined(name='t') if l_0_t is missing else l_0_t), 'evidence_note')))
-                yield '\n\n| '
+                yield '\n\n'
+                if (undefined(name='bad_files') if l_1_bad_files is missing else l_1_bad_files):
+                    pass
+                    yield '**'
+                    yield str(environment.finalize(context.call((undefined(name='fill') if l_0_fill is missing else l_0_fill), 'evidence_bad', n=(undefined(name='bad_files') if l_1_bad_files is missing else l_1_bad_files), _loop_vars=_loop_vars)))
+                    yield '**\n\n'
+                yield '| '
                 yield str(environment.finalize(environment.getattr((undefined(name='t') if l_0_t is missing else l_0_t), 'number')))
                 yield ' | '
                 yield str(environment.finalize(environment.getattr((undefined(name='t') if l_0_t is missing else l_0_t), 'file')))
@@ -416,6 +428,11 @@ def root(context, missing=missing, environment=environment):
                     yield str(environment.finalize(environment.getattr(l_2_ev, 'content_type')))
                     yield ' | '
                     yield str(environment.finalize(environment.getattr(l_2_ev, 'sha256')))
+                    if (environment.getattr(l_2_ev, 'state') != 'ok'):
+                        pass
+                        yield ' **'
+                        yield str(environment.finalize(environment.getitem((undefined(name='t') if l_0_t is missing else l_0_t), str_join(('file_', environment.getattr(l_2_ev, 'state'), )))))
+                        yield '**'
                     yield ' | '
                     yield str(environment.finalize(t_9(environment.getattr(l_2_ev, 'size'))))
                     yield ' | '
@@ -537,7 +554,7 @@ def root(context, missing=missing, environment=environment):
                 pass
                 yield str(environment.finalize(environment.getattr((undefined(name='t') if l_0_t is missing else l_0_t), 'no_modules')))
                 yield '\n\n'
-    l_1_loop = l_1_part = l_1_confirmed = l_1_opened = l_1_gaps = l_1_unchecked = l_1_notes = l_1_changes = l_1_counts = l_1_watched = l_1_evidence = l_1_files = l_1_method = l_1_scope = l_1_generated = l_1_audit = missing
+    l_1_loop = l_1_part = l_1_confirmed = l_1_opened = l_1_gaps = l_1_unchecked = l_1_notes = l_1_changes = l_1_counts = l_1_watched = l_1_evidence = l_1_bad_files = l_1_files = l_1_method = l_1_scope = l_1_generated = l_1_audit = missing
     for l_1_part in environment.getattr((undefined(name='report') if l_0_report is missing else l_0_report), 'appendix'):
         l_1_entities_by_type = resolve('entities_by_type')
         l_1_relations = resolve('relations')
@@ -685,4 +702,4 @@ def root(context, missing=missing, environment=environment):
     l_1_part = l_1_entities_by_type = l_1_relations = l_1_timeline = missing
 
 blocks = {}
-debug_info = '3=85&4=103&5=112&7=119&8=125&11=145&13=147&14=150&16=155&17=159&19=163&20=166&23=171&25=173&26=176&30=185&31=203&33=207&34=209&36=211&37=214&39=216&42=218&43=220&44=223&46=225&47=227&48=229&51=231&52=234&54=236&56=238&58=240&59=242&62=244&63=246&64=248&66=250&67=254&69=262&72=265&73=268&75=274&76=280&81=299&84=301&85=304&86=308&89=316&92=322&95=324&96=326&97=328&100=334&102=342&103=348&107=380&110=382&111=384&112=386&114=388&116=398&117=405&121=429&124=431&125=434&127=436&129=442&130=446&134=456&135=459&136=463&137=466&138=472&141=485&142=489&143=493&144=497&147=509&148=512&150=518&151=523&155=535&160=538&161=545&163=547&164=550&165=555&167=559&169=569&170=576&174=607&177=610&179=612&180=615&182=623&183=631&187=653&191=657&192=660&194=666&195=670&199=680'
+debug_info = '3=85&4=103&5=112&7=119&8=125&11=145&13=147&14=150&16=155&17=159&19=163&20=166&23=171&25=175&26=178&30=187&31=206&33=210&34=212&36=214&37=217&39=219&42=221&43=223&44=226&46=228&47=230&48=232&51=234&52=237&54=239&56=241&58=243&59=245&62=247&63=249&64=251&66=253&67=257&69=265&72=268&73=271&75=277&76=283&81=302&84=304&85=307&86=312&89=322&92=328&95=330&96=332&97=334&100=340&102=348&103=354&107=386&110=388&111=390&112=392&114=394&115=397&118=400&120=410&121=417&125=446&128=448&129=451&131=453&133=459&134=463&138=473&139=476&140=480&141=483&142=489&145=502&146=506&147=510&148=514&151=526&152=529&154=535&155=540&159=552&164=555&165=562&167=564&168=567&169=572&171=576&173=586&174=593&178=624&181=627&183=629&184=632&186=640&187=648&191=670&195=674&196=677&198=683&199=687&203=697'

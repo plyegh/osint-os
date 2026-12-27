@@ -31,7 +31,7 @@ The third end within two minutes: it stops and shows a message with [Try again],
 
 ## REST (JSON)
 ```
-GET  /api/health                       -> {"ok":true,"version":...}
+GET  /api/health                       -> {"ok":true,"version":...,"live":bool}
 GET  /api/system                       -> hardening/net status summary (from `osint doctor --json`)
 GET  /api/cases | POST /api/cases {title?, name?, description, scope[]}   (title without a visible character -> 422, null = none)
 GET  /api/cases/{name}                 -> settings + counts
@@ -54,7 +54,7 @@ POST /api/cases/{name}/files?name=  (raw file body, <= 512 MiB) -> 201 {input, n
      copies a file of the investigator to <case>/files/ (0600, never overwrites); `input` goes to /runs
 POST /api/cases/{name}/pivot {entity_id, modules?, level_max} -> {run_id}
      An edge of the graph has `role` when its relation has one (`registered_by`: registrar, registrant, abuse, ...)
-GET  /api/cases/{name}/graph | /entities?type=&q= | /entities/{id} | /evidence | /timeline | /audit
+GET  /api/cases/{name}/graph | /entities?type=&q=&limit=&offset= | /entities/count?type=&q= -> {total} | /entities/{id} | /evidence | /timeline | /audit
 GET  /api/cases/{name}/evidence/{sha256}                    -> download
 GET  /api/cases/{name}/thumbnails/{entity_id}               -> small picture re-encoded in the no-network sandbox
 GET  /api/cases/{name}/report/draft                         -> {title, author, summary, sections, appendix, mask}   (what was saved, with the defaults filled in)
@@ -104,7 +104,7 @@ POST /api/cases/import (raw archive, <= 512 MiB) -> 201 {name, imported, before}
      `before`: titles of cases that came from the same file (SHA-256). Archives are checked one at a time, but an upload blocks nobody:
      60 s without a byte ends it (408 cut_off, also for /files)
      422 {detail, code}: not_an_archive damaged too_large bad_name bad_member manifest hash schema newer bad_data audit; 507 no_space; 413 too large
-GET  /api/prefs | PUT /api/prefs {lang: en|ko, theme: dark|light, reduceMotion, utc, ceilings}   (theme: default dark)
+GET  /api/prefs | PUT /api/prefs {lang: en|ko, theme: dark|light, reduceMotion, tz, ceilings}   (theme: default dark)
 GET  /api/approvals?case= | POST /api/approvals/{id}/approve | /deny
      `level` is the level that will run; a stored request whose `level` and `level_max` differ is refused (409)
 GET  /api/ai/providers | PUT /api/ai/providers/{p} {model, enabled} (keys via POST /api/ai/keys/{p} -> libsecret)
@@ -124,3 +124,9 @@ GET    /api/cases/{name}/reports/{file}/view -> the HTML report with a CSP of it
 `wiped: false`: removed, but another program was reading the case, so traces can be in the database file until it is closed.
 Studio shows the report in an iframe with an empty `sandbox`; only for this the page's CSP has `frame-src 'self'` instead of `'none'`.
 Runs on a removed item stay in the history with `entity_id: null` and an empty input. The AI gateway has none of the three.
+
+## 1.0.0
+* 503 `case_unavailable` where a case cannot be opened now (before: 409 damaged, or 507 for a full disk); rows of `/api/cases` carry `unavailable`.
+* `GET /api/docs` -> the offline guides that exist; `GET /api/docs/{name}/view` -> the page, in the confined view of reports. Names come from a fixed list.
+* Export answers have `path`. Report options have `tz`. An old `utc: true` in the settings becomes `tz: "UTC"`.
+* A connection that sends nothing for 10 s is closed; of more than 24 idle ones the longest idle goes.

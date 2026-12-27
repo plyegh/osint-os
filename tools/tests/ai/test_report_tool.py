@@ -27,8 +27,9 @@ async def test_no_draft_and_hidden(tmp_path: Path, fmt: str) -> None:
         "mcp:local", "report", {"case": "c1", "format": fmt})
     assert res["ok"], res
     data = unwrap(res["data"])
+    assert "path" not in data and str(tmp_path) not in json.dumps(res)
     assert data["hidden"] == ["phones", "emails", "names"] and "John" not in json.dumps(res)
-    text = Path(data["path"]).read_text()
+    text = (tmp_path / "cases" / "c1" / "reports" / data["file"]).read_text()
     for secret in ("John Doe", "john@", "1234-5678", "1012345678", "My title", "Me Myself", "not finished"):
         assert secret not in text, secret
     with Case.open(tmp_path / "cases", "c1") as case:

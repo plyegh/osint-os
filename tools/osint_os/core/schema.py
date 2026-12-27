@@ -4,6 +4,8 @@ from __future__ import annotations
 import sqlite3
 import time
 
+from .errors import CaseUnavailable
+
 MIGRATIONS: list[str] = [
     # v1 — initial schema
     """
@@ -109,11 +111,19 @@ def migrate(conn: sqlite3.Connection) -> int:
                              (version, time.time()))
             conn.execute("COMMIT")
         except BaseException:
-            conn.execute("ROLLBACK")
+            if conn.in_transaction:     # SQLite rolls back by itself when the disk is full
+                conn.execute("ROLLBACK")
             raise
+    return check_version(conn)
+
+
+def check_version(conn: sqlite3.Connection) -> int:
     current = schema_version(conn)
     if current > len(MIGRATIONS):
-        raise RuntimeError(f"case database schema v{current} is newer than this engine")
+        raise CaseUnavailable(f"case database schema v{current} is newer than this engine")
+    if current < len(MIGRATIONS):
+        raise CaseUnavailable("this case was made by an older version and can only be read here; open it "
+                              "once where it can be changed")
     return current
 
 

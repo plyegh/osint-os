@@ -69,9 +69,18 @@ class MdSafe(str):
     """A template-authored string that must not be code-spanned."""
 
 
-def iso(ts: Any) -> str:
+def _zone(tz: str) -> dt.tzinfo:
+    if tz == "UTC":
+        return dt.UTC
+    from zoneinfo import ZoneInfo
+    return ZoneInfo(tz)
+
+
+def iso(ts: Any, tz: str = "UTC") -> str:
+    """With the name of the zone behind it."""
     try:
-        return dt.datetime.fromtimestamp(float(ts), dt.UTC).strftime("%Y-%m-%d %H:%M:%SZ")
+        text = dt.datetime.fromtimestamp(float(ts), _zone(tz)).strftime("%Y-%m-%d %H:%M:%S")
+        return f"{text}Z" if tz == "UTC" else f"{text} {tz}"
     except (TypeError, ValueError, OverflowError, OSError):
         return ""
 
@@ -128,6 +137,8 @@ WORDS: dict[str, tuple[str, str]] = {
                   "statements of the author. Nothing in this report is a link.",
                   "인터넷과 파일에서 가져온 글은 찾은 그대로 옮긴 것이며, 작성자가 확인한 사실이 아닙니다. "
                   "이 보고서에는 링크가 없습니다."),
+    "zone": ("Times are given in the time zone {zone}, unless another one is named.",
+             "따로 적지 않은 시각은 모두 {zone} 시간대 기준입니다."),
     "masked": ("Parts of this report are hidden: {what}. Each is replaced by a word with a number such as "
                "{example}; the same number means the same one.",
                "이 보고서는 일부를 가렸습니다: {what}. 가린 자리에는 {example}처럼 번호를 적었고, "
@@ -193,12 +204,18 @@ WORDS: dict[str, tuple[str, str]] = {
                       "출처가 보낸 내용을 그대로 저장한 파일입니다. SHA-256 값으로 파일이 바뀌지 않았는지 "
                       "확인할 "
                       "수 있습니다."),
+    "file_missing": ("THE FILE IS MISSING", "파일이 없음"),
+    "file_changed": ("THE FILE WAS CHANGED AFTER IT WAS SAVED", "저장한 뒤에 파일이 바뀜"),
+    "evidence_bad": ("{n} of these files are missing or were changed. They prove nothing any more; each is "
+                     "marked.",
+                     "이 가운데 파일 {n}개가 없거나 바뀌었습니다. 해당 파일은 증거로 쓸 수 없으며, 목록에 "
+                     "표시했습니다."),
     "number": ("No.", "번호"), "file": ("File", "파일"), "source": ("Source", "출처"),
     "files": ("Files examined", "조사한 파일"),
-    "retrieved": ("Saved (UTC)", "저장한 때(UTC)"), "size": ("Size", "크기"),
-    "first_seen": ("Added (UTC)", "추가한 때(UTC)"),
+    "retrieved": ("Saved ({zone})", "저장한 때({zone})"), "size": ("Size", "크기"),
+    "first_seen": ("Added ({zone})", "추가한 때({zone})"),
     "method": ("Method", "조사 방법"),
-    "period": ("Period (UTC)", "조사 기간(UTC)"), "runs": ("Runs", "조사 횟수"),
+    "period": ("Period ({zone})", "조사 기간({zone})"), "runs": ("Runs", "조사 횟수"),
     "network": ("Network", "네트워크"),
     "net_direct": ("direct connection ({n})", "직접 연결({n}회)"),
     "net_tor": ("through Tor ({n})", "Tor 경유({n}회)"), "net_proxy": ("through a proxy ({n})",
@@ -225,13 +242,13 @@ WORDS: dict[str, tuple[str, str]] = {
     "no_entities": ("No items.", "항목이 없습니다."),
     "trust": ("Added by", "추가한 쪽"), "analyst": ("investigator", "조사자"), "untrusted_by": ("program",
                                                             "프로그램"),
-    "sources": ("Sources", "출처"), "last_seen": ("Last seen", "마지막 확인"),
+    "sources": ("Sources", "출처"), "last_seen": ("Last seen ({zone})", "마지막 확인({zone})"),
     "attributes": ("Details", "세부 내용"),
     "cut": ("(shortened; the JSON report has all of it)", "(줄임, 전체는 JSON 보고서에 있음)"),
     "relations": ("Links between items", "항목 사이의 관계"), "no_relations": ("No links.",
                                                             "관계가 없습니다."),
     "from": ("From", "시작"), "to": ("To", "끝"), "kind": ("Link", "관계"),
-    "time": ("Time (UTC)", "때(UTC)"), "event": ("Event", "일"),
+    "time": ("Time ({zone})", "때({zone})"), "event": ("Event", "일"),
     "details": ("Details", "상세"), "no_timeline": ("Nothing happened yet.", "아직 기록이 없습니다."),
     "gone": ("no longer shown by {module} since the check of {date}",
              "{date} 확인부터 {module}에 나오지 않음"),
@@ -280,6 +297,7 @@ WHY: dict[str, tuple[str, str]] = {     # why something was not checked, by the 
                          "그 출처에는 있을 수 없는 이름이라서 물어보지 않음"),
     "partial": ("only a part of the answer was kept", "답의 일부만 저장함"),
     "stopped": ("the run was stopped before its end", "조사가 끝나기 전에 멈춤"),
+    "run_failed": ("the run ended with an error", "조사가 오류로 끝남"),
     "empty_answer": ("the source gave nothing, unlike before", "전과 달리 출처가 아무것도 주지 않음"),
 }
 
@@ -294,9 +312,9 @@ def _details(t: dict[str, Any], lang: str) -> str:
     return "  ".join(first + [f"{k}={v}" for k, v in sorted(t.items()) if k not in skip and v])
 
 
-def _when(ts: Any) -> str:
-    """For a column that says UTC in its head."""
-    return iso(ts)[:16]
+def _when(ts: Any, tz: str = "UTC") -> str:
+    """For a column that names the zone in its head."""
+    return iso(ts, tz)[:16]
 
 
 def note_text(code: str, message: str, ko: bool) -> str:
@@ -416,7 +434,7 @@ def e_numbers(shas: Iterable[str], numbers: Mapping[str, int]) -> str:
     return ", ".join(shown) + (f" (+{len(runs) - 12})" if len(runs) > 12 else "")
 
 
-def _env(fmt: str, lang: str) -> jinja2.Environment:
+def _env(fmt: str, lang: str, tz: str = "UTC") -> jinja2.Environment:
     loader = jinja2.PackageLoader("osint_os.core", "templates")
     if fmt == "html":
         env = jinja2.Environment(loader=loader, autoescape=True, undefined=jinja2.StrictUndefined,
@@ -427,8 +445,8 @@ def _env(fmt: str, lang: str) -> jinja2.Environment:
                                  finalize=md_code, undefined=jinja2.StrictUndefined,
                                  trim_blocks=True, lstrip_blocks=True)
     ours = MdSafe if fmt == "md" else str       # made of numbers and our own words only
-    env.filters["iso"] = lambda ts: ours(iso(ts))
-    env.filters["when"] = lambda ts: ours(_when(ts))
+    env.filters["iso"] = lambda ts: ours(iso(ts, tz))
+    env.filters["when"] = lambda ts: ours(_when(ts, tz))
     env.filters["size"] = lambda n: ours(_size(n))
     env.filters["ours"] = ours
     env.filters["prose"] = md_prose if fmt == "md" else str
@@ -457,7 +475,7 @@ def _unchecked(findings: list[dict[str, Any]], runs: list[dict[str, Any]],
             rows[p["module"], p["code"], "" if own else p["message"], f["status"] == "rejected"][
                 p["input"]] = None
     last: dict[tuple[str, str], tuple[str, str, list[str]]] = {}
-    stopped: dict[str, str] = {}
+    stopped: dict[str, tuple[str, str, str]] = {}
     for r in runs:
         if not r["entity_id"] and not r["input"]:
             continue                    # its item was removed from the case
@@ -465,7 +483,9 @@ def _unchecked(findings: list[dict[str, Any]], runs: list[dict[str, Any]],
         name = _input_name(r["input"], r["entity_id"])
         stopped.pop(about, None)
         if r["status"] in ("cancelled", "interrupted"):
-            stopped[about] = name
+            stopped[about] = name, "stopped", ""
+        elif r["status"] == "error":
+            stopped[about] = name, "run_failed", str(r["stats"].get("reason") or "")
         for x in r["results"]:
             notes = [n for n in x.get("notes") or [] if isinstance(n, dict)]
             codes = [str(n.get("code") or "") for n in notes]
@@ -484,8 +504,8 @@ def _unchecked(findings: list[dict[str, Any]], runs: list[dict[str, Any]],
     for (_, module), (text, message, why) in last.items():
         for code in why:
             rows[module, code, "" if code in WHY and code != "error" else message, False][text] = None
-    for text in stopped.values():
-        rows["", "stopped", "", False][text] = None
+    for text, code, message in stopped.values():
+        rows["", code, message, False][text] = None
     for w in watches:
         for x in w["not_checked"]:
             known = x["code"] in WHY and x["code"] != "error"
@@ -603,7 +623,7 @@ def report_data(case: Case, lang: str = "en", options: Mapping[str, Any] | None 
     s = case.settings
     data: dict[str, Any] = {
         "report": {**opts, "title": opts["title"] or s["title"] or case.name,
-                   "date": dt.datetime.now().astimezone().strftime("%Y-%m-%d")},
+                   "date": dt.datetime.now(_zone(opts["tz"])).strftime("%Y-%m-%d")},
         "case": {"name": case.name, "title": s["title"], "description": s["description"],
                  "created": s["created"], "allow_external_llm": s["allow_external_llm"]},
         "scope": s["scope"],
@@ -655,8 +675,12 @@ def report_data(case: Case, lang: str = "en", options: Mapping[str, Any] | None 
         data["entities_by_type"] = by_type
         data["relations"] = case.relations()
         data["gone"] = case.gone()
+    states = [case.files.state(e["sha256"]) for e in data["evidence"]] if "evidence" in parts else []
     if opts["mask"]:
         data = _hide(case, data, opts["mask"], lang)
+    data["report"]["tz"] = opts["tz"]       # our words stay
+    for e, state in zip(data.get("evidence", ()), states, strict=False):
+        e["state"] = state
     for f in (*data["findings"], *data.get("left_out", ())):    # after the hiding: our words stay
         p = f["params"]
         words = {**p, "type": TYPES[p["type"]][lang == "ko"]} if p.get("type") in TYPES else p
@@ -736,7 +760,7 @@ def render(case: Case, fmt: str, lang: str = "en", options: Mapping[str, Any] | 
             out.write(piece.encode("utf-8"))
         out.write(b"\n")
         return out.getvalue()
-    ko, md = lang == "ko", fmt == "md"
+    ko, md, zone = lang == "ko", fmt == "md", data["report"]["tz"]
     value = md_code if md else str
 
     def ours(text: str) -> str:
@@ -748,7 +772,7 @@ def render(case: Case, fmt: str, lang: str = "en", options: Mapping[str, Any] | 
 
     def gone_text(id_: str) -> str:
         g = data["gone"].get(id_)
-        return fill("gone", module=g["module"], date=iso(g["since"])) if g else MdSafe("")
+        return fill("gone", module=g["module"], date=iso(g["since"], zone)) if g else MdSafe("")
 
     def role_text(role: str) -> str:
         return fill(f"role_{role}") if f"role_{role}" in WORDS else role
@@ -781,7 +805,7 @@ def render(case: Case, fmt: str, lang: str = "en", options: Mapping[str, Any] | 
     if md:
         for f in (*data["findings"], *left_out):
             f["status_text"] = MdSafe(f["status_text"])
-    t = {k: ours(v[ko]) for k, v in WORDS.items()}
+    t = {k: ours(v[ko].replace("{zone}", zone)) for k, v in WORDS.items()}
     label = "[" + {"phones": ("phone", "전화"), "emails": ("e-mail", "이메일"), "names": ("name", "이름")}[
         (data["report"]["mask"] or ["names"])[0]][ko] + " 1]"
     hidden = ", ".join(WORDS[f"mask_{m}"][ko] for m in data["report"]["mask"])
@@ -790,13 +814,14 @@ def render(case: Case, fmt: str, lang: str = "en", options: Mapping[str, Any] | 
         f"limits_{m}" for m in ("names", "phones") if m in mask)))
     if left := [WORDS["kind_names" if m == "names" else f"mask_{m}"][ko] for m in MASKS if m not in mask]:
         limits += " " + WORDS["not_masked"][ko].format(what=", ".join(left))
-    tpl = template(_env(fmt, lang), fmt)
+    tpl = template(_env(fmt, lang, zone), fmt)
     for piece in tpl.generate(
             **data, t=t, lang=lang, fill=fill, gone_text=gone_text, role_text=role_text, role_of=role_of,
             why=why, title=title, confirmed=confirmed, opened=opened, gaps=gaps, max_inputs=MAX_INPUTS,
             cited=lambda shas: ours(e_numbers(shas, numbers)), facts=shown_facts, max_items=MAX_ITEMS,
             type_name=lambda x: ours(TYPES[x][ko]) if x in TYPES else x,
             about=lambda ids: [i for i in ids if i.startswith(("file:", "image:"))] or ids,
+            bad_files=sum(e.get("state", "ok") != "ok" for e in data.get("evidence", ())), zone=ours(zone),
             masked=ours(WORDS["masked"][ko].format(what=hidden, example=label)), limits=ours(limits)):
         out.write(piece.encode("utf-8"))
     return out.getvalue()
@@ -819,4 +844,4 @@ def write_report(case: Case, fmt: str, out: Path | None, lang: str = "en",
     out = Path(out)
     write_private(out, body, within=case.path)
     return out, {"lang": lang, "sha256": hashlib.sha256(body).hexdigest(),
-                 **{k: opts[k] for k in ("sections", "appendix", "mask")}}
+                 **{k: opts[k] for k in ("sections", "appendix", "mask", "tz")}}

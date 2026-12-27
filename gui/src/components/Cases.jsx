@@ -10,13 +10,13 @@ export const caseTitle = (c) => visible(c.title || c.name);
 
 /** The title; imported cases that share it with another one are told apart: "(imported 2)". */
 export function caseLabel(c, cases, t) {
-  const same = c.imported ? cases.filter((x) => !x.damaged && caseTitle(x) === caseTitle(c)) : [];
+  const same = c.imported ? cases.filter((x) => !x.damaged && !x.unavailable && caseTitle(x) === caseTitle(c)) : [];
   if (same.length < 2) return caseTitle(c);
   const twins = same.filter((x) => x.imported).sort((a, b) => a.imported.at - b.imported.at || (a.name < b.name ? -1 : 1));
   return `${caseTitle(c)} (${twins.length > 1 ? t('imported.tagN', { i: twins.findIndex((x) => x.name === c.name) + 1 }) : t('imported.tag')})`;
 }
 
-function CaseCard({ c, cases, onOpen, onDelete, utc }) {
+function CaseCard({ c, cases, onOpen, onDelete, onRetry, tz }) {
   const { t } = useT();
   const del = onDelete && <button type="button" className="btn ghost small case-delete" onClick={() => onDelete(c)} aria-label={t('delCase.of', { title: caseTitle(c) })}>{t('delCase.short')}</button>;
   if (c.damaged) {
@@ -27,6 +27,17 @@ function CaseCard({ c, cases, onOpen, onDelete, utc }) {
         <span className="muted small">{t('cases.damagedHint')}</span>
         <span className="muted small mono">{c.name}</span>
         {del}
+      </div>
+    );
+  }
+  if (c.unavailable) {            // no button to delete it: nothing is known about what is in it
+    return (
+      <div className="card case-card damaged" role="group" aria-label={caseTitle(c)}>
+        <span className="case-name">{caseTitle(c)}</span>
+        <span className="warn-chip">{t('cases.unavailable')}</span>
+        <span className="muted small">{t('cases.unavailableHint')}</span>
+        <span className="muted small mono">{c.name}</span>
+        <button type="button" className="btn secondary small" onClick={onRetry}>{t('common.retry')}</button>
       </div>
     );
   }
@@ -41,8 +52,8 @@ function CaseCard({ c, cases, onOpen, onDelete, utc }) {
       )}
       {c.pending_approvals > 0 && <span className="warn-text">⚑ {t('cases.pending', { n: c.pending_approvals })}</span>}
       <span className="spacer" />
-      {c.imported && <span className="muted small">{t('imported.short', { date: formatDay(c.imported.at, utc) })}</span>}
-      <span className="muted small">{t('cases.updated', { time: formatTs(c.updated, utc) })}</span>
+      {c.imported && <span className="muted small">{t('imported.short', { date: formatDay(c.imported.at, tz) })}</span>}
+      <span className="muted small">{t('cases.updated', { time: formatTs(c.updated, tz) })}</span>
     </button>{del}</>
   );
 }
@@ -92,7 +103,7 @@ function ImportState({ st, onClose }) {
   );
 }
 
-export function CasesPage({ cases, error, loading, onOpen, onNew, onImported, onRetry, onDelete, utc }) {
+export function CasesPage({ cases, error, loading, onOpen, onNew, onImported, onRetry, onDelete, tz }) {
   const { t } = useT();
   const [q, setQ] = useState('');
   const [imp, setImp] = useState(null);
@@ -120,7 +131,7 @@ export function CasesPage({ cases, error, loading, onOpen, onNew, onImported, on
         <>
           <input type="search" className="input search" placeholder={t('cases.search')} aria-label={t('cases.search')}
             value={q} onChange={(e) => setQ(e.target.value)} />
-          <ul className="card-grid">{shown.map((c) => <li key={c.name}><CaseCard c={c} cases={cases} onOpen={onOpen} onDelete={onDelete} utc={utc} /></li>)}</ul>
+          <ul className="card-grid">{shown.map((c) => <li key={c.name}><CaseCard c={c} cases={cases} onOpen={onOpen} onDelete={onDelete} onRetry={onRetry} tz={tz} /></li>)}</ul>
         </>
       )}
     </div>

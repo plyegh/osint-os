@@ -121,7 +121,7 @@ declare -A ALLOWED=(
 for p in osint-viewer osint-archive osint-metadata osint-thumbnailer; do
 	if ! grep -qx "$p (enforce)" "$pf"; then
 		fail "openers.probe.$p" "profile not loaded in enforce mode"
-	elif [[ "$all" == *'?'* || "$all" != *tcp4* || "$all" != *tcp6* || "$all" != *run-program* || "$all" != *case-write* ]]; then
+	elif [[ "$all" == *'?'* || "$all" != *tcp4* || "$all" != *tcp6* || "$all" != *run-program* || "$all" != *case-write* || "$all" != *python-lib* ]]; then
 		fail "openers.probe.$p" "the probe does not work: ${all:0:300}"
 	else
 		out="$(probe /usr/bin/aa-exec -p "$p" --)"
@@ -142,6 +142,17 @@ else
 	pass openers.probe.osint-exiftool "no network, keys, browser profile or start-up files"
 fi
 
+# Firefox is not a viewer: it has the network, its profile and most of the home directory. Not keys, cases, engine settings,
+# start-up files, desktop settings and the user's Python modules.
+out="$(probe /usr/bin/aa-exec -p osint-firefox --)"
+if [[ "$all" != *python-lib* || "$out" != *tcp4* || "$out" != *run-program* || "$out" == *'?'* ]]; then
+	fail openers.probe.osint-firefox "the probe does not work: ${out:0:300}"
+elif hits="$(tr ' ' '\n' <<<"$out" | grep -E '^(case-|python-lib|append:|read:\.(ssh|gnupg|local|config/osint-os)|plant:(\.config/|\.local/share/|/run/))' | tr '\n' ' ')" && [ -n "$hits" ]; then
+	fail openers.probe.osint-firefox "possible: ${hits:0:300}"
+else
+	pass openers.probe.osint-firefox "no keys, cases, start-up files or Python modules of the user"
+fi
+
 # ---- session bus: nothing that acts outside the profile ----------------------------------------------------------
 call() { # <profile or ""> <destination> <path> <method> [argument...]
 	local in=() p="$1" dest="$2" path="$3" method="$4"
@@ -150,13 +161,16 @@ call() { # <profile or ""> <destination> <path> <method> [argument...]
 	as_user "${in[@]}" /usr/bin/dbus-send --bus="unix:path=$run/bus" --print-reply --reply-timeout=20000 --dest="$dest" "$path" "$method" "$@" 2>&1 | tr '\n' ' '
 }
 if [ ! -S "$run/bus" ] || [[ "$(call "" org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.GetId)" != *"method return"* ]]; then
-	for p in osint-viewer osint-archive osint-metadata osint-thumbnailer; do skip "openers.bus.$p" "no session of $U"; done
+	for p in osint-viewer osint-archive osint-metadata osint-thumbnailer osint-firefox; do skip "openers.bus.$p" "no session of $U"; done
 else
-	for p in osint-viewer osint-archive osint-metadata osint-thumbnailer; do
+	for p in osint-viewer osint-archive osint-metadata osint-thumbnailer osint-firefox; do
 		open=()
+		closed="keyring, services, settings, file manager and \"open\" closed"
+		[ "$p" != osint-firefox ] || closed="keyring, services and settings closed"
 		[[ "$(call "$p" org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.GetId)" == *"method return"* ]] || open+=("the bus itself is closed")
 		# These ask or name things that do not exist; none of them changes anything.
 		while read -r what dest path method args; do
+			case "$p/$what" in osint-firefox/file-manager|osint-firefox/open-uri) continue ;; esac    # "show in folder", mail links
 			# shellcheck disable=SC2086 # arguments without spaces
 			[[ "$(call "$p" "$dest" "$path" "$method" $args)" == *AccessDenied* ]] || open+=("$what")
 		done <<'T'
@@ -167,7 +181,7 @@ file-manager org.freedesktop.FileManager1 /org/freedesktop/FileManager1 org.free
 open-uri org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop org.freedesktop.portal.OpenURI.OpenURI string:- string:osint-probe:
 T
 		if [ "${#open[@]}" -eq 0 ]; then
-			pass "openers.bus.$p" "keyring, services, settings, file manager and \"open\" closed"
+			pass "openers.bus.$p" "$closed"
 		else
 			fail "openers.bus.$p" "not refused: ${open[*]}"
 		fi
@@ -208,7 +222,7 @@ fi
 # The wrapper itself, with a probe in the place of mousepad and atril. No window, so it runs at every boot.
 box="$(mktemp /run/osint-probe-box.XXXXXX)"
 sed -e 's#^\tmousepad) cmd=.*#\tmousepad) cmd=(/usr/bin/python3 -I -c "$OSINT_PROBE") ;;#' \
-	-e 's#^\tatril|.*#\tatril) cmd=(/usr/bin/aa-exec -p osint-viewer -- /usr/bin/python3 -I -c "$OSINT_PROBE") ;;#' "$LIB/open-file" >"$box"
+	-e 's#^\t\tcmd=(/usr/bin/firefox-esr .*#\t\tcmd=(/usr/bin/python3 -I -c "$OSINT_PROBE") ;;#' -e 's#^\tatril|.*#\tatril) cmd=(/usr/bin/aa-exec -p osint-viewer -- /usr/bin/python3 -I -c "$OSINT_PROBE") ;;#' "$LIB/open-file" >"$box"
 chmod 0644 "$box"
 see='import os, socket
 home = os.environ["HOME"]
@@ -235,7 +249,7 @@ as_user mkdir -p -- "$H/Downloads" "$H/work/c1/files" "$H/work/c1/evidence" "$H/
 as_user touch -- "$H/Downloads/a.txt" "$H/Downloads/b.txt" "$H/private.txt" "$H/work/c1/case.db" "$H/work/c1/files/t.txt" "$H/work/c2/case.db"
 bad=()
 expect() { [ "$2" = "$3" ] || bad+=("$1: sees '${2}'"); }
-if [ "$(grep -c OSINT_PROBE "$box")" -ne 2 ]; then
+if [ "$(grep -c OSINT_PROBE "$box")" -ne 3 ]; then
 	fail openers.box "the check does not fit the wrapper any more"
 	fail openers.box_case "the check does not fit the wrapper any more"
 else
@@ -244,6 +258,7 @@ else
 	expect "no file" "$(look "$H" mousepad)" "home/Downloads/a.txt home/Downloads/b.txt"
 	as_user mkdir -- "$H/cases" "$H/cases/c3"
 	as_user touch -- "$H/cases/c3/x.txt"
+	expect "user guide" "$(look "$H" guide en)" ""
 	expect "file in Downloads" "$(look "$H" mousepad "$H/Downloads/a.txt")" "home/Downloads/a.txt"
 	if [ "${#bad[@]}" -eq 0 ]; then
 		pass openers.box "a viewer sees the opened file or its case, nothing else of the user, no network"
@@ -262,7 +277,7 @@ else
 fi
 
 # ---- really open a file of each kind in the session (verification boots only: windows appear) --------------------
-ids=(atril ristretto mousepad engrampa)
+ids=(atril ristretto mousepad engrampa guide)
 wait_desktop
 if ! selftest_boot || ! pgrep -u "$uid" -x xfce4-session >/dev/null; then
 	for p in "${ids[@]}"; do skip "openers.open.$p" "NOT RUN: opens a window, so only in a verification boot with a desktop session (openers.box did run)"; done
@@ -295,7 +310,7 @@ pid_of() { # newest process of the user that runs /usr/bin/<name>
 		[ "$(readlink "/proc/$d/exe")" != "/usr/bin/$1" ] || echo "$d"
 	done
 }
-for p in "${ids[@]}"; do
+for p in atril ristretto mousepad engrampa; do
 	case "$p" in atril) f=t.pdf ;; ristretto) f=t.png ;; mousepad) f=t.txt ;; engrampa) f=t.zip ;; esac
 	want=osint-viewer
 	[ "$p" != engrampa ] || want=osint-archive
@@ -326,6 +341,37 @@ for p in "${ids[@]}"; do
 	kill "$pid" 2>/dev/null
 	sleep 1
 done
+# The user guide: Firefox under its profile, with an empty home directory and without the network.
+in_session LANG=en_US.UTF-8 "$LIB/menu-action" guide >/dev/null 2>&1 &
+pid=""
+for _ in $(seq 1 60); do
+	for d in $(pgrep -u "$uid" -f 'firefox-esr .*/docs/GUIDE\.en\.html'); do
+		if [ "$(readlink "/proc/$d/exe")" = /usr/lib/firefox-esr/firefox-esr ]; then pid="$d"; fi
+	done
+	[ -z "$pid" ] || break
+	sleep 2
+done
+if [ -z "$pid" ]; then
+	fail openers.open.guide "did not start"
+else
+	sleep 25
+	label="$(tr -d '\0' <"/proc/$pid/attr/apparmor/current" 2>/dev/null)"
+	bad=()
+	[ -d "/proc/$pid" ] || bad+=("ended by itself")
+	[ "$label" = "osint-firefox (enforce)" ] || bad+=("runs as ${label:-?}")
+	for d in cases Downloads .ssh; do [ ! -e "/proc/$pid/root$home/$d" ] || bad+=("sees ~/$d"); done
+	[ "$(readlink "/proc/$pid/ns/net")" != "$(readlink /proc/1/ns/net)" ] || bad+=("has the network of the system")
+	# a page is shown by a process of its own, and the browser keeps its profile in the namespace
+	[ -n "$(pgrep -P "$pid" -f contentproc)" ] || bad+=("shows no page")
+	[ -n "$(ls -A "/proc/$pid/root$home/.mozilla/guide" 2>/dev/null)" ] || bad+=("no browser profile of its own")
+	if [ "${#bad[@]}" -eq 0 ]; then
+		pass openers.open.guide "osint-firefox, no network, no file of the user"
+	else
+		fail openers.open.guide "$(IFS=';'; echo "${bad[*]}")"
+	fi
+	kill "$pid" 2>/dev/null
+	sleep 1
+fi
 # What the profiles refused while our own harmless files were open: a gap to look at, or needless noise.
 journalctl --sync 2>/dev/null || true
 den="$(journalctl -b --since "$since" --no-pager -o cat 2>/dev/null | grep 'apparmor="DENIED"' \

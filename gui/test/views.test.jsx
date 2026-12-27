@@ -87,6 +87,11 @@ describe('SecuritySection', () => {
     expect(rows[0].textContent).toContain('default password');
     expect(rows[0].textContent).toContain('auth.default_password');
   });
+  it('says in words that the check took too long', async () => {
+    const checks = [{ id: 'selftest.timeout', state: 'unknown', detail: 'not finished in time' }];
+    view = await mount(<SecuritySection system={{ doctor: { checked_at: 1, overall: 'unknown', checks } }} refresh={async () => {}} />, 'ko');
+    expect(view.host.querySelector('.status-row').textContent).toContain('점검이 제시간에 끝나지 않았어요');
+  });
 });
 
 it('hashes that only repeat a file fingerprint are hidden, others are not', () => {

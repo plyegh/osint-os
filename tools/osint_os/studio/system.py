@@ -7,6 +7,7 @@ raising changes are NOPASSWD, weakening ones ask for the password in a zenity di
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import stat
@@ -35,6 +36,14 @@ _SAFE_ENV_KEYS = ("PATH", "HOME", "LANG", "LC_ALL", "DISPLAY", "WAYLAND_DISPLAY"
                   "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "USER", "LOGNAME")
 
 
+LIVE_MEDIUM = Path("/run/live/medium")
+
+
+def is_live() -> bool:
+    """Started from the USB stick or the ISO: what is saved is gone when the computer is switched off."""
+    return LIVE_MEDIUM.exists()
+
+
 def _env(**extra: str) -> dict[str, str]:
     env = {k: os.environ[k] for k in _SAFE_ENV_KEYS if k in os.environ}
     env.setdefault("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
@@ -42,13 +51,22 @@ def _env(**extra: str) -> dict[str, str]:
     return env
 
 
-def _run(argv: list[str], timeout: float, **env: str) -> tuple[int, bytes]:
+def _run(argv: list[str], timeout: float, *, background: bool = False, **env: str) -> tuple[int, bytes]:
+    """``background``: it gives way to the window, so typing stays quick on a slow computer."""
     try:
-        proc = subprocess.run(argv, capture_output=True, timeout=timeout, check=False,  # nosec B603
-                              stdin=subprocess.DEVNULL, env=_env(**env))
+        with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,  # nosec B603
+                              stdin=subprocess.DEVNULL, env=_env(**env)) as proc:
+            if background:
+                with contextlib.suppress(OSError):
+                    os.setpriority(os.PRIO_PROCESS, proc.pid, 15)      # what it starts inherits this
+            try:
+                out, _ = proc.communicate(timeout=timeout)
+            except BaseException:
+                proc.kill()
+                raise
     except (OSError, subprocess.TimeoutExpired) as e:
         return -1, str(type(e).__name__).encode()
-    return proc.returncode, proc.stdout[:MAX_OUT]
+    return proc.returncode, out[:MAX_OUT]
 
 
 def _norm_state(raw: Any) -> str:
@@ -115,12 +133,13 @@ def doctor() -> dict[str, Any]:
     root = None
     if SELFTEST.is_file() and os.access(SELFTEST, os.X_OK):
         source = str(SELFTEST)
-        rc, out = _run([str(SELFTEST), "--json"], 120.0)
+        rc, out = _run([str(SELFTEST), "--json"], 120.0, background=True)
         try:
             checks = _checks(json.loads(out.decode("utf-8", errors="replace") or "{}"))
         except ValueError:
-            why = "not finished in time" if out == b"TimeoutExpired" else f"unreadable output (rc {rc})"
-            checks = [{"id": "selftest", "state": "unknown", "detail": why}]
+            late = out == b"TimeoutExpired"
+            checks = [{"id": "selftest.timeout" if late else "selftest.unreadable", "state": "unknown",
+                       "detail": "not finished in time" if late else f"unreadable output (rc {rc})"}]
         root = root_results()
         if root is not None:
             if rc == -1:                 # slow computer: root's results after the start are complete

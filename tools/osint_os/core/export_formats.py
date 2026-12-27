@@ -71,11 +71,13 @@ def csv_cell(v: Any) -> str:
     """A text no spreadsheet runs as a formula. A cell that begins with ``= + - @`` (also after blanks and
     quotes), a tab or a line break gets one ``'`` in front, so ``+8210...`` becomes ``'+8210...``; remove
     it to have the value back. Inside a cell the ``'`` goes before such a sign when it follows ``;``, a tab
-    or a line break, because a program with other separators would begin a new cell there."""
+    or a line break, because a program with other separators would begin a new cell there; at the beginning
+    of a cell, too: then there are two of them."""
     def mark(m: re.Match[str]) -> str:
-        if m.start() == 0:
-            return "'" + m[0] if m[3] or m[0][:1] in ("\t", "\r", "\n") else m[0]
-        return f"{m[1]}{m[2]}'{m[3]}" if m[3] else m[0]
+        blanks = m[1] + m[2]
+        first = "'" if m.start() == 0 and (m[3] or blanks[:1] in ("\t", "\r", "\n")) else ""
+        inside = "'" if m[3] and (m.start() or any(c in blanks for c in ";\t\r\n")) else ""
+        return f"{first}{blanks}{inside}{m[3]}"
     return _CELL_START.sub(mark, _clean(v))
 
 

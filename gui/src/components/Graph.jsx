@@ -2,8 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '../lib/i18n.js';
 import { startLayout } from '../lib/layout.js';
 import { moduleTitle } from '../lib/modules.js';
-import { findHits, labelsThatFit } from '../lib/graph.js';
-import { cameAlong, formatTs, middle, visible } from '../lib/safe.js';
+import { findHits, labelsThatFit, mostConnected } from '../lib/graph.js';
+import { missing, searchItems } from '../lib/items.js';
+import { problem } from '../lib/errors.js';
+import { cameAlong, count, formatTs, middle, visible } from '../lib/safe.js';
 import { cssVar, ENTITY_TYPES, entityColorVar, entityIconUri, MONO_TYPES, typeLabel } from '../lib/visual.js';
 import { EmptyState, EntityIcon, TrustBadge } from './common.jsx';
 import { GoneMark } from './Watch.jsx';
@@ -131,16 +133,18 @@ export async function loadDrawing() { cytoscape ||= (await import('cytoscape')).
 export function GraphView(props) {       // not lazy(): React shows its placeholder for at least 300 ms
   const [ready, setReady] = useState(!!cytoscape);
   const [failed, setFailed] = useState(null);
+  const drawn = useMemo(() => mostConnected(props.graph), [props.graph]);
   useEffect(() => {
     let live = true;
     if (!ready) loadDrawing().then(() => { if (live) setReady(true); }).catch((e) => { if (live) setFailed(e); });
     return () => { live = false; };
   }, [ready]);
   if (failed) throw failed;
-  return ready ? <GraphCanvas {...props} /> : <div className="skeleton block" />;
+  return ready ? <GraphCanvas {...props} graph={drawn} whole={props.graph} /> : <div className="skeleton block" />;
 }
 
-function GraphCanvas({ graph, selected, onSelect, onOpenInspector, onPivot, reduceMotion, apiRef, positions, gone }) {
+/** `whole`: all loaded items, `graph`: those that are drawn. */
+function GraphCanvas({ caseName, graph, whole, selected, onSelect, onOpenInspector, onPivot, reduceMotion, apiRef, positions, gone }) {
   const { t, lang } = useT();
   const host = useRef(null);
   const frame = useRef(null);           // says that it is busy: cytoscape draws again after any change of an attribute of its own box
@@ -163,9 +167,9 @@ function GraphCanvas({ graph, selected, onSelect, onOpenInspector, onPivot, redu
   const [hit, setHit] = useState(null); // {q, i, n}: which find is shown
   const counts = useMemo(() => {
     const c = {};
-    for (const n of graph.nodes.values()) c[n.type] = (c[n.type] || 0) + 1;
+    for (const n of whole.nodes.values()) c[n.type] = (c[n.type] || 0) + 1;
     return c;
-  }, [graph]);
+  }, [whole]);
   const hashes = useMemo(() => fileHashes(graph), [graph]);
   now.current = { selected, reduceMotion, hiddenTypes, showHashes, hashes };
 
@@ -478,16 +482,21 @@ function GraphCanvas({ graph, selected, onSelect, onOpenInspector, onPivot, redu
   };
   if (apiRef) apiRef.current = api;
 
-  const doFind = (e) => {
+  const doFind = async (e) => {
     e.preventDefault();
     const q = find.trim().toLowerCase();
     if (!q) return;
-    const all = findHits(graph.nodes.values(), q);
-    const drawn = all.filter((n) => !off.current.has(n.id));       // one that is hidden cannot be shown in the picture
-    const hits = drawn.length ? drawn : all;
+    const all = findHits(whole.nodes.values(), q);
+    let far = hit?.q === q ? hit.far : [];         // found by the server, not in this window
+    if (missing(whole) && hit?.q !== q) {
+      try { far = (await searchItems(caseName, { q: find.trim(), limit: 50 })).rows.filter((n) => !whole.nodes.has(n.id)); }
+      catch (x) { setHit({ q: '', far: [], error: problem(x, t) }); return; }
+    }
+    const shown = all.filter((n) => graph.nodes.has(n.id) && !off.current.has(n.id));       // one that is hidden cannot be shown in the picture
+    const hits = [...(shown.length ? shown : all), ...far];
     const i = hit?.q === q && hits.length ? (hits.findIndex((n) => n.id === hit.id) + 1) % hits.length : 0;
-    setHit({ q, i, n: hits.length, id: hits[i]?.id });
-    if (hits[i]) { onSelect(hits[i].id); api.focusNode(hits[i].id); }
+    setHit({ q, i, n: hits.length, id: hits[i]?.id, far });
+    if (hits[i]) { onSelect(hits[i].id); if (graph.nodes.has(hits[i].id)) api.focusNode(hits[i].id); }
   };
 
   const onKeyDown = (e) => {
@@ -500,6 +509,8 @@ function GraphCanvas({ graph, selected, onSelect, onOpenInspector, onPivot, redu
 
   const empty = graph.nodes.size === 0;
   return (
+    <div className="graph-view">
+    {graph.nodes.size > LARGE && <div className="banner warn part-note">{whole === graph ? t('graph.large') : t('graph.cut', { n: count(graph.nodes.size, lang), total: count(whole.nodes.size, lang) })}</div>}
     <div className="graph-wrap" ref={frame}>
       <div className="graph-toolbar" role="toolbar" aria-label={t('graph.view')}>
         <button type="button" className="btn ghost icon-btn" onClick={api.fit} title={t('graph.fit')} aria-label={t('graph.fit')}>⤢</button>
@@ -511,13 +522,12 @@ function GraphCanvas({ graph, selected, onSelect, onOpenInspector, onPivot, redu
         <form onSubmit={doFind} className="graph-find" role="search">
           <input id="graph-find" className="input small" type="search" placeholder={t('graph.find')} aria-label={t('graph.find')}
             value={find} onChange={(e) => { setFind(e.target.value); setHit(null); }} />
-          <span className="muted small" role="status">{hit && (hit.n ? t('graph.hit', { i: hit.i + 1, n: hit.n }) : t('graph.noHit'))}</span>
+          <span className="muted small" role="status">{hit && (hit.error || (hit.n ? `${t('graph.hit', { i: hit.i + 1, n: hit.n })}${!graph.nodes.has(hit.id) ? ` · ${t('graph.notDrawn')}` : ''}` : t('graph.noHit')))}</span>
         </form>
       </div>
-      {graph.nodes.size > LARGE && <div className="banner warn">{t('graph.large')}</div>}
       <div ref={host} className="graph-canvas" tabIndex={0} role="application" aria-label={t('graph.label')}
         onKeyDown={onKeyDown} />
-      {empty && <div className="graph-empty"><EmptyState title={t('graph.empty')} /></div>}
+      {empty && !graph.loading && !graph.failed && <div className="graph-empty"><EmptyState title={t('graph.empty')} /></div>}
       {!empty && (
         <details className="legend" open>
           <summary>{t('graph.legend')}</summary>
@@ -539,23 +549,43 @@ function GraphCanvas({ graph, selected, onSelect, onOpenInspector, onPivot, redu
         </details>
       )}
     </div>
+    </div>
   );
 }
 
-export function TableView({ graph, selected, onSelect, modules, utc, gone, type = '', setType, imported }) {
+export const ROWS = 2000;
+/** What the filter finds in the whole case, while not all of it is in this window: {rows, total, error}, or null. */
+function useSearch(caseName, on, q, type, graph) {
+  const { t } = useT();
+  const [st, setSt] = useState(null);
+  useEffect(() => {
+    if (!on || !(q || type)) { setSt(null); return undefined; }
+    const ctl = new AbortController();
+    const id = setTimeout(() => searchItems(caseName, { q, type, limit: ROWS }, { signal: ctl.signal })
+      .then(setSt).catch((e) => { if (e.name !== 'AbortError') setSt({ rows: [], total: 0, error: problem(e, t) }); }), 300);
+    return () => { clearTimeout(id); ctl.abort(); };
+  }, [caseName, on, q, type, graph, t]);
+  return st;
+}
+
+export function TableView({ caseName, graph, selected, onSelect, modules, tz, gone, type = '', setType, imported }) {
   const { t, lang } = useT();
   const [q, setQ] = useState('');
   const [sort, setSort] = useState(['type', 1]);
-  const types = [...new Set([...graph.nodes.values()].map((n) => n.type))].sort((a, b) => typeLabel(a, lang).localeCompare(typeLabel(b, lang)));
+  const part = missing(graph) > 0;
+  const types = (part ? [...ENTITY_TYPES] : [...new Set([...graph.nodes.values()].map((n) => n.type))]).sort((a, b) => typeLabel(a, lang).localeCompare(typeLabel(b, lang)));
   const only = types.includes(type) ? type : '';
-  const rows = [...graph.nodes.values()].filter((n) => !only || n.type === only)
-    .filter((n) => !q || String(n.value).toLowerCase().includes(q.toLowerCase()) || n.type.includes(q.toLowerCase()))
+  const far = useSearch(caseName, part, q.trim(), only, graph);
+  const all = (far ? [...far.rows] : [...graph.nodes.values()]).filter((n) => !only || n.type === only)
+    .filter((n) => far || !q || String(n.value).toLowerCase().includes(q.toLowerCase()) || n.type.includes(q.toLowerCase()))
     .sort((a, b) => {
       const [k, dir] = sort;
       const av = a[k] ?? '';
       const bv = b[k] ?? '';
       return (av > bv ? 1 : av < bv ? -1 : 0) * dir;
-    }).slice(0, 2000);
+    });
+  const rows = all.slice(0, ROWS);
+  const total = far ? Math.max(far.total, all.length) : only || q ? all.length : Math.max(graph.total || 0, all.length);
   const th = (k, label, cls) => (
     <th scope="col" className={cls} aria-sort={sort[0] === k ? (sort[1] > 0 ? 'ascending' : 'descending') : 'none'}>
       <button type="button" className="th-btn" onClick={() => setSort([k, sort[0] === k ? -sort[1] : 1])}>{label}</button>
@@ -568,8 +598,10 @@ export function TableView({ graph, selected, onSelect, modules, utc, gone, type 
         {setType && types.length > 1 && <select className="input" aria-label={t('table.type')} value={only} onChange={(e) => setType(e.target.value)}>
           <option value="">{t('table.allTypes')}</option>
           {types.map((x) => <option key={x} value={x}>{typeLabel(x, lang)}</option>)}</select>}
-        {(only || q) && <span className="muted small" role="status">{t('table.shown', { n: rows.length })}</span>}</div>
-      {rows.length === 0 ? <p className="muted">{t(graph.nodes.size ? 'table.noMatch' : 'table.empty')}</p> : (
+        {total > 0 && <span className={total > rows.length ? 'warn-text small' : 'muted small'} role="status">
+          {total > rows.length ? t('table.cut', { n: count(rows.length, lang), total: count(total, lang) }) : t('table.shown', { n: count(rows.length, lang) })}</span>}</div>
+      {far?.error && <p className="inline-error" role="alert">{t('table.failed')} {far.error}</p>}
+      {rows.length === 0 ? !graph.loading && !graph.failed && !far?.error && <p className="muted">{t(graph.nodes.size ? 'table.noMatch' : 'table.empty')}</p> : (
         <table className="data-table">
           <thead><tr>{th('type', t('table.type'))}{th('value', t('table.value'))}<th scope="col" className="opt">{t('table.sources')}</th>
             {th('trust', t('table.trust'))}{th('last_seen', t('table.lastSeen'), 'opt')}</tr></thead>
@@ -580,10 +612,10 @@ export function TableView({ graph, selected, onSelect, modules, utc, gone, type 
                 <td><EntityIcon type={n.type} size={14} /> {typeLabel(n.type, lang)}</td>
                 <td><button type="button" className={`link-btn ${MONO_TYPES.has(n.type) ? 'mono' : ''}`}
                   onClick={() => onSelect(n.id)}>{middle(n.value, 64)}</button>
-                  {gone?.[n.id] && <div><GoneMark gone={gone[n.id]} modules={modules} utc={utc} /></div>}</td>
+                  {gone?.[n.id] && <div><GoneMark gone={gone[n.id]} modules={modules} tz={tz} /></div>}</td>
                 <td className="muted opt">{(n.sources || []).filter((m) => m !== 'input').map((m) => moduleTitle(m, lang, modules)).join(', ')}</td>
                 <td><TrustBadge trust={n.trust} theirs={cameAlong(n, imported)} /></td>
-                <td className="muted nowrap opt">{formatTs(n.last_seen, utc)}</td>
+                <td className="muted nowrap opt">{formatTs(n.last_seen, tz)}</td>
               </tr>
             ))}
           </tbody>

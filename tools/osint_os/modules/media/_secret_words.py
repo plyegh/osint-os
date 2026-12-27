@@ -17,6 +17,8 @@ _LOOK_ALIKE = str.maketrans(
 
 def plain_letters(s: str) -> str:
     """Without accents: ``contraseña`` as ``contrasena``."""
+    if s.isascii():
+        return s
     bare = "".join(c for c in unicodedata.normalize("NFD", s) if not "\u0300" <= c <= "\u036f")
     return unicodedata.normalize("NFC", bare).replace("’", "'")
 

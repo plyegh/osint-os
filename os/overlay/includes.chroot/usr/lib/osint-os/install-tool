@@ -81,7 +81,9 @@ valid_name() { [[ "$1" =~ $NAME_RE ]]; }
 # leave a mixed tree). Non-blocking: a second caller is told and stops.
 take_lock() {
 	mkdir -p "${RUN_LOCK%/*}"
-	exec 9>"$RUN_LOCK"
+	# root only: whoever can open the file could hold the lock and stop every install and update
+	umask 077; exec 9>"$RUN_LOCK"; umask 022
+	chmod 0600 "$RUN_LOCK"      # an older version made it readable
 	flock -n 9 || die "another install-tool run is in progress (lock $RUN_LOCK); try again when it has finished"
 }
 

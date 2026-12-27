@@ -13,7 +13,7 @@ const MODULE_STATE = { finish: 'ok', error: 'attention', skip: 'skip' };
 /** `before`: the run came with an imported case; what it says about a signature is not repeated as ours. */
 const stateOf = (m, before, name) => (m.state === 'finish' && notesIncomplete(m.notes, m.outcome, name) ? 'attention' : m.state === 'finish' && signOf(m.notes) ? (before ? 'info' : signOf(m.notes)) : m.state === 'finish' && m.outcome === 'nothing' ? 'skip' : MODULE_STATE[m.state] || 'unknown');
 
-function RunRow({ it, modules, utc, before }) {
+function RunRow({ it, modules, tz, before }) {
   const { t, lang } = useT();
   const { run } = it;
   const name = /^file:/.test(run.entity_id || '') ? run.entity_id : '';
@@ -31,7 +31,7 @@ function RunRow({ it, modules, utc, before }) {
     <li className="run-row">
       <details>
         <summary>
-          <span className="muted small nowrap">{formatTime(it.ts, utc)}</span>
+          <span className="muted small nowrap">{formatTime(it.ts, tz)}</span>
           <StateIcon state={live ? 'unknown' : odd || missed || it.modules.some((m) => stateOf(m, before, name) === 'attention') ? 'attention' : 'ok'} />
           <span className="run-input">{!run.input && !run.entity_id ? <em className="muted">{t('log.removed')}</em> : w ? t('log.again', { item: middle(String(run.entity_id || run.input).split(':').slice(1).join(':'), 60) }) : middle(runName(run), 70)}</span>
           <span className="muted small">{bits.join(' · ')}</span>
@@ -56,15 +56,15 @@ function RunRow({ it, modules, utc, before }) {
 }
 
 /** One row per run, newest first, grouped by day; notes of the analyst in between. */
-export function RunHistory({ caseName, version, modules, utc, imported, notes = false }) {
+export function RunHistory({ caseName, version, modules, tz, imported, notes = false }) {
   const { t } = useT();
   const old = (it) => !!imported && it.ts < imported.at;
   const base = `/api/cases/${encodeURIComponent(caseName)}`;
   const runs = useLoad(`${base}/runs`, [version]);
   const tl = useLoad(`${base}/timeline`, [version]);
   const days = useMemo(() => groupByDay(
-    historyItems(runs.data?.history, tl.data).filter((x) => notes || x.kind === 'run'), (ts) => formatDay(ts, utc)),
-  [runs.data, tl.data, notes, utc]);
+    historyItems(runs.data?.history, tl.data).filter((x) => notes || x.kind === 'run'), (ts) => formatDay(ts, tz)),
+  [runs.data, tl.data, notes, tz]);
   const error = runs.error || tl.error;
   if (error) return <LoadError text={t('log.loadFailed')} why={error} retry={() => { runs.retry(); tl.retry(); }} />;
   if (!runs.data || !tl.data) return <div className="skeleton block" />;
@@ -74,8 +74,8 @@ export function RunHistory({ caseName, version, modules, utc, imported, notes = 
       <h3 className="day">{d.day}</h3>
       <ol className="run-list">
         {d.items.map((it, i) => (it.kind === 'run'
-          ? <RunRow key={it.run.id} it={it} modules={modules} utc={utc} before={old(it)} />
-          : <li key={`n${it.ts}-${i}`} className="note-row"><span className="muted small nowrap">{formatTime(it.ts, utc)}</span>
+          ? <RunRow key={it.run.id} it={it} modules={modules} tz={tz} before={old(it)} />
+          : <li key={`n${it.ts}-${i}`} className="note-row"><span className="muted small nowrap">{formatTime(it.ts, tz)}</span>
             <span aria-hidden="true">✎</span><span>{t('tl.note', { item: middle(String(it.entity_id).split(':').slice(1).join(':'), 50) })}</span>
             {(old(it) || !['gui', 'cli'].includes(it.actor)) && <ActorBadge actor={it.actor} before={old(it)} />}</li>))}
       </ol>

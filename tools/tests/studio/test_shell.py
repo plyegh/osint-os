@@ -219,3 +219,12 @@ def test_file_dialog_offers_what_the_modules_read() -> None:
     read = {x.lstrip(".") for x in TEXT_SUFFIXES | IMAGE_SUFFIXES}
     read |= {"pdf", "eml", "hwp", "hwpx", "heic", "heif"}
     assert read - set(shell.KNOWN_FILES) <= {"pnm", "ppm", "pgm", "pbm"}
+
+
+def test_a_page_opened_by_the_script_is_asked_about_too() -> None:
+    """window.open reaches the "create" signal only: unhandled, a link did nothing at all."""
+    src = Path(shell.__file__).read_text(encoding="utf-8")
+    assert 'view.connect("create", on_create)' in src
+    body = src.split("def on_create(", 1)[1].split("\n\n", 1)[0]
+    assert "is_user_gesture()" in body and '== "external"' in body
+    assert "return" not in body                    # no second web view

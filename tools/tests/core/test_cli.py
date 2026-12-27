@@ -246,7 +246,8 @@ def test_fast_commands_do_not_import_network_stack() -> None:
     code = ("import sys\nfrom osint_os import cli\n"
             "for argv in (['--version'], ['net', 'tor', 'bogus'], ['security', '--brief']):\n"
             "    try:\n        cli.main(argv)\n    except SystemExit:\n        pass\n"
-            "mods = ('httpx', 'httpcore', 'anyio', 'dns', 'osint_os.core.runtime', 'osint_os.api')\n"
+            "mods = ('httpx', 'httpcore', 'anyio', 'asyncio', 'dns', "
+            "'osint_os.core.runtime', 'osint_os.api')\n"
             "print('HEAVY=' + ','.join(m for m in mods if m in sys.modules))\n")
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, check=False)
     assert r.returncode == 0, r.stderr
@@ -305,3 +306,50 @@ def test_report_options(capsys, isolated_env, monkeypatch) -> None:
     for bad in (["--section", "nope"], ["--mask", "faces"], ["--appendix", "x"], ["--title", "x" * 121]):
         assert run(capsys, "report", *bad)[0] == 1
     assert run(capsys, "report", "--summary-file", str(isolated_env / "none.txt"))[0] == 2
+
+
+def test_nothing_is_left_out_in_silence(capsys) -> None:
+    run(capsys, "case", "new", "many")
+    with cli._open(None) as c:
+        for i in range(12):
+            c.store.upsert_entity(Entity("domain" if i % 2 else "keyword", f"n{i:02}.example.com"))
+        assert (c.count_entities(), c.count_entities("n0"), c.count_entities("n0", "domain")) == (12, 10, 5)
+        assert c.store.count_entities(q="%") == 0
+        whole = c.entities()
+        assert [e for n in (0, 5, 10) for e in c.entities(limit=5, offset=n)] == whole
+        assert c.entities(q="n0", limit=3, offset=9) == c.entities(q="n0")[9:]
+    rc, out, err = run(capsys, "entities", "--limit", "5", "--json")
+    assert rc == 0 and len(out.splitlines()) == 5 and "5 of 12 items shown" in err
+    assert "2 of 5 items" in run(capsys, "entities", "--limit", "2", "--type", "domain", "--q", "n0")[2]
+    assert run(capsys, "entities", "--limit", "12")[2] == ""
+
+
+@pytest.mark.parametrize("name", ["contract_kim.pdf", "Kim contract.pdf", "계약서.hwp", "notes.md",
+                                  "a/b.jpg"])
+def test_the_name_of_a_missing_file_is_not_sent_anywhere(capsys, name: str) -> None:
+    run(capsys, "case", "new", "files")
+    rc, out, err = run(capsys, "run", name)
+    assert rc == 2 and not out and "file not found" in err and "--type keyword" in err
+    with cli._open(None) as c:
+        assert c.store.runs() == [] and c.entities() == []
+    assert f"on keyword:{name} " in run(capsys, "run", name, "--type", "keyword")[1]
+
+
+@pytest.mark.parametrize("text", ["example.com/report.pdf", "https://example.com/a.pdf", "kim@example.md",
+                                  "example.com", "1.2.3.4", "kim"])
+def test_other_inputs_are_no_missing_file(text: str) -> None:
+    from osint_os.core.case import missing_file
+    assert not missing_file(text)
+
+
+def test_words_of_net_and_catalog(capsys, monkeypatch) -> None:
+    seen = []
+    monkeypatch.setattr(system_cmds, "cmd_net", lambda args: seen.append(args) or 0)
+    assert run(capsys, "net", "tor", "strict")[0] == 0 and seen == [["tor", "strict"]]
+    assert "on|off|strict" in run(capsys, "net", "tor", "maybe")[2]
+    with pytest.raises(SystemExit):
+        cli.main(["net", "--help"])
+    help_ = capsys.readouterr().out
+    assert "tor: on|off|strict" in help_ and "lan: allow|deny" in help_
+    rc, out, err = run(capsys, "catalog", "search", "번호판없는말")
+    assert rc == 2 and not out and "matches" in err

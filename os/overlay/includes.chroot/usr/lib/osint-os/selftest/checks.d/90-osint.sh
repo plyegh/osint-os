@@ -67,6 +67,21 @@ else
 	fail osint.secwatch_apt "osint-secwatch.service does not use ${A} (0755 root) for apt-get update"
 fi
 
+# Locks of the root helpers: who can open one can hold it and stop updates and installs.
+bad=()
+for f in /run/osint-os/.*.lock /run/osint-os*.lock; do
+	[ -e "$f" ] || continue
+	[ "$(stat -c '%a %U' "$f")" = "600 root" ] || bad+=("$f ($(stat -c '%a %U' "$f"))")
+done
+for f in install-tool osint-update osint-net lan-prefixes; do
+	grep -qE '^\s*umask 077; exec 9>"[^"]+"; umask 022$' "/usr/lib/osint-os/$f" || bad+=("$f makes a lock that others can open")
+done
+if [ "${#bad[@]}" -eq 0 ]; then
+	pass osint.locks "only root can open the locks of installs, updates and network changes"
+else
+	fail osint.locks "${bad[*]}"
+fi
+
 # An update that was cut off (power, kill) keeps this backup; its next start puts the old version back.
 if [ -e /var/lib/osint-os/update-backup ]; then
 	fail update.finished "an update did not end: run the same update command again (docs/INSTALL.md, section 5)"

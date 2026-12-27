@@ -1,19 +1,61 @@
 #!/bin/bash
 # menu-action - OSINT OS (role 3): small actions of the "OSINT OS" menu. Runs as the user.
-#   menu-action cases|status|update
+#   menu-action cases|status|update|guide
+#   menu-action status-text|update-text   what the window of "status" and "update" shows
 set -euo pipefail
 PATH=/usr/local/bin:/usr/bin:/bin
 export PATH
-[ "$#" -eq 1 ] || { echo "usage: menu-action cases|status|update" >&2; exit 64; }
+# shellcheck source=SCRIPTDIR/lang.sh
+. /usr/lib/osint-os/lang.sh
+usage() { echo "usage: menu-action cases|status|update|guide" >&2; exit 64; }
+[ "$#" -eq 1 ] || usage
+
+PENDING=/run/osint-os/initial-password-pending       # no password chosen yet (live system)
 
 in_terminal() { # <fixed command line>
-	exec qterminal -e /bin/bash -c "$1; echo; read -r -p '[Enter] '"
+	exec qterminal -e /bin/bash -c "$1; echo; read -r -p '$(t "Press Enter to close. " "창을 닫으려면 Enter를 누르세요. ")'"
 }
+
+# The self-test in a few sentences. Its lines ("FAIL <id> <detail>", selftest/lib.sh) are English.
+status_text() {
+	local out fail warn skip
+	t "Checking the protection of this system. This takes a minute or two." "이 시스템의 보호 상태를 확인하고 있어요. 1~2분 걸려요."
+	printf '\n\n'
+	out="$(osint doctor 2>&1)" || true
+	count() { grep -c "^$1 " <<<"$out" || true; }
+	lines() { sed -n "s/^$1 /  - /p" <<<"$out"; }
+	if [ "$(count PASS)" -eq 0 ]; then printf '%s\n' "$out"; return 0; fi      # no self-test: show what came instead
+	fail="$(count FAIL)" warn="$(count WARN)" skip="$(count SKIP)"
+	if [ "$fail" -gt 0 ]; then t "Problems: $fail" "문제가 ${fail}개 있어요:"; echo; lines FAIL; echo; fi
+	if [ "$warn" -gt 0 ]; then t "Needs a look: $warn" "살펴볼 점이 ${warn}개 있어요:"; echo; lines WARN; echo; fi
+	[ "$((fail + warn))" -gt 0 ] || { t "No problems found." "문제가 없어요."; echo; }
+	t "Passed: $(count PASS)." "통과: $(count PASS)개."; echo
+	if [ "$skip" -gt 0 ]; then
+		t "Not checked here: $skip. Most of them need administrator rights; the system checks them after every start, see the settings of OSINT Studio." \
+			"여기서 확인하지 못한 항목: ${skip}개. 대부분 관리자 권한이 필요해요. 시스템이 켜질 때마다 따로 확인하고, 결과는 OSINT Studio 설정에 나와요."
+		echo
+	fi
+	t "Every line: osint doctor" "전체 목록(영어): 터미널에서 osint doctor"; echo
+}
+
 case "$1" in
 	cases)
 		install -d -m 0700 "$HOME/cases"
 		exec thunar "$HOME/cases" ;;
-	status) in_terminal "osint doctor" ;;
-	update) in_terminal "osint update" ;;
-	*) echo "usage: menu-action cases|status|update" >&2; exit 64 ;;
+	status) in_terminal "/usr/lib/osint-os/menu-action status-text" ;;
+	status-text) status_text ;;
+	update)
+		# before a password is chosen sudo refuses everything: the window that sets it says so
+		if [ -e "$PENDING" ]; then
+			/usr/lib/osint-os/firstboot --password || true
+			[ ! -e "$PENDING" ] || exit 0
+		fi
+		in_terminal "/usr/lib/osint-os/menu-action update-text" ;;
+	update-text)
+		t "Installs system and security updates. This can take several minutes. Type your login password; it is not shown while you type." \
+			"시스템과 보안 업데이트를 설치해요. 몇 분 걸릴 수 있어요. 로그인 비밀번호를 입력하세요. 입력하는 글자는 화면에 보이지 않아요."
+		printf '\n\n'
+		exec osint update ;;
+	guide) exec /usr/lib/osint-os/open-file guide "$OSINT_UI" ;;
+	*) usage ;;
 esac

@@ -1,7 +1,8 @@
 # OSINT OS release build (role 9).
 #
-#   tag v*            -> build, SBOM, vulnerability gate, provenance attestation, DRAFT release
-#   workflow_dispatch -> build, SBOM, gate (artifacts only, no attestation, no release)
+#   tag v*            -> CI passed for this commit? then build, SBOM, vulnerability gate, update bundle for the
+#                        previous release, provenance attestation, DRAFT release
+#   workflow_dispatch -> build, SBOM, gate (artifacts only, no bundle, no attestation, no release)
 #
 # amd64 and arm64 (Apple Silicon / UTM) ISOs are built natively, each on a runner of its own
 # architecture; tags always build both.
@@ -35,8 +36,61 @@ env:
   KALI_IMAGE: docker.io/kalilinux/kali-rolling@sha256:007d88a0c53beea522372fcb259cf07e2134e1fbeb10ac5dcfdaf2b56a3ee8cd
 
 jobs:
+  ci-green:
+    name: CI passed for this commit
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read         # list the runs of the workflow ci
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: installer/ci/ci-green.sh "$(git rev-parse HEAD)"
+
+  update:
+    name: update bundle for the previous release
+    needs: ci-green
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0    # the commit of the previous release
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"   # = the image's Kali python3
+      - name: Build the bundle
+        run: |
+          from="$(installer/ci/previous-release.sh)"
+          echo "from $from (VERSION $(git show "$from:VERSION"))"
+          installer/build-update.sh "$from" out
+          cd out
+          sha256sum -- osint-os-update-* > SHA256SUMS
+          sha512sum -- osint-os-update-* > SHA512SUMS
+          { echo "Update bundle from $from:"; echo; sed 's/^/    /' ./*.tar.gz.sha256; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets-update     # merged with those of the ISOs
+          path: out
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
   build:
     name: build ISO + SBOM + scan gate (${{ matrix.arch }})
+    needs: ci-green
+    # ci-green is skipped when the build is started by hand
+    if: ${{ !cancelled() && (needs.ci-green.result == 'success' || (needs.ci-green.result == 'skipped' && !startsWith(github.ref, 'refs/tags/v'))) }}
     strategy:
       fail-fast: false
       matrix:
@@ -115,6 +169,13 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+      # small and kept longer: the daily scan reads it while no release is published (installer/ci/latest-sbom.sh)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ matrix.arch }}
+          path: out/*.spdx.json
+          if-no-files-found: error
+          retention-days: 90
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -127,7 +188,7 @@ jobs:
 
   attest:
     name: provenance attestation
-    needs: build
+    needs: [build, update]
     # GitHub refuses artifact attestations for user-owned PRIVATE repositories. While the repo
     # is private the release carries SHA256SUMS/SHA512SUMS + SBOM only; attestations start
     # automatically once it is public (docs/security/release-gate.md).
@@ -166,10 +227,11 @@ jobs:
 
   release:
     name: draft GitHub release
-    needs: [build, attest]
+    needs: [build, update, attest]
     # attest is skipped (not failed) while the repository is private
     if: >-
       ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success'
+          && needs.update.result == 'success'
           && (needs.attest.result == 'success' || needs.attest.result == 'skipped') }}
     runs-on: ubuntu-24.04
     permissions:
@@ -212,6 +274,9 @@ jobs:
           else
             ATTEST_LINE="(no build-provenance attestation: GitHub offers it only for public repositories)"
           fi
+          bundle="$(basename out/osint-os-update-*.tar.gz)"
+          bundle_sha="$(cut -d' ' -f1 "out/$bundle.sha256")"
+          [[ "$bundle_sha" =~ ^[0-9a-f]{64}$ ]]
           cat > notes.md <<EOF
           OSINT OS ${TAG} (draft; review the scan summary before publishing).
 
@@ -221,6 +286,11 @@ jobs:
               ${ATTEST_LINE}
 
           Install into a VM: boot the ISO and choose "Install OSINT OS (easy)" (docs/INSTALL.md).
+          Update an installed system instead of installing again (docs/INSTALL.md, section 5):
+
+              ${bundle}
+              SHA-256 ${bundle_sha}
+
           Release gate: *.gate.txt (BLOCK = 0; WAIT = fixes Debian has but Kali does not ship yet).
           After installing, \`osint security\` shows the weekly security watch.
 
