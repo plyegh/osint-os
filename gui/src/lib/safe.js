@@ -84,7 +84,10 @@ export function externalUrl(raw) {
   }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') return { ok: false, reason: 'scheme' };
   if (u.username || u.password) return { ok: false, reason: 'credentials' };
-  return { ok: true, href: u.href, host: u.hostname, protocol: u.protocol, idn: idnInfo(u.hostname) };
+  // URL turns the host into punycode; which letters it mixes shows only in the text as it was written
+  const written = /^https?:\/\/([^/?#\\:]+)/i.exec(String(raw).trim())?.[1] || '';
+  const idn = idnInfo(punycodeHost(written) === u.hostname ? written.toLowerCase() : u.hostname);
+  return { ok: true, href: u.href, host: u.hostname, protocol: u.protocol, idn };
 }
 
 const two = (n) => String(n).padStart(2, '0');

@@ -160,6 +160,15 @@ export function ConfirmDialog({ title, message, confirmLabel, danger, onConfirm,
   );
 }
 
+/** The shell of Studio (shell.py) asks by itself before a page opens in Firefox, so the page does not ask the same thing first.
+ *  It still does for an address that is no web link or mixes scripts, which only the page explains. True: opened. */
+export function openInShell(url) {
+  const info = externalUrl(url);
+  if (!navigator.userAgent.startsWith('OSINT-Studio/') || !info.ok || info.idn.mixedScript) return false;
+  window.open(info.href, '_blank', 'noopener,noreferrer');
+  return true;
+}
+
 /** ux.md §8.3: full URL, host highlighted, punycode for IDNs, network mode; Cancel is default.
  *  "Open" asks the shell (window.open → shell confirms natively → xdg-open Firefox). */
 export function ExternalLinkDialog({ url, netMode, onClose }) {

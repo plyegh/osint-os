@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/App.jsx';
 import { AboutSection } from '../src/components/About.jsx';
 import { CasesPage } from '../src/components/Cases.jsx';
-import { ExternalLinkDialog } from '../src/components/common.jsx';
+import { ExternalLinkDialog, openInShell } from '../src/components/common.jsx';
 import { ExportSection } from '../src/components/Export.jsx';
 import { ROWS, TableView } from '../src/components/Graph.jsx';
 import { SettingsPage } from '../src/components/Settings.jsx';
@@ -145,6 +145,35 @@ describe('before a page is opened in Firefox (U1)', () => {
     expect(view.host.textContent).toContain(words);
     expect(button('Firefox에서 열기').disabled).toBe(off);
   });
+});
+
+it('warns of letters that only look like others in a link', async () => {
+  view = await mount(<ExternalLinkDialog url={'https://p\u0430ypal.com/login'} netMode="direct" onClose={none} />, 'ko');
+  expect(view.host.querySelector('.warn-chip')).not.toBeNull();
+  expect(view.host.textContent).toContain('p\u0430ypal.com');
+  expect(view.host.textContent).toContain('xn--pypal-4ve.com');
+});
+
+describe('opening a link inside the shell, which asks by itself (U1)', () => {
+  const agent = (v) => vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(v);
+  it.each([
+    ['OSINT-Studio/1 (WebKitGTK) x', 'https://example.com/', true],
+    ['Mozilla/5.0', 'https://example.com/', false],                       // a browser: only the page can ask
+    ['OSINT-Studio/1 (WebKitGTK) x', 'https://p\u0430ypal.com/', false],     // a Cyrillic letter: only the page explains it
+    ['OSINT-Studio/1 (WebKitGTK) x', 'file:///etc/passwd', false],
+  ])('%s %s', (ua, url, opened) => {
+    const spy = agent(ua);
+    window.open = vi.fn();
+    expect(openInShell(url)).toBe(opened);
+    expect(window.open).toHaveBeenCalledTimes(opened ? 1 : 0);
+    spy.mockRestore();
+  });
+});
+
+it.each([['Tor', 'Firefox와 다른 프로그램은 내 IP 주소가 그대로 보여요'], ['Tor 전용', 'Firefox도 막혀요']])('changing to %s says what happens to Firefox', async (label, words) => {
+  view = await mount(<SettingsPage section="network" setSection={none} net={{ mode: 'direct', available: true }} prefs={{}} setPrefs={none} />, 'ko');
+  await click(button(label));
+  expect(document.querySelector('[role="dialog"]').textContent).toContain(words);
 });
 
 describe('export and About (U3, U7)', () => {

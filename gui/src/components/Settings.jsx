@@ -147,7 +147,7 @@ function NetworkSection({ net, refresh, running }) {
       {running && <p className="warn-text">{t('set.netRuns')}</p>}
       {busy && <p role="status">{t('set.netBusy')}</p>}
       {err && <p className="inline-error" role="alert">{visible(err)}</p>}
-      {want && <ConfirmDialog title={t('net.label')} message={t('set.netConfirm', { mode: t(`net.${want}.short`) })}
+      {want && <ConfirmDialog title={t('net.label')} message={<>{t('set.netConfirm', { mode: t(`net.${want}.short`) })}<br />{t(`net.${want}`)}</>}
         confirmLabel={t(`net.${want}.short`)} onConfirm={apply} onCancel={() => setWant(null)} />}
     </div>
   );

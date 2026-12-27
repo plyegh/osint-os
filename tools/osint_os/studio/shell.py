@@ -483,6 +483,28 @@ def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + Web
         state["win"] = win
 
         pdt = WebKit2.PolicyDecisionType
+        link_open = False
+
+        def ask_link(uri: str) -> None:
+            """One question at a time, after the signal handler: the dialog runs its own main loop."""
+            nonlocal link_open
+
+            def ask() -> bool:
+                nonlocal link_open
+                try:
+                    open_external(win, uri)
+                finally:
+                    link_open = False
+                return False
+            if not link_open:
+                link_open = True
+                GLib.idle_add(ask)
+
+        def on_create(_v: WebKit2.WebView, action: WebKit2.NavigationAction) -> None:
+            """``window.open`` of the page, which ``decide-policy`` never sees. No web view is ever made."""
+            uri = action.get_request().get_uri()
+            if action.is_user_gesture() and nav_decision(uri, origin) == "external":
+                ask_link(uri)
 
         def decide(_v: WebKit2.WebView, decision: WebKit2.PolicyDecision, kind: object) -> bool:
             if kind in (pdt.NAVIGATION_ACTION, pdt.NEW_WINDOW_ACTION):
@@ -496,7 +518,7 @@ def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + Web
                     return True
                 decision.ignore()
                 if verdict == "external":
-                    GLib.idle_add(lambda: (open_external(win, uri), False)[1])
+                    ask_link(uri)
                 return True
             if kind == pdt.RESPONSE:
                 resp = decision.get_response()
@@ -618,7 +640,7 @@ def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + Web
         view.connect("decide-policy", decide)
         view.connect("permission-request", deny_permission)
         view.connect("run-file-chooser", choose_files)
-        view.connect("create", lambda *_: None)        # never open extra web views
+        view.connect("create", on_create)
         view.connect("authenticate", lambda _v, req: (req.cancel(), True)[1])
         view.connect("web-process-terminated", on_crash)
         if not debug:

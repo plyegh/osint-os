@@ -162,5 +162,5 @@ page:   /auth (static, own JS file): read fragment, history.replaceState('/auth'
 * A case that cannot be opened now (disk full, no permission, in use) answers 503 `case_unavailable` and is never called
   damaged, so nobody replaces a sound case by an old backup.
 * The dialog before a link opens in Firefox says that Firefox does not use Tor. In `tor-strict` it offers no opening,
-  also in the native dialog of the shell. When the network mode is not known, the text for a direct connection is used.
+  also in the native dialog of the shell. In the shell only the native dialog asks, unless the address mixes scripts. When the network mode is not known, the text for a direct connection is used.
 * The time zone is a name checked against a pattern and `zoneinfo`; the browser's own zone is never used or sent.

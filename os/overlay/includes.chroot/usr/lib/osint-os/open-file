@@ -197,6 +197,9 @@ done
 
 if [ "$prog" = guide ]; then
 	[ -f "$page" ] || failed "$page is missing"
+	# Firefox also keeps a list of profiles in ~/.config/mozilla, even with --profile. When it cannot create the folder it
+	# stops with "Profile Missing".
+	box+=(--perms 0700 --tmpfs "$home/.config/mozilla")
 	box+=(--perms 0700 --tmpfs "$home/.mozilla" --perms 0700 --dir "$home/.mozilla/guide")
 	cmd+=("$home/.mozilla/guide" "file://$page")
 elif [ "$files" -eq 0 ]; then

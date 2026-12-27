@@ -145,6 +145,9 @@ def test_guide_opens_without_network_and_files(tmp_path, lang):
     assert argv[cut + 1:] == ["/usr/bin/firefox-esr", "--no-remote", "--profile", f"{home}/.mozilla/guide", f"file://{docs}/GUIDE.{lang}.html"]
     box = argv[:cut]
     assert {"--unshare-net", "--unshare-pid", "--unshare-user"} <= set(box) and box[-4:] == ["--remount-ro", str(home), "--remount-ro", "/"]
+    # Firefox stops with "Profile Missing" when it cannot make its list of profiles, although it is given a profile
+    writable = [box[i + 1] for i in range(len(box) - 1) if box[i] == "--tmpfs"]
+    assert {f"{home}/.mozilla", f"{home}/.config/mozilla"} <= set(writable)
     # nothing of the user but the look of the desktop, and that read-only
     mine = [(box[i], box[i + 1]) for i in range(len(box) - 2) if box[i].startswith(("--bind", "--ro-bind")) and box[i + 1].startswith(str(home))]
     assert all(how == "--ro-bind-try" and src.startswith((f"{home}/.config/", f"{home}/.local/share/", f"{home}/.fonts", f"{home}/.icons", f"{home}/.themes"))

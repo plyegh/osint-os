@@ -3,7 +3,7 @@ import { addAll, AddFilesButton } from './components/AddFiles.jsx';
 import { AIPanel } from './components/AIPanel.jsx';
 import { caseLabel, CasesPage, NewCaseDialog } from './components/Cases.jsx';
 import { DeleteCaseDialog, RemoveItemDialog } from './components/Remove.jsx';
-import { Dialog, ExternalLinkDialog, ImportedNote, LiveNote, LoadError, Toasts } from './components/common.jsx';
+import { Dialog, ExternalLinkDialog, ImportedNote, LiveNote, LoadError, openInShell, Toasts } from './components/common.jsx';
 import { FindingsView, useFindings } from './components/Findings.jsx';
 import { GraphView, loadDrawing, TableView } from './components/Graph.jsx';
 import { MapView } from './components/Map.jsx';
@@ -82,6 +82,7 @@ export default function App() {
   const [tiles, setTiles] = useState(false);         // start tiles asked for in a case that has items
   const [toasts, setToasts] = useState([]);
   const [extUrl, setExtUrl] = useState(null);
+  const openExternal = useCallback((url) => { if (!openInShell(url)) setExtUrl(url); }, []);
   const [newCase, setNewCase] = useState(null);      // {title, pendingRun, pendingFiles}
   const [adding, setAdding] = useState(false);
   const [pivotFor, setPivotFor] = useState(null);    // {id, modules}: `modules` are chosen at the start
@@ -637,7 +638,7 @@ export default function App() {
       <div className={`app ${dockOpen ? 'dock-open' : ''}`}>
         <TopBar cases={cases} caseName={caseName} onCase={openCase} onNewCase={() => setNewCase({ title: '' })}
           omni={<OmniInput ref={omniRef} modules={modules} modulesError={modulesError} reloadModules={loadModules}
-            ceiling={ceiling} onRun={onOmniRun} onOpenExternal={setExtUrl}
+            ceiling={ceiling} onRun={onOmniRun} onOpenExternal={openExternal}
             hasCase={!!caseName} onCaseSettings={() => { go('settings', 'case'); setTimeout(() => document.querySelector('input[name="ceiling"]:checked')?.focus(), 100); }} onNewCase={() => setNewCase({ title: '', stay: true })}
             phoneCountry={prefs.phoneCountry} onPhoneCountry={(c) => setPrefs({ phoneCountry: c })} />}
           addFiles={<AddFilesButton pickRef={fileRef} onFiles={(files) => addFiles(files)} busy={adding} />}
@@ -678,7 +679,7 @@ export default function App() {
           {route === 'tools' && <ToolsPage group={loc.sub} onGroup={(sub) => setLoc((l) => ({ ...l, sub }))} word={toolWord} onWord={setToolWord}
             modules={modules} modulesError={modulesError} ceiling={ceiling} caseName={caseName} caseTitle={caseTitleNow}
             onRun={(types, mods) => omniRef.current?.choose(types, mods)} onPickFile={() => fileRef.current?.click()} busy={adding}
-            onOpenExternal={setExtUrl} onNewCase={() => setNewCase({ title: '', stay: true })} onAdded={changed} toast={toast} />}
+            onOpenExternal={openExternal} onNewCase={() => setNewCase({ title: '', stay: true })} onAdded={changed} toast={toast} />}
           {route === 'investigate' && caseName && (
             <div className="investigate">
               <div className="view-switch" role="tablist" onKeyDown={tabKeys} aria-label={t('nav.investigate')}>
@@ -710,7 +711,7 @@ export default function App() {
             </div>
           )}
           {route === 'evidence' && <EvidencePage caseName={caseName} version={dataVersion} modules={modules} focusSha={evidenceFocus} onFocus={setEvidenceFocus}
-            onSelectEntity={(id) => { selectEntity(id); go('investigate'); }} onOpenExternal={setExtUrl} tz={tz} imported={caseInfo?.imported} />}
+            onSelectEntity={(id) => { selectEntity(id); go('investigate'); }} onOpenExternal={openExternal} tz={tz} imported={caseInfo?.imported} />}
           {route === 'timeline' && <TimelinePage caseName={caseName} imported={caseInfo?.imported} version={dataVersion} modules={modules} tz={tz}
             tab={loc.sub} setTab={(tab) => go('timeline', tab)} graph={graph} watches={watches} busy={live} onRun={(w) => runWatch(caseName, w)} onSeen={watches.reload}
             onSelect={(id) => { selectEntity(id); go('investigate'); }} onSettings={() => go('settings', 'watch')} />}
@@ -721,7 +722,7 @@ export default function App() {
             systemError={systemError} refreshSystem={loadSystem} caseInfo={caseInfo}
             onCaseSaved={(info) => { setCaseInfo(info); loadCases(); }} prefs={prefs} setPrefs={setPrefs} ceiling={ceiling}
             setCeiling={(l) => setPrefs({ ceilings: { ...prefs.ceilings, [caseName]: l } })} running={live}
-            version={version} tz={tz} onOpenExternal={setExtUrl} onKeys={() => setShowKeys(true)} onDelete={() => setDeleting(caseInfo)} />}
+            version={version} tz={tz} onOpenExternal={openExternal} onKeys={() => setShowKeys(true)} onDelete={() => setDeleting(caseInfo)} />}
           </div>
         </main>
         {dockOpen && (
@@ -738,13 +739,13 @@ export default function App() {
             <div className="dock-body" ref={dockBody} hidden={dock.tab !== 'inspector'}>
               <Inspector caseName={caseName} entityId={selected} version={dataVersion} modules={modules} onSelect={selectEntity}
                 onRun={(body) => startRun(caseName, body)} busy={live} phoneCountry={prefs.phoneCountry}
-                onPhoneCountry={(c) => setPrefs({ phoneCountry: c })} onPivot={(id) => setPivotFor({ id })} onOpenExternal={setExtUrl}
+                onPhoneCountry={(c) => setPrefs({ phoneCountry: c })} onPivot={(id) => setPivotFor({ id })} onOpenExternal={openExternal}
                 watches={watches} onWatch={setWatchFor} imported={caseInfo?.imported} onRemove={setRemoving} onShowOnMap={showOnMap}
                 failed={(findings.list || []).filter((f) => f.kind === 'module_failed' && f.status === 'open' && f.entity_id === selected)} onRetry={retryChecks} onWatchRun={(w) => runWatch(caseName, w)} onShowChanges={() => go('timeline', 'changes')}
                 onOcrLangs={ocrLangs} onShowEvidence={(sha) => { setEvidenceFocus(sha); go('evidence'); }} tz={tz} />
             </div>
             <div className="dock-body" hidden={dock.tab !== 'ai'}>
-              <AIPanel key={caseName || ''} caseInfo={caseInfo} onOpenExternal={setExtUrl} onOpenSettings={() => go('settings', 'ai')}
+              <AIPanel key={caseName || ''} caseInfo={caseInfo} onOpenExternal={openExternal} onOpenSettings={() => go('settings', 'ai')}
                 approvals={approvals} approvalsError={approvalsError} receipts={receipts} netMode={netMode}
                 onResolve={resolveApproval} reduceMotion={prefs.reduceMotion} tz={tz} queueRef={queueRef}
                 onApprovalHint={loadApprovals} composerRef={composerRef} active={dock.tab === 'ai'} />
