@@ -463,9 +463,9 @@ def test_hostile_files_take_linear_time():
         (mail, mail + "From: " + "=?a?q?b?= " * 700 + "\n\n"),
         (mail + part, "--B\nContent-Type: text/html\n\n" + "<style" * 5000 + "\n"),
     ):
-        start = time.monotonic()
+        start = time.process_time()
         read(head + unit * (size // len(unit)))
-        assert time.monotonic() - start < 8, unit[:40]
+        assert time.process_time() - start < 8, unit[:40]
 
 
 # ------------------------------------------------------------------ the module
