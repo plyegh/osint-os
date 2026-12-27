@@ -93,7 +93,7 @@ class Signature(Module):
     description = ("Checks the C2PA signature (Content Credentials) in a local file: who signed it and "
                    "whether it was changed since. Nothing is fetched.")
     description_ko = ("파일에 든 C2PA 서명(콘텐츠 자격 증명)을 검사해 "
-                      "누가 서명했고 그 뒤에 바뀌었는지 확인합니다. 인터넷은 쓰지 않습니다.")
+                      "누가 서명했고 그 뒤에 바뀌었는지 확인합니다. 인터넷은 쓰지 않아요.")
     category = "media"
     input_types = frozenset({"file", "image"})
     output_types = frozenset()

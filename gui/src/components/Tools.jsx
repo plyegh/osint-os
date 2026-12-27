@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
+import { problem } from '../lib/errors.js';
 import { useT } from '../lib/i18n.js';
 import { moduleDescription, moduleTitle } from '../lib/modules.js';
 import { externalUrl, middle, visible } from '../lib/safe.js';
@@ -178,7 +179,7 @@ export function FoundDialog({ tool, caseName, caseTitle, onClose, onSaved }) {
       await saveNewItem(caseName, item, { note, url }, t);
       onSaved(item.text);
     } catch (x) {
-      setErr(x.message);
+      setErr(problem(x, t));
       setBusy(false);
     }
   };

@@ -1,7 +1,10 @@
-"""infra.otx_pdns — passive DNS history from AlienVault OTX (passive, no key needed).
+"""infra.otx_pdns — passive DNS history from AlienVault OTX (passive; needs ``otx_api_key``).
 
 ``GET https://otx.alienvault.com/api/v1/indicators/{domain|IPv4|IPv6}/<v>/passive_dns``
-An optional key from the keyring (``otx_api_key``) is sent as ``X-OTX-API-KEY``.
+The user's own key from the keyring (``otx_api_key``) is sent as ``X-OTX-API-KEY``. Without one OTX answers
+429 "Please authenticate" (https://github.com/blacklanternsecurity/bbot/issues/2790): then, or with a key that
+it does not take, the error is ``needs_key`` and not "too many requests". Without a key the runtime skips the
+module.
 """
 
 from __future__ import annotations
@@ -11,7 +14,8 @@ from collections.abc import AsyncIterator
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
-from ._common import as_dict, as_list, fetch_json, is_subdomain, mk, not_sent, opt_int, public_net, rel, s
+from ._common import _check_status as check_status
+from ._common import as_dict, as_list, info, is_subdomain, loads, mk, not_sent, opt_int, public_net, rel, s
 
 API = "https://otx.alienvault.com/api/v1/indicators"
 
@@ -20,13 +24,18 @@ class OtxPassiveDns(Module):
     name = "infra.otx_pdns"
     title = "AlienVault OTX passive DNS"
     title_ko = "AlienVault OTX 과거 DNS 기록"
-    description = "Historic hostname <-> IP resolutions for a domain or IP from AlienVault OTX."
-    description_ko = "AlienVault OTX에서 도메인이나 IP의 과거 호스트 이름과 IP 연결 기록을 찾습니다."
+    description = (
+        "Historic hostname <-> IP resolutions for a domain or IP from AlienVault OTX (needs your API key)."
+    )
+    description_ko = (
+        "AlienVault OTX에서 도메인이나 IP의 과거 호스트 이름과 IP 연결 기록을 찾아요(본인의 API 키 필요)."
+    )
     category = "infra"
     input_types = frozenset({"domain", "ip"})
     output_types = frozenset({"domain", "ip", "asn"})
     level = "passive"
     hosts = ("otx.alienvault.com",)
+    requires_secrets = ("otx_api_key",)
     rate_per_host = 1.0
     timeout = 90.0
     catalog_refs = ()
@@ -44,20 +53,25 @@ class OtxPassiveDns(Module):
             kind = "IPv4" if ipaddress.ip_address(entity.value).version == 4 else "IPv6"
         cap = opt_int(ctx, n, "max_records", 1000, 1, 10000)
         key = ctx.secret("otx_api_key")
-        headers = {"X-OTX-API-KEY": key} if key else None
-        f = await fetch_json(
-            ctx,
-            f"{API}/{kind}/{entity.value}/passive_dns",
-            what="otx passive dns",
-            headers=headers,
-            max_bytes=20_000_000,
-            timeout=60.0,
-        )
-        if f is None:
+        if not key:
+            raise ModuleError("otx: no key stored (osint keys set otx_api_key)", code="needs_key")
+        resp = await ctx.http.get(f"{API}/{kind}/{entity.value}/passive_dns", headers={"X-OTX-API-KEY": key},
+                                  max_bytes=20_000_000, timeout=60.0)
+        if resp.status in (401, 403) or resp.status == 429 and b"authenticate" in resp.content[:2000].lower():
+            raise ModuleError(f"otx: the stored otx_api_key was not accepted (HTTP {resp.status})",
+                              code="needs_key")
+        if resp.status == 404:
+            yield info("otx: nothing known about this name or address", "no_result")
             return
-        yield f.evidence
-        ev = f.evidence.sha256
-        data = as_dict(f.data)
+        check_status(resp, "otx passive dns")
+        if resp.truncated:
+            raise ModuleError("otx: response exceeded the size limit")
+        evidence = await ctx.save_evidence(
+            resp.content, url=resp.url, content_type=str(resp.headers.get("content-type", ""))[:100],
+            note=f"{n}: passive dns")
+        yield evidence
+        ev = evidence.sha256
+        data = as_dict(loads(resp.content, "otx passive dns"))
         if "passive_dns" not in data:
             raise ModuleError("otx: unexpected response shape")
         seen: set[str] = set()

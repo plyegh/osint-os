@@ -47,6 +47,24 @@ else
 	fail openers.defaults "$(IFS=';'; echo "${bad[*]}")"
 fi
 
+# Ghostscript (HARDENING #70): the viewer has no part that uses it, and its profile refuses the library.
+bad=() there=()
+for f in /usr/lib/*/atril/3/backends/{libpsdocument.so,psdocument.atril-backend,libdvidocument.so,dvidocument.atril-backend}; do
+	[ ! -e "$f" ] || bad+=("$f")
+done
+for f in /usr/lib/*/lib{gs,spectre}.so.* /usr/bin/{gs,ghostscript}; do [ ! -e "$f" ] || there+=("$f"); done
+pdf=(/usr/lib/*/atril/3/backends/libpdfdocument.so)
+if [ ! -e "${pdf[0]}" ]; then bad+=("the PDF part of the viewer is missing"); fi
+grep -qxF '  deny /usr/lib/@{multiarch}/lib{gs,spectre}.so* mr,' /etc/apparmor.d/abstractions/osint/opener 2>/dev/null \
+	|| bad+=("the AppArmor rules of the viewers do not refuse it")
+if [ "${#bad[@]}" -gt 0 ]; then
+	fail openers.no_postscript "$(IFS=';'; echo "${bad[*]}") (run: sudo /usr/lib/osint-os/drop-ghostscript)"
+elif [ "${#there[@]}" -gt 0 ]; then
+	warn openers.no_postscript "somebody installed Ghostscript (${there[*]}); the viewers do not use it. Not needed? sudo apt purge ghostscript libgs10 libspectre1"
+else
+	pass openers.no_postscript "no Ghostscript in the system, no PostScript or DVI in the document viewer"
+fi
+
 # Studio and Firefox may start these outside their profiles, with an environment they choose: no code from it.
 bad=()
 t="$(mktemp)"

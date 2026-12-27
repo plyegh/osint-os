@@ -775,6 +775,27 @@ def test_values_and_number_of_changes_are_capped(case, monkeypatch) -> None:
     assert evs[-1].data["changes"] == 3 and "7 more changes" in evs[-2].data["message"]
 
 
+def test_a_long_text_is_not_cut_in_a_word(case) -> None:
+    """D1 of 0.9.0: "…5678 …" says more than nothing about a number that a masked report has to hide."""
+    from osint_os.core.watch import _shown
+    secrets = ("010-1234-5678", "gildong.hong@example.com")
+    for secret in secrets:
+        for cut in range(1, len(secret)):
+            text = "x " * 600 + secret + " " + "y" * (39 - len(secret) + cut)
+            old, new = _shown(text + "A", text + "B")
+            assert old[0] == "…" and secret in old and secret in new
+    old, _ = _shown("z" * 2000 + "A", "z" * 2000 + "B")         # no word begins near
+    assert old == "…" + "z" * 40 + "A"
+    case.store.upsert_entity(Entity("phone", "+821012345678"))
+    with case.store.tx() as c:          # as an older version has stored it
+        c.execute("INSERT INTO changes(watch_id,entity_id,run_id,ts,module,kind,subject,attr,old_json,"
+                  "new_json) VALUES (1,?,'r',1,'m','changed',?,'a',?,?)",
+                  (DOM, DOM, '"…34-5678 call me"', '"…34-5678 call her"'))
+    for fmt in ("html", "md", "json"):
+        text = case.report(fmt, options={"mask": ["phones"]}).read_text()
+        assert "5678" not in text and "call her" in text
+
+
 def test_many_attributes_are_compared_in_blocks() -> None:
     a = watch.flatten({"m": {str(n): n for n in range(2000)}, "k": 1})
     assert a.keys() == {"m", "k"}

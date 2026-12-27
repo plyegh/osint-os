@@ -190,6 +190,48 @@ def test_doctor_builtin(capsys, monkeypatch, tmp_path: Path) -> None:
     assert {"python", "sandbox", "cases_dir", "catalog"} <= checks and rc in (0, 4)
 
 
+def test_doctor_says_that_an_update_was_interrupted(capsys, monkeypatch, tmp_path: Path) -> None:
+    backup, lib = tmp_path / "update-backup", tmp_path / "lib"
+    (lib / "selftest").mkdir(parents=True)
+    monkeypatch.setattr(system_cmds, "LIBEXEC", lib)
+    monkeypatch.setattr(system_cmds, "UPDATE_BACKUP", backup)
+    monkeypatch.setattr(system_cmds, "UPDATE_LOCK", tmp_path / "lock")
+
+    def update() -> dict:
+        out = run(capsys, "doctor", "--json")[1]
+        return next(c for c in map(json.loads, out.splitlines()) if c["check"] == "update")
+
+    assert update()["ok"]
+    backup.mkdir()
+    assert update()["ok"]               # killed while it saved: nothing was changed yet
+    (backup / "complete").touch()
+    assert not update()["ok"] and "same update command again" in update()["detail"]
+    with (tmp_path / "lock").open("w") as lock:
+        import fcntl
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        assert update()["ok"]           # it runs at this moment
+    lstat = system_cmds.os.lstat
+
+    def of_root(p, **kw):               # what everybody but root gets
+        if str(p).endswith("complete"):
+            raise PermissionError(p)
+        return lstat(p, **kw)
+
+    monkeypatch.setattr(system_cmds.os, "lstat", of_root)
+    assert "did not end" in update()["detail"]
+    selftest = lib / "selftest" / "run-all"
+    selftest.write_text("""#!/bin/sh
+[ -z "$1" ] || echo '{"status":"PASS","pass":1,"fail":0,"total":1,"results":[{"status":"PASS","id":"a"}]}'
+""")
+    selftest.chmod(0o755)
+    rc, out, _ = run(capsys, "doctor", "--json")
+    d = json.loads(out)
+    assert (rc, d["status"], d["fail"], d["total"], d["results"][-1]["id"]) == (1, "FAIL", 1, 2,
+                                                                               "update.interrupted")
+    rc, out, _ = run(capsys, "doctor")
+    assert rc == 1 and out.startswith("FAIL update.interrupted ")
+
+
 def test_terminal_escapes_stripped(capsys) -> None:
     rc, out, _ = run(capsys, "detect", "evil\x1b]0;pwned\x07name")
     assert "\x1b" not in out and "\x07" not in out

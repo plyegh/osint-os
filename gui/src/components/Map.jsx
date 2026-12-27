@@ -7,6 +7,7 @@ import { middle, visible } from '../lib/safe.js';
 import { EmptyState, EntityIcon } from './common.jsx';
 
 const SHOWN = 200;            // rows of the list; the rest is reached with the filter
+const AROUND = 0.25;          // "Show on map": about a country around the place
 const NOTHING = { land: '', borders: '', disputed: '' };
 
 /** What is at a place, in the words the investigator knows: its name, or what it belongs to. */
@@ -17,7 +18,7 @@ function title(p) {
 const words = (p) => [p.value, p.name, ...p.of.map((n) => n.value)].join(' ').toLowerCase();
 
 /** The places of the case on outlines that are part of the app; no request leaves this computer (contract E5). */
-export function MapView({ graph, selected, onSelect }) {
+export function MapView({ graph, selected, onSelect, aim = null }) {
   const { t } = useT();
   const all = useMemo(() => places(graph).sort((a, b) => title(a).localeCompare(title(b), undefined, { numeric: true })), [graph]);
   const [world, setWorld] = useState(NOTHING);
@@ -75,6 +76,16 @@ export function MapView({ graph, selected, onSelect }) {
     if (px < 24 || py < 24 || px > s.w - 24 || py > s.h - 24) setView(clampView({ ...cur, x: p.x, y: p.y }, s));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected]);
+
+  // "Show on map": the place comes to the middle, near enough to see what is around it
+  useEffect(() => {
+    const p = aim && all.find((x) => x.id === aim.id);
+    if (!p) return;
+    setOnly(null);
+    setQ('');
+    setView(clampView({ x: p.x, y: p.y, k: Math.max(AROUND, apartScale(p, all) ?? OUTLINE_SCALE) }, now.current.size));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aim]);
 
   if (!all.length) return <div className="map-empty"><EmptyState title={t('map.empty')} hint={t('map.emptyHint')} /></div>;
 

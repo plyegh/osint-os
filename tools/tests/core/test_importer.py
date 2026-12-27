@@ -872,3 +872,50 @@ def test_more_results_of_the_sender_are_marked(tmp_path: Path) -> None:
         b.store.upsert_entity(Entity("image", "h.jpg", attrs={"ocr_text": "a\u202ec"}))
         said = {(f["kind"], f["entity_id"]): f["params"].get("checked_here") for f in b.findings()}
         assert said["location", "geo:37.566500,126.978000"] is None and said["hidden_text", "image:h.jpg"] is None
+
+
+def audit_row(action: str, params: dict[str, Any]) -> Callable[[sqlite3.Connection], None]:
+    return lambda c: chain(c, lambda rows: rows.append({
+        **rows[-1], "action": action, "params_json": json.dumps(params), "result": "ok"}))
+
+
+@pytest.mark.parametrize("action, params", [
+    ("run.start", {"run_id": "run1", "net": ["x"]}), ("run.start", {"run_id": "run1", "net": "zzz"}),
+    ("run.start", {"run_id": "run1", "net": None}), ("run.start", {"modules": [1]}),
+    ("run.finish", {"errors": "1"}), ("module.finish", {"findings": 1.5}),
+    ("watch.check", {"changes": "abc"}), ("watch.check", {"changes": [1]}), ("watch.check", {"changes": True}),
+    ("watch.check", {"changes": -1}), ("watch.check", {"waiting": {}}), ("watch.check", {"run_id": 5}),
+    ("watch.check", {"baseline": 5}), ("watch.check", {"baseline": "infra.dns"}),
+    ("watch.check", {"not_checked": [{}]})])
+def test_entries_of_runs_and_watches_have_their_types(tmp_path: Path, good: Files, action: str,
+                                                      params: dict[str, Any]) -> None:
+    files = edit_db(good, tmp_path, audit_row(action, params))
+    refused(pack(tmp_path / "b.tar.zst", files), "bad_data", "audit")
+
+
+def test_entries_of_our_own_are_taken(tmp_path: Path, good: Files) -> None:
+    files = good
+    for action, params in (
+            ("run.start", {"run_id": "run1", "net": "tor", "modules": ["a"]}), ("run.start", {"run_id": "run1"}),
+            ("watch.check", {"watch_id": 1, "run_id": "run1", "changes": 2, "baseline": ["a"], "waiting": 1,
+                             "not_checked": ["a"], "left_out": 3, "old_changes_dropped": 1}),
+            ("run.finish", {"modules": 1, "errors": 0}), ("watch.check", {"truncated": True, "preview": "{"})):
+        files = edit_db(files, tmp_path, audit_row(action, params))
+    with api.import_case(pack(tmp_path / "b.tar.zst", files), actor="cli") as c:
+        assert c.watch_checks()["run1"] == {"changes": 2, "first": 1, "missed": 1, "waiting": 1}
+
+
+@pytest.mark.parametrize("stats", ['{"changes": "x"}', '{"modules": 1.5}'])
+def test_counts_of_a_run_are_numbers(tmp_path: Path, good: Files, stats: str) -> None:
+    files = edit_db(good, tmp_path, lambda c: c.execute("UPDATE runs SET stats_json = ?", (stats,)))
+    refused(pack(tmp_path / "b.tar.zst", files), "bad_data")
+
+
+def test_a_case_that_0_8_0_took_over_can_still_be_shown(tmp_path: Path) -> None:
+    with Case.create(tmp_path / "cases", "old") as c:
+        c.store.start_run("r1", "cli", "x", None, "passive", [])        # type: ignore[arg-type]
+        c.store.finish_run("r1", "ok", {})
+        c.audit_event("cli", "run.start", {"run_id": "r1", "net": ["x"]})
+        c.audit_event("cli", "watch.check", {"run_id": "r1", "changes": "abc", "baseline": 5, "waiting": [1]})
+        assert c.watch_checks()["r1"]["changes"] == 0
+        assert json.loads(c.report("json").read_text())["method"]["network"] == {"unknown": 1}

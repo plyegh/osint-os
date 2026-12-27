@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api, path } from '../lib/api.js';
+import { problem as why } from '../lib/errors.js';
 import { useT } from '../lib/i18n.js';
 import '../lib/strings-pages.js';
 import { formatSize, visible } from '../lib/safe.js';
@@ -35,7 +36,7 @@ export function ExportSection({ caseName, hasPlaces }) {
     try {
       setSt({ format, state: 'ok', file: await api.post(path.exports(caseName), { format }) });
     } catch (e) {
-      setSt({ format, state: 'error', msg: e.message });
+      setSt({ format, state: 'error', msg: why(e, t) });
     }
   };
   return (

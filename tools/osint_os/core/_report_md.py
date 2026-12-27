@@ -1,6 +1,6 @@
 # ruff: noqa
 # Made by osint_os.core.report_made. Do not edit.
-MADE_FROM = '10a232dbb5ad1eee02e65233edc579650e387c8bdd3b75924dcc92e085da33ee jinja2 3.1.6'
+MADE_FROM = '6d74a7082355bf01c1cbc62d71802fd16c941bde00120e8152cc5e50de56908b jinja2 3.1.6'
 from jinja2.runtime import LoopContext, Macro, Markup, Namespace, TemplateNotFound, TemplateReference, TemplateRuntimeError, Undefined, escape, identity, internalcode, markup_join, missing, str_join
 name = 'report.md.j2'
 
@@ -255,6 +255,11 @@ def root(context, missing=missing, environment=environment):
                     pass
                     yield '- '
                     yield str(environment.finalize(environment.getattr(l_2_f, 'text')))
+                    if (environment.getattr(l_2_f, 'status') == 'rejected'):
+                        pass
+                        yield ' ('
+                        yield str(environment.finalize(environment.getattr((undefined(name='t') if l_0_t is missing else l_0_t), 'rejected')))
+                        yield ')'
                     yield '\n'
                 l_2_f = missing
                 if (undefined(name='gaps') if l_1_gaps is missing else l_1_gaps):
@@ -282,6 +287,11 @@ def root(context, missing=missing, environment=environment):
                             pass
                             yield ' '
                             yield str(environment.finalize(t_8(environment.getattr(l_2_u, 'message'))))
+                        if environment.getattr(l_2_u, 'left_out'):
+                            pass
+                            yield ' ('
+                            yield str(environment.finalize(environment.getattr((undefined(name='t') if l_0_t is missing else l_0_t), 'rejected')))
+                            yield ')'
                         yield ' | '
                         yield str(environment.finalize(t_6(context.call((undefined(name='inputs') if l_0_inputs is missing else l_0_inputs), environment.getattr(l_2_u, 'inputs'), _loop_vars=_loop_vars))))
                         yield ' |\n'
@@ -675,4 +685,4 @@ def root(context, missing=missing, environment=environment):
     l_1_part = l_1_entities_by_type = l_1_relations = l_1_timeline = missing
 
 blocks = {}
-debug_info = '3=85&4=103&5=112&7=119&8=125&11=145&13=147&14=150&16=155&17=159&19=163&20=166&23=171&25=173&26=176&30=185&31=203&33=207&34=209&36=211&37=214&39=216&42=218&43=220&44=223&46=225&47=227&48=229&51=231&52=234&54=236&56=238&58=240&59=242&62=244&63=246&64=248&66=250&67=254&69=257&72=260&73=263&75=269&76=275&81=289&84=291&85=294&86=298&89=306&92=312&95=314&96=316&97=318&100=324&102=332&103=338&107=370&110=372&111=374&112=376&114=378&116=388&117=395&121=419&124=421&125=424&127=426&129=432&130=436&134=446&135=449&136=453&137=456&138=462&141=475&142=479&143=483&144=487&147=499&148=502&150=508&151=513&155=525&160=528&161=535&163=537&164=540&165=545&167=549&169=559&170=566&174=597&177=600&179=602&180=605&182=613&183=621&187=643&191=647&192=650&194=656&195=660&199=670'
+debug_info = '3=85&4=103&5=112&7=119&8=125&11=145&13=147&14=150&16=155&17=159&19=163&20=166&23=171&25=173&26=176&30=185&31=203&33=207&34=209&36=211&37=214&39=216&42=218&43=220&44=223&46=225&47=227&48=229&51=231&52=234&54=236&56=238&58=240&59=242&62=244&63=246&64=248&66=250&67=254&69=262&72=265&73=268&75=274&76=280&81=299&84=301&85=304&86=308&89=316&92=322&95=324&96=326&97=328&100=334&102=342&103=348&107=380&110=382&111=384&112=386&114=388&116=398&117=405&121=429&124=431&125=434&127=436&129=442&130=446&134=456&135=459&136=463&137=466&138=472&141=485&142=489&143=493&144=497&147=509&148=512&150=518&151=523&155=535&160=538&161=545&163=547&164=550&165=555&167=559&169=569&170=576&174=607&177=610&179=612&180=615&182=623&183=631&187=653&191=657&192=660&194=666&195=670&199=680'

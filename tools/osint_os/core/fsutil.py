@@ -48,16 +48,27 @@ def process_alive(pid: int, start: int) -> bool:
     return start != 0 and _start_ticks(pid) == start
 
 
-def ensure_private_dir(path: Path) -> Path:
+def _make_dirs(path: Path, within: Path | None) -> None:
+    """``within``: the folder of a case. It is never made again: somebody may have deleted the case while its
+    report or export was written (FileNotFoundError then)."""
     with private_umask():
-        path.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if within is None or not path.is_relative_to(within):
+            path.mkdir(mode=0o700, parents=True, exist_ok=True)
+            return
+        for part in path.relative_to(within).parts:
+            within = within / part
+            within.mkdir(mode=0o700, exist_ok=True)
+
+
+def ensure_private_dir(path: Path, *, within: Path | None = None) -> Path:
+    _make_dirs(path, within)
     if path.is_symlink():
         raise PermissionError(f"refusing symlinked directory {path}")
     os.chmod(path, 0o700)
     return path
 
 
-def ensure_parent_dir(path: Path) -> Path:
+def ensure_parent_dir(path: Path, *, within: Path | None = None) -> Path:
     """Create the missing parent directories of ``path`` with mode 0700.
 
     Existing directories are left as they are: an output path chosen by the user (``/tmp``,
@@ -65,19 +76,18 @@ def ensure_parent_dir(path: Path) -> Path:
     """
     parent = path.parent
     if not parent.is_dir():
-        with private_umask():
-            parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        _make_dirs(parent, within)
     return parent
 
 
-def write_private(path: Path, data: bytes, *, overwrite: bool = True) -> bool:
+def write_private(path: Path, data: bytes, *, overwrite: bool = True, within: Path | None = None) -> bool:
     """Atomically write ``data`` to ``path`` with mode 0600.
 
     With ``overwrite=False`` an existing file is left untouched (returns False). Uses a temp
     file in the same directory + fsync + link/rename so readers never see partial content.
     Missing parent directories are created 0700; existing ones are not modified.
     """
-    ensure_parent_dir(path)
+    ensure_parent_dir(path, within=within)
     with private_umask():
         fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-")
     try:

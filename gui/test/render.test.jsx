@@ -69,6 +69,6 @@ describe('ApprovalCard', () => {
     act(() => { vi.advanceTimersByTime(3000); });
     const approve = host.querySelectorAll('.appr-actions button')[1];
     expect(approve.disabled).toBe(true);
-    expect(host.textContent).toContain('Add it to the case scope first');
+    expect(host.textContent).toContain('Add it to the authorised targets in the case settings first');
   });
 });

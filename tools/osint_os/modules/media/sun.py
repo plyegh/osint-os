@@ -5,10 +5,10 @@ Meeus, *Astronomical Algorithms*), including its approximate refraction. Checked
 the worked example of NREL/TP-560-34302 and against ``astral``; good to well under 0.5 degree for
 1900-2100. Flat horizon, no mountains or buildings.
 
-The moment is taken from the entity's attributes (``time``, ``datetime``, ``gps_time``, ``date``:
-ISO 8601 or EXIF ``YYYY:MM:DD HH:MM:SS``), else it is now. A time without a zone is ambiguous, so only
-its date is used (``gps_time`` is UTC by definition). The table has one row per hour (UTC) of the local
-day at that longitude.
+The moment is taken from the entity's attributes (``time``, ``datetime``, ``gps_time``, ``taken``,
+``date``: ISO 8601 or EXIF ``YYYY:MM:DD HH:MM:SS``, or a date alone), else it is now. A time
+without a zone is ambiguous, so only its date is used (``gps_time`` is UTC by definition). The table has one
+row per hour (UTC) of the local day at that longitude.
 """
 
 from __future__ import annotations
@@ -21,11 +21,12 @@ from typing import Any
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
-from ._common import info, mk
+from ._common import mk
+from ._notes import say
 
 YEARS = range(1900, 2101)
 MIN_ELEVATION = 0.5  # below this a shadow is too long and too uncertain to state a ratio
-_TIME_KEYS = ("time", "datetime", "gps_time", "date")
+_TIME_KEYS = ("time", "datetime", "gps_time", "taken", "date")     # ``taken``: a photo without a zone
 _WHEN = re.compile(r"(\d{4})[:-](\d{2})[:-](\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d{1,9})?"
                    r" ?(Z|[+-]\d{2}:?\d{2})?)?")
 
@@ -126,11 +127,11 @@ class SunPosition(Module):
     title_ko = "태양 위치와 그림자"
     description = (
         "Sun direction and height, shadow direction and length ratio for every hour of a day at a "
-        "position (NOAA equations, offline). Uses the time stored with the position, else today."
+        "position (NOAA equations, offline). Uses the time or date stored with the position, else today."
     )
     description_ko = (
         "좌표와 날짜로 태양의 방위각과 고도, 그림자 방향과 길이 비율을 시간별로 계산합니다"
-        "(NOAA 공식, 오프라인). 좌표에 시각이 있으면 그 날짜를, 없으면 오늘을 씁니다."
+        "(NOAA 공식, 오프라인). 좌표에 시각이나 날짜가 있으면 그 날짜를, 없으면 오늘을 씁니다."
     )
     category = "media"
     input_types = frozenset({"geo"})
@@ -167,9 +168,9 @@ class SunPosition(Module):
         if exact:
             sun["at"] = shadow(lat, lon, moment)
         if basis == "now":
-            yield info("sun: the position has no time, so today is shown")
+            yield say("sun_today")
         elif not exact:
-            yield info(f"sun: '{basis}' has no time zone, so only its date is used")
+            yield say("sun_date_only")
         upd = mk("geo", entity.value, self.name, sun=sun)
         if upd:
             yield upd

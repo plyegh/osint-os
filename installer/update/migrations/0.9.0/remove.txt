@@ -1,0 +1,18 @@
+# Packages that left the image with 0.9.0 (os/overlay/includes.chroot/usr/lib/osint-os/removed-packages.txt). See ../README.
+# Ghostscript stays where the owner of the machine installed it, or something that needs it. The self-test then warns, and
+# the viewers do not use it.
+unused ghostscript
+unused libspectre1
+unused libgs10
+unused libgs10-common
+unused libgs-common
+unused libijs-0.35
+# The document viewer needs libspectre1 until drop-ghostscript has run:
+frees atril
+frees libatrildocument3t64
+frees libatrilview3t64
+# Their libraries, as apt lists them for the 0.8.0 image:
+orphan libidn12
+orphan libjbig2dec0
+orphan libpaper-utils
+orphan libpaper2

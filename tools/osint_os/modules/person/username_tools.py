@@ -47,7 +47,7 @@ class Maigret(Module):
     title = "Maigret username search"
     title_ko = "Maigret 사용자 이름 검색"
     description = "Accounts with this username on the top-N sites of Maigret's database (no recursion)."
-    description_ko = "Maigret 목록의 상위 사이트에서 이 사용자 이름의 계정을 찾습니다(재귀 검색 안 함)."
+    description_ko = "Maigret 목록의 상위 사이트에서 이 사용자 이름의 계정을 찾아요(재귀 검색 안 함)."
     category = "person"
     input_types = frozenset({"username"})
     output_types = frozenset({"account"})

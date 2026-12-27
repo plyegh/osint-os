@@ -10,6 +10,11 @@ class CaseDamaged(RuntimeError):
     """The case database cannot be read (not a database, emptied, or broken pages)."""
 
 
+class CaseBusy(RuntimeError):
+    """A run is going on, or another program is writing: an item or a case cannot be removed now."""
+    code = "run_active"
+
+
 class SensitiveInput(ValueError):
     """The input holds an identity or payment number: it runs only with a type chosen by a human."""
 

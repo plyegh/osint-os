@@ -17,6 +17,8 @@ PrivateTmp=yes
 PrivateDevices=yes
 ProtectHome=yes
 ProtectSystem=strict
+# systemd leaves /run writable with ProtectKernelTunables (see osint-net-resume.service)
+ReadOnlyPaths=/run
 ReadWritePaths=/run/osint-os
 ProtectKernelTunables=yes
 ProtectKernelModules=yes

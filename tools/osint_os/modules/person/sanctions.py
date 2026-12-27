@@ -38,7 +38,7 @@ class Sanctions(Module):
     )
     description_ko = (
         "이 컴퓨터에 저장된 제재 명단에서 이름, 선박(IMO/MMSI), 암호화폐 주소와 일치할 수 있는 항목을 "
-        f"찾습니다. 외부로 전송하지 않습니다. 먼저 명단을 받으세요: {UPDATE_COMMAND}. 일치해도 동일인이라는 "
+        f"찾아요. 외부로 전송하지 않아요. 먼저 명단을 받으세요: {UPDATE_COMMAND}. 일치해도 동일인이라는 "
         "증거는 아닙니다."
     )
     category = "person"
@@ -59,7 +59,7 @@ class Sanctions(Module):
             if entity.type != "keyword" or e.code != "bad_input":
                 raise
             yield info("sanctions: a text like this is not looked up in the lists",
-                       "text_too_long" if len(entity.value.split()) > MAX_WORDS else "")
+                       "text_too_long" if len(entity.value.split()) > MAX_WORDS else "not_a_name_there")
             return
         lists, hits, left_out = res["lists"], res["hits"], res["left_out"]
         checked = [{k: m[k] for k in ("list", "list_date", "published", "entries", "age_days", "outdated",

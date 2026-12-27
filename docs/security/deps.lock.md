@@ -522,3 +522,11 @@ lock (`installer/locks/osint-codes.txt`, `osint-c2pa.txt`); these are the two fi
 
 The program itself is 5.5.4-1. CVE-2026-119338 (double free on Arabic and Hebrew pages, only with the PAGE XML output, which we do not use) is fixed in
 exactly this version, as are CVE-2026-119339 to -119341. An update from 0.7.0 takes the six files from the bundle (`installer/update/migrations/0.8.0/debs.txt`).
+
+## 0.9.0: Ghostscript leaves the image (checked 2026-12-26)
+
+No package or library was added. `ghostscript`, `libgs10`, `libgs10-common`, `libgs-common`, `libspectre1` and `libijs-0.35` are removed.
+
+| Name | Version | Source | Advisories |
+|---|---|---|---|
+| osint-no-ghostscript | 1 | empty package, built in the image by `/usr/lib/osint-os/drop-ghostscript`, no files | none (no upstream, no code) |

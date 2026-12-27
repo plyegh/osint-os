@@ -124,6 +124,8 @@ export function jsonText(value, max = 4000) {
   return s.length > max ? s.slice(0, max) + '\n…' : s;
 }
 
+/** It was in the file of an imported case: "you" would be said of somebody else. */
+export const cameAlong = (x, imported) => !!imported && !(x?.first_seen > imported.at);
 export const MAX_TITLE = 120;
 /** Case title proposed from what the investigator typed or added. */
 export const suggestTitle = (input) => String(input || '').replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE);

@@ -16,7 +16,9 @@ abi <abi/5.0>,
 
 include <tunables/global>
 
-profile osint-net /usr/lib/osint-os/osint-net {
+# attach_disconnected: osint-net-resume.service runs in a mount namespace; systemd's sockets (/run/systemd/private) were
+# made outside of it, so without the flag the kernel has no path for them and systemctl cannot start Tor.
+profile osint-net /usr/lib/osint-os/osint-net flags=(attach_disconnected) {
   include <abstractions/osint/root-helper-base>
   include <abstractions/osint/deny-credentials>
 
@@ -67,6 +69,8 @@ profile osint-net /usr/lib/osint-os/osint-net {
   @{PROC}/1/{,**} r,
   @{sys}/fs/cgroup/{,**} r,
   ptrace (read) peer=unconfined,
+  # systemctl looks at /proc/1/root; root without full capabilities (the unit) would need this one. It does without.
+  deny capability sys_ptrace,
 
   signal (send, receive) peer=osint-net,
 

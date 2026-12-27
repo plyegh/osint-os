@@ -36,8 +36,12 @@ MAX_FAILED_EXCHANGES = 5               # failed code exchanges allowed per windo
 FAILED_WINDOW = 10.0                   # ... of this many seconds (then: wait, no permanent latch)
 
 CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
-       "connect-src 'self'; font-src 'self'; object-src 'none'; frame-src 'none'; "
+       "connect-src 'self'; font-src 'self'; object-src 'none'; frame-src 'self'; "
        "worker-src 'none'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'")
+# A finished report shown in Studio is untrusted content: no script, no request, no form, an origin of its
+# own. Its styles are in the file itself. Only Studio may frame it.
+FRAME_CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; "
+             "form-action 'none'; frame-ancestors 'self'; sandbox")
 SECURITY_HEADERS: list[tuple[bytes, bytes]] = [
     (b"content-security-policy", CSP.encode()),
     (b"x-content-type-options", b"nosniff"),
@@ -49,6 +53,8 @@ SECURITY_HEADERS: list[tuple[bytes, bytes]] = [
     (b"permissions-policy", b"camera=(), microphone=(), geolocation=(), usb=(), serial=(), "
                             b"payment=(), display-capture=()"),
 ]
+_FRAME = {b"content-security-policy": FRAME_CSP.encode(), b"x-frame-options": b"SAMEORIGIN"}
+FRAME_HEADERS = [(k, _FRAME.get(k, v)) for k, v in SECURITY_HEADERS]
 _STRIPPED = {h for h, _ in SECURITY_HEADERS} | {b"server", b"access-control-allow-origin",
                                                   b"access-control-allow-credentials"}
 
@@ -161,7 +167,8 @@ class GuardMiddleware:
 
     def __init__(self, app: ASGIApp, *, allowed_host: Callable[[], str | None],
                  max_body: int = 1 << 20, upload_path: re.Pattern[str] | None = None,
-                 max_upload: int = 0) -> None:
+                 max_upload: int = 0, frame_path: re.Pattern[str] | None = None) -> None:
+        self.frame_path = frame_path            # a full match gets FRAME_HEADERS
         self.app = app
         self.upload_path = upload_path          # POST to a full match may be up to max_upload
         self.max_upload = max_upload
@@ -178,11 +185,12 @@ class GuardMiddleware:
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
         host = self.allowed_host()
         problem = self._check(headers, host)
+        framed = self.frame_path is not None and self.frame_path.fullmatch(scope["path"])
 
         async def send_wrapped(message: Message) -> None:
             if message["type"] == "http.response.start":
                 hdrs = [(k, v) for k, v in message.get("headers", []) if k.lower() not in _STRIPPED]
-                hdrs.extend(SECURITY_HEADERS)
+                hdrs.extend(FRAME_HEADERS if framed else SECURITY_HEADERS)
                 message["headers"] = hdrs
             await send(message)
 

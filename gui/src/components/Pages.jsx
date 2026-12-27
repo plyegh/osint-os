@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { api, path } from '../lib/api.js';
+import { problem } from '../lib/errors.js';
 import { useT } from '../lib/i18n.js';
 import { useLoad } from '../lib/load.js';
 import { moduleTitle } from '../lib/modules.js';
 import { formatSize, formatTs, middle, shortHash, visible } from '../lib/safe.js';
-import { ActorBadge, EmptyState, EntityChip, EntityIcon, ImportedNote } from './common.jsx';
+import { ActorBadge, EmptyState, LoadError, EntityChip, EntityIcon, ImportedNote } from './common.jsx';
 import { RunHistory } from './RunLog.jsx';
 import { ChangesView } from './Watch.jsx';
 
@@ -24,7 +25,7 @@ function DownloadLink({ href, children }) {
 
 export function EvidencePage({ caseName, version, focusSha, onFocus, modules, onSelectEntity, onOpenExternal, utc, imported }) {
   const { t, lang } = useT();
-  const { data, error, loading } = useLoad(`/api/cases/${encodeURIComponent(caseName)}/evidence`, [version]);
+  const { data, error, loading, retry } = useLoad(`/api/cases/${encodeURIComponent(caseName)}/evidence`, [version]);
   const [sel, setSel] = useState(focusSha || null);
   const [q, setQ] = useState('');
   const [verify, setVerify] = useState({});
@@ -37,8 +38,8 @@ export function EvidencePage({ caseName, version, focusSha, onFocus, modules, on
     try {
       const r = await api.get(`${path.evidence(caseName, sha)}/verify`);
       setVerify((v) => ({ ...v, [sha]: r.ok ? 'ok' : 'bad' }));
-    } catch {
-      setVerify((v) => ({ ...v, [sha]: 'bad' }));
+    } catch (e) {      // no answer says nothing about the file
+      setVerify((v) => ({ ...v, [sha]: e.status === 404 ? 'bad' : problem(e, t) }));
     }
   };
   return (
@@ -48,8 +49,8 @@ export function EvidencePage({ caseName, version, focusSha, onFocus, modules, on
           <input type="search" className="input search" placeholder={t('ev.filter')} aria-label={t('ev.filter')} value={q}
             onChange={(e) => setQ(e.target.value)} /></div>
         <ImportedNote imported={imported} utc={utc} />
-        {error && <p className="inline-error">{visible(error)}</p>}
-        {loading && !data ? <div className="skeleton block" /> : rows.length === 0 ? <EmptyState title={t('ev.empty')} /> : (
+        {error && <LoadError text={t('ev.loadFailed')} why={error} retry={retry} />}
+        {!data && error ? null : loading && !data ? <div className="skeleton block" /> : rows.length === 0 ? <EmptyState title={t(data?.length ? 'ev.noMatch' : 'ev.empty')} /> : (
           <table className="data-table">
             <thead><tr><th scope="col">{t('ev.item')}</th><th scope="col">{t('ev.module')}</th><th scope="col">{t('ev.size')}</th>
               <th scope="col">{t('ev.retrieved')}</th><th scope="col">{t('ev.sha')}</th></tr></thead>
@@ -90,6 +91,7 @@ export function EvidencePage({ caseName, version, focusSha, onFocus, modules, on
             </div>
             {verify[cur.sha256] === 'ok' && <p className="ok-text" role="status">{t('ev.verifyOk')}</p>}
             {verify[cur.sha256] === 'bad' && <p className="inline-error" role="status">{t('ev.verifyBad')}</p>}
+            {!['ok', 'bad', 'busy', undefined].includes(verify[cur.sha256]) && <p className="inline-error" role="alert">{t('ev.verifyFailed')} {verify[cur.sha256]}</p>}
             <h3>{t('ev.linked')}</h3>
             <ul className="plain">
               {(cur.entity_ids || []).map((id) => {
@@ -140,7 +142,7 @@ function AuditLog({ caseName, version, utc, imported }) {
       {verify && (verify.ok
         ? <div className="banner ok">✓ {t('tl.auditOk', { n: au.data.count })}</div>
         : <div className="banner danger" role="alert">✕ {t('tl.auditBad', { msg: visible(verify.message) })}</div>)}
-      {au.error && <div className="banner danger" role="alert">{visible(au.error)}</div>}
+      {au.error && <LoadError text={t('tl.loadFailed')} why={au.error} retry={au.retry} />}
       <label className="sr-only" htmlFor="actor-filter">{t('tl.actor')}</label>
       <select id="actor-filter" className="input" value={actor} onChange={(e) => setActor(e.target.value)}>
         <option value="">{t('tl.allActors')}</option>

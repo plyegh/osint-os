@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { addAndRun, AddFilesButton } from './components/AddFiles.jsx';
+import { addAll, AddFilesButton } from './components/AddFiles.jsx';
 import { AIPanel } from './components/AIPanel.jsx';
 import { caseLabel, CasesPage, NewCaseDialog } from './components/Cases.jsx';
+import { DeleteCaseDialog, RemoveItemDialog } from './components/Remove.jsx';
 import { Dialog, ExternalLinkDialog, ImportedNote, Toasts } from './components/common.jsx';
 import { FindingsView, useFindings } from './components/Findings.jsx';
 import { GraphView, loadDrawing, TableView } from './components/Graph.jsx';
@@ -17,12 +18,17 @@ import { NavRail, PAGES, RunStrip, StatusBar, TopBar } from './components/Shell.
 import { StartScreen } from './components/Start.jsx';
 import { useWatches, WatchDialog } from './components/Watch.jsx';
 import { api, onAuthLost, path, uploadFile } from './lib/api.js';
+import { anyDraft, dropDrafts } from './lib/drafts.js';
+import { problem } from './lib/errors.js';
 import { isOpenCheck } from './lib/findings.js';
+import { guardFocus } from './lib/focus.js';
 import { I18nContext, translate, useT } from './lib/i18n.js';
 import { hintKey } from './lib/input.js';
 import { lazyPage } from './lib/lazy.jsx';
 import { parsePlace, placeHash } from './lib/place.js';
-import { altered, inputName, mergeRuns, newRun, reduceRun, runName, runNotice, totals } from './lib/run.js';
+import { createQueue } from './lib/queue.js';
+import { forgetReport } from './lib/report.js';
+import { altered, inputName, jobName, mergeRuns, newRun, reduceRun, retryJob, runName, runNotice, totals } from './lib/run.js';
 import { formatDay, middle, suggestTitle, visible } from './lib/safe.js';
 import { LEVEL_ORDER } from './lib/visual.js';
 
@@ -64,16 +70,20 @@ export default function App() {
   const [view, setView] = useState('findings');
   const [dock, setDock] = useState({ open: false, tab: 'inspector' });
   const [run, setRun] = useState(null);
-  const [queue, setQueue] = useState(null);          // {i, n} while several runs follow each other
-  const [notice, setNotice] = useState(null);        // {kind, case, n, message, jobs}
+  const [queue, setQueue] = useState(null);          // {i, n, waiting} while something runs (lib/queue.js)
+  const [notices, setNotices] = useState({});        // case -> {end: {kind, n, message, jobs, input}, left: {jobs, names}, files: {files, names}}
   const [results, setResults] = useState([]);
-  const [ended, setEnded] = useState(null);          // {case, runs}: the last series, shown check by check
+  const [ended, setEnded] = useState({});            // case -> runs of the last series, shown check by check
   const [tiles, setTiles] = useState(false);         // start tiles asked for in a case that has items
   const [toasts, setToasts] = useState([]);
   const [extUrl, setExtUrl] = useState(null);
   const [newCase, setNewCase] = useState(null);      // {title, pendingRun, pendingFiles}
   const [adding, setAdding] = useState(false);
-  const [pivotFor, setPivotFor] = useState(null);
+  const [pivotFor, setPivotFor] = useState(null);    // {id, modules}: `modules` are chosen at the start
+  const [removing, setRemoving] = useState(null);    // id of the item to remove
+  const [deleting, setDeleting] = useState(null);    // the case to delete
+  const [tableType, setTableType] = useState('');    // the table shows only this type
+  const [mapAim, setMapAim] = useState(null);        // {id}: the place to bring into the middle of the map
   const [watchFor, setWatchFor] = useState(null);
   const [newWatch, setNewWatch] = useState(null);    // its box takes the focus: the button that opened the dialog is gone
   const [showKeys, setShowKeys] = useState(false);
@@ -93,9 +103,11 @@ export default function App() {
   const runEnd = useRef(null);      // resolves the promise of the followed run
   const curRun = useRef(null);      // the run in `run`, readable outside of render
   const caseRef = useRef(null);     // the case on screen
-  const series = useRef(0);         // a newer series of runs takes over the queue and the result message
-  const starting = useRef(false);
-  const stopAll = useRef(false);
+  const followed = useRef(new Set()); // runs of this window: each of them is told of once
+  const lang = useRef('en');        // the language of now, for what ends much later than it was started
+  const work = useRef({});          // what the queue calls, always the functions of the last render
+  const line = useRef(null);
+  const before = useRef(null);      // what the keyboard was on before the details were opened
   const dockBody = useRef(null);
   const pageBody = useRef(null);
   const back = useRef(loc.case ? loc : null);          // the view and item to open again once their case is read
@@ -104,6 +116,8 @@ export default function App() {
   const announceAcc = useRef({ n: 0, errors: 0 });
 
   const t = useCallback((k, p) => translate(prefs.lang, k, p), [prefs.lang]);
+  lang.current = prefs.lang;
+  const say = useCallback((k, p) => translate(lang.current, k, p), []);
   const i18n = useMemo(() => ({ lang: prefs.lang, t }), [prefs.lang, t]);
   const ceiling = (caseName && prefs.ceilings[caseName]) || 'passive';
   const netMode = net?.mode || (net || systemError ? 'unknown' : 'loading');
@@ -148,6 +162,12 @@ export default function App() {
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
+  useEffect(() => {          // the shell and the browser ask before the window with unsaved text is closed (contract D7)
+    const ask = (e) => { if (anyDraft()) { e.preventDefault(); e.returnValue = ''; } };
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, []);
+  useEffect(() => guardFocus(document.body, () => document.querySelector('[role="dialog"] button') || document.getElementById('main')), []);
   useEffect(() => {
     document.documentElement.lang = prefs.lang;
     document.documentElement.classList.toggle('reduce-motion', !!prefs.reduceMotion);
@@ -159,9 +179,9 @@ export default function App() {
       setCases(await api.get('/api/cases'));
       setCasesState({ loading: false, error: null });
     } catch (e) {
-      setCasesState({ loading: false, error: e.message });
+      setCasesState({ loading: false, error: problem(e, say) });
     }
-  }, []);
+  }, [say]);
   const loadSystem = useCallback(async (refresh = false) => {
     api.get('/api/system/net').then(setNet).catch(() => {});       // by itself: it does not wait for the self-test
     try {
@@ -227,14 +247,17 @@ export default function App() {
     setSelected(null);
     setView((back.current?.case === caseName && back.current.view) || 'findings');
     setTiles(false);
+    setTableType('');
+    setMapAim(null);
+    before.current = null;
     if (curRun.current?.case !== caseName) setResults([]);
     setCaseInfo(null);
     setGraph(emptyGraph());
     if (!caseName) { back.current = null; return; }
     api.get(path.case(caseName)).then((info) => { if (caseRef.current === caseName) setCaseInfo(info); })
-      .catch(() => { if (caseRef.current === caseName) setCaseName(null); });
+      .catch((e) => { if (caseRef.current === caseName) { setCaseName(null); if (e.status !== 404) toast(say('top.openFailed', { msg: problem(e, say) }), 'error', 'case'); } });
     loadGraph(caseName, true);
-  }, [caseName, loadGraph]);
+  }, [caseName, loadGraph, say, toast]);
   useEffect(() => {          // the graph is likely to be next: its drawing library is read while the first page is looked at
     if (!caseName) return undefined;
     const id = setTimeout(() => loadDrawing().catch(() => {}), 1500);
@@ -272,6 +295,7 @@ export default function App() {
 
   /** Follow a run to its end; resolves to its last state, or null when it could not be followed. */
   const followRun = useCallback((name, runId) => new Promise((resolve) => {
+    followed.current.add(runId);
     esRef.current?.close();
     runEnd.current?.(null);      // another run takes the view
     runEnd.current = resolve;
@@ -302,7 +326,7 @@ export default function App() {
         }
       }
       if (Date.now() - announceAt.current > 5000 && (announceAcc.current.n || announceAcc.current.errors)) {
-        setAnnounce(translate(prefs.lang, 'run.announce', announceAcc.current));
+        setAnnounce(say('run.announce', announceAcc.current));
         announceAcc.current = { n: 0, errors: 0 };
         announceAt.current = Date.now();
       }
@@ -327,101 +351,96 @@ export default function App() {
       update({ ...curRun.current, done: true });
       resolve(null);
     };
-  }), [flush, loadGraph, loadCases, prefs.lang]);
+  }), [flush, loadGraph, loadCases, say]);
   useEffect(() => () => esRef.current?.close(), []);
 
-  /** One job {body, kind: runs|pivot}: start it and follow it. */
-  const startOne = useCallback(async (name, job) => {
-    starting.current = true;
+  /** One job {case, kind: runs|pivot|watches/…, body} or {case, run_id} of a run that goes on already: start it and follow it.
+   *  false: refused, and that was said. */
+  const startOne = useCallback(async (job) => {
+    if (job.run_id) return followRun(job.case, job.run_id);
     try {
-      const r = await api.post(`/api/cases/${encodeURIComponent(name)}/${job.kind}`, job.body);
-      const ended = followRun(name, r.run_id);
-      starting.current = false;
-      return await ended;
+      const r = await api.post(`/api/cases/${encodeURIComponent(job.case)}/${job.kind}`, job.body);
+      return await followRun(job.case, r.run_id);
     } catch (e) {
-      const msg = e.code === 'bad_value' ? translate(prefs.lang, hintKey(job.body.type)) : e.message;
-      toast(translate(prefs.lang, 'run.failed', { msg }), 'error', 'run');
-      return null;
-    } finally {
-      starting.current = false;
+      const refused = e.code === 'bad_value';
+      toast(say('run.failed', { msg: refused ? say(hintKey(job.body.type)) : problem(e, say) }), 'error', 'run');
+      return refused ? false : null;
     }
-  }, [followRun, toast, prefs.lang]);
+  }, [followRun, toast, say]);
 
-  /** One message for everything that ended: a banner that stays, or a short toast. */
-  const report = useCallback((name, done) => {
+  const note = useCallback((name, patch) => setNotices((all) => ({ ...all, [name]: { ...all[name], ...patch } })), []);
+
+  /** A repeated check: what counts is what is different. False when something else has to be said about it. */
+  const reportWatch = useCallback((run) => {
+    const kind = runNotice(run);
+    if (!run.watch || (kind && kind !== 'offline_partly') || run.status === 'cancelled') return false;
+    const { changes: c, first, missed, waiting } = run.watch;
+    const key = c ? 'watch.done' : missed >= run.modules_total || waiting ? '' : first ? 'watch.doneFirst' : missed ? 'watch.donePart' : 'watch.doneNone';
+    const text = [key && say(key, { n: c }), missed && say('watch.doneMissed', { n: missed }), waiting && say('watch.doneWaiting', { n: waiting })].filter(Boolean).join(' ');
+    setAnnounce(text);
+    toast(text, missed || waiting ? 'warn' : c ? 'ok' : 'info', `watch ${run.entity?.id || run.run_id}`);
+    return true;
+  }, [toast, say]);
+
+  /** One message for everything that ended in a case: a banner that stays, or a short toast. */
+  const report = useCallback((name, all) => {
+    const done = all.filter((x) => !reportWatch(x.run));
     if (!done.length) return;
-    const all = mergeRuns(done.map((x) => x.run));
-    const kind = runNotice(all);
-    const n = totals(done.map((x) => x.run));
-    const broken = done.some((x) => altered(x.run));
-    const checked = (!kind || kind === 'offline_partly') && all.status !== 'cancelled' && done[0].run.watch;
-    if (checked) {                      // a repeated check: what counts is what is different
-      const { changes: c, first, missed, waiting } = checked;
-      const key = c ? 'watch.done' : missed >= all.modules_total || waiting ? '' : first ? 'watch.doneFirst' : missed ? 'watch.donePart' : 'watch.doneNone';
-      const say = [key && translate(prefs.lang, key, { n: c }), missed && translate(prefs.lang, 'watch.doneMissed', { n: missed }),
-        waiting && translate(prefs.lang, 'watch.doneWaiting', { n: waiting })].filter(Boolean).join(' ');
-      setAnnounce(say);
-      toast(say, missed || waiting ? 'warn' : c ? 'ok' : 'info', 'run');
-      return;
-    }
-    setEnded({ case: name, runs: done.map((x) => x.run) });
-    setAnnounce(translate(prefs.lang, 'run.announceEnd', n));       // the last word: live counts lag behind
+    const runs = done.map((x) => x.run);
+    const sum = mergeRuns(runs);
+    const kind = runNotice(sum);
+    const n = totals(runs);
+    setEnded((e) => ({ ...e, [name]: runs }));
+    setAnnounce(say('run.announceEnd', n));       // the last word: live counts lag behind
     if (kind) {
-      const again = done.filter((x) => x.job && x.run.codes.offline).map((x) => x.job);
-      setNotice({ kind, case: name, n: all.codes.offline || 0, message: all.message || '', jobs: again,
-        input: runName(all) });
+      note(name, { end: { kind, n: sum.codes.offline || 0, message: sum.message || '', input: runName(sum),
+        jobs: done.filter((x) => x.run.codes.offline).map((x) => (x.job.kind ? x.job : retryJob(name, x.run))).filter(Boolean) } });
       return;
     }
     // nothing new, for example only ready-made search links: show the item itself, they are there
-    if (!n.f && !n.e && all.status !== 'cancelled' && caseRef.current === name && roomForDetails() && done[0].run.entity?.id) {
-      setSelected(done[0].run.entity.id);
+    if (!n.f && !n.e && sum.status !== 'cancelled' && caseRef.current === name && roomForDetails() && runs[0].entity?.id) {
+      setSelected(runs[0].entity.id);
       setDock((d) => (d.open && d.tab === 'ai' ? d : { open: true, tab: 'inspector' }));
     }
-    if (all.status === 'cancelled') toast(translate(prefs.lang, 'run.cancelled', n), 'info', 'run');
-    else toast([translate(prefs.lang, n.e ? 'run.finished' : 'run.finishedOk', n), broken && translate(prefs.lang, 'note.c2pa_altered')].filter(Boolean).join(' · '), n.e || broken ? 'warn' : n.f ? 'ok' : 'info', 'run');
-  }, [toast, prefs.lang]);
+    const broken = runs.some(altered);
+    if (sum.status === 'cancelled') toast(say('run.cancelled', n), 'info', 'run');
+    else toast([say(n.e ? 'run.finished' : 'run.finishedOk', n), broken && say('note.c2pa_altered')].filter(Boolean).join(' · '), n.e || broken ? 'warn' : n.f ? 'ok' : 'info', 'run');
+  }, [toast, say, note, reportWatch]);
 
-  /** Runs `work(one)`; `one(job, i, n)` starts a job of this series. One message at the end. */
-  const runSeries = useCallback(async (name, work, stay = false) => {
-    const id = ++series.current;
-    const done = [];
-    stopAll.current = false;
-    setNotice(null);
-    setEnded(null);
+  // everything that is started goes through one line, so that nothing is hidden or dropped (contract D6)
+  work.current = {
+    run: startOne,
+    onChange: setQueue,
+    onEnd: ({ done, left }) => {
+      for (const name of new Set(done.map((x) => x.job.case))) report(name, done.filter((x) => x.job.case === name));
+      for (const name of new Set(left.map((j) => j.case))) {
+        const jobs = left.filter((j) => j.case === name && j.kind);
+        if (jobs.length) note(name, { left: { jobs, names: jobs.map(jobName) } });
+      }
+    },
+  };
+  line.current ||= createQueue({ run: (j) => work.current.run(j), onChange: (q) => work.current.onChange(q), onEnd: (x) => work.current.onEnd(x) });
+
+  /** Put jobs into the line. `stay`: do not leave the page, for example a repeated check. */
+  const enqueue = useCallback((name, jobs, stay = false) => {
+    const fresh = jobs.map((j) => ({ ...j, case: name })).filter((j) => !line.current.has(j));
+    if (!fresh.length) { if (jobs.length) toast(say('run.already'), 'info', 'queue'); return; }
+    if (!line.current.busy) { setNotices((all) => ({ ...all, [name]: undefined })); setEnded((e) => ({ ...e, [name]: undefined })); }
     if (!stay) { setTiles(false); go('investigate'); }
-    const one = async (job, i, n) => {
-      if (id !== series.current) return null;
-      setQueue({ i, n });
-      const r = await startOne(name, job);
-      if (r) done.push({ job, run: r });
-      return r;
-    };
-    try {
-      return await work(one);
-    } finally {
-      if (id === series.current) { setQueue(null); report(name, done); }
-    }
-  }, [go, report, startOne]);
-
-  const startRuns = useCallback((name, jobs) => runSeries(name, async (one) => {
-    for (let i = 0; i < jobs.length; i += 1) {
-      if (!(await one(jobs[i], i + 1, jobs.length)) || stopAll.current) return;
-    }
-  }), [runSeries]);
-  const runWatch = useCallback((name, w) => runSeries(name, (one) => one({ kind: `watches/${encodeURIComponent(w.id)}/run`, body: {} }, 1, 1), true), [runSeries]);
-  const startRun = useCallback((name, body, kind = 'runs') => startRuns(name, [{ body, kind }]), [startRuns]);
+    const front = line.current.add(fresh);
+    if (front) toast(say('run.queued', { names: fresh.map(jobName).map((x) => middle(x, 40)).join(', '), n: front }), 'info', 'run');
+  }, [go, toast, say]);
+  const runWatch = useCallback((name, w) => enqueue(name, [{ kind: `watches/${encodeURIComponent(w.id)}/run`, body: {}, name: w.entity_id.split(':').slice(1).join(':') }], true), [enqueue]);
+  const startRun = useCallback((name, body, kind = 'runs') => enqueue(name, [{ body, kind }]), [enqueue]);
 
   // a run that was started before this window was opened (or in the CLI of this server) is shown again
   useEffect(() => {
     if (!caseName) return;
     api.get(path.runs(caseName)).then(({ live: runs }) => {
-      const r = (runs || []).find((x) => !x.done);
-      if (!r || starting.current || (curRun.current && !curRun.current.done) || caseRef.current !== caseName) return;
-      const id = ++series.current;
-      setQueue(null);
-      followRun(caseName, r.run_id).then((last) => { if (last && id === series.current) report(caseName, [{ run: last }]); });
+      if (caseRef.current !== caseName) return;
+      const fresh = (runs || []).filter((x) => !x.done && !followed.current.has(x.run_id));
+      if (fresh.length && !line.current.busy) line.current.add(fresh.map((x) => ({ case: caseName, run_id: x.run_id, name: runName(x) })));
     }).catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [caseName]);
 
   const onOmniRun = useCallback(({ input, type, options, modules: mods, level, authorised }) => {
@@ -434,29 +453,28 @@ export default function App() {
   const addFiles = useCallback(async (files, name = caseName) => {
     if (!name) { setNewCase({ title: files.length === 1 ? suggestTitle(files[0].name) : '', pendingFiles: files }); return; }
     setAdding(true);
+    const stops = line.current.stops;
     try {
-      const failed = await runSeries(name, (one) => addAndRun(files, {
-        upload: async (f) => {
-          const added = await uploadFile(name, f);
-          if (added.renamed) toast(translate(prefs.lang, 'files.renamed'), 'warn');
-          return added;
-        },
-        run: async (input, i, n) => { setAdding(false); return !!(await one({ kind: 'runs', body: { input, level_max: 'passive' } }, i, n)); },
-        stopped: () => stopAll.current,
-      }));
+      const { jobs, failed } = await addAll(files, async (f) => {
+        const added = await uploadFile(name, f);
+        if (added.renamed) toast(say('files.renamed'), 'warn');
+        return added;
+      }, (e) => problem(e, say));
       if (failed.length) {
-        const names = failed.map((f) => visible(middle(f.name, 40)) + (f.reason ? ` (${visible(f.reason)})` : '')).join(', ');
-        toast(translate(prefs.lang, 'files.notAnalysed', { names }), 'error');
+        const names = failed.map((f) => visible(middle(f.file.name, 40)) + (f.reason ? ` (${f.reason})` : ''));
+        note(name, { files: { files: failed.map((f) => f.file), names } });
       }
+      if (line.current.stops !== stops) note(name, { left: { jobs, names: jobs.map(jobName) } });        // everything was stopped while they were copied
+      else enqueue(name, jobs);
     } finally {
       setAdding(false);
     }
-  }, [caseName, runSeries, toast, prefs.lang]);
+  }, [caseName, enqueue, note, toast, say]);
 
   const cancelRun = useCallback(() => {
     if (run && !run.done) api.post(`/api/cases/${encodeURIComponent(run.case)}/runs/${encodeURIComponent(run.run_id)}/cancel`).catch(() => {});
   }, [run]);
-  const stopRun = useCallback(() => { stopAll.current = true; cancelRun(); }, [cancelRun]);
+  const stopRun = useCallback(() => { line.current.stop(); cancelRun(); }, [cancelRun]);
 
   // ------------------------------------------------------------------ approvals (human path)
   const resolveApproval = useCallback(async (a, action, { authorised }) => {
@@ -475,6 +493,21 @@ export default function App() {
     setTimeout(() => queueRef.current?.querySelector('.appr-actions button')?.focus(), 50);
   }, []);
 
+  const selectEntity = useCallback((id) => {
+    setSelected(id);
+    if (!id) return;
+    const from = document.activeElement;
+    if (from && from !== document.body && !from.closest('.dock')) before.current = from;
+    setDock((d) => (d.open && d.tab === 'ai' ? d : { open: true, tab: 'inspector' }));
+  }, []);
+  /** Close the panel at the side; the keyboard goes back to where it was opened. */
+  const closeDock = useCallback((clear) => {
+    const inside = !!document.activeElement?.closest('.dock');
+    if (clear) setSelected(null);
+    setDock((d) => ({ ...d, open: false }));
+    if (inside) setTimeout(() => { (before.current?.isConnected ? before.current : document.getElementById('main'))?.focus({ preventScroll: true }); }, 0);
+  }, []);
+
   // ------------------------------------------------------------------ keyboard (ux.md §9)
   useEffect(() => {
     const onKey = (e) => {
@@ -490,10 +523,10 @@ export default function App() {
         return;
       }
       if (typing || e.ctrlKey || e.altKey || e.metaKey || document.querySelector('.scrim')) return;
-      if (e.key === 'Escape' && loc.route === 'investigate') { setSelected(null); return; }
+      if (e.key === 'Escape' && loc.route === 'investigate' && selected) { closeDock(true); return; }
       if (e.key === '?') { setShowKeys(true); return; }
       if (loc.route !== 'investigate') return;
-      if ((e.key === 'p' || e.key === 'P') && selected) { setPivotFor(selected); return; }
+      if ((e.key === 'p' || e.key === 'P') && selected) { setPivotFor({ id: selected }); return; }
       if (view !== 'graph') return;
       const g = graphApi.current;
       if (!g) return;
@@ -505,16 +538,18 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [go, focusQueue, loc.route, view, selected]);
+  }, [go, focusQueue, closeDock, loc.route, view, selected]);
 
-  const selectEntity = useCallback((id) => {
-    setSelected(id);
-    if (id) setDock((d) => (d.open && d.tab === 'ai' ? d : { open: true, tab: 'inspector' }));
-  }, []);
-
-  const retryCheck = (f) => startRun(caseName, { entity_id: f.entity_id, modules: [f.params?.module || f.module], level_max: 'passive' }, 'pivot');
-  const closeNotice = () => setNotice(null);
-  const chooseType = () => { omniRef.current?.fill(notice?.input || '', true); closeNotice(); };
+  /** The checks `modules` of an item once more. What touches the target is shown first, with the list of checks. */
+  const retryChecks = (id, names) => {
+    if (names.some((m) => (modules.find((x) => x.name === m)?.level || 'passive') !== 'passive')) setPivotFor({ id, modules: names });
+    else startRun(caseName, { entity_id: id, modules: names, level_max: 'passive' }, 'pivot');
+  };
+  const notice = caseName ? notices[caseName] || {} : {};
+  const chooseType = () => { omniRef.current?.fill(notice.end?.input || '', true); note(caseName, { end: undefined }); };
+  const openView = (v) => { setView(v); setTiles(false); go('investigate'); };
+  const showOnMap = (id) => { setMapAim({ id }); if (!roomForDetails()) setDock((d) => ({ ...d, open: false })); openView('map'); };
+  const showType = (type) => { setTableType(type); openView('table'); };
 
   const news = watches.list.reduce((n, w) => n + (w.unseen || 0), 0);
   const asked = loc.route || (casesState.loading || casesState.error || cases.length ? 'cases' : 'start');
@@ -543,7 +578,7 @@ export default function App() {
     if (action.kind === 'add_file') fileRef.current?.click();
     else if (action.kind === 'run') omniRef.current?.choose([action.type], action.modules);
     else if (action.kind === 'tools') { setToolWord(action.q || ''); go('tools', action.group); }
-    else if (action.kind === 'findings') { setView('findings'); setTiles(false); go('investigate'); }
+    else if (action.kind === 'findings') openView('findings');
     else if (action.kind === 'report') go('reports');
     setGuide({ id: g.id, title: g.title, step });
   };
@@ -554,6 +589,25 @@ export default function App() {
       if (!box || !page) return;
       page.scrollTop += box.getBoundingClientRect().top - page.getBoundingClientRect().top - page.clientHeight / 3;        // only this box: scrollIntoView moves the whole window too
       box.focus({ preventScroll: true }); }, 100);
+  };
+  const removed = (id, res) => {
+    setRemoving(null);
+    dropDrafts(caseName, id);
+    closeDock(true);
+    setEnded((e) => ({ ...e, [caseName]: undefined }));
+    const n = res?.removed || {};
+    toast([t('remove.done', { relations: n.relations ?? 0, notes: n.notes ?? 0, evidence: n.evidence ?? 0 }), n.wiped === false && t('remove.traces')].filter(Boolean).join(' '), n.wiped === false ? 'warn' : 'ok', 'remove');
+    changed();
+  };
+  const deleted = (c) => {
+    setDeleting(null);
+    line.current.drop(c.name);
+    dropDrafts(c.name);
+    forgetReport(c.name);
+    setNotices((all) => ({ ...all, [c.name]: undefined }));
+    toast(t('delCase.done', { title: middle(c.title || c.name, 60) }), 'ok', 'remove');
+    if (caseRef.current === c.name) { setCaseName(null); setPrefs({ lastCase: null }); window.location.hash = '#/cases'; }
+    loadCases();
   };
   const changed = () => { loadGraph(caseName, false); setDataVersion((v) => v + 1); };
 
@@ -569,6 +623,7 @@ export default function App() {
   const openChecks = (findings.list || []).filter(isOpenCheck).length;
   const emptyCase = caseInfo?.counts?.entities === 0 && !graph.nodes.size && findings.list?.length === 0 && !live;
   const caseTitleNow = caseInfo ? caseLabel(caseInfo, cases, t) : '';
+  const caseTitleOf = (name) => { const c = cases.find((x) => x.name === name); return c ? caseLabel(c, cases, t) : name; };
   const start = <StartScreen onGuide={(id) => go('guides', id)} onChoose={(types) => omniRef.current?.choose(types)} onPickFile={() => fileRef.current?.click()} busy={adding} />;
 
   return (
@@ -580,15 +635,19 @@ export default function App() {
             ceiling={ceiling} onRun={onOmniRun} onOpenExternal={setExtUrl}
             hasCase={!!caseName} onCaseSettings={() => { go('settings', 'case'); setTimeout(() => document.querySelector('input[name="ceiling"]:checked')?.focus(), 100); }} onNewCase={() => setNewCase({ title: '', stay: true })}
             phoneCountry={prefs.phoneCountry} onPhoneCountry={(c) => setPrefs({ phoneCountry: c })} />}
-          addFiles={<AddFilesButton pickRef={fileRef} onFiles={(files) => addFiles(files)} busy={adding} disabled={live} />}
+          addFiles={<AddFilesButton pickRef={fileRef} onFiles={(files) => addFiles(files)} busy={adding} />}
           netMode={netMode} status={status} pending={pendingCount} onApprovals={focusQueue}
           aiOpen={dockOpen && dock.tab === 'ai'} onToggleAI={() => setDock((d) => ({ open: !(d.open && d.tab === 'ai'), tab: 'ai' }))}
           onSettings={(s) => go('settings', s)} />
         <NavRail route={route} go={go} hasCase={!!caseName} news={news} />
         <main id="main" tabIndex={-1} className="main">
-          <RunStrip run={run} queue={queue} modules={modules} onSkip={cancelRun} onStop={stopRun} />
-          {notice && notice.case === caseName && <RunNotice notice={notice} busy={live} onClose={closeNotice} onChooseType={chooseType}
-            onRetry={() => startRuns(notice.case, notice.jobs)} onNetwork={() => go('settings', 'network')} />}
+          <RunStrip run={run} queue={queue} caseTitle={run && run.case !== caseName ? caseTitleOf(run.case) : ''} modules={modules} onSkip={cancelRun} onStop={stopRun} />
+          {notice.end && <RunNotice notice={notice.end} busy={live} onClose={() => note(caseName, { end: undefined })} onChooseType={chooseType}
+            onRetry={() => { note(caseName, { end: undefined }); enqueue(caseName, notice.end.jobs); }} onNetwork={() => go('settings', 'network')} />}
+          {notice.left && <LeftNotice text={t('run.left', { names: someNames(notice.left.names, t) })} action={t('run.doLeft')} onClose={() => note(caseName, { left: undefined })}
+            onAction={() => { note(caseName, { left: undefined }); enqueue(caseName, notice.left.jobs); }} />}
+          {notice.files && <LeftNotice danger text={t('files.notAnalysed', { names: someNames(notice.files.names, t) })} action={t('common.retry')} onClose={() => note(caseName, { files: undefined })}
+            onAction={() => { note(caseName, { files: undefined }); addFiles(notice.files.files); }} />}
           {guide && route !== 'guides' && (
             <div className="guide-line"><span className="guide-line-title">{t('guide.following', { title: guide.title })}</span>
               <button type="button" className="btn secondary small" onClick={() => go('guides', guide.id)}>{t('guide.back')}</button>
@@ -603,7 +662,7 @@ export default function App() {
               toast([t('imp.done'), lost > 0 && t('imported.missing', { n: lost }),
                 before?.length > 0 && t('imported.again', { names: before.slice(0, 3).map((x) => middle(x, 40)).join(', ') })].filter(Boolean).join(' '),
               lost || before?.length ? 'warn' : 'ok', 'import');
-            }} onRetry={loadCases} utc={prefs.utc} />}
+            }} onRetry={loadCases} onDelete={setDeleting} utc={prefs.utc} />}
           {route === 'start' && prefsRead && <StartScreen onGuide={(id) => go('guides', id)} onChoose={(types) => omniRef.current?.choose(types)}
             onPickFile={() => fileRef.current?.click()} busy={adding}
             saves={!caseName ? t('start.savesNew') : caseInfo ? t('start.saves', { title: middle(caseTitleNow, 60) }) : ''} />}
@@ -612,7 +671,7 @@ export default function App() {
             onNewCase={(title) => setNewCase({ title: suggestTitle(title), stay: true })} />}
           {route === 'tools' && <ToolsPage group={loc.sub} onGroup={(sub) => setLoc((l) => ({ ...l, sub }))} word={toolWord} onWord={setToolWord}
             modules={modules} modulesError={modulesError} ceiling={ceiling} caseName={caseName} caseTitle={caseTitleNow}
-            onRun={(types, mods) => omniRef.current?.choose(types, mods)} onPickFile={() => fileRef.current?.click()} busy={adding || live}
+            onRun={(types, mods) => omniRef.current?.choose(types, mods)} onPickFile={() => fileRef.current?.click()} busy={adding}
             onOpenExternal={setExtUrl} onNewCase={() => setNewCase({ title: '', stay: true })} onAdded={changed} toast={toast} />}
           {route === 'investigate' && caseName && (
             <div className="investigate">
@@ -627,15 +686,16 @@ export default function App() {
                 {caseInfo && <span className="muted small case-line">{middle(caseLabel(caseInfo, cases, t), 60)}{caseInfo.imported && ` · ${t('imported.short', { date: formatDay(caseInfo.imported.at, prefs.utc) })}`}</span>}
               </div>
               {(tiles || (view === 'findings' && emptyCase)) && <div className="start-scroll">{start}</div>}
-              {!tiles && view === 'findings' && !emptyCase && <FindingsView findings={findings} graph={graph} modules={modules} onSelect={selectEntity} onRetry={retryCheck}
+              {!tiles && view === 'findings' && !emptyCase && <FindingsView findings={findings} graph={graph} modules={modules} onSelect={selectEntity} onRetry={retryChecks} onShowType={showType} imported={caseInfo?.imported}
                 onInvestigate={(value) => omniRef.current?.fill(value)} busy={live}
                 top={<>{(findings.list || []).some((f) => f.status !== 'open') && <ImportedNote imported={caseInfo?.imported} utc={prefs.utc} />}
-                  {!live && ended?.case === caseName && <RunResults runs={ended.runs} modules={modules} onSelect={selectEntity} onClose={() => setEnded(null)} onOcrLangs={ocrLangs} />}</>} />}
+                  {!live && ended[caseName] && <RunResults runs={ended[caseName]} modules={modules} onSelect={selectEntity} onClose={() => setEnded((e) => ({ ...e, [caseName]: undefined }))} onOcrLangs={ocrLangs}
+                    next={{ more: (id) => setPivotFor({ id }), tools: () => { setToolWord(''); go('tools', 'people'); }, again: (value) => omniRef.current?.fill(value) }} />}</>} />}
               {!tiles && view === 'graph' && <GraphView graph={graph} selected={selected} onSelect={selectEntity}
                 onOpenInspector={(id) => { setSelected(id); setDock({ open: true, tab: 'inspector' }); }}
-                onPivot={(id) => setPivotFor(id)} reduceMotion={prefs.reduceMotion} apiRef={graphApi} positions={positions.current} gone={watches.gone} />}
-              {!tiles && view === 'map' && <MapView graph={graph} selected={selected} onSelect={selectEntity} />}
-              {!tiles && view === 'table' && <TableView graph={graph} selected={selected} onSelect={selectEntity} modules={modules} utc={prefs.utc} gone={watches.gone} />}
+                onPivot={(id) => setPivotFor({ id })} reduceMotion={prefs.reduceMotion} apiRef={graphApi} positions={positions.current} gone={watches.gone} />}
+              {!tiles && view === 'map' && <MapView graph={graph} selected={selected} onSelect={selectEntity} aim={mapAim} />}
+              {!tiles && view === 'table' && <TableView graph={graph} selected={selected} onSelect={selectEntity} modules={modules} utc={prefs.utc} gone={watches.gone} type={tableType} setType={setTableType} imported={caseInfo?.imported} />}
               {!tiles && view === 'log' && <RunLogView results={run?.case === caseName ? results : []} onSelect={selectEntity} caseName={caseName}
                 version={dataVersion} modules={modules} utc={prefs.utc} imported={caseInfo?.imported} />}
             </div>
@@ -647,12 +707,12 @@ export default function App() {
             onSelect={(id) => { selectEntity(id); go('investigate'); }} onSettings={() => go('settings', 'watch')} />}
           {route === 'reports' && <ReportsPage key={caseName} caseName={caseName} caseTitle={caseTitleNow} findings={findings.list}
             onKept={(saved) => toast(t(saved ? 'rep.draft.saved' : 'rep.draft.kept'), saved ? 'ok' : 'error', 'draft')}
-            onFindings={() => { setView('findings'); setTiles(false); go('investigate'); }} imported={caseInfo?.imported} hasPlaces={hasPlaces} utc={prefs.utc} />}
+            onFindings={() => openView('findings')} imported={caseInfo?.imported} hasPlaces={hasPlaces} utc={prefs.utc} />}
           {route === 'settings' && <SettingsPage section={loc.sub} setSection={(s) => go('settings', s)} system={system} net={net}
             systemError={systemError} refreshSystem={loadSystem} caseInfo={caseInfo}
             onCaseSaved={(info) => { setCaseInfo(info); loadCases(); }} prefs={prefs} setPrefs={setPrefs} ceiling={ceiling}
             setCeiling={(l) => setPrefs({ ceilings: { ...prefs.ceilings, [caseName]: l } })} running={live}
-            version={version} utc={prefs.utc} />}
+            version={version} utc={prefs.utc} onDelete={() => setDeleting(caseInfo)} />}
           </div>
         </main>
         {dockOpen && (
@@ -664,17 +724,18 @@ export default function App() {
                 onClick={() => setDock({ open: true, tab: 'ai' })} aria-keyshortcuts="Control+J">
                 {t('ai.title')}{pendingCount > 0 && <span className="count-badge">⚑ {pendingCount}</span>}</button>
               <span className="spacer" />
-              <button type="button" className="btn ghost icon-btn" aria-label={t('common.close')} onClick={() => { if (dock.tab === 'inspector') setSelected(null); setDock((d) => ({ ...d, open: false })); }}>×</button>
+              <button type="button" className="btn ghost icon-btn" aria-label={t('common.close')} onClick={() => closeDock(dock.tab === 'inspector')}>×</button>
             </div>
             <div className="dock-body" ref={dockBody} hidden={dock.tab !== 'inspector'}>
               <Inspector caseName={caseName} entityId={selected} version={dataVersion} modules={modules} onSelect={selectEntity}
                 onRun={(body) => startRun(caseName, body)} busy={live} phoneCountry={prefs.phoneCountry}
-                onPhoneCountry={(c) => setPrefs({ phoneCountry: c })} onPivot={(id) => setPivotFor(id)} onOpenExternal={setExtUrl}
-                watches={watches} onWatch={setWatchFor} onWatchRun={(w) => runWatch(caseName, w)} onShowChanges={() => go('timeline', 'changes')}
+                onPhoneCountry={(c) => setPrefs({ phoneCountry: c })} onPivot={(id) => setPivotFor({ id })} onOpenExternal={setExtUrl}
+                watches={watches} onWatch={setWatchFor} imported={caseInfo?.imported} onRemove={setRemoving} onShowOnMap={showOnMap}
+                failed={(findings.list || []).filter((f) => f.kind === 'module_failed' && f.status === 'open' && f.entity_id === selected)} onRetry={retryChecks} onWatchRun={(w) => runWatch(caseName, w)} onShowChanges={() => go('timeline', 'changes')}
                 onOcrLangs={ocrLangs} onShowEvidence={(sha) => { setEvidenceFocus(sha); go('evidence'); }} utc={prefs.utc} />
             </div>
             <div className="dock-body" hidden={dock.tab !== 'ai'}>
-              <AIPanel caseInfo={caseInfo} onOpenExternal={setExtUrl} onOpenSettings={() => go('settings', 'ai')}
+              <AIPanel key={caseName || ''} caseInfo={caseInfo} onOpenExternal={setExtUrl} onOpenSettings={() => go('settings', 'ai')}
                 approvals={approvals} approvalsError={approvalsError} receipts={receipts} netMode={netMode}
                 onResolve={resolveApproval} reduceMotion={prefs.reduceMotion} utc={prefs.utc} queueRef={queueRef}
                 onApprovalHint={loadApprovals} composerRef={composerRef} active={dock.tab === 'ai'} />
@@ -697,7 +758,7 @@ export default function App() {
           if (pend) startRun(name, pend);
           else if (files) addFiles(files, name);
         }} />}
-      {pivotFor && caseName && <PivotDialog entityId={pivotFor} node={graph.nodes.get(pivotFor)} modules={modules} ceiling={ceiling}
+      {pivotFor && caseName && <PivotDialog entityId={pivotFor.id} chosen={pivotFor.modules} node={graph.nodes.get(pivotFor.id)} modules={modules} ceiling={ceiling}
         onClose={() => setPivotFor(null)} onRun={(body) => { setPivotFor(null); startRun(caseName, body, 'pivot'); }} />}
       {watchFor && caseName && <WatchDialog caseName={caseName} entityId={watchFor} modules={modules} busy={live} onClose={() => setWatchFor(null)}
         onAdded={(w, autoFailed) => {
@@ -705,8 +766,10 @@ export default function App() {
           setNewWatch(w.id);
           watches.reload();
           if (autoFailed) toast(t('auto.failed'), 'error');
-          if (live) toast(t('watch.firstLater'), 'info', 'run'); else runWatch(caseName, w);
+          runWatch(caseName, w);
         }} />}
+      {removing && caseName && <RemoveItemDialog caseName={caseName} entityId={removing} node={graph.nodes.get(removing)} watched={watches.list.some((w) => w.entity_id === removing)} onClose={() => setRemoving(null)} onDone={(res) => removed(removing, res)} />}
+      {deleting && <DeleteCaseDialog c={deleting} label={caseLabel(deleting, cases, t)} onClose={() => setDeleting(null)} onDone={() => deleted(deleting)} />}
       {showKeys && <ShortcutSheet onClose={() => setShowKeys(false)} />}
     </I18nContext.Provider>
   );
@@ -738,11 +801,26 @@ function RunNotice({ notice, busy, onClose, onChooseType, onRetry, onNetwork }) 
   );
 }
 
-function PivotDialog({ entityId, node, modules, ceiling, onClose, onRun }) {
+/** What was not done, with the way to do it now: it stays until somebody has seen it. */
+function LeftNotice({ text, action, danger, onAction, onClose }) {
+  const { t } = useT();
+  return (
+    <div className={`banner run-notice ${danger ? 'danger' : 'warn'}`} role="alert">
+      <span className="wrap">{text}</span>
+      <span className="spacer" />
+      <button type="button" className="btn secondary small" onClick={onAction}>{action}</button>
+      <button type="button" className="btn ghost icon-btn" aria-label={t('common.close')} onClick={onClose}>×</button>
+    </div>
+  );
+}
+const someNames = (names, t) => names.slice(0, 6).map((x) => middle(x, 90)).join(', ') + (names.length > 6 ? ` ${t('common.more', { n: names.length - 6 })}` : '');
+
+function PivotDialog({ entityId, chosen, node, modules, ceiling, onClose, onRun }) {
   const { t } = useT();
   const type = node?.type || entityId.split(':')[0];
   const list = useMemo(() => modulesForType(modules, type), [modules, type]);
-  const [checked, setChecked] = useState(() => defaultChecked(list.filter((m) => LEVEL_ORDER[m.level] <= LEVEL_ORDER[ceiling])));
+  const [checked, setChecked] = useState(() => { const can = list.filter((m) => LEVEL_ORDER[m.level] <= LEVEL_ORDER[ceiling]);
+    return chosen ? new Set(can.filter((m) => m.available && chosen.includes(m.name)).map((m) => m.name)) : defaultChecked(can); });
   const [authorised, setAuthorised] = useState(false);
   const plan = runPlan(list, checked);
   const go = () => {

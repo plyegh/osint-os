@@ -196,7 +196,8 @@ steps = [
     {"mark": "selftest summary"},
     {"sleep": 20}, {"send": "\n"},
     {"expect": r"login: ?$|login: ", "timeout": 600}, {"send": "osint\n"},
-    {"expect": r"Password: ?", "timeout": 120}, {"send_secret_env": "OSINT_TEST_USERPW"},
+    {"expect": r"Password: ?", "timeout": 120}, {"sleep": 2},  # login drops what is typed before it switched the echo off
+    {"send_secret_env": "OSINT_TEST_USERPW"},
     {"sleep": 8}, {"send": "echo SHELL-READY-$((40+2))\n"},
     {"expect": r"SHELL-READY-42", "timeout": 300}, {"mark": "logged in"},
 ]

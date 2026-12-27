@@ -10,6 +10,7 @@ from conftest import FakeContext, run_module
 from osint_os.core.entities import Entity
 from osint_os.core.module import ModuleError
 from osint_os.modules.media.link_packs import LINKS, SITES, FieldLinks, KoreaLinks, build, imo_valid, kinds
+from osint_os.modules.media.links import geo_links
 from osint_os.modules.media.sun import SunPosition, _day, parse_when, shadow, solar_noon, sun_position
 
 
@@ -104,3 +105,10 @@ def test_tables():
     urls = [u for pack in (LINKS, SITES) for d in pack.values() for _, u in d.values()]
     assert urls and all(u.startswith("https://") for u in urls)
     assert not any("archive.today" in u or "archive.ph" in u or "archive.is" in u for u in urls)
+
+
+def test_no_closed_satellite_viewer():
+    links = geo_links(37.5665, 126.978)
+    assert links["copernicus_browser"] == \
+        "https://browser.dataspace.copernicus.eu/?zoom=14&lat=37.566500&lng=126.978000"
+    assert not any("eo-browser" in u for u in links.values())

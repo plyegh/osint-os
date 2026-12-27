@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api.js';
 import { LISTS_COMMAND } from '../lib/findings.js';
+import { draftKey, useDraftOf } from '../lib/drafts.js';
+import { problem } from '../lib/errors.js';
 import { LANGS, useT } from '../lib/i18n.js';
 import { formatTs, MAX_TITLE, visible } from '../lib/safe.js';
 import { LEVELS } from '../lib/visual.js';
@@ -12,7 +14,7 @@ import { ConfirmDialog, CommandLine, LevelBadge, StateIcon, Switch } from './com
 const SECTIONS = ['security', 'network', 'ai', 'sources', 'watch', 'case', 'appearance', 'about'];
 
 export function SettingsPage({ section, setSection, system, net = system?.net, systemError, refreshSystem, caseInfo, onCaseSaved, prefs,
-  setPrefs, ceiling, setCeiling, running, version, utc }) {
+  setPrefs, ceiling, setCeiling, running, version, utc, onDelete }) {
   const { t } = useT();
   const cur = SECTIONS.includes(section) ? section : 'security';
   return (
@@ -33,7 +35,7 @@ export function SettingsPage({ section, setSection, system, net = system?.net, s
         {cur === 'ai' && <ProvidersSection />}
         {cur === 'sources' && <><SourceCheck utc={utc} /><SanctionsLists /><h3>{t('src.keys')}</h3><SourcesSection /></>}
         {cur === 'watch' && <AutoCheck />}
-        {cur === 'case' && <CaseSection info={caseInfo} onSaved={onCaseSaved} ceiling={ceiling} setCeiling={setCeiling} />}
+        {cur === 'case' && <CaseSection info={caseInfo} onSaved={onCaseSaved} ceiling={ceiling} setCeiling={setCeiling} onDelete={onDelete} />}
         {cur === 'appearance' && (
           <div className="form">
             <label htmlFor="lang">{t('set.language')}</label>
@@ -118,7 +120,7 @@ function NetworkSection({ net, refresh, running }) {
       await api.post('/api/system/net', { mode: m, confirm: true });
       await refresh(true);
     } catch (e) {
-      setErr(e.message);
+      setErr(problem(e, t));
     } finally {
       setBusy(false);
     }
@@ -149,7 +151,7 @@ function ProvidersSection() {
   const [err, setErr] = useState(null);
   const [n, setN] = useState(0);
   useEffect(() => {
-    api.get('/api/ai/providers').then(setList).catch((e) => setErr(e.status === 503 ? t('set.aiUnavailable') : e.message));
+    api.get('/api/ai/providers').then(setList).catch((e) => setErr(e.status === 503 ? t('set.aiUnavailable') : problem(e, t)));
   }, [n, t]);
   if (err) return <p className="inline-error">{visible(err)}</p>;
   if (!list) return <p className="muted">{t('common.loading')}</p>;
@@ -168,7 +170,7 @@ function ProviderCard({ p, onChange }) {
   const [msg, setMsg] = useState(null);
   const save = async (patch) => {
     try { await api.put(`/api/ai/providers/${encodeURIComponent(p.id)}`, patch); setMsg(t('set.saved')); onChange(); }
-    catch (e) { setMsg(e.message); }
+    catch (e) { setMsg(problem(e, t)); }
   };
   const saveKey = async (e) => {
     e.preventDefault();
@@ -176,7 +178,7 @@ function ProviderCard({ p, onChange }) {
     setKey('');                       // never keep the key in UI state longer than needed
     setKeyOpen(false);
     try { await api.post(`/api/ai/keys/${encodeURIComponent(p.id)}`, { key: k }); setMsg(t('set.saved')); onChange(); }
-    catch (x) { setMsg(x.message); }
+    catch (x) { setMsg(problem(x, t)); }
   };
   return (
     <li className="card provider-card">
@@ -236,7 +238,7 @@ export function SourcesSection() {
     let live = true;
     api.get('/api/sources/keys')
       .then((l) => { if (live) { setList(Array.isArray(l) ? l : []); setErr(null); } })
-      .catch((e) => { if (live) setErr(e.status === 503 ? t('src.unavailable') : e.message); });
+      .catch((e) => { if (live) setErr(e.status === 503 ? t('src.unavailable') : problem(e, t)); });
     return () => { live = false; };
   }, [n, t]);
   if (err) return <p className="inline-error" role="alert">{visible(err)}</p>;
@@ -266,7 +268,7 @@ function SourceKeyRow({ k, onChange }) {
     setBusy(true);
     setMsg(null);
     try { await fn(); setMsg({ ok: true, text: ok }); onChange(); }
-    catch (x) { setMsg({ ok: false, text: x.message }); }
+    catch (x) { setMsg({ ok: false, text: problem(x, t) }); }
     finally { setBusy(false); }
   };
   const save = (e) => {
@@ -334,24 +336,33 @@ export function OcrLanguages({ chosen, onChange }) {
   );
 }
 
-function CaseSection({ info, onSaved, ceiling, setCeiling }) {
+const NOT_TOUCHED = {};
+function CaseSection({ info, onSaved, ceiling, setCeiling, onDelete }) {
   const { t } = useT();
-  const [title, setTitle] = useState(info?.title || '');
-  const [desc, setDesc] = useState(info?.description || '');
-  const [scope, setScope] = useState(info?.scope || []);
-  const [ext, setExt] = useState(!!info?.allow_external_llm);
-  const [langs, setLangs] = useState(null);         // null: not touched
+  const kept = draftKey('settings', info?.name || '');
+  const [mine, setMine, saved] = useDraftOf(kept, NOT_TOUCHED);      // only what was changed: a case that is loaded again does not undo it
   const [msg, setMsg] = useState(null);
-  useEffect(() => { setLangs(null); setTitle(info?.title || ''); setDesc(info?.description || ''); setScope(info?.scope || []); setExt(!!info?.allow_external_llm); }, [info]);
+  useEffect(() => { setMsg(null); }, [info?.name]);
   if (!info) return <p className="muted">{t('set.noCase')}</p>;
+  const now = { title: info.title || '', description: info.description || '', scope: info.scope || [], allow_external_llm: !!info.allow_external_llm, ocr_langs: info.ocr_langs || [] };
+  const { title, description: desc, scope, allow_external_llm: ext, ocr_langs: langs } = { ...now, ...mine };
+  const set = (k) => (v) => {
+    const next = { ...mine, [k]: v };
+    for (const x of Object.keys(next)) if (JSON.stringify(next[x]) === JSON.stringify(now[x])) delete next[x];
+    setMsg(null);
+    setMine(Object.keys(next).length ? next : null);
+  };
+  const [setTitle, setDesc, setScope, setExt, setLangs] = ['title', 'description', 'scope', 'allow_external_llm', 'ocr_langs'].map(set);
+  const dirty = Object.keys(mine).length > 0;
   const save = async (e) => {
     e.preventDefault();
+    const { title: name, ...rest } = mine;
     try {
-      const r = await api.patch(`/api/cases/${encodeURIComponent(info.name)}`, {
-        description: desc, scope, allow_external_llm: ext, ...(langs ? { ocr_langs: langs } : {}), ...(title.trim() ? { title: title.trim() } : {}) });
-      setMsg(t('set.saved'));
-      onSaved(r);
-    } catch (x) { setMsg(x.code === 'bad_ocr_langs' ? t('ocr.refused') : x.message); }
+      const r = dirty ? await api.patch(`/api/cases/${encodeURIComponent(info.name)}`, { ...rest, ...(name?.trim() ? { title: name.trim() } : {}) }) : info;
+      saved(mine);
+      setMsg({ ok: true, text: t('set.saved') });
+      if (dirty) onSaved(r);
+    } catch (x) { setMsg({ ok: false, text: x.code === 'bad_ocr_langs' ? t('ocr.refused') : `${t('set.saveFailed')} ${problem(x, t)}` }); }
   };
   return (
     <form className="form" onSubmit={save}>
@@ -364,7 +375,7 @@ function CaseSection({ info, onSaved, ceiling, setCeiling }) {
       <ScopeEditor id="cs-scope" scope={scope} setScope={setScope} />
       <Switch checked={ext} onChange={setExt} label={t('nc.ext')} describedBy="cs-ext-hint" />
       <p id="cs-ext-hint" className="muted small">{t('nc.extHint')}</p>
-      <OcrLanguages chosen={langs || info.ocr_langs || []} onChange={setLangs} />
+      <OcrLanguages chosen={langs} onChange={setLangs} />
       <fieldset className="radio-row">
         <legend>{t('set.ceiling')}</legend>
         {LEVELS.map((l) => (
@@ -376,8 +387,14 @@ function CaseSection({ info, onSaved, ceiling, setCeiling }) {
         ))}
         <p className="muted small">{t('set.ceilingHint')}</p>
       </fieldset>
-      <button type="submit" className="btn primary">{t('common.save')}</button>
-      {msg && <p role="status">{visible(msg)}</p>}
+      <div className="row">
+        <button type="submit" className="btn primary">{t('common.save')}</button>
+        {dirty && <button type="button" className="btn ghost" onClick={() => { setMine(null); setMsg(null); }}>{t('set.undo')}</button>}
+        {dirty && !msg && <span className="warn-text small" role="status">{t('set.unsaved')}</span>}
+      </div>
+      {msg && <p className={msg.ok ? 'ok-text' : 'inline-error'} role={msg.ok ? 'status' : 'alert'}>{visible(msg.text)}</p>}
+      {onDelete && <section className="danger-zone"><h3>{t('delCase.button')}</h3><p className="muted small">{t('delCase.hint')}</p>
+        <button type="button" className="btn secondary small" onClick={onDelete}>{t('delCase.button')}…</button></section>}
     </form>
   );
 }

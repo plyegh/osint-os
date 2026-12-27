@@ -102,7 +102,7 @@ comm -13 <(pkgs "$FROM") <(pkgs "$HEAD") > "$B/packages.txt"
 : > "$B/remove.txt"
 [ ! -f "$WORK/tree/$MIG/remove.txt" ] || cp "$WORK/tree/$MIG/remove.txt" "$B/"
 [ ! -f "$WORK/tree/$MIG/migrate.sh" ] || cp "$WORK/tree/$MIG/migrate.sh" "$B/"
-! grep -qvE '^(#|(remove|orphan|unused|keep) [a-z0-9][a-z0-9.+-]+$)' "$B/remove.txt" || die "bad line in remove.txt"
+! grep -qvE '^(#|(remove|orphan|unused|keep|frees) [a-z0-9][a-z0-9.+-]+$)' "$B/remove.txt" || die "bad line in remove.txt"
 gone="$(comm -23 <(comm -23 <(pkgs "$FROM") <(pkgs "$HEAD")) <(sed -nE 's/^(remove|unused|keep) //p' "$B/remove.txt" | sort -u))"
 [ -z "$gone" ] || die "removed from the image but not in $MIG/remove.txt: ${gone//$'\n'/ }"
 

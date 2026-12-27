@@ -46,7 +46,7 @@ class TorRelay(Module):
     )
     description_ko = (
         "지난 1주일 동안 IP가 Tor 릴레이나 출구였는지 확인하고 별명, 지문, 플래그, 날짜를 가져옵니다. "
-        "출구에서 나온 트래픽은 운영자가 아니라 Tor 사용자의 것입니다. 브리지는 나오지 않습니다."
+        "출구에서 나온 트래픽은 운영자가 아니라 Tor 사용자의 것입니다. 브리지는 나오지 않아요."
     )
     category = "infra"
     input_types = frozenset({"ip"})

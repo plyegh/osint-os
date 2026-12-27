@@ -48,6 +48,14 @@ def http(body: Any) -> Callable[[FakeContext], None]:
     return setup
 
 
+def with_key(name: str, setup: Callable[[FakeContext], None]) -> Callable[[FakeContext], None]:
+    def both(ctx: FakeContext) -> None:
+        ctx._secrets[name] = "k"
+        setup(ctx)
+
+    return both
+
+
 def dns(**answers: list[str]) -> Callable[[FakeContext], None]:
     def setup(ctx: FakeContext) -> None:
         async def resolve(name: str, rdtype: str) -> list[str]:
@@ -142,8 +150,8 @@ OVER: dict[str, list[tuple[Entity, Callable[[FakeContext], None]]]] = {
     "infra.internetdb": [(IP, http({"ip": IP.value, k: v})) for k, v in {
         "ports": [*range(1, 1002)], "hostnames": names(101), "tags": names(31), "cpes": names(101),
         "vulns": [f"CVE-2020-{i:04d}" for i in range(501)]}.items()],
-    "infra.otx_pdns": [(DOM, http({"passive_dns": [
-        {"record_type": "A", "hostname": h, "address": IP.value} for h in names(1001)]}))],
+    "infra.otx_pdns": [(DOM, with_key("otx_api_key", http({"passive_dns": [
+        {"record_type": "A", "hostname": h, "address": IP.value} for h in names(1001)]})))],
     "infra.ptr": [(IP, dns(PTR=names(21), A=[IP.value])), (IP, dns(PTR=names(1), A=ips(51)))],
     "infra.rdap": [rdap(nameservers=[{"ldhName": h} for h in names(21)]), rdap(status=names(21)),
                    rdap(events=[{"eventAction": h, "eventDate": "2020-01-01T00:00:00Z"} for h in names(51)]),

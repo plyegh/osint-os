@@ -143,3 +143,11 @@ image xorg
 image xfonts-100dpi
 image xfonts-75dpi
 image tesseract-ocr-cym
+# 0.9.0: Ghostscript, an interpreter for PostScript programs with a hole known to be exploited every few years. Only the
+# PostScript and DVI parts of the document viewer used it (usr/lib/osint-os/drop-ghostscript; HARDENING #70)
+image ghostscript
+image libspectre1
+image libgs10
+image libgs10-common
+image libgs-common
+image libijs-0.35

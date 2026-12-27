@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { actorName, approveState, ARM_MS, contentKey, isHumanActivation, level, shouldStealFocus } from '../lib/approval.js';
+import { problem } from '../lib/errors.js';
 import { useT } from '../lib/i18n.js';
 import { formatTs, jsonText, visible } from '../lib/safe.js';
 import { EntityIcon, LevelBadge } from './common.jsx';
@@ -43,7 +44,7 @@ export function ApprovalCard({ a, netMode, onResolve, index, total, reduceMotion
     try {
       await onResolve(a, action, { authorised });
     } catch (e) {
-      setError(e.message);
+      setError(problem(e, t));
       setBusy(false);
       setNative(false);
     }

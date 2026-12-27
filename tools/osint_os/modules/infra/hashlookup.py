@@ -80,7 +80,7 @@ class Hashlookup(Module):
         "not a breach database. The hash is disclosed to CIRCL."
     )
     description_ko = (
-        "해시를 CIRCL의 알려진 파일 목록(NSRL, OS 패키지)에서 찾습니다. 유출 자료 조회가 아니며, "
+        "해시를 CIRCL의 알려진 파일 목록(NSRL, OS 패키지)에서 찾아요. 유출 자료 조회가 아니며, "
         "해시가 CIRCL에 전달됩니다."
     )
     category = "infra"
@@ -101,7 +101,8 @@ class Hashlookup(Module):
         h = entity.value
         algo = _ALGO.get(len(h))
         if algo is None:
-            yield info(f"hashlookup: only MD5/SHA-1/SHA-256 are supported (got {len(h)} hex chars), skipped")
+            yield info(f"hashlookup: only MD5/SHA-1/SHA-256 are supported (got {len(h)} hex chars), "
+                       "nothing asked", "not_a_name_there")
             return
         resp = await ctx.http.get(
             f"{API}/{algo}/{h.upper()}",

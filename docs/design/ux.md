@@ -416,7 +416,7 @@ direct/active run without showing the module list first.
 | net.tor | Tor — investigation traffic goes through Tor | Tor — 조사 트래픽을 Tor로 보내요 |
 | net.torstrict | Tor-strict — all traffic through Tor, everything else blocked | Tor 엄격 — 모든 트래픽을 Tor로, 나머지는 차단해요 |
 | ext.llm.off | This case does not allow external AI. | 이 케이스는 외부 AI 사용이 꺼져 있어요. |
-| audit.ok | Audit log intact · {n} entries | 감사 로그 정상 · 항목 {n}개 |
+| audit.ok | Audit log intact · {n} entries | 감사 기록 정상 · 항목 {n}개 |
 
 ## 11. Open items for other roles
 * ⑤/⑫: expose `verify_audit()` and the approval's scope-check result in the API payloads

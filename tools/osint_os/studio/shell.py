@@ -41,6 +41,8 @@ _ENV_KEEP = ("HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE"
 _CTRL = re.compile(r"[\x00-\x20\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]")
 _SAFE_NAME = re.compile(r"[^\w.-]")        # letters of every script; never control or direction characters
 _PLACE = re.compile(r"#/[A-Za-z0-9._~%/?&=:@+,!*'()-]*")      # what encodeURIComponent leaves, and separators
+_DOWNLOAD = re.compile(r"/api/cases/[^/]{1,64}/(?:evidence|reports|exports)/[^/]{1,256}")
+CLOSE_WAIT = 2          # seconds for the page to answer whether it may be closed
 CRASH_LIMIT, CRASH_WINDOW = 3, 120.0
 _CASE_PATH = re.compile(r"^/api/cases/([a-z0-9][a-z0-9._-]{0,63})/(?!exports/)")
 
@@ -171,6 +173,12 @@ def nav_decision(uri: str, origin: str) -> str:
     return "deny"
 
 
+def is_download(uri: str, origin: str) -> bool:
+    """A file of a case. Asked for as a download at once, so that the page is not taken for being left."""
+    return uri.startswith(f"{origin}/") and len(uri) <= MAX_URL \
+        and _DOWNLOAD.fullmatch(urllib.parse.urlsplit(uri).path) is not None
+
+
 def external_ok(uri: str) -> bool:
     if not uri or len(uri) > MAX_URL or _CTRL.search(uri):
         return False
@@ -271,9 +279,15 @@ CRASH_TEXT = {
     "ko": {"again": "화면이 멈춰서 보던 곳을 다시 열었어요. 보내지 않은 글은 사라졌어요.",
            "stop": "화면이 짧은 시간에 세 번 멈췄어요. 케이스는 그대로 있어요.", "retry": "다시 시도"},
 }
+CLOSE_TEXT = {
+    "en": {"title": "Close Studio?", "text": "Text you typed has not been saved and will be lost.",
+           "stay": "Go back", "close": "Close without saving"},
+    "ko": {"title": "Studio를 닫을까요?", "text": "아직 저장하지 않은 글이 있어요. 닫으면 사라져요.",
+           "stay": "돌아가기", "close": "저장하지 않고 닫기"},
+}
 KNOWN_FILES = ("jpg", "jpeg", "png", "gif", "webp", "tif", "tiff", "bmp", "heic", "heif", "avif", "pdf",
-               "txt", "csv", "tsv", "md", "json", "xml", "log", "srt", "vtt", "ics", "eml", "html", "htm",
-               "doc", "docx", "odt", "hwp", "hwpx", "xls", "xlsx")
+               "txt", "mbox", "csv", "tsv", "md", "json", "xml", "log", "srt", "vtt", "ics", "eml", "html",
+               "htm", "doc", "docx", "odt", "hwp", "hwpx", "xls", "xlsx")
 
 
 def ui_language() -> str:
@@ -330,11 +344,11 @@ def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + Web
             if obj.find_property(name) is not None:   # type: ignore[attr-defined]
                 obj.set_property(name, v)              # type: ignore[attr-defined]
 
-    def confirm(parent: Gtk.Window, title: str, text: str, ok: str) -> bool:
+    def confirm(parent: Gtk.Window, title: str, text: str, ok: str, cancel: str = "Cancel") -> bool:
         dlg = Gtk.MessageDialog(transient_for=parent, modal=True, message_type=Gtk.MessageType.WARNING,
                                 buttons=Gtk.ButtonsType.NONE, text=title)
         dlg.format_secondary_text(text)                # plain text, no markup
-        dlg.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        dlg.add_button(cancel, Gtk.ResponseType.CANCEL)
         dlg.add_button(ok, Gtk.ResponseType.ACCEPT)
         dlg.set_default_response(Gtk.ResponseType.CANCEL)
         res = dlg.run()
@@ -425,6 +439,9 @@ def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + Web
             if kind in (pdt.NAVIGATION_ACTION, pdt.NEW_WINDOW_ACTION):
                 uri = decision.get_navigation_action().get_request().get_uri()
                 verdict = nav_decision(uri, origin)
+                if verdict == "allow" and kind == pdt.NAVIGATION_ACTION and is_download(uri, origin):
+                    decision.download()
+                    return True
                 if verdict == "allow" and kind == pdt.NAVIGATION_ACTION:
                     decision.use()
                     return True
@@ -558,6 +575,37 @@ def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + Web
         if not debug:
             view.connect("context-menu", lambda *_: True)
         ctx.connect("download-started", on_download)
+
+        # closing: the page is asked first, it knows whether something typed is not saved (contract D7)
+        asking = 0
+
+        def on_close(*_: object) -> bool:
+            nonlocal asking
+            if asking:
+                return True
+            asking = GLib.timeout_add_seconds(CLOSE_WAIT, close_now)     # the page may hang
+            view.try_close()
+            return True
+
+        def close_now(*_: object) -> bool:
+            win.destroy()
+            return False
+
+        def on_script_dialog(_v: WebKit2.WebView, dialog: WebKit2.ScriptDialog) -> bool:
+            nonlocal asking
+            if dialog.get_dialog_type() != WebKit2.ScriptDialogType.BEFORE_UNLOAD_CONFIRM:
+                return False
+            if asking:
+                GLib.source_remove(asking)
+                asking = 0
+            text = CLOSE_TEXT[ui_language()]
+            dialog.confirm_set_confirmed(
+                confirm(win, text["title"], text["text"], text["close"], text["stay"]))
+            return True
+
+        win.connect("delete-event", on_close)
+        view.connect("close", close_now)
+        view.connect("script-dialog", on_script_dialog)
 
         def watch_backend() -> bool:
             if proc.poll() is not None:

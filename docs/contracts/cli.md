@@ -86,3 +86,10 @@ osint studio                                     # start the GUI
   `report-<time>` instead of after the case.
 
 A run stopped by a signal exits with 128 + the signal number.
+
+## Remove (0.9.0, A3)
+```
+osint item remove ID [--yes]       # an item with its relations, notes and the evidence no other item uses
+osint case delete NAME [--yes]     # the whole case folder and its watches
+```
+Both ask first unless `--yes` is given, and exit with an error while a run goes on.

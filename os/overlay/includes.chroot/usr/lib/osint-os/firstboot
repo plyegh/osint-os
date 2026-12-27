@@ -74,7 +74,7 @@ load_texts() {
 			[pwfail]="비밀번호를 정하지 못했어요." [pwok]="비밀번호를 바꿨어요."
 			[net]="인터넷에 어떻게 연결할까요? 나중에 Studio 설정에서 바꿀 수 있어요."
 			[mode]="연결 방식" [what]="설명"
-			[direct]="일반 연결" [direct_d]="빠르고 모든 기능이 됩니다. 접속한 곳에 내 IP 주소가 보여요."
+			[direct]="직접 연결" [direct_d]="빠르고 모든 기능이 됩니다. 접속한 곳에 내 IP 주소가 보여요."
 			[tor]="Tor (조사 도구만)" [tor_d]="Studio와 osint 명령만 Tor를 써요. Firefox와 다른 프로그램은 보호되지 않아요."
 			[strict]="Tor 전용 (권장: 신원 보호)" [strict_d]="Tor가 아닌 연결은 모두 막아요. 느리고 일부 기능이 안 돼요."
 			[torwait]="Tor를 시작하고 있어요…"

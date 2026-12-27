@@ -9,14 +9,17 @@ Optional token from the keyring (``github_token``) only raises the rate limit (6
 
 from __future__ import annotations
 
+import re
 from collections.abc import AsyncIterator
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
 from ._accounts import account
-from ._common import as_dict, fetch_json, mk, rel, s
+from ._common import as_dict, fetch_json, info, mk, rel, s
 
 API = "https://api.github.com/users/"
+# "_" occurs only in accounts that a company manages, and those have no public profile
+_LOGIN = re.compile(r"[a-z0-9][a-z0-9-]{0,38}", re.IGNORECASE)
 
 
 class GitHubProfile(Module):
@@ -41,8 +44,10 @@ class GitHubProfile(Module):
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
         user = entity.value
-        if len(user) > 39 or user.startswith(("-", ".")) or "." in user or "_" in user:
-            return  # not a valid GitHub login: [A-Za-z0-9-]{1,39}
+        if not _LOGIN.fullmatch(user):
+            yield info("github: no public account can have this name (only a-z, 0-9 and -, up to 39), "
+                       "nothing asked", "not_a_name_there")
+            return
         headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
         token = ctx.secret("github_token")
         if token:

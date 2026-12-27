@@ -24,6 +24,7 @@ from collections.abc import Iterator
 
 from ...core.entities import Entity, Relation
 from ._common import clip, dedupe, mk, rel
+from ._secrets import name_and_password
 
 TYPES = frozenset({"email", "url", "phone", "username", "ip", "domain", "geo", "crypto_address"})
 MAX_SCAN = 1_000_000
@@ -34,6 +35,7 @@ MAX_TRIES = 500         # candidates per type that get an expensive check
 
 _EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,6}")
 _URL = re.compile(r"\bhttps?://[^\s<>\"'\\^`{|}]{3,2000}", re.IGNORECASE)
+_NEXT_WORDS = re.compile(r"(?<=[A-Za-z0-9])[가-힣ㄱ-ㆎ]")
 _PHONE = re.compile(r"(?<![\w+])\+\d[\d ()-]{6,20}\d(?!\w)")
 _HANDLE = re.compile(r"(?<![\w@./])@([A-Za-z0-9_](?:[A-Za-z0-9_.]{1,28})[A-Za-z0-9_])(?![\w@])")
 # A space after the colon, or Hangul before it (성명:한가람), or a full-width colon outside of a time.
@@ -122,12 +124,29 @@ def dates(text: str) -> list[str]:
 
 def _trim_url(url: str) -> str:
     """Drop the punctuation around a URL, also ``)`` followed by a Korean particle."""
+    # "https://b.example/abc확인해": letters right behind an ASCII one are the next word of the text, those
+    # behind a separator ("/wiki/서울") belong to the address
+    host = url.find("/", url.find("//") + 2)
+    if host > 0 and (m := _NEXT_WORDS.search(url, host)):
+        url = url[:m.start()]
     if "(" not in url:
         url = url.partition(")")[0]
     url = url.rstrip(".,;:!?]")
-    while url.endswith(")") and url.count(")") > url.count("("):
-        url = url[:-1].rstrip(".,;:!?]")
+    odd = url.count(")") - url.count("(")
+    while odd > 0 and url.endswith(")"):
+        url, odd = url[:-1].rstrip(".,;:!?]"), odd - 1
     return url
+
+
+def emails(text: str) -> Iterator[str]:
+    """Not the password in ``https://kim:password@example.org`` or ``kim:password@example.org``."""
+    for m in _EMAIL.finditer(text):
+        before = text[max(0, m.start() - 200):m.start()]
+        site = before.rpartition("://")
+        if site[1] and not re.search(r"[\s/?#]", site[2]) or before[-1:] == ":" and name_and_password(
+                before.split()[-1] + m[0]):
+            continue
+        yield m[0].rstrip(".-")
 
 
 def _ips(text: str) -> Iterator[str]:
@@ -196,8 +215,7 @@ def _korean_phones(text: str) -> Iterator[str]:
 
 def candidates(text: str) -> Iterator[tuple[str, str]]:
     text = text[:MAX_SCAN]
-    emails = dedupe(m.group(0).rstrip(".-") for m in _EMAIL.finditer(text))[:MAX_PER_TYPE]
-    yield from (("email", e) for e in emails)
+    yield from (("email", e) for e in dedupe(emails(text))[:MAX_PER_TYPE])
     urls = dedupe(_trim_url(m.group(0)) for m in _URL.finditer(text))[:MAX_PER_TYPE]
     yield from (("url", u) for u in urls)
     plus = [m.group(0) for m in _PHONE.finditer(text)]

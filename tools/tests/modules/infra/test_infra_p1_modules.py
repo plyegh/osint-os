@@ -192,7 +192,7 @@ async def test_crtsh_cert_mismatch_notfound_garbage_huge_and_unsupported():
 
     ctx = FakeContext(CrtShCertificate)
     r = await run_module(CrtShCertificate, ctx, Entity("certificate", "Let's Encrypt R3"))
-    assert not ctx.http.calls and "skipped" in r.logs[0].message
+    assert not ctx.http.calls and r.logs[0].code == "not_a_name_there"
 
 
 # --------------------------------------------------------------------------- hashlookup
@@ -365,7 +365,7 @@ async def test_gleif_empty_garbage_and_bounds():
 
     ctx = FakeContext(Gleif)
     r = await run_module(Gleif, ctx, Entity("organization", "x" * 500))
-    assert not ctx.http.calls and "skipped" in r.logs[0].message
+    assert not ctx.http.calls and r.logs[0].code == "text_too_long"
 
 
 async def test_org_registry_links_no_network():
@@ -434,8 +434,9 @@ async def test_shodan_host_record():
 
 async def test_shodan_skips_without_key_and_handles_errors():
     ctx = FakeContext(ShodanHost)
-    r = await run_module(ShodanHost, ctx, IP)
-    assert not ctx.http.calls and "skipped" in r.logs[0].message
+    with pytest.raises(ModuleError) as err:
+        await run_module(ShodanHost, ctx, IP)
+    assert not ctx.http.calls and err.value.code == "needs_key"
     assert ShodanHost.requires_secrets == ("shodan_api_key",)
 
     ctx = FakeContext(ShodanHost, secrets={"shodan_api_key": KEY})

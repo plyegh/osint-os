@@ -11,7 +11,8 @@ import { facts, fileDate, sunTable } from '../src/lib/attrs.js';
 import { describeFinding } from '../src/lib/findings.js';
 import { STRINGS, translate } from '../src/lib/i18n.js';
 import { hostOf } from '../src/lib/input.js';
-import { reason, SAVE_AFTER, tooLong } from '../src/lib/report.js';
+import { reason } from '../src/lib/errors.js';
+import { SAVE_AFTER, tooLong } from '../src/lib/report.js';
 import { newRun, reduceRun } from '../src/lib/run.js';
 import { ownTools } from '../src/lib/tools.js';
 import { click, json, key, mount, tick, type } from './helpers.jsx';
@@ -53,7 +54,7 @@ describe('a draft of the report', () => {
     const body = sent.at(-1)[1];
     expect(body.summary).toBe('긴 결론');
     expect('title' in body).toBe(false);
-    expect(view.host.querySelector('.draft-state').textContent).toContain(ko('rep.why.long'));
+    expect(view.host.querySelector('.draft-state').textContent).toContain(ko('why.long'));
     await click(button(ko('rep.export')));                          // goes to the field instead of failing
     expect(document.activeElement.id).toBe('rep-title');
     expect(sent.some(([k]) => k.startsWith('POST'))).toBe(false);
@@ -70,7 +71,7 @@ describe('a draft of the report', () => {
     await tick();
     await write(view.host.querySelector('#rep-summary'), '사라지면 안 되는 글');
     await tick(SAVE_AFTER + 50);
-    expect(view.host.textContent).toContain(ko('rep.why.space'));
+    expect(view.host.textContent).toContain(ko('why.space'));
     expect(view.host.textContent).toContain(ko('rep.draft.here'));
     expect(view.host.textContent).not.toContain('English text');
     await view.done();
@@ -88,7 +89,7 @@ describe('a draft of the report', () => {
   });
   it('names the reason in our words', () => {
     expect([undefined, 404, 409, 422, 503, 507, 500].map((status) => reason({ status }))).toEqual(['noAnswer', 'gone', 'damaged', 'refused', 'busy', 'space', 'other']);
-    for (const s of ['noAnswer', 'gone', 'damaged', 'refused', 'busy', 'space', 'other', 'long']) expect(STRINGS.ko).toHaveProperty([`rep.why.${s}`]);
+    for (const s of ['noAnswer', 'gone', 'damaged', 'refused', 'busy', 'space', 'other', 'long']) expect(STRINGS.ko).toHaveProperty([`why.${s}`]);
     expect(tooLong({ title: '😀'.repeat(120), author: '', summary: 'x'.repeat(100_001) })).toEqual(['summary']);
   });
 });

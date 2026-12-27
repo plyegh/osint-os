@@ -175,14 +175,14 @@ async def test_theharvester_module():
         TheHarvester,
         settings={
             "modules": {
-                "infra.theharvester": {"sources": ["crtsh", "haveibeenpwned", "dehashed", "otx", "-x"]}
+                "infra.theharvester": {"sources": ["crtsh", "haveibeenpwned", "dehashed", "urlscan", "-x"]}
             }
         },
     )
     ctx.bins["theHarvester"] = BinResult(returncode=0, stdout=HARVEST.encode(), stderr=b"")
     r = await run_module(TheHarvester, ctx, DOM)
     argv = ctx.bin_calls[0]["argv"]
-    assert argv[:5] == ["theHarvester", "-d", "example.com", "-b", "crtsh,otx"]
+    assert argv[:5] == ["theHarvester", "-d", "example.com", "-b", "crtsh,urlscan"]
     assert not {"-c", "-n", "-r", "-t", "--screenshot", "-a", "-f"} & set(argv)
     assert any("haveibeenpwned" in log.message for log in r.logs)
     assert {"mail.example.com", "www.example.com", "dev.example.com"} <= r.values("domain")

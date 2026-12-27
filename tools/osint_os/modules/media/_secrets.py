@@ -293,7 +293,7 @@ def _shape_only(s: str) -> bool:
     return len(words) in _COUNTS and all(_WORD.fullmatch(w) and _short_word(w) for w in words)
 
 
-def _name_and_password(s: str) -> bool:
+def name_and_password(s: str) -> bool:
     if _USERINFO.search(s):
         return True
     for m in _PAIR.finditer(s):
@@ -311,7 +311,7 @@ def _known(s: str, shape: bool) -> str | None:
     for kind, rx in _RULES:
         if rx.search(s):
             return kind
-    if not _PAYMENT.fullmatch(s) and _name_and_password(s):
+    if not _PAYMENT.fullmatch(s) and name_and_password(s):
         return "password"
     left = runs.without_known(s).strip()
     whole = _SCHEME.sub("", left).strip()

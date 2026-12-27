@@ -227,13 +227,15 @@ async def _ask(cls: type[Module], config: Config, transport: httpx.AsyncBaseTran
     except ModuleError as e:
         if e.code == "blocked":
             return _denied(str(e)), str(e)
+        if http.status >= 500:                      # "busy" for the investigator, but no limit of ours
+            return "server_error", ""
         if e.code in ("offline", "timeout", "rate_limited", "needs_key"):
             return e.code, ""
         if http.broken and not http.answered:       # no TLS, or cut off
             return "offline", str(e)
         if http.status in (401, 403, 429, 451):
             return "rate_limited" if http.status == 429 else "refused", ""
-        return ("server_error", "") if http.status >= 500 else ("changed_form", str(e))
+        return "changed_form", str(e)
     except Exception as e:  # noqa: BLE001 - a strange answer must not end the check of the others
         log.info("source check: %s crashed: %s", cls.name, type(e).__name__)
         return "changed_form", type(e).__name__

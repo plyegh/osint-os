@@ -201,6 +201,15 @@ def cmd_case(a: argparse.Namespace) -> int:
             if missing:
                 err(f"WARNING: {missing} evidence file(s) of this case were not in the archive")
         return EXIT_OK
+    if a.action == "delete":
+        name = validate_name(a.name)
+        what = (f"Delete the case {name} with its items, notes, evidence, reports and exports.\n"
+                "This cannot be undone. It is no secure erase: a disk can keep traces of deleted files.")
+        if (code := _confirm_removal(a, "OSINT OS - delete a case", what, name)) != EXIT_OK:
+            return code
+        _api().delete_case(name, actor="cli")
+        out_json({"deleted": name}) if a.json else out(f"case {name} deleted")
+        return EXIT_OK
     with _open(a.name) as c:
         if a.action == "show":
             info = {"name": c.name, "path": str(c.path), **c.settings,
@@ -232,6 +241,38 @@ def cmd_case(a: argparse.Namespace) -> int:
             f"WARNING: this archive CANNOT be imported again, do not use it as a backup: {bad['message']} "
             f"[{bad['code']}]. Look for damage with: osint case verify {c.name}")
         return EXIT_PARTIAL
+
+
+def _confirm_removal(a: argparse.Namespace, title: str, text: str, challenge: str) -> int:
+    answer = a.yes or human_confirm(title, text, challenge, ok_label="Delete")
+    if answer is None:
+        err("nothing was removed: add --yes, or run this where you can be asked")
+    elif not answer:
+        err("cancelled")
+    return EXIT_OK if answer else EXIT_DENIED
+
+
+def cmd_item(a: argparse.Namespace) -> int:
+    with _open(a.case) as c:
+        eid = _entity_id(c, a.entity_id)
+        what = (f"Remove {eid} from the case {c.name}, with its relations, notes and watches, and the "
+                "evidence that no other item uses.\nThis cannot be undone. The audit log keeps that it was "
+                "there; other items, reports and exports that name it stay as they are. It is no secure "
+                "erase.")
+        if (code := _confirm_removal(a, "OSINT OS - remove an item", what, c.name)) != EXIT_OK:
+            return code
+        done = c.remove_entity(eid, actor="cli")
+    wiped = done.pop("wiped")
+    if a.json:
+        out_json({"removed": done, "wiped": wiped})
+    else:
+        out(f"{eid} removed, with {done['relations']} relation(s), {done['notes']} note(s) and "
+            f"{done['evidence'] + done['files']} file(s). The audit log keeps that it was there")
+    if not wiped:
+        err("WARNING: traces of it may still be in the folder of the case (is the case "
+            "open in another program?)")
+        return EXIT_PARTIAL
+    return EXIT_OK
 
 
 # --------------------------------------------------------------------------- runs
@@ -292,6 +333,7 @@ def _when(ts: float) -> str:
 
 
 def _print_event(ev: RunEvent) -> None:
+    from .core.runtime import OTHER_KIND
     d, m = ev.data, ev.module
     match ev.kind:
         case "started":
@@ -310,6 +352,8 @@ def _print_event(ev: RunEvent) -> None:
             out(f"  . {d.get('level', 'info')} {m}: {d.get('message', '')}")
         case "module_finished":
             word = {"nothing": "nothing found", "not_checked": "NOT CHECKED"}.get(d.get("outcome", ""), "ok")
+            if d.get("outcome") == "not_checked" and OTHER_KIND & {n["code"] for n in d["notes"]}:
+                word = "does not apply"
             out(f"  = {m} {word} ({d.get('findings', 0)} findings, {d.get('seconds', 0)}s)")
         case "module_error":
             out(f"  ! {m} [{d.get('code', 'error')}]: {d.get('message', '')}")
@@ -1006,6 +1050,7 @@ _CASE_HELP = """\
   verify        check the audit log and the evidence files
   export        the whole case as one archive, or its data with --format
   import FILE   a new case from such an archive
+  delete NAME   the folder of the case with everything in it, for good (no secure erase)
 
 example: osint case new acme --title "ACME"; osint run example.com; osint case export -o /media/usb"""
 _SOURCES_HELP = """\
@@ -1059,7 +1104,9 @@ def build_parser() -> argparse.ArgumentParser:
     cmd("modules", cmd_modules, "list engine modules", js=True)
 
     sp = cmd("case", cmd_case, "manage cases", js=True, about=_CASE_HELP)
-    sp.add_argument("action", choices=["new", "list", "use", "show", "verify", "export", "import"])
+    sp.add_argument("action", choices=["new", "list", "use", "show", "verify", "export", "import",
+                                       "delete"])
+    sp.add_argument("--yes", action="store_true", help="delete: do not ask")
     sp.add_argument("name", nargs="?", help="case name; for import the archive file")
     sp.add_argument("--name", dest="as_name", metavar="N", help="import: name of the new case")
     sp.add_argument("--format", choices=["archive", "csv", "graphml", "stix", "geojson"], default="archive",
@@ -1102,6 +1149,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--limit", type=int, default=1000)
     cmd("show", cmd_show, "one entity: attributes, links, evidence, notes", js=True,
         case=True).add_argument("entity_id")
+    sp = cmd("item", cmd_item, "remove an item from the case", js=True, case=True)
+    sp.add_argument("action", choices=["remove"])
+    sp.add_argument("entity_id")
+    sp.add_argument("--yes", action="store_true", help="do not ask")
     sp = cmd("note", cmd_note, "add a note to an entity", case=True)
     sp.add_argument("entity_id")
     sp.add_argument("text")
@@ -1165,7 +1216,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _needs_name(a: argparse.Namespace) -> bool:
-    return a.command == "case" and not a.name and (a.action in ("use", "import")
+    return a.command == "case" and not a.name and (a.action in ("use", "import", "delete")
                                                    or a.action == "new" and not a.title)
 
 

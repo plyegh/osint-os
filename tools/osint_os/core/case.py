@@ -431,6 +431,11 @@ class Case:
         self.store.add_note(entity_id, text, actor)
         self.store.audit_append(actor, "note.add", {"entity_id": entity_id, "chars": len(text)})
 
+    def remove_entity(self, entity_id: str, *, actor: str) -> dict[str, Any]:
+        """Take an item out of the case: ``{relations, notes, evidence, files, wiped}`` (core/removal.py)."""
+        from .removal import remove_entity
+        return remove_entity(self, entity_id, actor)
+
     # ----------------------------------------------------------------- runs
     def _runtime(self, options: Mapping[str, Any] | None = None) -> Runtime:
         from .runtime import Runtime

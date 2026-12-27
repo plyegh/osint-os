@@ -1,7 +1,7 @@
 import { fileDate } from '../lib/attrs.js';
 import { useT } from '../lib/i18n.js';
 import { moduleTitle } from '../lib/modules.js';
-import { altered, checkResults, errorCode, knownNote, runName } from '../lib/run.js';
+import { altered, checkResults, errorCode, knownNote, noteWords, runName, spellings } from '../lib/run.js';
 import { middle, visible } from '../lib/safe.js';
 import { typeLabel } from '../lib/visual.js';
 import { EntityIcon, StateIcon } from './common.jsx';
@@ -17,10 +17,10 @@ export function Notes({ notes, quiet, sender }) {
   const { t } = useT();
   // `sender`: the run came with an imported case, so what it says about a signature or code was not checked here
   const theirs = (n) => sender && /^(c2pa|code)_/.test(n.code);
-  const known = [...new Set((notes || []).filter((n) => !theirs(n)).map((n) => n.code).filter(knownNote))];
-  const raw = (notes || []).filter((n) => !knownNote(n.code) && (!quiet || n.level !== 'info')).map((n) => n.message).join('\n');
+  const known = [...new Set((notes || []).filter((n) => !theirs(n)).map(noteWords).filter(Boolean).map(([k, v]) => t(k, v)))];
+  const raw = (notes || []).filter((n) => !noteWords(n) && (!quiet || n.level !== 'info')).map((n) => n.message).join('\n');
   // `quiet`: with finds in hand a remark without words of ours is left to the run log
-  return <>{(notes || []).some(theirs) && <span className="muted"> · {t('media.fromSender')}</span>}{known.map((c) => <span key={c} className="muted"> · {t(`note.${c}`)}</span>)}<RawNote text={raw} /></>;
+  return <>{(notes || []).some(theirs) && <span className="muted"> · {t('media.fromSender')}</span>}{known.map((c) => <span key={c} className="muted"> · {c}</span>)}<RawNote text={raw} /></>;
 }
 
 const SHOWN = 2;
@@ -30,9 +30,12 @@ const ICON = { found: 'ok', facts: 'ok', nothing: 'skip', not_checked: 'attentio
 function grouped(all) {
   const out = new Map();
   for (const c of all) {
-    const own = c.n > 0 || c.message || c.notes.some((n) => !knownNote(n.code));
+    const own = c.n > 0 || (c.message && c.state !== 'failed') || c.notes.some((n) => !knownNote(n.code));
     const key = own || c.sign || c.module === 'media.ocr' ? c.module : [c.state, c.code, c.incomplete, ...c.notes.map((n) => n.code)].join();
-    if (out.has(key)) out.get(key).modules.push(c.module); else out.set(key, { ...c, modules: [c.module] });
+    if (!out.has(key)) { out.set(key, { ...c, modules: [c.module] }); continue; }
+    const g = out.get(key);
+    g.modules.push(c.module);
+    if (c.message && !(g.message || '').split('\n').includes(c.message)) g.message = [g.message, c.message].filter(Boolean).join('\n');
   }
   return [...out.values()];
 }
@@ -45,7 +48,7 @@ function CheckLine({ c, input, modules, onSelect, onOcrLangs }) {
   const words = c.state === 'found' ? t(maybe ? 'result.maybe' : 'result.found', { n: maybe || c.n }) : t(`result.${c.state}`);
   return (
     <li>
-      <StateIcon state={c.incomplete || maybe ? 'attention' : c.sign || ICON[c.state]} />
+      <StateIcon state={c.incomplete || maybe ? 'attention' : c.sign || (c.state === 'not_checked' ? 'skip' : ICON[c.state])} />
       <span className="result-line">
         <span className="result-name">{c.modules.map((m) => moduleTitle(m, lang, modules)).join(', ')}</span>
         <span className={c.incomplete ? 'warn-text' : 'muted'}> · {c.state === 'facts' && input ? <button type="button" className="link-btn underlined" onClick={() => onSelect(input)}>{words}</button> : words}{c.code ? ` (${t(`err.code.${errorCode(c.code)}`)})` : ''}</span>
@@ -63,10 +66,29 @@ function CheckLine({ c, input, modules, onSelect, onOcrLangs }) {
   );
 }
 
-/** What every check of the last run came to (X4), without opening the run log. */
-export function RunResults({ runs, modules, onSelect, onClose, onOcrLangs }) {
+/** A user name that was not found anywhere: what can be done now, instead of an end. */
+function NextStep({ run, next }) {
   const { t } = useT();
-  const list = (run) => <ul className="plain result-lines">{grouped(checkResults(run)).map((c) => <CheckLine key={c.module} c={c} input={run.entity?.id} modules={modules} onSelect={onSelect} onOcrLangs={onOcrLangs} />)}</ul>;
+  const id = run.entity?.id;
+  const all = checkResults(run);
+  if (!id || !/^username:/.test(id) || run.found.length || run.status === 'cancelled' || !all.some((c) => c.state === 'nothing')) return null;
+  const others = spellings(runName(run));
+  return (
+    <div className="next-step">
+      <p><strong>{t('next.title')}</strong> {t('next.hint')}</p>
+      <div className="row">
+        <button type="button" className="btn secondary small" onClick={() => next.more(id)}>{t('next.more')}</button>
+        <button type="button" className="btn secondary small" onClick={next.tools}>{t('next.tools')}</button>
+        {others.map((x) => <button key={x} type="button" className="btn ghost small" onClick={() => next.again(x)}>{t('next.spelling', { name: middle(x, 40) })}</button>)}
+      </div>
+    </div>
+  );
+}
+
+/** What every check of the last run came to (X4), without opening the run log. */
+export function RunResults({ runs, modules, onSelect, onClose, onOcrLangs, next }) {
+  const { t } = useT();
+  const list = (run) => <><ul className="plain result-lines">{grouped(checkResults(run)).map((c) => <CheckLine key={c.module} c={c} input={run.entity?.id} modules={modules} onSelect={onSelect} onOcrLangs={onOcrLangs} />)}</ul>{next && <NextStep run={run} next={next} />}</>;
   const warning = (run) => altered(run) && <strong className="warn-text"> · {t('note.c2pa_altered')}</strong>;
   const shown = runs.filter((r) => Object.keys(r.checks).length);
   if (!shown.length) return null;

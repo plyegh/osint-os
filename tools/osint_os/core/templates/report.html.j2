@@ -112,7 +112,7 @@ p,.text{orphans:3;widows:3}
 <p class="small">{{ t.unchecked_note }}</p>
 {% if gaps %}
 <ul>
-{% for f in gaps %}<li>{{ f.text }}</li>
+{% for f in gaps %}<li>{{ f.text }}{% if f.status == "rejected" %} <span class="tag">({{ t.rejected }})</span>{% endif %}</li>
 {% endfor %}
 </ul>
 {% endif %}
@@ -120,7 +120,7 @@ p,.text{orphans:3;widows:3}
 <table>
 <thead><tr><th style="width:32%">{{ t.check_name }}</th><th style="width:32%">{{ t.reason }}</th><th>{{ t.inputs }}</th></tr></thead>
 <tbody>
-{% for u in unchecked %}<tr><td>{{ title(u.module) if u.module else "–" }}</td><td>{{ why(u) }}{% if u.message %}{{ ": " if why(u) }}{{ u.message|short }}{% endif %}</td><td>{{ inputs(u.inputs) }}</td></tr>
+{% for u in unchecked %}<tr><td>{{ title(u.module) if u.module else "–" }}</td><td>{{ why(u) }}{% if u.message %}{{ ": " if why(u) }}{{ u.message|short }}{% endif %}{% if u.left_out %} <span class="tag">({{ t.rejected }})</span>{% endif %}</td><td>{{ inputs(u.inputs) }}</td></tr>
 {% endfor %}
 </tbody></table>
 {% endif %}

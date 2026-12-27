@@ -1,6 +1,8 @@
 // Options of the report (contract G3). The ids are those of core/report.py; anything else is refused there.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, path } from './api.js';
+import { draftKey, markUnsaved } from './drafts.js';
+import { reason } from './errors.js';
 
 export const SECTIONS = ['summary', 'findings', 'unchecked', 'notes', 'changes', 'evidence', 'method'];
 export const APPENDIX = ['values', 'log'];
@@ -23,12 +25,9 @@ export const LIMITS = { title: 120, author: 120, summary: 100_000 };
 export const textLength = (s) => [...s].length;            // as the server counts: an emoji is one
 export const tooLong = (draft) => Object.keys(LIMITS).filter((k) => textLength(draft?.[k] || '') > LIMITS[k]);
 
-const WHY = { 404: 'gone', 409: 'damaged', 413: 'refused', 422: 'refused', 503: 'busy', 507: 'space' };
-/** Why the server did not do it: the end of a key `rep.why.*`. No status: it did not answer at all. */
-export const reason = (e) => (e?.status === undefined ? 'noAnswer' : e.code === 'mask_timeout' ? 'mask' : WHY[e.status] || 'other');
-
 // what could not be saved, by case: it is there again when the page is opened again
 const kept = new Map();
+export const forgetReport = (caseName) => { kept.delete(caseName); };
 
 /** The draft of one case (mount it anew for another one), saved by itself. `state`: loading | failed | idle | saving | saved | unsaved,
  *  then `why` is a `reason` or `long`. `onKept(false)`: the page was left and the
@@ -56,6 +55,7 @@ export function useDraft(caseName, onKept) {
       try {
         // what is too long is left out, so that it does not stop the rest
         await api.put(path.reportDraft(caseName), Object.fromEntries(Object.entries(w.value).filter(([k]) => !long.includes(k))));
+        if (!waiting.current) markUnsaved(draftKey('report', caseName), long.length > 0);
         if (long.length) kept.set(caseName, w.value); else if (kept.delete(caseName)) told.current?.(true);
         if (here.current && !waiting.current) { setState(long.length ? 'unsaved' : 'saved'); setWhy(long.length ? 'long' : ''); }
         return !long.length;
@@ -92,8 +92,9 @@ export function useDraft(caseName, onKept) {
     clearTimeout(waiting.current?.timer);
     waiting.current = { value, timer: setTimeout(flush, SAVE_AFTER) };
     cur.current = value;
+    markUnsaved(draftKey('report', caseName), true);
     setDraft(value);
     setState('saving');
-  }, [flush]);
+  }, [flush, caseName]);
   return { draft, state, why, change, flush, reload: () => setN((x) => x + 1) };
 }

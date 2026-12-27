@@ -66,3 +66,10 @@ if [ "$(stat -c '%a %U %G' "$A" 2>/dev/null)" = "755 root root" ] \
 else
 	fail osint.secwatch_apt "osint-secwatch.service does not use ${A} (0755 root) for apt-get update"
 fi
+
+# An update that was cut off (power, kill) keeps this backup; its next start puts the old version back.
+if [ -e /var/lib/osint-os/update-backup ]; then
+	fail update.finished "an update did not end: run the same update command again (docs/INSTALL.md, section 5)"
+else
+	pass update.finished "no update was cut off"
+fi

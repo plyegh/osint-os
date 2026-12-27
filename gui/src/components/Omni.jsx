@@ -163,7 +163,7 @@ export const OmniInput = forwardRef(function OmniInput({ modules, modulesError, 
   const pick = (ty) => { setPicked({ type: ty, for: query || null, preset: !query }); setMenu(false); setOpen(true); inputRef.current?.focus(); };
   const onKeyDown = (e) => {
     if (e.nativeEvent?.isComposing || e.keyCode === 229) return;        // Enter that ends a Hangul syllable
-    if (e.key === 'Escape') { if (menu) chipRef.current?.focus(); setOpen(false); setMenu(false); }
+    if (e.key === 'Escape') { if (open || menu) e.stopPropagation(); if (menu) chipRef.current?.focus(); else if (e.target !== inputRef.current) inputRef.current?.focus(); setOpen(false); setMenu(false); }
     else if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); run(); }
     else if (e.key === 'Enter' && e.target === inputRef.current) { e.preventDefault(); submit(); }
     else if (e.key === 'ArrowDown' && e.target === inputRef.current) { e.preventDefault(); setMenu(false); setOpen(true); }

@@ -109,7 +109,7 @@ for d in /bin /sbin /lib /lib32 /lib64 /libx32; do
 	if [ -L "$d" ]; then box+=(--symlink "$(readlink "$d")" "$d"); elif [ -d "$d" ]; then box+=(--ro-bind "$d" "$d"); fi
 done
 box+=(--ro-bind /sys /sys --dev-bind /dev /dev --tmpfs /dev/shm --proc /proc --perms 1777 --tmpfs /tmp)
-for d in /var/cache/fontconfig /var/lib/aspell /var/lib/dbus /var/lib/ghostscript; do box+=(--ro-bind-try "$d" "$d"); done
+for d in /var/cache/fontconfig /var/lib/aspell /var/lib/dbus; do box+=(--ro-bind-try "$d" "$d"); done
 for d in /tmp/.X11-unix /tmp/.ICE-unix; do box+=(--ro-bind-try "$d" "$d"); done
 (umask 077; mkdir -p -- "/run/user/$UID/dconf") 2>/dev/null || true
 for d in bus at-spi dconf; do box+=(--bind-try "/run/user/$UID/$d" "/run/user/$UID/$d"); done

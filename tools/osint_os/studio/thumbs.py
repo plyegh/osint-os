@@ -60,6 +60,10 @@ class Thumbnails:
         self._cache: OrderedDict[Key, bytes] = OrderedDict()
         self._slots = asyncio.Semaphore(2)
 
+    def forget(self) -> None:
+        """Something was deleted: no picture of it stays in memory."""
+        self._cache.clear()
+
     async def get(self, root: Path, raw: str) -> bytes:
         async with self._slots:
             key, data = await asyncio.to_thread(read_picture, root, raw)

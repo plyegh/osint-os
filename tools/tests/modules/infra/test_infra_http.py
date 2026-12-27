@@ -291,7 +291,7 @@ async def test_urlscan_shape():
 
 # ------------------------------------------------------------------ OTX
 async def test_otx_domain():
-    ctx = FakeContext(OtxPassiveDns)
+    ctx = FakeContext(OtxPassiveDns, secrets={"otx_api_key": "k"})
     body = {
         "count": 4,
         "passive_dns": [
@@ -319,7 +319,7 @@ async def test_otx_domain():
 
 
 async def test_otx_ipv6_path():
-    ctx = FakeContext(OtxPassiveDns)
+    ctx = FakeContext(OtxPassiveDns, secrets={"otx_api_key": "k"})
     ctx.http.add(
         "https://otx.alienvault.com/api/v1/indicators/IPv6/2001:4860::1/passive_dns",
         resp({"passive_dns": []}),

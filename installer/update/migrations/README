@@ -13,9 +13,10 @@ needs (apply.sh uninstalls what is not in the new lock of a tool):
                                             self-test reads (kept_reason in lib.sh)
                            apply            make the changes (as root). Must be idempotent
                            undo             after the saved files are back: repeat generated output
-                           before-removal   before the packages in remove.txt go
-                           after-removal    after they went; also when the finished bundle runs again: idempotent
+                           before-removal   before the packages in remove.txt go (and before apt is asked what goes)
+                           after-removal    after they went
                            user             as each user, on stdin: per-user settings. Never overwrite a choice
+                         The last three run again whenever the finished bundle runs again: they must be idempotent.
                          No live-only parts (boot menu, live-config). A changed kernel command line (HARDEN in
                          os/build.sh) goes here too: write /etc/default/grub.d/90-osint-hardening.cfg for
                          the running architecture, list it under "files", run update-grub in apply and undo.
@@ -25,6 +26,8 @@ needs (apply.sh uninstalls what is not in the new lock of a tool):
                          Removed, not purged, like "orphan": changed files in /etc stay.
                          "orphan NAME": library that goes only if apt itself calls it unneeded afterwards.
                          "keep NAME": left the image, stays on installed systems (say why in a comment).
+                         "frees NAME": NAME is installed and needs one of the packages above, but not any more after
+                         before-removal. Without this line the list before the start would say that they stay.
   <version>/debs.txt     "SHA256 pool/PATH": new packages without an architecture that travel in the bundle, so
                          that the update needs no network. Hash from the signed Kali index. The package must not
                          need anything that is not installed: apply.sh stops if apt would change something else.

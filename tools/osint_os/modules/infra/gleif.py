@@ -62,7 +62,7 @@ class Gleif(Module):
     title = "GLEIF LEI search"
     title_ko = "GLEIF 법인 식별 번호(LEI) 검색"
     description = "Legal Entity Identifier records (legal name, jurisdiction, addresses, status) from GLEIF."
-    description_ko = "GLEIF에서 법인의 LEI 기록(법적 이름, 관할, 주소, 상태)을 찾습니다."
+    description_ko = "GLEIF에서 법인의 LEI 기록(법적 이름, 관할, 주소, 상태)을 찾아요."
     category = "infra"
     input_types = frozenset({"organization"})
     output_types = frozenset({"organization"})
@@ -78,7 +78,8 @@ class Gleif(Module):
         n = self.name
         query = entity.value.strip()
         if len(query) < 2 or len(query) > MAX_QUERY:
-            yield info("gleif: organization name too short or too long, skipped")
+            yield info("gleif: organization name too short or too long, nothing asked",
+                       "not_a_name_there" if len(query) < 2 else "text_too_long")
             return
         size = opt_int(ctx, n, "max_results", 10, 1, 50)
         params = {"filter[fulltext]": query, "page[size]": str(size)}

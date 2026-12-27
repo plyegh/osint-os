@@ -43,7 +43,7 @@ class DocumentText(Module):
     title = "Document text (PDF, text files)"
     title_ko = "문서 텍스트 (PDF, 텍스트 파일)"
     description = "Reads a local PDF or text file: labelled fields, dates, e-mails, links, handles."
-    description_ko = "PDF나 텍스트 파일에서 항목, 날짜, 이메일, 링크, 계정 이름 같은 단서를 찾습니다."
+    description_ko = "PDF나 텍스트 파일에서 항목, 날짜, 이메일, 링크, 계정 이름 같은 단서를 찾아요."
     category = "media"
     input_types = frozenset({"file"})
     output_types = TYPES
