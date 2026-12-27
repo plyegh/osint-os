@@ -101,3 +101,10 @@ def test_root_results_only_from_a_root_owned_file(tmp_path: Path) -> None:
     assert system.root_results(link) is None and system.root_results(tmp_path / "nope") is None
     p.write_text('{"results": []}')
     assert system.root_results(p) is None
+
+
+def test_self_test_gives_way_to_the_window(monkeypatch) -> None:
+    rc, out = system._run(["/bin/sh", "-c", "sleep 0.3; nice"], 10.0, background=True)
+    assert rc == 0 and int(out) >= 15
+    assert system._run(["/bin/sh", "-c", "sleep 5"], 0.2) == (-1, b"TimeoutExpired")
+    assert system._run(["/nonexistent"], 1.0) == (-1, b"FileNotFoundError")

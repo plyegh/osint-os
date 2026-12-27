@@ -154,6 +154,21 @@ it('warns of letters that only look like others in a link', async () => {
   expect(view.host.textContent).toContain('xn--pypal-4ve.com');
 });
 
+it('no shortcut reaches the page behind an open dialog', async () => {
+  globalThis.fetch = serve([]);
+  view = await mount(<App />);
+  await tick();
+  const press = (k, more = {}) => act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...more })); });
+  await press('?');
+  expect(document.querySelector('.scrim')).not.toBeNull();
+  const hash = window.location.hash;
+  await press('/');
+  await press('k', { ctrlKey: true });
+  await press('2', { altKey: true });
+  expect(document.activeElement.closest('[role="dialog"]')).not.toBeNull();
+  expect(window.location.hash).toBe(hash);
+});
+
 describe('opening a link inside the shell, which asks by itself (U1)', () => {
   const agent = (v) => vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(v);
   it.each([

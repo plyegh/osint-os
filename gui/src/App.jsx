@@ -516,6 +516,7 @@ export default function App() {
   // ------------------------------------------------------------------ keyboard (ux.md §9)
   useEffect(() => {
     const onKey = (e) => {
+      if (document.querySelector('.scrim')) return;                // nothing moves behind an open dialog
       const typing = isTyping(document.activeElement);
       if ((e.key === 'k' && e.ctrlKey) || (e.key === '/' && !typing)) { e.preventDefault(); omniRef.current?.focus(); return; }
       if (e.altKey && /^[1-9]$/.test(e.key)) { e.preventDefault(); go(PAGES[Number(e.key) - 1][0]); return; }
@@ -527,7 +528,7 @@ export default function App() {
         if (find) { e.preventDefault(); find.focus(); }
         return;
       }
-      if (typing || e.ctrlKey || e.altKey || e.metaKey || document.querySelector('.scrim')) return;
+      if (typing || e.ctrlKey || e.altKey || e.metaKey) return;
       if (e.key === 'Escape' && loc.route === 'investigate' && selected) { closeDock(true); return; }
       if (e.key === '?') { setShowKeys(true); return; }
       if (loc.route !== 'investigate') return;
