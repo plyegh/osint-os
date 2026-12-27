@@ -154,3 +154,17 @@ def test_guide_opens_without_network_and_files(tmp_path, lang):
                for how, src in mine)
     for bad in ((), ("de",), ("../../etc/passwd",), ("ko", "/etc/passwd")):
         assert run(*bad).returncode == 64
+
+
+def test_update_from_the_menu_asks_for_a_new_password_first(tmp_path):
+    pending = tmp_path / "pending"
+    change = [("/run/osint-os/initial-password-pending", str(pending)),
+              ("/usr/lib/osint-os/firstboot", str(tmp_path / "bin/firstboot"))]
+    stubs = {"qterminal": 'echo "TERMINAL $*"', "osint": 'echo "osint $*"', "firstboot": 'echo "SET $*"'}
+    pending.touch()
+    p = sh(tmp_path, "menu-action", "update", stubs=stubs, change=change)
+    assert p.returncode == 0 and p.stdout == "SET --password\n"                  # closed without choosing one
+    p = sh(tmp_path, "menu-action", "update", stubs=stubs | {"firstboot": f"rm {pending}"}, change=change)
+    assert p.returncode == 0 and "TERMINAL" in p.stdout and "update-text" in p.stdout
+    p = sh(tmp_path, "menu-action", "update-text", stubs=stubs, change=change, LANG="ko_KR.UTF-8")
+    assert "로그인 비밀번호를 입력하세요" in p.stdout and p.stdout.endswith("osint update\n")

@@ -1,7 +1,7 @@
 #!/bin/bash
 # menu-action - OSINT OS (role 3): small actions of the "OSINT OS" menu. Runs as the user.
 #   menu-action cases|status|update|guide
-#   menu-action status-text          what the window of "status" shows
+#   menu-action status-text|update-text   what the window of "status" and "update" shows
 set -euo pipefail
 PATH=/usr/local/bin:/usr/bin:/bin
 export PATH
@@ -9,6 +9,8 @@ export PATH
 . /usr/lib/osint-os/lang.sh
 usage() { echo "usage: menu-action cases|status|update|guide" >&2; exit 64; }
 [ "$#" -eq 1 ] || usage
+
+PENDING=/run/osint-os/initial-password-pending       # no password chosen yet (live system)
 
 in_terminal() { # <fixed command line>
 	exec qterminal -e /bin/bash -c "$1; echo; read -r -p '$(t "Press Enter to close. " "창을 닫으려면 Enter를 누르세요. ")'"
@@ -42,7 +44,18 @@ case "$1" in
 		exec thunar "$HOME/cases" ;;
 	status) in_terminal "/usr/lib/osint-os/menu-action status-text" ;;
 	status-text) status_text ;;
-	update) in_terminal "osint update" ;;
+	update)
+		# before a password is chosen sudo refuses everything: the window that sets it says so
+		if [ -e "$PENDING" ]; then
+			/usr/lib/osint-os/firstboot --password || true
+			[ ! -e "$PENDING" ] || exit 0
+		fi
+		in_terminal "/usr/lib/osint-os/menu-action update-text" ;;
+	update-text)
+		t "Installs system and security updates. This can take several minutes. Type your login password; it is not shown while you type." \
+			"시스템과 보안 업데이트를 설치해요. 몇 분 걸릴 수 있어요. 로그인 비밀번호를 입력하세요. 입력하는 글자는 화면에 보이지 않아요."
+		printf '\n\n'
+		exec osint update ;;
 	guide) exec /usr/lib/osint-os/open-file guide "$OSINT_UI" ;;
 	*) usage ;;
 esac
