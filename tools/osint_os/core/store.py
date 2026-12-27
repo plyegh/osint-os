@@ -5,7 +5,6 @@ connection guarded by a lock) because the Studio backend may call in from worker
 """
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import json
 import os
@@ -252,6 +251,8 @@ class Store:
     async def write[T](self, fn: Callable[..., T], *args: Any) -> T:
         """``fn(*args)`` as one transaction. While another program is writing, the event loop goes on; after
         ``BUSY_TIMEOUT`` it is the usual error. ``fn`` has not begun then."""
+        import asyncio  # here: at the top it would cost every command 15 ms at the start
+
         end = time.monotonic() + BUSY_TIMEOUT
         with _named(self.path):
             while not self._begin_now():

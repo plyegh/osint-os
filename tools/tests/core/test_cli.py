@@ -246,7 +246,7 @@ def test_fast_commands_do_not_import_network_stack() -> None:
     code = ("import sys\nfrom osint_os import cli\n"
             "for argv in (['--version'], ['net', 'tor', 'bogus'], ['security', '--brief']):\n"
             "    try:\n        cli.main(argv)\n    except SystemExit:\n        pass\n"
-            "mods = ('httpx', 'httpcore', 'anyio', 'dns', 'osint_os.core.runtime', 'osint_os.api')\n"
+            "mods = ('httpx', 'httpcore', 'anyio', 'asyncio', 'dns', 'osint_os.core.runtime', 'osint_os.api')\n"
             "print('HEAVY=' + ','.join(m for m in mods if m in sys.modules))\n")
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, check=False)
     assert r.returncode == 0, r.stderr
