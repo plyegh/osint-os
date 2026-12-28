@@ -17,7 +17,7 @@ from update_harness import APPLY, NEW, OLD, System
 REPO = Path(__file__).resolve().parents[3]
 VERSION = (REPO / "VERSION").read_text().strip()
 MIG = REPO / "installer/update/migrations" / VERSION
-INPUTS = ["os/overlay/hooks", "os/build.sh", "os/live-build-config.lock",
+INPUTS = ["os/overlay/hooks", "os/build.sh", "os/live-build-config.lock", "os/ahead-of-kali.lock",
           "os/overlay/includes.installer", "os/kali-config"]
 
 needs_migration = pytest.mark.skipif(not MIG.is_dir(), reason=f"{VERSION} has no migration")

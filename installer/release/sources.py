@@ -21,9 +21,10 @@ pack     downloads one part and writes osint-os-<version>-sources-NN.tar. The sa
          bytes.
 
 Nothing is believed without a check: InRelease is signed by the key pinned in os/live-build-config.lock, it
-has the hash of the index, the index has the hash of each file. What Debian's archive has comes over https from
-Debian's own host, and its .dsc has the hash of each file. These files are only passed on, never built, and
-the index of the release says which they are. Only the standard library and gpgv; nothing downloaded is run.
+has the hash of the index, the index has the hash of each file. What Debian's archive has comes over https
+from Debian's own host, and its .dsc has the hash of each file. These files are only passed on, never built,
+and the index of the release says which they are. Only the standard library and gpgv; nothing downloaded is
+run.
 """
 
 from __future__ import annotations

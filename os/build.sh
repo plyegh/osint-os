@@ -112,6 +112,20 @@ elif [ -x "${REPO}/installer/stage-payload.sh" ]; then
   "${REPO}/installer/stage-payload.sh" "$(pwd)/kali-config/variant-osint/includes.chroot/opt/osint-os-payload"
 fi
 
+# Security fixes that Kali does not have yet: from Debian, pinned by hash, installed by hook 0400
+AHEAD=kali-config/variant-osint/includes.chroot/root/ahead-of-kali
+install -d -m 0700 "${AHEAD%/*}"
+while read -r arch package version sha url; do
+  case "$arch" in ''|'#'*) continue ;; esac
+  [ "$arch" = "$ARCH" ] || continue
+  log "$package $version from Debian"
+  mkdir -p "$AHEAD"
+  wget -q --tries=5 --waitretry=20 --https-only --max-redirect=0 -O "$AHEAD/$package.deb" "$url" || die "cannot download $url"
+  echo "$sha  $AHEAD/$package.deb" | sha256sum --strict --quiet -c - || die "$package $version: wrong SHA-256"
+  [ "$(dpkg-deb -f "$AHEAD/$package.deb" Package Version Architecture | tr '\n' ' ')" = "Package: $package Version: $version Architecture: $arch " ] \
+    || die "$url is not $package $version for $arch"
+done < "${HERE}/ahead-of-kali.lock"
+
 # --- 4. Configure ------------------------------------------------------------------------
 echo "$BUILD_MIRROR" > .mirror
 # Hardened kernel command line (verified at boot by osint-selftest). Single source of truth:

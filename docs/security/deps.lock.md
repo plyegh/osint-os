@@ -581,3 +581,14 @@ Kali packages that a new build brings, found missing in the image of 1.0.0:
 
 Without a fixed release: accountsservice 26.27.3-2, CVE-2026-155683 (line breaks in password data change any account). Changing the data of an account
 needs the administrator's password here. Watched by `osint security`.
+
+From Debian, before Kali has it (`os/ahead-of-kali.lock`, approved by the owner on 2026-12-28 for 1.0.1 only):
+
+| Package | From | To | SHA-256 of the `.deb` | Fixes |
+|---|---|---|---|---|
+| firefox-esr | 153.8.0esr-2 (Kali) | 153.9.0esr-1 (Debian sid) | amd64 `2060433f22f95799…`, arm64 `66ca4b33bd89c688…` | 103 CVEs, 15 described as sandbox escapes |
+
+Kali hands on Debian's file unchanged: the amd64 `.deb` of 153.8.0esr-2 has the same SHA-256 in both archives. `os/build.sh` takes the file from
+Debian's archive of all versions over https and checks the hash; hook 0400 installs it with `dpkg` and fetches nothing else. No source of packages is added:
+later versions come from Kali as before. The line leaves the lock as soon as Kali has this version, and the build says so. An update from 1.0.0 does not
+bring this Firefox; `osint security` shows it there when Kali has it.

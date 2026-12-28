@@ -11,7 +11,8 @@ The first version offered to the public. It has everything of 1.0.0, which was t
 - A long text with many spaces could freeze Studio and the AI gateway. Such text is now limited before it is read.
 - When the Tor address was set as proxy by hand, some checks still asked the normal name server. They are refused now.
 - An outside AI can no longer find out from error messages whether a case with a certain name exists.
-- Current Kali packages, among them fixes for libgme and Net::SSLeay.
+- New ISOs have Firefox 153.9 with 103 security fixes, taken from Debian because Kali does not have it yet.
+- Current Kali packages, among them fixes for libgme and Net::SSLeay (also only in new ISOs).
 - The guides show how to check who built a download, not only its checksum. The same works for the update file.
 
 ### Rights of others
