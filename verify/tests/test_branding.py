@@ -169,3 +169,18 @@ def test_medium_name():
     line = 'Debian GNU/Linux 1.0.1 "Kali-rolling" - Snapshot amd64 LIVE/INSTALL Binary 20261227-15:25\n'
     out = subprocess.run(["sed", "-E", script], input=line, capture_output=True, text=True, timeout=10, check=True).stdout
     assert out == "OSINT OS 1.0.1 (based on Kali Linux) - amd64 LIVE/INSTALL Binary 20261227-15:25\n"
+
+
+def test_the_installer_removes_nothing_that_a_hook_added_or_raised(tmp_path):
+    """live-build lists raised packages like added ones; an added one that we do not know stops the build."""
+    hook = (REPO / "os/overlay/hooks/0980-osint-iso.hook.binary").read_text()
+    part = hook[hook.index("# ---- 3."):hook.index("# ---- 4.")]
+    (tmp_path / "binary/live").mkdir(parents=True)
+    (tmp_path / "chroot.packages.install").write_text("firefox-esr\t153.8.0esr-2\nlibnss3:amd64\t2:3.134-1\n")
+    remove = tmp_path / "binary/live/filesystem.packages-remove"
+    script = 'set -euo pipefail; die() { echo "$*" >&2; exit 1; }\n' + part
+    for names, message in (("firefox-esr\nlibnss3:amd64\nosint-no-ghostscript\n", None), ("firefox-esr\natril\n", "atril")):
+        remove.write_text(names)
+        r = subprocess.run(["bash", "-c", script], cwd=remove.parents[1], capture_output=True, text=True, timeout=10, check=False)
+        assert (r.returncode == 0) == (message is None) and remove.exists() == (message is not None)
+        assert message is None or r.stderr.strip() == f"the installer would remove: {message}"
