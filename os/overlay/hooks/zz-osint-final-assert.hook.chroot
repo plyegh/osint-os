@@ -198,6 +198,22 @@ for l in ko en; do [ -s "/usr/share/osint-os/docs/GUIDE.$l.html" ] || fail "user
 if [ -e /usr/share/firefox-esr/distribution/distribution.ini ]; then fail "Kali/OffSec bookmarks in Firefox"; fi
 cmp -s /etc/skel/.face /usr/share/osint-os/branding/avatar.png || fail "/etc/skel/.face is not the OSINT OS picture"
 [ -e /usr/share/kali-menu/etc/xdg/menus/xfce-applications.menu.kali-dist ] || fail "kali-menu would overwrite the menu"
+# own look and name (hook 0965, HARDENING #73). The self-test looks for the pictures; here what the later build steps
+# and the installer read: name (GRUB, .disk/info), start pictures, prompt of new users.
+[ "$(readlink /etc/os-release)" = ../usr/lib/os-release ] && grep -qx 'ID=osint-os' /etc/os-release || fail "os-release is not ours"
+grep -qx "VERSION_ID=\"$(sed -n 's/^app_version=//p' /usr/share/osint-os/BUILDINFO)\"" /etc/os-release || fail "os-release has another version than the application"
+grep -qx 'Theme=osint-os' /etc/plymouth/plymouthd.conf && [ -s /usr/share/plymouth/themes/osint-os/logo.png ] || fail "Plymouth does not use our theme"
+[ -s /boot/grub/themes/osint-os/background.png ] && grep -qx 'GRUB_THEME="/boot/grub/themes/osint-os/theme.txt"' /etc/default/grub.d/osint-theme.cfg \
+	|| fail "the GRUB theme for installed systems is missing"
+for f in /boot/initrd.img-*; do      # made again by Kali's last hook, after hook 0965
+	[ -s "$f" ] || { warn "no initramfs in /boot: start picture not checked"; continue; }
+	files="$(lsinitramfs "$f")" || fail "$f cannot be read"
+	case "$files" in *plymouth/themes/osint-os/osint-os.script*) ;; *) fail "$f has not our start picture" ;; esac
+	case "$files" in *plymouth/themes/kali/*) fail "$f has Kali's start picture" ;; esac
+done
+if grep -q '㉿$' /etc/skel/.zshrc /etc/skel/.bashrc; then fail "Kali's sign in the prompt"; fi
+left="$(/usr/lib/osint-os/brand --pictures | head -n 3 | tr '\n' ' ')"
+[ -z "$left" ] || fail "pictures with Kali's logo: $left"
 
 # ---- programs that open downloaded files (HARDENING #60): each path in the profiles still exists -----------
 for f in /usr/bin/atril /usr/bin/ristretto /usr/bin/mousepad /usr/bin/engrampa /usr/bin/gcr-viewer /usr/bin/metadata-cleaner \

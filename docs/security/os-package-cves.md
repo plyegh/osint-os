@@ -55,7 +55,7 @@ that are not "unimportant": 0.033.
 
 ## What to do
 
-1. **firefox-esr 153.9.0esr-1**: take it as soon as Kali has it. Its exception for CVE-2023-5217 has to be approved first, or the gate stops the build
-   ([exceptions.md](exceptions.md)). Until then the release notes and the installation guide have to say that Firefox is behind.
+1. **firefox-esr 153.9.0esr-1**: done in 1.0.1, from Debian (`os/ahead-of-kali.lock`, [deps.lock.md](deps.lock.md)). Take the line out when Kali has it.
+   Its exception for CVE-2023-5217 ends on 2027-01-11 ([exceptions.md](exceptions.md)).
 2. **libimage-exiftool-perl 13.68**: take it as soon as Kali has it.
 3. **linux 7.3.11**: rebuild when Kali has it.

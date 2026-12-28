@@ -81,7 +81,7 @@ describe('describeFinding', () => {
         [f('hidden_text', { value: 'v', characters: ['U+200B'], text: '' }), 'U+200B'],
         [f('disposable_email', { email: 'a@b.example' }), 'a@b.example'],
         [f('location', { file: 'a.jpg', lat: '37.5', lon: '127.0', source_id: 'image:a.jpg' }), '37.5, 127.0'],
-        [f('document_field', { file: 'a.pdf', label: 'Name', value: 'Owain', group: 'person' }), 'Name: Owain'],
+        [f('document_field', { file: 'a.pdf', label: 'Name', value: 'Tomos', group: 'person' }), 'Name: Tomos'],
         [f('ocr_text', { file: 'a.jpg', text: 'HELLO', confidence: 81 }), '81'],
         [f('date', { file: 'a.pdf', date: '07/12/2024', readings: ['2024-12-07', '2024-07-12'] }), '2024-07-12'],
         [f('contacts', { type: 'email', count: 7, values: ['a@b.example'] }), 'a@b.example, …'],

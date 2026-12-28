@@ -89,6 +89,7 @@ else
 	OSINT_TEST_USERPW="Ot-$(openssl rand -hex 12)"
 	OSINT_TEST_LUKSPW="Lk-$(openssl rand -hex 12)"
 	if [ "$KEEP" -eq 1 ]; then
+		[ ! -e "$SECRETS_FILE" ] || mv "$SECRETS_FILE" "$SECRETS_FILE.old.$(date +%s)"      # they open the disk of an earlier run
 		( umask 077; printf 'OSINT_TEST_USERPW=%s\nOSINT_TEST_LUKSPW=%s\n' "$OSINT_TEST_USERPW" "$OSINT_TEST_LUKSPW" >"$SECRETS_FILE" )
 	fi
 fi
@@ -169,7 +170,9 @@ t0=$(date +%s) n=0 iresult=""
 while :; do
 	sleep 30
 	el=$(( $(date +%s) - t0 ))
-	if ! kill -0 "$QPID" 2>/dev/null; then wait "$QPID" || true; QPID=""; iresult=FINISHED; break; fi
+	if ! kill -0 "$QPID" 2>/dev/null; then rc=0; wait "$QPID" || rc=$?; QPID=""
+		# the guest reboots and QEMU ends with 0; anything else is QEMU itself (such as out of memory)
+		if [ "$rc" -eq 0 ]; then iresult=FINISHED; else iresult="QEMU_ENDED_$rc"; fi; break; fi
 	if [ $(( el / 300 )) -ge "$n" ]; then shot "$(printf 'install-%05ds' "$el")"; n=$(( el / 300 + 1 )); fi
 	if [ "$el" -ge "$ITIMEOUT" ]; then shot install-timeout; iresult=TIMEOUT; break; fi
 done

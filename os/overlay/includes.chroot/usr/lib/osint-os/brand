@@ -1,0 +1,155 @@
+#!/bin/sh
+# brand - OSINT OS (role 3). Root only; called at image build (hook 0965) and by update bundles. HARDENING #73.
+#
+#   brand           our own name and look instead of Kali's: names, start menu, pictures, boot screens, prompt
+#   brand --names   only the names and the version (after an update has written the new BUILDINFO)
+#   brand --pictures  print the pictures of the list that are still here (self-test; changes nothing, any user)
+#   brand --list    print every path (no leading /) below /etc and /usr that the first form changes
+#
+# Kali's packages, their sources, keys and theme names stay. What a package owns and we replace is diverted: a later
+# package version lands next to it as *.kali-dist. What nobody needs is in /etc/dpkg/dpkg.cfg.d/osint-brand.
+# Settings that somebody changed stay: only Kali's own values are replaced. Idempotent.
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH LC_ALL=C
+umask 022
+
+SHARE=usr/share/osint-os
+PLYMOUTH=usr/share/plymouth/themes/osint-os
+ICONS=usr/local/share/icons/hicolor/scalable/apps
+WALLPAPER=usr/share/backgrounds/kali-16x9/default
+FACE=usr/share/kali-themes/face-root.svg
+MENU=etc/xdg/xfce4/whiskermenu/defaults.rc
+PROMPTS="etc/skel/.zshrc etc/skel/.bashrc etc/zsh/newuser.zshrc.recommended etc/skel/.config/powershell/Microsoft.PowerShell_profile.ps1"
+URL=https://github.com/plyegh/osint-os
+
+die() { echo "brand: $*" >&2; exit 1; }
+here="$(dirname "$(readlink -f "$0")")"
+LIST="$here/../../../etc/dpkg/dpkg.cfg.d/osint-brand"      # also in an update bundle that is not installed yet
+[ -s "$LIST" ] || die "the list of pictures is missing: $LIST"
+cd /
+
+# pictures: every file of the list that is here, without those that are ours. Paths have no spaces.
+pictures() {
+	sed -n 's|^path-exclude=/||p' "$LIST" | while IFS= read -r pattern; do
+		top="${pattern%%[*]*}"; top="${top%/*}"
+		[ -d "$top" ] || continue
+		find "$top" ! -type d -path "$pattern"
+	done | sort -u | while IFS= read -r f; do
+		if [ "$f" = "$WALLPAPER" ] || [ "$f" = "$FACE" ]; then [ "$(dpkg-divert --truename "/$f")" = "/$f" ] || continue; fi
+		printf '%s\n' "$f"
+	done
+}
+
+case "$#:${1:-}" in
+	0:|1:--names) ;;
+	1:--pictures) pictures | sed 's|^|/|'; exit 0 ;;
+	1:--list)
+		pictures
+		# shellcheck disable=SC2086 # four paths
+		printf '%s\n' etc/os-release etc/motd "$MENU" $PROMPTS etc/plymouth/plymouthd.conf "$PLYMOUTH/logo.png" \
+			"$ICONS/osint-menu.svg" "$ICONS/kali-panel-menu.svg" "$ICONS/kali-panel-menu-large.svg" "$ICONS/kali-menu.svg" \
+			usr/share/icons/hicolor/icon-theme.cache
+		for f in usr/lib/os-release etc/issue etc/issue.net "$WALLPAPER" "$FACE"; do printf '%s\n' "$f" "$f.kali-dist"; done
+		exit 0 ;;
+	*) echo "usage: brand [--names|--pictures|--list]" >&2; exit 64 ;;
+esac
+
+# divert <file>: Kali's file moves to *.kali-dist, now and in upgrades. Never without a file at the old place:
+# base-files is essential, and programs read os-release at any time.
+divert() {
+	[ "$(dpkg-divert --truename "/$1")" = "/$1" ] || return 0
+	if [ -e "$1" ] || [ -L "$1" ]; then cp -a -- "$1" "$1.kali-dist"; fi
+	dpkg-divert --local --no-rename --divert "/$1.kali-dist" --add "/$1" >/dev/null
+}
+# put <file>: replaces it with what comes on stdin, in one step
+put() {
+	cat >"$1.osint-new"
+	chmod 0644 "$1.osint-new"
+	mv -fT -- "$1.osint-new" "$1"
+}
+
+names() {
+	version=0.0.0
+	if [ -e "$SHARE/BUILDINFO" ]; then version="$(sed -n 's/^app_version=//p' "$SHARE/BUILDINFO" | head -n 1)"; fi
+	case "$version" in ''|*[!0-9A-Za-z.+]*) die "bad app_version in BUILDINFO" ;; esac
+	divert usr/lib/os-release
+	# ID: nothing in the image depends on "kali"; programs that know only Kali or Debian use ID_LIKE.
+	put usr/lib/os-release <<END
+PRETTY_NAME="OSINT OS $version"
+NAME="OSINT OS"
+VERSION_ID="$version"
+VERSION="$version (based on Kali Linux)"
+VERSION_CODENAME=kali-rolling
+ID=osint-os
+ID_LIKE="kali debian"
+HOME_URL="$URL"
+SUPPORT_URL="$URL/issues"
+BUG_REPORT_URL="$URL/issues"
+ANSI_COLOR="0;36"
+END
+	# as base-files has it; live-build makes a copy with its own lines
+	if [ ! -L etc/os-release ] || [ "$(readlink etc/os-release)" != ../usr/lib/os-release ]; then
+		ln -sfnT ../usr/lib/os-release etc/os-release.osint-new
+		mv -fT -- etc/os-release.osint-new etc/os-release
+	fi
+	if ours etc/issue; then divert etc/issue; printf 'OSINT OS %s (based on Kali Linux) \\n \\l\n\n' "$version" | put etc/issue; fi
+	if ours etc/issue.net; then divert etc/issue.net; printf 'OSINT OS %s (based on Kali Linux)\n' "$version" | put etc/issue.net; fi
+	if ours etc/motd; then put etc/motd <<END
+
+OSINT OS $version is based on Kali Linux. It is not made or supported by the Kali project or by OffSec.
+The programs in it are free software; the terms of each one are in /usr/share/doc/*/copyright.
+OSINT OS comes with ABSOLUTELY NO WARRANTY, to the extent permitted by applicable law.
+END
+	fi
+}
+# ours <text file>: missing, Kali's or already ours, so not one that the owner of the machine wrote
+ours() { [ ! -s "$1" ] || grep -qE '^(The programs included with the )?(Kali GNU/Linux|OSINT OS [0-9])' "$1"; }
+
+names
+[ "$#" -eq 0 ] || exit 0
+
+# ---- pictures ------------------------------------------------------------------------------------------------
+for f in "$SHARE/branding/wallpaper.png" "$SHARE/branding/avatar.png" "$SHARE/branding/logo-256.png" "$SHARE/branding/logo-mark.svg" \
+	usr/share/grub/themes/osint-os/theme.txt "$PLYMOUTH/osint-os.script"; do [ -s "$f" ] || die "$f missing"; done
+# /root/.face is a copy that kali-themes made: replace it only if it still is that one
+if [ -f root/.face ] && [ ! -L root/.face ] && [ "$(dpkg-divert --truename "/$FACE")" = "/$FACE" ] && cmp -s root/.face "$FACE"; then
+	put root/.face <"$SHARE/branding/avatar.png"
+fi
+pictures | while IFS= read -r f; do rm -f -- "$f"; done
+rm -f boot/grub/themes/kali/grub-16x9.png boot/grub/themes/kali/grub-4x3.png
+# Two of them are needed under their old names. The default wallpaper of Xfce is a link to the first one, made again by
+# every upgrade of kali-themes; that script stops with an error without the second one when /root/.face is missing.
+for f in "$WALLPAPER" "$FACE"; do
+	[ -d "${f%/*}" ] || mkdir -p "${f%/*}"
+	divert "$f"
+	rm -f -- "$f.kali-dist"
+done
+ln -sfnT "/$SHARE/branding/wallpaper.png" "$WALLPAPER"
+put "$FACE" <"$SHARE/branding/avatar.png"
+
+# ---- start menu ----------------------------------------------------------------------------------------------
+mkdir -p "$ICONS"
+# Kali's name for its button is in the settings of users who were here before
+for f in osint-menu kali-panel-menu kali-panel-menu-large; do ln -sfnT "/$SHARE/branding/logo-mark.svg" "$ICONS/$f.svg"; done
+# kali-menu.svg stands for programs without an icon of their own
+ln -sfnT /usr/share/icons/Flat-Remix-Blue-Dark/apps/scalable/utilities-terminal.svg "$ICONS/kali-menu.svg"
+if [ -f "$MENU" ]; then sed -i 's/^button-icon=kali-.*/button-icon=osint-menu/' "$MENU"; fi
+if [ -f usr/share/icons/hicolor/icon-theme.cache ] && command -v gtk-update-icon-cache >/dev/null; then
+	gtk-update-icon-cache -q -f -t usr/share/icons/hicolor
+fi
+
+# ---- prompt of the terminal: Kali's sign between user and computer ----------------------------------------------
+for f in $PROMPTS root/.zshrc root/.bashrc; do
+	if [ -f "$f" ] && [ ! -L "$f" ]; then sed -i '/^[[:space:]]*#/!s/㉿/@/' "$f"; fi
+done
+
+# ---- boot screens --------------------------------------------------------------------------------------------
+# After this, "update-initramfs -u" and "update-grub" (image build: live-build and the installer call them).
+put "$PLYMOUTH/logo.png" <"$SHARE/branding/logo-256.png"
+if [ -f etc/plymouth/plymouthd.conf ]; then sed -i 's/^Theme=kali$/Theme=osint-os/' etc/plymouth/plymouthd.conf; fi
+if [ -d boot/grub ]; then
+	mkdir -p boot/grub/themes/osint-os
+	put boot/grub/themes/osint-os/theme.txt <usr/share/grub/themes/osint-os/theme.txt
+	put boot/grub/themes/osint-os/background.png <"$SHARE/branding/wallpaper.png"
+fi

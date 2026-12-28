@@ -9,6 +9,7 @@
 [내려받기](https://github.com/plyegh/osint-os/releases) ·
 [설치 설명서](docs/INSTALL.ko.md) ·
 [사용 설명서](docs/GUIDE.ko.md) ·
+[변경 내용](CHANGELOG.ko.md) ·
 [보안](SECURITY.md) ·
 [English](README.md)
 
@@ -46,6 +47,8 @@ OSINT OS는 Kali Linux를 바탕으로 만들었습니다. 링크나 이름, 주
    sha256sum -c SHA256SUMS --ignore-missing       # Linux
    ```
 
+   파일이 온전하다는 뜻입니다. [누가 만들었는지 확인하는 방법](SECURITY.md#verifying-a-release) (영어)
+
 3. **가상 머신을 만듭니다**. Debian 64비트, CPU 2개, 메모리 4GB, 디스크 30GB, 네트워크는 **NAT**로 정합니다.
 4. **ISO로 켜고** 하나를 고릅니다.
    - **Install OSINT OS (easy)**: 질문 세 개에 답하면 암호화된 디스크에 설치됩니다.
@@ -58,6 +61,7 @@ UTM과 VirtualBox에서 하는 방법, 새 ISO 없이 업데이트하는 방법�
 - **조용합니다.** 기본 조사는 대상이 아니라 공개된 출처에 물어봅니다. 대상에 접속하거나 스캔하는 일은 따로 허락해야 합니다.
 - **닫혀 있습니다.** 방화벽과 AppArmor, 강화한 커널을 쓰고, 네트워크에서 접속을 기다리는 서비스가 없습니다.
 - **확인할 수 있습니다.** 릴리스마다 해시, 구성 요소 목록, 취약점 검사 결과, 빌드 출처 증명이 함께 나옵니다.
+- **모으지 않습니다.** 이 프로젝트는 서버를 운영하지 않고 아무것도 수집하지 않습니다. [밖으로 나가는 것](docs/PRIVACY.ko.md)
 - **하지 않는 일이 분명합니다.** 유출 자료 조회, 얼굴 인식, 남의 계정 로그인은 하지 않습니다.
 
 > [!NOTE]
@@ -66,9 +70,15 @@ UTM과 VirtualBox에서 하는 방법, 새 ISO 없이 업데이트하는 방법�
 
 자세히: [보호 기능과 점검 방법](os/overlay/HARDENING.md) (영어) · [취약점 신고](SECURITY.md#reporting-a-vulnerability) (영어)
 
+## 책임 있게 쓰세요
+
+공개된 정보로 적법한 일을 할 때만, 점검해도 되는 시스템에만 쓰세요. 공개된 정보라도 마음대로 써도 되는 것은 아닙니다.
+개인정보 보호법, 스토킹처벌법, 정보통신망법과 각 사이트의 약관이 사용자에게 적용됩니다. 결과는 틀리거나 다른 사람의
+것일 수 있습니다. 자세히: [책임 있는 사용](docs/RESPONSIBLE_USE.ko.md)
+
 ## 개발자용
 
-[빌드와 테스트](docs/BUILD.md) (영어) · [프로젝트 지침](docs/guidelines.md) · [설계 계약](docs/contracts) (영어) · [버전별 변경 내용](docs/releases) (영어)
+[빌드와 테스트](docs/BUILD.md) (영어) · [프로젝트 지침](docs/guidelines.md) · [설계 계약](docs/contracts) (영어) · [버전별 설계](docs/releases) (영어)
 
 ## 만든 바탕과 라이선스
 
@@ -76,4 +86,9 @@ OSINT OS는 [GPL-3.0-or-later](LICENSE)로 공개한 자유 소프트웨어입�
 [OSINT stuff tool collection](https://github.com/cipher387/osint_stuff_tool_collection)에서 가져왔습니다
 ([고지](data/catalog/NOTICE.md)). 시스템은 Kali Linux와 Debian을 바탕으로 합니다. Maigret, theHarvester, ExifTool,
 yt-dlp를 비롯한 도구를 만든 분들께 감사드립니다. 도구는 각자의 라이선스를 따릅니다. Trace Labs OSINT VM과
-Tsurugi Linux에서 아이디어를 얻었습니다.
+Tsurugi Linux에서 아이디어를 얻었습니다. [릴리스에 들어 있는 모든 것의 소스 코드](docs/SOURCES.md#한국어)는 릴리스
+페이지에 있습니다.
+
+OSINT OS는 독립 프로젝트입니다. OffSec(Kali Linux), Debian 프로젝트, Mozilla, Anthropic, OpenAI, xAI가 만들거나
+지원하거나 보증하지 않습니다. KALI LINUX ™는 OffSec의 상표입니다. Debian, Firefox, Claude, Codex 등의 이름은 각
+소유자의 것입니다. OSINT OS의 문제는 Kali가 아니라 이곳에 알려 주세요.

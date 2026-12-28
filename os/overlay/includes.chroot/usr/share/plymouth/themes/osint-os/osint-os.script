@@ -1,0 +1,57 @@
+// OSINT OS (role 3): picture while the computer starts and stops. logo.png is branding/logo-256.png, copied by
+// /usr/lib/osint-os/brand. No animation: only the logo, messages, and the question for the disk passphrase.
+Window.SetBackgroundTopColor(0.043, 0.059, 0.078);
+Window.SetBackgroundBottomColor(0.043, 0.059, 0.078);
+
+center_x = Window.GetX() + Window.GetWidth() / 2;
+center_y = Window.GetY() + Window.GetHeight() / 2;
+
+logo.image = Image("logo.png");
+logo.sprite = Sprite(logo.image);
+logo.x = center_x - logo.image.GetWidth() / 2;
+logo.y = center_y - logo.image.GetHeight();
+logo.sprite.SetPosition(logo.x, logo.y, 1);
+
+// one line of text below the logo: 0 = message, 1 = question, 2 = what was typed
+fun show_line(line, text, red, green, blue) {
+  image = Image.Text(text, red, green, blue);
+  if (!global.lines[line])
+    global.lines[line] = Sprite();
+  global.lines[line].SetImage(image);
+  global.lines[line].SetPosition(global.center_x - image.GetWidth() / 2, global.center_y + 40 + line * 40, 2);
+  global.lines[line].SetOpacity(1);
+}
+
+fun hide_line(line) {
+  if (global.lines[line])
+    global.lines[line].SetOpacity(0);
+}
+
+fun message_callback(text) {
+  show_line(0, text, 0.91, 0.93, 0.95);
+}
+
+fun password_callback(prompt, bullets) {
+  typed = "";
+  for (i = 0; i < bullets && i < 32; i++)
+    typed = typed + "* ";
+  if (bullets == 0)
+    typed = "_";
+  show_line(1, prompt, 0.91, 0.93, 0.95);
+  show_line(2, typed, 0.18, 0.83, 0.75);
+}
+
+fun question_callback(prompt, entry) {
+  show_line(1, prompt, 0.91, 0.93, 0.95);
+  show_line(2, entry + "_", 0.18, 0.83, 0.75);
+}
+
+fun normal_callback() {
+  hide_line(1);
+  hide_line(2);
+}
+
+Plymouth.SetMessageFunction(message_callback);
+Plymouth.SetDisplayPasswordFunction(password_callback);
+Plymouth.SetDisplayQuestionFunction(question_callback);
+Plymouth.SetDisplayNormalFunction(normal_callback);

@@ -31,7 +31,8 @@ def case(tmp_path, cfg):
                  "DateTimeOriginal": "2024:04:30 18:12:09", "OffsetTimeOriginal": "+09:00"},
         "ocr_text": "07/12/2024", "ocr_confidence": 96, "dates": ["07/12/2024"], "text_evidence": "cd" * 32})
     doc = Entity("file", "case.pdf", trust="analyst", attrs={
-        "fields": {"Missing person": "Owain Hughes, 19", "Last known location": "Llandudno", "CASE FILE": "X",
+        "fields": {"Missing person": "Tomos Sample, 19", "Last known location": "Example Bay",
+                   "CASE FILE": "X",
                    "Suspected destination": "South Wales", "연락처": "010-1234-5678",
                    "생년월일": "2001-02-03"},
         "text": TAGGED, "text_evidence": sha["media.document_text"], "has_gps": False})
@@ -285,7 +286,7 @@ def test_cli_findings_entities_show_note(case, capsys) -> None:
     assert run(capsys, "note", "file:nope", "x", "--case", "f")[0] == 2
     assert run(capsys, "note", "file:case.pdf", "  ", "--case", "f")[0] == 1
     rc, out, _ = run(capsys, "show", "file:case.pdf", "--case", "f")
-    assert rc == 0 and "내 메모" in out and "Llandudno" in out
+    assert rc == 0 and "내 메모" in out and "Example Bay" in out
     assert run(capsys, "show", "file:nope", "--case", "f")[0] == 2
 
 

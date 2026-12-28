@@ -47,7 +47,7 @@ version="$(git -C "$REPO" show "$HEAD:VERSION")" from_version="$(git -C "$REPO" 
 # Build inputs that change an installed system in ways a file copy does not: somebody has to have
 # read this exact state and written the migration for it.
 MIG="installer/update/migrations/$version"
-inputs=(os/overlay/hooks os/build.sh os/live-build-config.lock os/overlay/includes.installer os/kali-config)
+inputs=(os/overlay/hooks os/build.sh os/live-build-config.lock os/ahead-of-kali.lock os/overlay/includes.installer os/kali-config)
 pkgs() { git -C "$REPO" show "$1:os/kali-config/variant-osint/package-lists/osint.list.chroot" \
 	| sed -E 's/#.*//; s/[[:space:]]+$//' | grep -E '^[a-z0-9][a-z0-9.+-]*[a-z0-9+]$' | sort -u; }   # "name-" = do not install
 only_packages_added() {

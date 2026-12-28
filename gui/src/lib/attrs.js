@@ -148,6 +148,7 @@ export function facts(ent, t, lang) {
     add('taken', fileDate(a.date));
     add('cloud', typeof a.cloud_cover_percent === 'number' ? `${Math.round(a.cloud_cover_percent)}%` : '');
   }
+  add('attribution', a.attribution);
   if (isObj(a.crypto)) { add('chain', a.crypto.chain); add('valid', yes(a.crypto.valid)); }
   if (isObj(a.btc_explorer)) { add('balance', a.btc_explorer.balance_btc && `${a.btc_explorer.balance_btc} BTC`); add('transactions', a.btc_explorer.tx_count); }
   if (isObj(a.shodan)) { add('ports', list(a.shodan.ports)); add('operator', a.shodan.org); }

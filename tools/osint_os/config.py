@@ -155,6 +155,11 @@ class Config:
     # so sandboxed tools that ignore proxies fail closed instead of leaking.
     tor_strict: bool = False
 
+    @property
+    def via_tor(self) -> bool:
+        """Traffic is meant to go through Tor: nothing may ask a name server or connect beside it."""
+        return "tor" in (self.net_mode, self.proxy_kind)
+
     def as_settings(self) -> Mapping[str, Any]:
         """Read-only view handed to modules (Context.settings). Contains no secrets."""
         d = copy.deepcopy(dict(self.raw))

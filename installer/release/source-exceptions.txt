@@ -1,0 +1,14 @@
+# Source packages that sources.py finds neither in Kali's signed index nor in Debian's archive of all versions
+# (docs/SOURCES.md). Without a line here the release stops. Every line is for one exact version. Three kinds:
+#
+#   own  SOURCE VERSION PATH                     we make this package ourselves; its source is PATH in this repository
+#   file SOURCE VERSION SHA256 SIZE URL          one file of a source package that Kali no longer has; one line for the
+#                                                .dsc and one for each archive that it names. Their SHA-256 and sizes are
+#                                                in the .dsc; check its signature first (dscverify, debian-keyring).
+#                                                Debian keeps every version: https://snapshot.debian.org/package/SOURCE/VERSION/
+#   none SOURCE VERSION UNTIL REASON             released without this source until the date (YYYY-MM-DD). The reason
+#                                                ends with ". Approved by NAME YYYY-MM-DD": a human, not an agent.
+#   none static * UNTIL REASON                   the same for all sources that are named only in Static-Built-Using
+#                                                (Debian policy 7.8: for information; what a licence asks for is in
+#                                                Built-Using, and that stays required). The index lists each of them.
+own osint-no-ghostscript 1 os/overlay/includes.chroot/usr/lib/osint-os/drop-ghostscript

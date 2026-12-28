@@ -6,7 +6,8 @@
 #
 # Produces in out/: the ISO, *.packages (dpkg manifest), *.spdx.json + *.cdx.json (SBOM of the
 # image root filesystem, syft), *.grype.json (scan), *.debsecan.txt, *.payload-BUILDINFO, *.size.txt,
-# SHA256SUMS and SHA512SUMS. Fails on a fixable Critical/High finding (docs/guidelines.md 7.5)
+# *.sources.tsv (source packages of everything on the ISO, installer/release/sources.py), SHA256SUMS and
+# SHA512SUMS; in out/source-index/ Kali's signed source index before and after the build. Fails on a fixable Critical/High finding (docs/guidelines.md 7.5)
 # on an ISO larger than installer/ci/iso-size.sh allows, and on any release asset >= 2 GiB.
 #
 # Tools (live-build, syft, grype, debsecan) come from the Kali archive: verified by APT
@@ -37,13 +38,21 @@ esac
 log "installing build dependencies from the Kali archive ($ARCH)"
 apt-get update -q
 apt-get install -y -q --no-install-recommends \
-	ca-certificates kali-archive-keyring live-build debootstrap git gnupg xorriso squashfs-tools \
+	ca-certificates kali-archive-keyring gpgv live-build debootstrap git gnupg xorriso squashfs-tools \
 	cpio dosfstools mtools wget file "${BOOT_PKGS[@]}" python3 python3-venv syft grype debsecan
 git config --global --add safe.directory "$REPO"
 
+# Kali takes a version out of its source index as soon as a newer one comes. The indexes of before and after the
+# build still name the versions that are on the ISO; the release fetches the sources with them (docs/SOURCES.md).
+source_index() {
+	python3 -I installer/release/sources.py index --out "$OUT/source-index/$1" \
+		--keyring /usr/share/keyrings/kali-archive-keyring.gpg "$ARCH"
+}
 log "building ISO"
 mkdir -p "$OUT"
+source_index before
 OUT="$OUT" WORK="$WORK" ./os/build.sh
+source_index after
 ISO="$(find "$OUT" -maxdepth 1 -name 'osint-os-*.iso' | head -n 1)"
 [ -n "$ISO" ] || die "no ISO in $OUT"
 NAME="$(basename "$ISO" .iso)"
@@ -52,6 +61,13 @@ CHROOT="$WORK/lbc/chroot"
 SIZE_FAILED=0
 installer/ci/iso-size.sh "$ISO" "${OUT}/${NAME}.size.txt" >&2 || SIZE_FAILED=1
 [ -d "$CHROOT/usr" ] || die "live-build chroot not found at $CHROOT (needed for the SBOM)"
+
+# Needs what os/build.sh leaves in $WORK/lbc: chroot, binary, cache/packages.binary.
+log "list of the source packages"
+SOURCES_FAILED=0
+python3 -I installer/release/sources.py collect --lbc "$WORK/lbc" --packages "$OUT/$NAME.packages" \
+	--index "$OUT/source-index/before" --index "$OUT/source-index/after" \
+	--out "$OUT/$NAME.sources.tsv" || SOURCES_FAILED=1
 
 # Record the exact scanner versions (and grype DB status) next to the scan results; this file is
 # part of SHA256SUMS. KEV support depends on the grype version (vulnerability.knownExploited).
@@ -122,6 +138,7 @@ while IFS= read -r -d '' f; do
 	[ "$(stat -c %s "$f")" -le "$MAX_ASSET" ] || die "$(basename "$f") is >= 2 GiB (GitHub release limit)"
 done < <(find "$OUT" -maxdepth 1 -type f -print0)
 
+[ "$SOURCES_FAILED" -eq 0 ] || die "no complete list of the source packages (see above)"
 [ "$SIZE_FAILED" -eq 0 ] || die "the ISO is too large (see ${NAME}.size.txt)"
 [ "$GATE_FAILED" -eq 0 ] || die "release gate: BLOCK findings (see ${NAME}.gate.txt)"
 log "done: $(ls "$OUT")"

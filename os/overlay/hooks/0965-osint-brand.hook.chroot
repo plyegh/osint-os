@@ -1,0 +1,6 @@
+#!/bin/sh
+# OSINT OS (role 3): our own name and look instead of Kali's (HARDENING #73). After 0500 (BUILDINFO, which has the
+# version), 0915 and 0930 (they edit files of new users); before 0970, which keeps the results in upgrades.
+# live-build and Kali's last hook make the initramfs with the new start picture later.
+set -e
+/usr/lib/osint-os/brand

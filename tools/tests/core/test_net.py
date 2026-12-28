@@ -341,3 +341,18 @@ async def test_no_resolver_configured_is_offline(cfg, monkeypatch) -> None:
         await PolicyDnsResolver(shared, "m").resolve("example.com", "A")
     assert e.value.code == "offline"
     await shared.aclose()
+
+
+@pytest.mark.parametrize("mode,kind", [("tor", "tor"), ("direct", "tor")])
+async def test_no_name_server_is_asked_beside_tor(cfg, mode, kind) -> None:
+    """Also when only the proxy setting names Tor and the mode still says direct (audit 1.0.1)."""
+    shared = SharedNet(dataclasses.replace(cfg, net_mode=mode, proxy_kind=kind, proxy="socks5h://127.0.0.1:9050"))
+
+    async def ask(*_a, **_k):
+        raise AssertionError("asked")
+    shared.resolver.resolve = ask
+    try:
+        with pytest.raises(EgressDenied, match="Tor"):
+            await PolicyDnsResolver(shared, "infra.dns").resolve("example.com", "A")
+    finally:
+        await shared.aclose()

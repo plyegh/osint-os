@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from pathlib import Path
 
 import pytest
@@ -285,6 +286,12 @@ def test_a_name_that_cannot_exist_there_was_not_checked(case: Case) -> None:
     ("javascript:a", "javascript\\:a"), ("    code\n\n\tx", "code\n\nx")])
 def test_md_prose(text: str, shown: str) -> None:
     assert md_prose(text) == shown
+
+
+def test_md_prose_of_one_endless_word_is_fast() -> None:
+    start = time.perf_counter()
+    md_prose("a" * 50_000)
+    assert time.perf_counter() - start < 0.5
 
 
 # ------------------------------------------------------------------ hidden parts

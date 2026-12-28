@@ -85,6 +85,8 @@ done <<'EOF'
 /boot/grub/grub.cfg grub.cfg
 /boot/grub/theme/theme.txt grub-theme.txt
 /boot/grub/splash.png grub-splash.png
+/.disk/info disk-info
+/install/gtk/initrd.gz gtk-initrd.gz
 EOF
 cp "$ISOX"/*.cfg "$OUT/" 2>/dev/null
 # Boot-entry hardening: every *live* entry must carry the os/build.sh HARDEN list.
@@ -142,6 +144,27 @@ for f in isolinux-splash.png grub-splash.png grub-theme.txt; do
 	if [ -s "$ISOX/$f" ]; then r PASS "branding.boot.$f" "present on ISO ($(stat -c %s "$ISOX/$f") bytes)"
 	else r FAIL "branding.boot.$f" "missing on ISO"; fi
 done
+# Name of the medium (volume id: os/build.sh, .disk/info: hook 0980) and the word mark of the installer, which has
+# Kali's under the names logo_debian*.
+vol="$(xorriso -indev "$ISO" -pvd_info 2>/dev/null | sed -nE 's/^Volume Id *: *//p')"
+if [[ "$vol" == OSINT_OS_* ]]; then r PASS branding.volume "volume id $vol"; else r FAIL branding.volume "volume id ${vol:-unknown}"; fi
+info="$(head -c 300 "$ISOX/disk-info" 2>/dev/null)"
+if [[ "$info" == "OSINT OS "* ]]; then r PASS branding.disk_info "$info"; else r FAIL branding.disk_info "${info:-/.disk/info missing}"; fi
+if [ ! -s "$ISOX/gtk-initrd.gz" ]; then r FAIL branding.installer "/install/gtk/initrd.gz missing"
+elif ! command -v cpio >/dev/null; then r WARN branding.installer "not checked: no cpio here"
+else
+	mkdir -p "$ISOX/installer"
+	(cd "$ISOX/installer" && gzip -dc ../gtk-initrd.gz | cpio -idm --quiet --no-absolute-filenames '*usr/share/graphics/logo_*' 2>/dev/null)
+	bad="" n=0
+	for f in "$ISOX"/installer/usr/share/graphics/logo_*.png; do
+		[ -f "$f" ] || continue
+		n=$((n + 1))
+		cmp -s "$f" "$REPO/os/overlay/includes.installer/usr/share/graphics/logo_installer.png" \
+			|| cmp -s "$f" "$REPO/os/overlay/includes.installer/usr/share/graphics/logo_installer_dark.png" || bad+=" $(basename "$f")"
+	done
+	if [ "$n" -ge 2 ] && [ -z "$bad" ]; then r PASS branding.installer "$n logo files of the installer, all ours"
+	else r FAIL branding.installer "$n logo files, not ours:${bad:- none}"; fi
+fi
 
 # ---- squashfs --------------------------------------------------------------------------------
 SQ="$WORK/filesystem.squashfs"
@@ -149,7 +172,7 @@ xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$SQ" >/dev
 unsquashfs -lln -no-progress "$SQ" 2>/dev/null | sed 's#squashfs-root##' >"$OUT/listing.txt"
 L="$OUT/listing.txt"
 R="$WORK/root"
-unsquashfs -q -no-progress -d "$R" "$SQ" etc usr/share/osint-os usr/lib/osint-os usr/local \
+unsquashfs -q -no-progress -d "$R" "$SQ" etc usr/lib/os-release usr/share/osint-os usr/lib/osint-os usr/local \
 	opt/osint-os/venv/bin opt/osint-os/venv/pyvenv.cfg >/dev/null 2>&1
 [ -d "$R/etc" ] || die "could not extract /etc from squashfs"
 # name field: last column, or the one before "->" for symlinks
@@ -321,8 +344,22 @@ for p in /usr/share/osint-os/branding/wallpaper.png /usr/share/osint-os/branding
 	if exists "$p"; then r PASS "branding.$(basename "$p")" "$(entry "$p" | awk '{print $1, $3}') $p"
 	else r FAIL "branding.$(basename "$p")" "$p missing"; fi
 done
+# HARDENING #73: name and version, and no picture of the list in the overlay
+want="$(cat "$REPO/VERSION")"
 pn="$(sed -n 's/^PRETTY_NAME=//p' "$R/etc/os-release" 2>/dev/null)"
-r INFO branding.os_release "PRETTY_NAME=$pn"
+if [ "$pn" = "\"OSINT OS $want\"" ] && grep -qx 'ID=osint-os' "$R/etc/os-release" && grep -qx 'ID_LIKE="kali debian"' "$R/etc/os-release"; then
+	r PASS branding.os_release "PRETTY_NAME=$pn, like Kali and Debian"
+else r FAIL branding.os_release "PRETTY_NAME=${pn:-missing}, expected OSINT OS $want"; fi
+hits="$(grep -lsE 'Kali GNU/Linux' "$R"/etc/{issue,issue.net,motd} | sed "s#$R##" | tr '\n' ' ')"
+if [ -z "$hits" ] && [ -s "$R/etc/issue" ]; then r PASS branding.texts "login texts: $(head -n 1 "$R/etc/issue")"
+else r FAIL branding.texts "Kali as the name of the system in ${hits:-(no /etc/issue)}"; fi
+if left="$(python3 -I "$HERE/checks/check-pictures.py" "$REPO/os/overlay/includes.chroot/etc/dpkg/dpkg.cfg.d/osint-brand" "$L")"; then
+	r PASS branding.pictures "$left"
+else r FAIL branding.pictures "${left:-the check did not run}"; fi
+if grep -qx 'Theme=osint-os' "$R/etc/plymouth/plymouthd.conf" 2>/dev/null && exists /usr/share/plymouth/themes/osint-os/logo.png \
+	&& exists /boot/grub/themes/osint-os/background.png && cmp -s "$R/etc/default/grub.d/osint-theme.cfg" "$REPO/os/overlay/includes.chroot/etc/default/grub.d/osint-theme.cfg"; then
+	r PASS branding.boot_theme "Plymouth and GRUB of installed systems use our themes"
+else r FAIL branding.boot_theme "Plymouth or GRUB theme of installed systems is not ours"; fi
 
 # Application payload (roles 5/9/11/12)
 if exists /opt/osint-os/venv/bin/python; then r PASS app.venv "$(entry /opt/osint-os/venv/bin/python | awk '{print $1, $(NF-2), $(NF-1), $NF}')"

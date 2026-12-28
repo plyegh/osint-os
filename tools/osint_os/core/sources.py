@@ -148,7 +148,7 @@ def _skip(cls: type[Module], config: Config, secret: Callable[[str], str | None]
         return "asks_target_dns"
     if cls.probe is None:
         return "no_question"
-    if not cls.hosts and config.net_mode == "tor":
+    if not cls.hosts and config.via_tor:
         return "no_dns_in_tor"
     return "needs_key" if any(not secret(k) for k in cls.requires_secrets) else ""
 

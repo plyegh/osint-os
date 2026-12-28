@@ -185,3 +185,10 @@ desktop.guide
 openers.probe.osint-firefox
 openers.bus.osint-firefox
 openers.open.guide
+# 1.0.1: own look and name
+branding.os_release
+branding.texts
+branding.pictures
+branding.start_menu
+branding.boot
+branding.prompt

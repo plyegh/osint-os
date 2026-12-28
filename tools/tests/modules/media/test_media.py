@@ -215,6 +215,7 @@ async def test_overpass():
         eiffel.attrs["osm_url"] == "https://www.openstreetmap.org/way/5013364"
         and "evil" not in eiffel.attrs["tags"]
     )
+    assert eiffel.attrs["attribution"] == "© OpenStreetMap contributors, ODbL 1.0"
     dists = [x.attrs["distance_m"] for x in r.relations]
     assert dists == sorted(dists) and dists[0] < 20
 

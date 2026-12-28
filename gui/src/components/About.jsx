@@ -55,6 +55,7 @@ export function AboutSection({ version, onOpenExternal, onKeys }) {
   return (
     <div className="about">
       <p><strong>OSINT Studio</strong> · {t('set.version', { v: version || '?' })}</p>
+      <p>{t('about.use')}</p>
       {docs.length > 0 && <><h3>{t('about.docs')}</h3>
         <div className="row">{docs.map((name) => (
           <button key={name} type="button" id={`doc-${name}`} className="btn primary small" onClick={(e) => { from.current = e.currentTarget.id; setDoc(name); }}>{t(`about.doc.${name}`)}</button>))}</div></>}
@@ -64,6 +65,7 @@ export function AboutSection({ version, onOpenExternal, onKeys }) {
         <button type="button" className="btn secondary small" onClick={onKeys}>{t('keys.title')}</button></div>
       <h3>{t('about.licence')}</h3>
       <p>{t('about.licenceText')}</p>
+      <p className="muted small">{t('about.marks')}</p>
       <div className="row">{link(SOURCE, t('about.source'))}</div>
       <h3>{t('about.credits')}</h3>
       <ul className="plain">

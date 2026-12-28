@@ -199,6 +199,8 @@ def mask_all(obj: Any) -> Any:
 
 def _phone(n: str) -> str | None:
     """Digits of a phone number (``+`` kept or restored from ``00``), or None."""
+    if len(n.strip()) > 100:
+        return None
     tel = n.lower().startswith("tel:")
     v = _PHONE_EXT_RE.sub("", n[4:] if tel else n).strip()
     if re.fullmatch(r"(?:\d{1,3}(?:\.\d{1,3}){3}[\s/-]*){2,8}", v):      # a list of IP addresses
@@ -234,6 +236,9 @@ def _geo(v: str) -> str | None:
     """``lat,lon`` for decimal pairs, degrees-minutes-seconds, ``geo:`` URIs and full plus codes."""
     if v[:4].lower() == "geo:":
         v = ",".join(v[4:].split(";")[0].split("?")[0].split(",")[:2])
+    v = re.sub(r"\s+", " ", v)
+    if len(v) > 100:                        # the patterns below try every way to share out the spaces
+        return None
     if _OLC_RE.match(v.upper()):
         code, lat, lon, step = v.upper().replace("+", "")[:10], -90.0, -180.0, 20.0
         for i in range(0, 10, 2):

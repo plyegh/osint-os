@@ -1,0 +1,54 @@
+**Where does it come from?** With the [GitHub program `gh`](https://cli.github.com), for every file of this page. Put its name in the place of FILE:
+
+```sh
+gh attestation verify FILE --repo {repo} --signer-workflow {repo}/.github/workflows/build-iso.yml --source-ref refs/tags/{tag}
+```
+=====
+There is no proof of origin for this release: GitHub offers it only for public repositories.
+=====
+{changes}
+
+[한국어]({tree}/CHANGELOG.ko.md)
+
+## Download
+
+| You have | File | Size |
+|---|---|---|
+| a PC or laptop with an Intel or AMD processor | [{amd}]({files}/{amd}) | {size_amd} |
+| a Mac with Apple Silicon (M1 or newer), for a virtual machine | [{arm}]({files}/{arm}) | {size_arm} |
+| OSINT OS {old} already installed | [{update}]({files}/{update}) | small |
+
+You need only one of them. How to go on: [INSTALL.md]({tree}/docs/INSTALL.md), for the update its section 5.
+The other files are for checking and for developers.
+
+## Check your download
+
+**Is the file complete and unchanged?** `sha256sum FILE` (Linux), `shasum -a 256 FILE` (Mac) or `Get-FileHash FILE` (Windows) must show:
+
+| File | SHA-256 |
+|---|---|
+| {amd} | `{sum_amd}` |
+| {arm} | `{sum_arm}` |
+| {update} | `{sum_update}` |
+
+`SHA256SUMS` has all files: `sha256sum -c SHA256SUMS --ignore-missing`
+
+{proof}
+Do not use a file that fails a check.
+
+## Security
+
+- The build stops when a package has a hole that is known to be used in attacks, or one rated High or Critical that
+  Kali or we can already fix. It did not stop.
+- Holes rated High or Critical that wait for a fix from Kali: {waiting}. One hole counts once for each
+  package that has it. The lists are in the files `*.gate.txt`, with exceptions that a person has reviewed.
+- After the installation: `osint update` brings the fixes, `osint security` shows what is open.
+- [SECURITY.md]({tree}/SECURITY.md) says how to report a problem.
+
+## Source code
+
+This image contains free software under the GPL, LGPL and other licences. {source} is in the files `{sources}-*.tar` of this release ({parts} files, {total} GB; `{sources}.index.tsv` says what is where); the source of OSINT OS itself is the tag `{tag}`.{exception} They stay here for as long as the image does. Licences: `/usr/share/doc/*/copyright` and `/usr/share/osint-os/LICENSES`. The image also contains processor microcode from Intel and AMD, which is not free software. More: [SOURCES.md]({tree}/docs/SOURCES.md).
+
+## Trademarks
+
+OSINT OS is an independent project. It is based on Kali Linux and Debian but is not made, supported or endorsed by OffSec, the Debian Project, Mozilla, Anthropic, OpenAI or xAI. KALI LINUX ™ is a trademark of OffSec. Debian, Firefox, Claude, Codex and other names belong to their owners. Please report problems with OSINT OS to us, not to Kali.

@@ -1,0 +1,36 @@
+# OSINT OS (role 3): pictures with the logos of Kali and OffSec, which OSINT OS neither shows nor passes on (HARDENING #73).
+# "path-exclude" keeps them away when Kali's packages are upgraded; /usr/lib/osint-os/brand deletes what is there and
+# puts our own files where a program or a package script needs one. The self-test reads the same list.
+# The packages stay: themes, fonts, colours and the menu come from them.
+path-exclude=/usr/share/backgrounds/kali/*
+path-exclude=/usr/share/backgrounds/kali-16x9/*
+path-exclude=/usr/share/wallpapers/Kali*
+path-exclude=/usr/share/gnome-background-properties/kali-*
+path-exclude=/usr/share/desktop-base/kali-theme/*
+path-exclude=/usr/share/images/kali-logos/*
+path-exclude=/usr/share/plymouth/themes/kali/*
+path-exclude=/usr/share/grub/themes/kali/grub-16x9.png
+path-exclude=/usr/share/grub/themes/kali/grub-4x3.png
+path-exclude=/usr/share/kali-themes/face-root.svg
+path-exclude=/usr/share/kali-defaults/web/*
+path-exclude=/usr/share/xrdp/kali.bmp
+path-exclude=/usr/share/plasma/look-and-feel/org.kali.*/previews/*
+# the dragon in the title bar of every GTK window with a header bar (the theme's gtk.css then paints only its colour)
+path-exclude=/usr/share/themes/*/kali-headerbar-logo*
+path-exclude=/usr/share/icons/*/emblem-kali.*
+path-exclude=/usr/share/icons/*/distributor-logo-kali.svg
+path-exclude=/usr/share/icons/*/kali-autopilot.svg
+path-exclude=/usr/share/icons/*/kali-forums.svg
+path-exclude=/usr/share/icons/*/kali-menu.svg
+path-exclude=/usr/share/icons/*/kali-nethunter.svg
+path-exclude=/usr/share/icons/*/kali-panel-menu.svg
+path-exclude=/usr/share/icons/*/kali-panel-menu-large.svg
+# a link to kali-panel-menu.svg
+path-exclude=/usr/share/icons/*/xubuntu-logo-menu.svg
+path-exclude=/usr/share/icons/*/kali-server-mcp.svg
+path-exclude=/usr/share/icons/*/mcp-kali-server.svg
+path-exclude=/usr/share/icons/*/kali-tools.svg
+path-exclude=/usr/share/icons/*/kali-tweaks.svg
+path-exclude=/usr/share/icons/*/kali-www.svg
+path-exclude=/usr/share/icons/*/offsec.svg
+path-exclude=/usr/share/icons/*/offensive-security.svg

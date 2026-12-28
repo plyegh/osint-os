@@ -4,7 +4,7 @@
 #   keep-config          keep our versions of the files below when Kali's packages are upgraded
 #   keep-config --list   print every path (no leading /) that the call above changes
 #
-# kali-menu and kali-themes do not own these files; their postinst copies a template from
+# kali-menu, kali-themes and kali-defaults do not own these files; their postinst copies a template from
 # /usr/share/<package>/ over them, now and then by force. So the template is diverted (a later package
 # version lands next to it as *.kali-dist) and our file takes its place. Idempotent; run it again after
 # changing one of the files. (Firefox's distribution.ini belongs to its package: /etc/dpkg/dpkg.cfg.d/osint-os.)
@@ -18,13 +18,16 @@ etc/lightdm/lightdm-gtk-greeter.conf
 etc/xdg/xfce4/panel/default.xml
 etc/xdg/xfce4/whiskermenu/defaults.rc
 etc/xdg/Thunar/uca.xml
+etc/plymouth/plymouthd.conf
+etc/skel/.bashrc
+etc/zsh/newuser.zshrc.recommended
 $X/thunar.xml $X/xfwm4.xml $X/xfce4-desktop.xml $X/xfce4-power-manager.xml"
 
 case "$#:${1:-}" in 0:|1:--list) ;; *) echo "usage: keep-config [--list]" >&2; exit 64 ;; esac
 cd /
 n=0
 for f in $FILES; do
-	for p in kali-menu kali-themes; do
+	for p in kali-menu kali-themes kali-defaults; do
 		t="usr/share/$p/$f"
 		[ -e "$t" ] && [ -f "$f" ] || continue
 		n=$((n + 1))

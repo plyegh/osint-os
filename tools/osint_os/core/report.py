@@ -105,7 +105,7 @@ def md_code(value: Any, limit: int = _MAX_CELL) -> str:
     return f"{fence} {s} {fence}"
 
 
-_MD_LINK = re.compile(r"\S*(?:@|://|www\.)\S*", re.IGNORECASE)
+_MD_LINK = re.compile(r"@|://|www\.", re.IGNORECASE)
 # Marks that mean something in Markdown, at the places where they do: the text stays readable as it is.
 _MD_MARK = re.compile(r"([\\`*_{}\[\]#!|~$^]|(?<=\])\(|^[-+=]|(?<=\w):(?=\S)|(?<=\d)[.)](?=\s|$))")
 
@@ -120,7 +120,9 @@ def md_prose(text: Any) -> MdSafe:
     lines = []
     for line in str(text).split("\n"):
         line, out, last = _CTRL_RE.sub(" ", line).strip(), "", 0
-        for m in _MD_LINK.finditer(line):
+        for m in re.finditer(r"\S+", line):
+            if not _MD_LINK.search(m[0]):
+                continue
             out += _md_plain(line[last:m.start()]) + md_code(m[0], 100_000)
             last = m.end()
         lines.append(out + _md_plain(line[last:]))

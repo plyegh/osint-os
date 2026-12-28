@@ -1,0 +1,8 @@
+# Packages that the image takes from Debian before Kali has them: security fixes only, approved by the owner
+# (docs/security/deps.lock.md says why, and when the line goes). Kali hands on Debian's files unchanged, so this is the
+# file that Kali gets later. snapshot.debian.org keeps it. os/build.sh checks the SHA-256, hook 0400 installs it unless
+# Kali already has the same version or a newer one.
+#
+# ARCHITECTURE PACKAGE VERSION SHA256 URL
+amd64 firefox-esr 153.9.0esr-1 2060433f22f957990a44ca742b99c3aaf07bd4b3a47c2091a95e79cfa2b74fee https://snapshot.debian.org/file/9030bf370fdb84c4dedc2eb3384ca8e61c707626
+arm64 firefox-esr 153.9.0esr-1 66ca4b33bd89c688c00ec626df8abb7a66172be06770e547639776691ed1267d https://snapshot.debian.org/file/754854b483685157d81f30505c17379c4f8968f8

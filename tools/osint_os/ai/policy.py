@@ -287,10 +287,17 @@ class PolicyGateway:
         try:
             try:
                 if tool in T.CASE_TOOLS:
-                    case = self._case(clean["case"])
+                    # An outside model must not learn from the answer whether a case of that name exists.
+                    closed = Denied(f"case {clean['case']!r} does not exist or does not allow external LLMs "
+                                    "(allow_external_llm=false); use a local model or ask the investigator")
+                    try:
+                        case = self._case(clean["case"])
+                    except (LookupError, ValueError):
+                        if is_external(actor):
+                            raise closed from None
+                        raise
                     if is_external(actor) and not case.settings["allow_external_llm"]:
-                        raise Denied(f"case {case.name!r} does not allow external LLMs "
-                                     "(allow_external_llm=false); use a local model or ask the investigator")
+                        raise closed
                 data = await getattr(self, f"_t_{tool}")(actor, clean, case)
             except Denied as e:
                 self._audit(case, actor, tool, clean, f"denied: {e}")

@@ -256,6 +256,10 @@ def test_guides_of_the_system(client, monkeypatch, tmp_path):  # noqa: F811
     assert "설치" in r.text and r.headers["content-security-policy"] == FRAME_CSP
     assert "설명서" in client.get("/api/docs/GUIDE/view?lang=en", headers=AUTH).text     # better than none
     assert client.get("/api/docs/INSTALL/view").status_code == 401
+    for name in srv.DOC_NAMES:      # each one may be shown in the frame, or the page stays white
+        (tmp_path / f"{name}.ko.html").write_text("<h1>x</h1>")
+        r = client.get(f"/api/docs/{name}/view?lang=ko", headers=AUTH)
+        assert r.status_code == 200 and r.headers["x-frame-options"] == "SAMEORIGIN", name
     for bad in ("SECRET", "..%2fGUIDE", "guide"):
         assert client.get(f"/api/docs/{bad}/view", headers=AUTH).status_code == 404
 

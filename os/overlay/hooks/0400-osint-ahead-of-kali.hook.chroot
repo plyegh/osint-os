@@ -1,0 +1,21 @@
+#!/bin/bash
+# OSINT OS (role 2): packages from Debian that Kali does not have yet (os/ahead-of-kali.lock). os/build.sh has checked
+# their SHA-256 and put them into /root/ahead-of-kali. First hook: the later ones see the version that stays.
+set -euo pipefail
+D=/root/ahead-of-kali
+[ -d "$D" ] || exit 0
+shopt -s nullglob
+for deb in "$D"/*.deb; do
+	name="$(dpkg-deb -f "$deb" Package)"
+	new="$(dpkg-deb -f "$deb" Version)"
+	have="$(dpkg-query -W -f '${Version}' "$name")"      # only packages that the image has anyway
+	if dpkg --compare-versions "$have" ge "$new"; then
+		echo "I: [osint-ahead] Kali has $name $have now: take $new out of os/ahead-of-kali.lock"
+		continue
+	fi
+	dpkg -i "$deb"      # what it depends on has to be there: nothing else is fetched
+	[ "$(dpkg-query -W -f '${Status} ${Version}' "$name")" = "install ok installed $new" ] ||
+		{ echo "E: [osint-ahead] $name $new is not installed" >&2; exit 1; }
+	echo "I: [osint-ahead] $name $have -> $new, from Debian"
+done
+rm -rf -- "$D"

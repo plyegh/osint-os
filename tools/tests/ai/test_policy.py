@@ -96,6 +96,14 @@ async def test_external_llm_flag_blocks_case_access(make_gw, make_case, opener) 
         assert c.verify_audit()[0]
 
 
+async def test_outside_ai_cannot_ask_whether_a_case_exists(make_gw, make_case) -> None:
+    make_case("secret", allow_external_llm=False)
+    gw = make_gw()
+    said = [unwrap((await gw.call("mcp:claude", "graph_query", {"case": name}))["error"]) for name in ("secret", "nosuch")]
+    assert said[0].replace("secret", "nosuch") == said[1]
+    assert "no case named" in unwrap((await gw.call("ai:ollama", "graph_query", {"case": "nosuch"}))["error"])
+
+
 async def test_case_list_and_create(make_gw, make_case, opener) -> None:
     make_case("open1")
     make_case("closed1", allow_external_llm=False)

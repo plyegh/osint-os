@@ -1,8 +1,14 @@
 # OSINT OS release build (role 9).
 #
 #   tag v*            -> CI passed for this commit? then build, SBOM, vulnerability gate, update bundle for the
-#                        previous release, provenance attestation, DRAFT release
-#   workflow_dispatch -> build, SBOM, gate (artifacts only, no bundle, no attestation, no release)
+#                        previous release, sources of everything, provenance attestation, DRAFT release
+#   workflow_dispatch -> build, SBOM, gate, are all sources there? (artifacts only, no bundle, no attestation, no
+#                        release; "sources" also packs the source files)
+#
+# Artifacts between the jobs: release-assets-* (files of the release), source-files-NN (one part of the sources each,
+# about 2 GB), release-sums-* (their checksums and what the release text needs). "assemble" makes one list of
+# checksums out of them and stops when a file is missing; the draft gets its real title only when it has them all.
+# After a failure: "Re-run failed jobs". Parts of the sources that are done are not fetched again.
 #
 # amd64 and arm64 (Apple Silicon / UTM) ISOs are built natively, each on a runner of its own
 # architecture; tags always build both.
@@ -23,6 +29,10 @@ on:
         type: choice
         options: [both, amd64, arm64]
         default: both
+      sources:
+        description: Also pack the source files (6 GB)
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -48,6 +58,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0    # is the commit on main?
+      - name: The tag names a commit of main
+        run: |
+          git merge-base --is-ancestor HEAD origin/main \
+            || { echo "::error::this tag is not on a commit of main"; exit 1; }
       - env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -72,18 +87,26 @@ jobs:
       - name: Build the bundle
         run: |
           from="$(installer/ci/previous-release.sh)"
-          echo "from $from (VERSION $(git show "$from:VERSION"))"
+          mkdir sums
+          git show "$from:VERSION" > sums/from
+          echo "from $from (VERSION $(cat sums/from))"
           installer/build-update.sh "$from" out
           cd out
-          sha256sum -- osint-os-update-* > SHA256SUMS
-          sha512sum -- osint-os-update-* > SHA512SUMS
+          sha256sum -- osint-os-update-* > ../sums/SHA256SUMS
+          sha512sum -- osint-os-update-* > ../sums/SHA512SUMS
           { echo "Update bundle from $from:"; echo; sed 's/^/    /' ./*.tar.gz.sha256; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-assets-update     # merged with those of the ISOs
+          name: release-assets-update
           path: out
           if-no-files-found: error
           compression-level: 0
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-sums-update
+          path: sums
+          if-no-files-found: error
           retention-days: 14
 
   build:
@@ -145,7 +168,7 @@ jobs:
           while read -r _ f; do
             case "$f" in
               *.iso|*.packages|*.spdx.json|*.cdx.json|*.grype.json|*.scan-summary.txt|*.gate.txt|\
-              *.debsecan.txt|*.payload-BUILDINFO|*.scanners.txt|*.size.txt) ;;
+              *.debsecan.txt|*.payload-BUILDINFO|*.scanners.txt|*.size.txt|*.sources.tsv) ;;
               *) echo "::error::$f is in SHA256SUMS but not uploaded"; exit 1 ;;
             esac
           done < SHA256SUMS
@@ -164,10 +187,27 @@ jobs:
             out/*.payload-BUILDINFO
             out/*.scanners.txt
             out/*.size.txt
-            out/SHA256SUMS
-            out/SHA512SUMS
+            out/*.sources.tsv
           if-no-files-found: error
           compression-level: 0
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 14 || 3 }}   # everyone can fetch test images
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-sums-${{ matrix.arch }}
+          path: |
+            out/SHA256SUMS
+            out/SHA512SUMS
+            out/*.size.txt
+            out/*.gate.txt
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: source-list-${{ matrix.arch }}
+          path: |
+            out/*.sources.tsv
+            out/source-index
+          if-no-files-found: error
           retention-days: 14
       # small and kept longer: the daily scan reads it while no release is published (installer/ci/latest-sbom.sh)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -186,13 +226,153 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  source-plan:
+    name: find the sources of everything on the ISOs
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    outputs:
+      parts: ${{ steps.plan.outputs.parts }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: source-list-*
+          path: lists
+      - name: Find every source package (docs/SOURCES.md)
+        id: plan
+        shell: bash
+        run: |
+          key="$(find lists -name keyring.gpg | sort | sed -n 1p)"
+          python3 -I installer/release/sources.py index --keyring "$key" --out now
+          python3 -I installer/release/sources.py index --keyring "$key" --out last --suite kali-last-snapshot
+          mapfile -t indexes < <(find lists now last -name InRelease -printf '--index\n%h\n')
+          mapfile -t collected < <(find lists -name '*.sources.tsv' | sort)
+          parts="$(python3 -I installer/release/sources.py plan --version "$(cat VERSION)" --probe --out plan \
+            "${indexes[@]}" "${collected[@]}")"
+          echo "parts=$parts" >> "$GITHUB_OUTPUT"
+          mkdir assets
+          cp plan/*.index.tsv assets/
+          for n in 256 512; do (cd assets && "sha${n}sum" -- *) > "plan/SHA${n}SUMS"; done
+      - name: List what is missing
+        if: failure()
+        run: |
+          [ -s plan/missing.tsv ] || exit 0
+          { echo "Sources not found:"; echo; sed 's/^/    /' plan/missing.tsv; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets-sources
+          path: assets
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-sums-sources
+          path: plan
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+
+  sources:
+    name: pack the sources (${{ matrix.part }})
+    needs: source-plan
+    # a runner has one part (< 1.9 GiB) and one file of it on its disk at a time
+    if: >-
+      ${{ !cancelled() && needs.source-plan.result == 'success'
+          && (startsWith(github.ref, 'refs/tags/v') || inputs.sources) }}
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        part: ${{ fromJSON(needs.source-plan.outputs.parts) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-sums-sources
+          path: plan
+      - name: Download, check and pack
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          python3 -I installer/release/sources.py pack --plan plan/plan.json --chunk "$PART" --out out
+          mkdir sums
+          mv out/SHA*SUMS sums/
+          ls -l out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: source-files-${{ matrix.part }}
+          path: out/*.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+          overwrite: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-sums-source-files-${{ matrix.part }}
+          path: sums
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+
+  assemble:
+    name: complete? checksums and release text
+    needs: [build, update, sources]
+    if: >-
+      ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success'
+          && needs.update.result == 'success' && needs.sources.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-sums-*
+          path: parts
+      - name: One list of checksums, and the text out of CHANGELOG.md
+        shell: bash
+        env:
+          REPO: ${{ github.repository }}
+          PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          args=()
+          [ "$PRIVATE" = false ] || args+=(--no-attestation)   # see the job attest
+          python3 -I installer/release/page.py --version "$(cat VERSION)" --repo "$REPO" --parts parts --out final \
+            "${args[@]}"
+          cat final/notes.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-final
+          path: final
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+
   attest:
     name: provenance attestation
-    needs: [build, update]
+    needs: assemble
     # GitHub refuses artifact attestations for user-owned PRIVATE repositories. While the repo
     # is private the release carries SHA256SUMS/SHA512SUMS + SBOM only; attestations start
     # automatically once it is public (docs/security/release-gate.md).
-    if: ${{ !github.event.repository.private && startsWith(github.ref, 'refs/tags/v') }}
+    if: >-
+      ${{ !cancelled() && !github.event.repository.private && startsWith(github.ref, 'refs/tags/v')
+          && needs.assemble.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -201,101 +381,103 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: release-assets-*
-          path: parts
-      - name: Merge the per-architecture assets
-        run: |
-          # a single matching artifact is unpacked straight into parts/
-          if [ -f parts/SHA256SUMS ]; then mv parts out; exit 0; fi
-          mkdir out
-          for d in parts/release-assets-*/; do
-            for s in SHA256SUMS SHA512SUMS; do cat "$d$s" >> "out/$s"; rm "$d$s"; done
-            mv -n "$d"* out/
-            rmdir "$d"   # fails if a file name existed twice
-          done
-      - name: Verify checksums before attesting
-        working-directory: out
-        run: sha256sum --strict -c SHA256SUMS
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-checksums: out/SHA256SUMS
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: |
-            out/SHA256SUMS
-            out/SHA512SUMS
-
-  release:
-    name: draft GitHub release
-    needs: [build, update, attest]
-    # attest is skipped (not failed) while the repository is private
-    if: >-
-      ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success'
-          && needs.update.result == 'success'
-          && (needs.attest.result == 'success' || needs.attest.result == 'skipped') }}
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
+          name: release-final
+          path: final
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: release-assets-*
-          path: parts
-      - name: Merge the per-architecture assets
+          path: out
+          merge-multiple: true
+      - name: Verify checksums before attesting
+        shell: bash
         run: |
-          # a single matching artifact is unpacked straight into parts/
-          if [ -f parts/SHA256SUMS ]; then mv parts out; exit 0; fi
-          mkdir out
-          for d in parts/release-assets-*/; do
-            for s in SHA256SUMS SHA512SUMS; do cat "$d$s" >> "out/$s"; rm "$d$s"; done
-            mv -n "$d"* out/
-            rmdir "$d"   # fails if a file name existed twice
-          done
-      - name: Verify checksums and asset sizes (< 2 GiB each)
-        working-directory: out
-        run: |
-          sha256sum --strict -c SHA256SUMS
-          sha512sum --strict -c SHA512SUMS
-          limit=$((2 * 1024 * 1024 * 1024))
-          for f in *; do
-            size="$(stat -c %s "$f")"
-            echo "$f $size"
-            [ "$size" -lt "$limit" ] || { echo "::error::$f is >= 2 GiB"; exit 1; }
-          done
-      - name: Create draft release
+          # The parts of the sources are too large to have them all here. Their hashes come from the jobs that packed
+          # them, and "release" checks every part against this list before it uploads it.
+          grep -vE '  osint-os-[0-9.]+-sources-[0-9]+\.tar$' final/SHA256SUMS > here
+          cd out && sha256sum --strict -c ../here
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: final/SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            final/SHA256SUMS
+            final/SHA512SUMS
+
+  release:
+    name: draft GitHub release
+    needs: [assemble, attest]
+    # attest is skipped (not failed) while the repository is private
+    if: >-
+      ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.assemble.result == 'success'
+          && (needs.attest.result == 'success'
+              || (needs.attest.result == 'skipped' && github.event.repository.private)) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write       # the only job that may write; it runs nothing out of the repository
+      actions: read         # gh run download, one part of the sources after the other
+    timeout-minutes: 120
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-final
+          path: final
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-assets-*
+          path: out
+          merge-multiple: true
+      - name: Fill the draft, then give it its title
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
-          ATTESTED: ${{ needs.attest.result }}
+          RUN: ${{ github.run_id }}
         run: |
-          if [ "$ATTESTED" = success ]; then
-            ATTEST_LINE="gh attestation verify osint-os-*.iso --repo ${REPO}"
-          else
-            ATTEST_LINE="(no build-provenance attestation: GitHub offers it only for public repositories)"
+          die() { echo "::error::$*"; exit 1; }
+          open="INCOMPLETE, do not publish: OSINT OS $TAG"
+          drafts() {
+            gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | [.tag_name, .id, .draft, .name] | @tsv' |
+              awk -F'\t' -v tag="$TAG" '$1 == tag { print $2 "|" $3 "|" $4 }'
+          }
+          found="$(drafts)"
+          if [ -z "$found" ]; then
+            gh release create "$TAG" --repo "$REPO" --draft --verify-tag --title "$open" \
+              --notes "Files are still missing. The build gives this draft its title and text when all are here."
+            found="$(drafts)"
           fi
-          bundle="$(basename out/osint-os-update-*.tar.gz)"
-          bundle_sha="$(cut -d' ' -f1 "out/$bundle.sha256")"
-          [[ "$bundle_sha" =~ ^[0-9a-f]{64}$ ]]
-          cat > notes.md <<EOF
-          OSINT OS ${TAG} (draft; review the scan summary before publishing).
-
-          Verify before booting:
-
-              sha256sum -c SHA256SUMS --ignore-missing
-              ${ATTEST_LINE}
-
-          Install into a VM: boot the ISO and choose "Install OSINT OS (easy)" (docs/INSTALL.md).
-          Update an installed system instead of installing again (docs/INSTALL.md, section 5):
-
-              ${bundle}
-              SHA-256 ${bundle_sha}
-
-          Release gate: *.gate.txt (BLOCK = 0; WAIT = fixes Debian has but Kali does not ship yet).
-          After installing, \`osint security\` shows the weekly security watch.
-
-          SBOM: *.spdx.json / *.cdx.json. Vulnerability scan: *.grype.json, *.scan-summary.txt,
-          *.debsecan.txt. See SECURITY.md.
-          EOF
-          gh release create "$TAG" --repo "$REPO" --draft --verify-tag \
-            --title "OSINT OS $TAG" --notes-file notes.md out/*
+          # the unfinished draft of an earlier attempt is filled up; anything else is not touched
+          id="${found%%|*}"
+          [ "$found" = "$id|true|$open" ] || die "there is another release of $TAG: $found"
+          assets() {
+            gh api --paginate "repos/$REPO/releases/$id/assets?per_page=100" \
+              --jq '.[] | select(.state == "uploaded") | "\(.digest)  \(.name)"' | sed 's/^sha256://' | sort
+          }
+          (cd final && sha256sum SHA256SUMS SHA512SUMS) | cat final/SHA256SUMS - > all
+          there="$(assets)"
+          mapfile -t lines < all
+          for line in "${lines[@]}"; do
+            name="${line#*  }"
+            if grep -qxF -- "$line" <<<"$there"; then echo "$name is there"; continue; fi
+            case "$name" in
+              SHA*SUMS) dir=final ;;
+              *-sources-[0-9]*.tar)
+                # one part at a time: the zip of gh and the file are 4 GB, the rest of the release 3 GB
+                dir=part
+                rm -rf ./part
+                nn="${name##*-sources-}"
+                gh run download "$RUN" --repo "$REPO" --name "source-files-${nn%.tar}" --dir part ;;
+              *) dir=out ;;
+            esac
+            (cd "$dir" && sha256sum --strict -c - <<<"$line")
+            if [ "$dir" != final ]; then
+              awk -v name="$name" '$2 == name' final/SHA512SUMS > sha512
+              (cd "$dir" && sha512sum --strict -c ../sha512)
+            fi
+            [ "$(stat -c %s "$dir/$name")" -lt $((2 * 1024 * 1024 * 1024)) ] || die "$name is >= 2 GiB"
+            gh release upload "$TAG" "$dir/$name" --repo "$REPO" --clobber
+          done
+          assets > uploaded
+          sort all | diff - uploaded || die "the draft does not have exactly the files of SHA256SUMS"
+          gh release edit "$TAG" --repo "$REPO" --draft --title "OSINT OS $TAG" --notes-file final/notes.md

@@ -7,19 +7,34 @@ import os
 import shutil
 import stat
 import tempfile
+import threading
 import time
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 
+class _Umask:
+    """The umask belongs to the whole process: the first thread sets it, the last one restores it."""
+
+    lock = threading.Lock()
+    users = 0
+    old = 0
+
+
 @contextlib.contextmanager
 def private_umask() -> Iterator[None]:
     """Temporarily set umask 077 (process-wide; only held while creating files)."""
-    old = os.umask(0o077)
+    with _Umask.lock:
+        if _Umask.users == 0:
+            _Umask.old = os.umask(0o077)
+        _Umask.users += 1
     try:
         yield
     finally:
-        os.umask(old)
+        with _Umask.lock:
+            _Umask.users -= 1
+            if _Umask.users == 0:
+                os.umask(_Umask.old)
 
 
 def _start_ticks(pid: int) -> int | None:

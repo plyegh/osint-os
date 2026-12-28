@@ -906,7 +906,8 @@ class Redactor:
             if "…" in folded:
                 out += [(*m.span(1), "phone", self._number(m[1])) for rx in _PHONE_CUT
                         for m in rx.finditer(folded) if sum(c.isdecimal() for c in m[1]) > 4]
-            if phone and _BARE_PHONE.fullmatch(folded) and not _DATE.match(folded):
+            if (phone and len(folded.strip()) <= 100 and _BARE_PHONE.fullmatch(folded)
+                    and not _DATE.match(folded)):
                 out.append((0, len(folded), "phone", self._number(folded)))
             if not folded.isascii():
                 out += [(*m.span(), "phone", self._number(m[0].translate(_SAID)))
@@ -1261,7 +1262,7 @@ def names_of(attrs: Any, depth: int = 0) -> Iterator[tuple[str, str]]:
 
 
 def names_in(value: str) -> list[str]:
-    """The names in the value of such a field: "Owain Hughes, 19", "모친 한도윤 (010-…)"."""
+    """The names in the value of such a field: "Tomos Sample, 19", "모친 한도윤 (010-…)"."""
     out: list[str] = []
     for part in re.split(r"[()\[\]{}<>,;/|·:\n\t]|\d|\s-\s|\s{3,}|\.\s", value[:200])[:6]:
         words = [w for w in re.split(r"[\s_]+", part.strip(" \"'.~*#-")) if w]
