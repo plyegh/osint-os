@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="os/overlay/includes.chroot/usr/share/osint-os/branding/logo-256.png" width="112" alt="">
+<img src="os/overlay/includes.chroot/usr/share/osint-os/branding/icon-studio-256.png" width="112" alt="">
 
 # OSINT OS
 
