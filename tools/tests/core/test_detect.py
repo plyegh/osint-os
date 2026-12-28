@@ -173,10 +173,17 @@ def test_typed_value_uses_the_cleaned_up_form() -> None:
 def test_hostile_input_is_fast_and_never_raises() -> None:
     for text in ("1" * 4096, "1 " * 2048, "[" * 4096, "a." * 2048, "<" * 4096, "가 " * 2048, "-" * 4096,
                  "(0)" * 1300, "x" + " " * 4000 + "1", "1'" * 2048, "ext " * 1000 + "1", "http://[bad",
-                 "https://x.com:99999/", "\ud800", "foo..com", "9" * 13):
+                 "https://x.com:99999/", "\ud800", "foo..com", "9" * 13, "1" + " " * 4094 + "x",
+                 "1" + " \u00b0 " * 1300 + "x", "1 2" + "\u3000" * 4000 + "x", "geo:1" + "\t" * 4000 + "x",
+                 "0" * 10 + " " * 4000 + "x", "1 " * 45 + "x"):
         start = time.perf_counter()
         detect(text)
         assert time.perf_counter() - start < 0.5, text[:20]
+
+
+def test_wide_spaces_in_a_position_are_no_obstacle() -> None:
+    for text in ("37.5665 ,    126.9780", "37°33'59.4\"N" + " " * 90 + "126°58'40.8\"E"):
+        assert (detect(text)[0]["type"], detect(text)[0]["value"]) == ("geo", "37.566500,126.978000")
 
 
 @pytest.mark.parametrize("text,want", [

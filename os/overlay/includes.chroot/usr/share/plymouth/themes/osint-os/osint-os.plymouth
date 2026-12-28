@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=OSINT OS
+Description=OSINT OS: logo, messages and the passphrase of an encrypted disk
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/osint-os
+ScriptFile=/usr/share/plymouth/themes/osint-os/osint-os.script

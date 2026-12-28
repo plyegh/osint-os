@@ -48,16 +48,17 @@ Sigstore).
 sha256sum -c SHA256SUMS --ignore-missing
 
 # 2. provenance: it was built by this repository's build-iso workflow from a tagged commit
-gh attestation verify osint-os-*.iso --repo plyegh/osint-os
+#    (put in your file name and the version of the release)
+gh attestation verify osint-os-<version>-amd64.iso --repo plyegh/osint-os \
+  --signer-workflow plyegh/osint-os/.github/workflows/build-iso.yml --source-ref refs/tags/v<version>
 ```
 
-Both commands must succeed. `gh attestation verify` checks the Sigstore signature and that the
-signing workflow belongs to `plyegh/osint-os`; add `--signer-workflow
-plyegh/osint-os/.github/workflows/build-iso.yml` to pin the workflow as well. Do not boot an ISO
-that fails either check.
+Both commands must succeed. The first one alone only shows that the file is complete: somebody who can change the
+release page can change `SHA256SUMS`, too. The second checks the Sigstore signature, that this workflow of
+`plyegh/osint-os` made the file, and that it did so for the tag. Do not boot an ISO that fails either check.
 
-Update bundles (`osint-os-update-*.tar.gz`) are **not signed yet**. Compare the SHA-256 with the one on
-the release page, and only through the command in [docs/INSTALL.md section 5](docs/INSTALL.md): it checks and
+Update bundles (`osint-os-update-*.tar.gz`) have no signature of their own, but the same attestation: check them with
+the same command. Install them only through the command in [docs/INSTALL.md section 5](docs/INSTALL.md): it checks and
 runs a copy that other programs cannot change. The bundle is reproducible: anybody can rebuild it with
 `installer/build-update.sh <commit of the previous release> out/` from the release commit and compare.
 

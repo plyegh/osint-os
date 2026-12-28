@@ -62,6 +62,7 @@ export function ModuleList({ type, list, ceiling, checked, setChecked, error, on
       )}
       <ul className="module-list">{usable.map(row)}</ul>
       {missing.length > 0 && <details className="missing"><summary>{t('sugg.missing', { n: missing.length })}</summary><ul className="module-list">{missing.map(row)}</ul></details>}
+      {usable.some((m) => m.name === 'person.maigret' && checked.has(m.name)) && <p className="small warn-text" data-testid="many-sites">{t('sugg.manySites')}</p>}
     </section>
   );
 }

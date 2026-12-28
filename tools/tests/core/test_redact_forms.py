@@ -380,7 +380,7 @@ def test_nothing_is_left_in_a_report(full: Case, fmt: str) -> None:
         ("신고자 (관계): 한도윤씨", ["한도윤"]),
         ("Name: HAN GARAM", ["HAN GARAM"]),
         ("Reported by: Jane van Dyke, 41", ["Jane van Dyke"]),
-        ("Name of missing person: Owain Hughes, 19", ["Owain Hughes"]),
+        ("Name of missing person: Tomos Sample, 19", ["Tomos Sample"]),
         ('From: "John Smith" <a@b.kr>', ["John Smith"]),
         ("텔레그램: @garam_h", ["garam_h"]),
         ("이름: 남궁민수", ["남궁민수"]),

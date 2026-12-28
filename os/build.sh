@@ -94,6 +94,10 @@ fi
 # Installer: OSINT OS finish script (replaces Kali's kali-finish-install; runs postinstall).
 if [ -d "${HERE}/overlay/includes.installer" ]; then
   cp -rT "${HERE}/overlay/includes.installer" kali-config/common/includes.installer
+  # The installer image also has Kali's word mark, under Debian's names: ours takes their place
+  G=kali-config/common/includes.installer/usr/share/graphics
+  cp "$G/logo_installer.png" "$G/logo_debian.png"
+  for f in logo_debian_dark logo_debian_purple; do cp "$G/logo_installer_dark.png" "$G/$f.png"; done
 fi
 # Payload: application source + pinned wheels, installed by hook 0500-osint-os-install
 if [ -n "${PAYLOAD_DIR:-}" ]; then

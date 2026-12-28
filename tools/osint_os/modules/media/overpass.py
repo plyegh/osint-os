@@ -128,6 +128,7 @@ class Overpass(Module):
                 name=name,
                 osm=osm,
                 osm_url=f"https://www.openstreetmap.org/{osm}",
+                attribution="© OpenStreetMap contributors, ODbL 1.0",
                 tags={k: clip(tags[k], 200) for k in TAG_KEYS if isinstance(tags.get(k), str)},
             )
             if g is None or g.id == entity.id:

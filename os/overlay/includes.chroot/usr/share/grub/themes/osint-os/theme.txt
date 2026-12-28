@@ -1,0 +1,45 @@
+# OSINT OS (role 3): theme of the start menu on installed systems. /usr/lib/osint-os/brand copies it to /boot/grub.
+title-text: ""
+desktop-image: "background.png"
+desktop-image-scale-method: "crop"
+desktop-color: "#0B0F14"
+terminal-left: "0"
+terminal-top: "0"
+terminal-width: "100%"
+terminal-height: "100%"
+terminal-border: "0"
+
++ label {
+  top = 14%
+  left = 0
+  width = 100%
+  height = 35
+  align = "center"
+  color = "#E8EDF3"
+  text = "OSINT OS"
+}
+
++ boot_menu {
+  left = 25%
+  top = 25%
+  width = 50%
+  height = 60%
+  item_color = "#E8EDF3"
+  selected_item_color = "#2FD3BE"
+  icon_width = 0
+  icon_height = 0
+  item_icon_space = 10
+  item_height = 36
+  item_padding = 0
+  item_spacing = 5
+}
+
++ label {
+  top = 95%
+  left = 0
+  width = 100%
+  align = "center"
+  id = "__timeout__"
+  text = "Starting in %d seconds"
+  color = "#E8EDF3"
+}

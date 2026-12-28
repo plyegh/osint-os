@@ -10,6 +10,7 @@
 # 3. live-build lists every package that a hook added in filesystem.packages-remove, and the installer removes
 #    those from the new system, with all that needs them. Ours stays: without osint-no-ghostscript apt takes
 #    the document viewer along.
+# 4. .disk/info, the name of the medium: live-build writes "Debian GNU/Linux" and the version, whatever the system is.
 set -euo pipefail
 export LC_ALL=C
 die() { echo "E: [osint-iso] $*" >&2; exit 1; }
@@ -84,4 +85,9 @@ if [ -e "$remove" ]; then
 	[ -z "$other" ] || die "the installer would remove: $(tr '\n' ' ' <<<"$other")"
 	rm -- "$remove"
 fi
+# ---- 4. name of the medium ---------------------------------------------------------------------------
+# Same form as before: apt-cdrom and the logs of the installer show the line, GRUB only looks whether the file is there.
+[ "$(wc -l <.disk/info)" = 1 ] || die "no .disk/info"
+sed -i -E 's/^Debian GNU\/Linux ([^ ]+) "[^"]*" - Snapshot /OSINT OS \1 (based on Kali Linux) - /' .disk/info
+grep -qE '^OSINT OS [0-9][^ ]* \(based on Kali Linux\) - (amd64|arm64) ' .disk/info || die ".disk/info has another form: $(cat .disk/info)"
 echo "I: [osint-iso] $gone kernel packages left out of /pool"

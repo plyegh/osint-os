@@ -285,7 +285,7 @@ class Runtime:
 
     def _net(self) -> str:
         """How this run reaches the network; the report says so."""
-        if self.config.net_mode == "tor" or self.config.proxy_kind == "tor":
+        if self.config.via_tor:
             return "tor"
         return "proxy" if self.config.proxy else "direct"
 
@@ -311,7 +311,7 @@ class Runtime:
         limits = SandboxLimits(max_stdout=self.config.sandbox_max_stdout,
                                max_stderr=self.config.sandbox_max_stderr,
                                extra_ro_binds=self.config.sandbox_extra_ro_binds, proxy=self.config.proxy,
-                               tor=self.config.net_mode == "tor" or self.config.proxy_kind == "tor",
+                               tor=self.config.via_tor,
                                tor_strict=self.config.tor_strict)
         return RunContext(case_id=self.case_name, module=cls, level_max=lvl, settings=settings,
                           http=PolicyHttpClient(shared, policy, cls.rate_per_host),

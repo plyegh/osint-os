@@ -80,7 +80,7 @@ _BETWEEN = re.compile(r"(?:는|은|가|이|は|が|是|为|為)?[\"')\]*]{0,3}([
 _FURTHER = re.compile(r"(?:[ -][^\s:=→]{1,20}){1,4}\s?[:=→]\s{0,5}")       # "Password for the guests: ..."
 _PARTICLE = re.compile(r"[는은가이はが是为為]")
 _TOKEN = re.compile(r"[^\s\"'<>;,()\[\]{}|]+")
-_ADDRESS = re.compile(r"[a-z][a-z0-9+.-]*://|www\.|[\w.+-]+@[\w-]+\.\w", _I)
+_ADDRESS = re.compile(r"[a-z][a-z0-9+.-]*://|www\.|[\w.+-]{1,64}@[\w-]{1,63}\.\w", _I)
 _AMOUNT = re.compile(r"\d+(?:[.,:]\d+)*(?:st|nd|rd|th|[a-z]{1,2}|%)?", _I)      # 1st, 24h, 09:45, 500g
 _PHONE = re.compile(r"0\d{1,3}-\d{3,4}-\d{4}|1[568]\d\d-\d{4}|\+\d[\d -]{6,}")
 _NOTHING = frozenset((

@@ -13,7 +13,7 @@ visudo -cqf /etc/sudoers.d/osint-tools
 for f in /usr/lib/osint-os/osint-net /usr/lib/osint-os/firstboot /usr/lib/osint-os/askpass \
 	/usr/lib/osint-os/change-password /usr/lib/osint-os/set-initial-password \
 	/usr/lib/osint-os/lan-prefixes /usr/lib/osint-os/studio-autostart /usr/lib/osint-os/postinstall \
-	/usr/lib/osint-os/menu-action /usr/lib/osint-os/keep-config /usr/lib/osint-os/drop-ghostscript /usr/lib/osint-os/secwatch-notify /usr/lib/osint-os/secwatch-apt-update \
+	/usr/lib/osint-os/menu-action /usr/lib/osint-os/keep-config /usr/lib/osint-os/brand /usr/lib/osint-os/drop-ghostscript /usr/lib/osint-os/secwatch-notify /usr/lib/osint-os/secwatch-apt-update \
 	/usr/lib/osint-os/autoupdate /usr/lib/osint-os/open-url /usr/lib/osint-os/open-file /usr/lib/osint-os/watch-timer \
 	/usr/local/bin/atril /usr/local/bin/engrampa /usr/local/bin/mousepad /usr/local/bin/ristretto \
 	/usr/lib/osint-os/selftest/run-all /etc/NetworkManager/dispatcher.d/90-osint-lan-prefixes \
@@ -25,7 +25,8 @@ chmod 0755 /usr/lib/osint-os /usr/lib/osint-os/selftest /usr/lib/osint-os/selfte
 	/etc/systemd/system/networking.service.d /etc/systemd/system/ifup@.service.d \
 	/etc/systemd/system/apparmor.service.d /etc/systemd/system/nftables.service.d /etc/systemd/system/NetworkManager.service.d \
 	/etc/systemd/system/systemd-timesyncd.service.d /etc/xdg/fcitx5 /etc/xdg/menus \
-	/etc/NetworkManager/dispatcher.d /usr/local/share/applications
+	/etc/NetworkManager/dispatcher.d /usr/local/share/applications \
+	/etc/kali-motd /usr/share/plymouth/themes/osint-os /usr/share/grub/themes/osint-os
 # polkit's /etc rules directory: Debian/Kali ship it 0750 root:polkitd (polkitd must be able to
 # read it); the rsync copy may have reset the group, which would make polkitd skip our rule.
 if getent group polkitd >/dev/null; then
@@ -59,6 +60,9 @@ for f in /etc/nftables.conf /etc/sysctl.d/90-osint-hardening.conf /etc/modprobe.
 	/etc/systemd/system/osint-net-boot.service /etc/systemd/system/osint-net-resume.service \
 	/etc/systemd/system/osint-selftest-report.service /etc/systemd/system/osint-selftest-report.timer \
 	/etc/systemd/system/osint-selftest-login.service /etc/dpkg/dpkg.cfg.d/osint-os \
+	/etc/dpkg/dpkg.cfg.d/osint-brand /etc/default/grub.d/osint-theme.cfg /etc/kali-motd/disable-all \
+	/usr/share/plymouth/themes/osint-os/osint-os.plymouth /usr/share/plymouth/themes/osint-os/osint-os.script \
+	/usr/share/grub/themes/osint-os/theme.txt \
 	/etc/systemd/system/systemd-timesyncd.service.d/osint-net-mode.conf \
 	/etc/X11/Xsession.d/41osint-session /etc/xdg/autostart/osint-hangul.desktop \
 	/etc/xdg/fcitx5/profile /etc/xdg/fcitx5/config /etc/xdg/menus/xfce-applications.menu /etc/xdg/Thunar/uca.xml \

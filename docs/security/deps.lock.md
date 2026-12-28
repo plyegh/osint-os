@@ -566,3 +566,18 @@ and nobody has tried our sandbox with the new ones.
 
 Licence texts that a wheel does not bring stand in `installer/licences/`: xmind 1.2.0 (MIT, from its repository) and c2pa-python 0.39.2 (MIT or Apache-2.0,
 from its source archive).
+
+## 1.0.1 (checked 2026-12-28)
+
+No dependency was added and no Python or npm pin changed. The audit asked again: `pip-audit` (PyPI and OSV) for ten Python locks and OSV for 94 npm
+packages show nothing new; httpx (table above) still has no fixed release.
+
+Kali packages that a new build brings, found missing in the image of 1.0.0:
+
+| Package | From | To | Fixes | Reachable in 1.0.0 |
+|---|---|---|---|---|
+| libgme0 | 0.6.5-1 | 0.6.6-1 | CVE-2026-151647, -151648 (High) | yes: a file that calls itself a video reaches it through `ffmpeg -i`, in the sandbox without network; it stops ffmpeg |
+| libnet-ssleay-perl | 1.96-2 | 2.00-1 | CVE-2026-92292 (Critical) | no caller found that takes a proxy and a host name from outside |
+
+Without a fixed release: accountsservice 26.27.3-2, CVE-2026-155683 (line breaks in password data change any account). Changing the data of an account
+needs the administrator's password here. Watched by `osint security`.

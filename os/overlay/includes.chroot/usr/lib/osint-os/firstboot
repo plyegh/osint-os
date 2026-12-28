@@ -74,6 +74,8 @@ load_texts() {
 			[pwempty]="빈칸을 모두 채워 주세요." [pwdiff]="두 비밀번호가 서로 달라요."
 			[pwshort]="비밀번호는 12자 이상이어야 해요."
 			[pwfail]="비밀번호를 정하지 못했어요." [pwok]="비밀번호를 바꿨어요."
+			[use]="OSINT OS는 공개된 정보로 적법한 일을 할 때만 쓰세요. 결과가 틀릴 수 있어요.
+자세한 내용: Studio 설정 > 정보 > 책임 있는 사용"
 			[net]="인터넷에 어떻게 연결할까요? 나중에 Studio 설정에서 바꿀 수 있어요."
 			[mode]="연결 방식" [what]="설명"
 			[direct]="직접 연결" [direct_d]="빠르고 모든 기능이 됩니다. 접속한 곳에 내 IP 주소가 보여요."
@@ -101,6 +103,8 @@ At least 12 characters, with two or more of: lower case, upper case, digits, sym
 			[pwempty]="Please fill in all fields." [pwdiff]="The passwords do not match."
 			[pwshort]="The password must be at least 12 characters long."
 			[pwfail]="The password was not set." [pwok]="Password changed."
+			[use]="Use OSINT OS only for lawful work with public information. Results can be wrong.
+More: Studio settings > About > Responsible use"
 			[net]="How should this system connect? You can change this later in Studio's settings."
 			[mode]="Connection" [what]="What it means"
 			[direct]="Direct connection" [direct_d]="Fast, everything works. Sites you visit see your IP address."
@@ -268,10 +272,12 @@ forgets() {
 }
 
 network_step() {
-	local cur choice out bar rc=0 d=FALSE t=FALSE s=FALSE args=() text="${T[net]}" height=380
+	local cur choice out bar rc=0 d=FALSE t=FALSE s=FALSE args=() text="${T[use]}
+
+${T[net]}" height=440
 	if forgets; then text="${T[live]}
 
-$text" height=460; fi
+$text" height=520; fi
 	cur="$(head -c 16 /run/osint-os/net-mode 2>/dev/null | tr -cd 'a-z-')" || cur=""
 	case "$cur" in tor) t=TRUE ;; tor-strict) s=TRUE ;; *) cur=direct d=TRUE ;; esac
 	choice="$(z --list --radiolist --width=860 --height="$height" --print-column=2 --hide-column=2 \

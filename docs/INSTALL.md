@@ -13,8 +13,15 @@ takes three answers.
 From the GitHub release: the ISO, `SHA256SUMS` (and optionally the SBOM / scan files).
 
 ```sh
-sha256sum -c SHA256SUMS --ignore-missing          # macOS: shasum -a 256 -c SHA256SUMS
-gh attestation verify osint-os-*.iso --repo plyegh/osint-os
+sha256sum -c SHA256SUMS --ignore-missing          # macOS: shasum -a 256 -c SHA256SUMS --ignore-missing
+```
+
+The checksum shows that the file arrived complete. Who built it is shown by the build attestation. With the
+[GitHub program `gh`](https://cli.github.com), signed in, and your file name and version:
+
+```sh
+gh attestation verify osint-os-<version>-amd64.iso --repo plyegh/osint-os \
+  --signer-workflow plyegh/osint-os/.github/workflows/build-iso.yml --source-ref refs/tags/v<version>
 ```
 
 Windows (PowerShell): `Get-FileHash osint-os-*.iso -Algorithm SHA256` and compare with
@@ -114,7 +121,7 @@ install from this ISO, easy or manual, gets the hardening listed above
 
 When a release has an update bundle (`osint-os-update-<version>.tar.gz`), an installed system goes to
 that version without a new ISO: cases, settings and API keys stay. A bundle updates
-exactly one version (1.0.0 updates 0.9.0); after skipping releases, apply the bundles one after the other.
+exactly one version (1.0.1 updates 1.0.0); after skipping releases, apply the bundles one after the other.
 
 1. Take a VM snapshot, if your VM program has them.
 2. Download the bundle inside the VM. Copy its SHA-256 from the release page.
@@ -122,7 +129,7 @@ exactly one version (1.0.0 updates 0.9.0); after skipping releases, apply the bu
 4. In a terminal (one command; put your file name and the published SHA-256 at the end):
 
    ```sh
-   sudo bash -c 'set -eu; d=$(mktemp -d /root/osint-update.XXXXXX); trap "rm -rf $d" EXIT; cp -- "$1" "$d/b.tgz"; echo "$2  $d/b.tgz" | sha256sum -c --quiet -; tar -C "$d" --no-same-owner -xzf "$d/b.tgz"; bash "$d"/osint-os-update-*/apply.sh ${3:-}' update ~/Downloads/osint-os-update-1.0.0.tar.gz PUT-THE-PUBLISHED-SHA256-HERE
+   sudo bash -c 'set -eu; d=$(mktemp -d /root/osint-update.XXXXXX); trap "rm -rf $d" EXIT; cp -- "$1" "$d/b.tgz"; echo "$2  $d/b.tgz" | sha256sum -c --quiet -; tar -C "$d" --no-same-owner -xzf "$d/b.tgz"; bash "$d"/osint-os-update-*/apply.sh ${3:-}' update ~/Downloads/osint-os-update-1.0.1.tar.gz PUT-THE-PUBLISHED-SHA256-HERE
    ```
 
    Add ` --check` at the very end to see what would change; nothing is changed then.
@@ -131,9 +138,9 @@ exactly one version (1.0.0 updates 0.9.0); after skipping releases, apply the bu
 Why this long command: it copies the bundle to a directory that only root can change, compares the
 SHA-256 *there* and starts the update from there. With "check, unpack, sudo" in your home directory,
 any program running as you could swap the script in between. `apply.sh` refuses to run from a
-directory that other users can change. The bundle is **not signed yet**, so the SHA-256 on the release
-page is the only proof of origin. Once the project has a release key, the signature check
-(`gpgv`, key in `/usr/share/osint-os/keys/`) goes into this command, before unpacking.
+directory that other users can change. The bundle has no signature of its own. Its origin is proven like
+that of the ISO: check it with the `gh attestation verify` command of section 1 on a computer that has `gh`, then
+use the SHA-256 of that same file in the command above.
 
 What it does:
 
@@ -170,7 +177,7 @@ is kept after shutdown unless you export it.
 * **Firefox ESR**: this release ships the newest version that Kali offers (153.8). Mozilla fixed security problems in
   153.9 that Kali does not have yet. The daily check shows the update when it arrives. Until then open unknown
   sites only inside the virtual machine, which is where OSINT OS belongs anyway.
-* Update bundles are not signed yet: compare the SHA-256.
+* Update bundles have no signature of their own: compare the SHA-256 and check the attestation (section 1).
 
 ## How this is tested
 

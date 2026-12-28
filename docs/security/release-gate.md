@@ -1,6 +1,6 @@
 # Release vulnerability gate
 
-Status: **approved by 박동준 (decision card "대기 항목 표시하고 릴리스"), 2026-12-20.**
+Status: **approved by the owner (decision card "대기 항목 표시하고 릴리스"), 2026-12-20.**
 
 
 ## Why the old gate could never pass

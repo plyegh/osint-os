@@ -14,6 +14,7 @@ import { relationLabel } from './Graph.jsx';
 const EVERY = ['manual', 'daily', 'weekly'];
 const KINDS = ['added', 'removed', 'changed'];
 const DAY = 86400;
+const PEOPLE = new Set(['person', 'username', 'email', 'phone']);
 
 const NONE = {};
 
@@ -116,6 +117,7 @@ export function WatchDialog({ caseName, entityId, modules, busy: running, onClos
             {auto.available && turnOn && <p id="watch-auto" className="small">{t('auto.privacy')} {t('auto.how')}</p>}</div>
         )}
         <p className="muted small">{t('watch.privacy')}</p>
+        {PEOPLE.has(splitId(entityId).type) && <p className="small warn-text" data-testid="people-note">{t('watch.people')}</p>}
         {err && <p className="inline-error" role="alert">{t('watch.failed')} {problem(err, t)}</p>}
       </form>
     </Dialog>

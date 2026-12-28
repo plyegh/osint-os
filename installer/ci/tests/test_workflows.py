@@ -1,5 +1,6 @@
 """The GitHub workflows and their scripts, with a made-up "gh" and small repositories (role 9). Offline."""
 
+import hashlib
 import json
 import os
 import re
@@ -228,17 +229,122 @@ def test_actions_are_pinned_and_rights_are_few():
                 assert "uses" not in step or re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", step["uses"]), step
 
 
-def test_nothing_is_published_before_ci_the_images_and_the_bundle_are_done():
+def test_nothing_is_published_before_ci_the_images_the_bundle_and_the_sources_are_done():
     jobs = FLOWS["build-iso"]["jobs"]
     assert jobs["build"]["needs"] == jobs["update"]["needs"] == "ci-green"
-    assert jobs["release"]["needs"] == ["build", "update", "attest"] and jobs["attest"]["needs"] == [
-        "build",
-        "update",
-    ]
-    for need in ("build", "update"):
-        assert f"needs.{need}.result == 'success'" in jobs["release"]["if"]
+    assert jobs["source-plan"]["needs"] == "build" and jobs["sources"]["needs"] == "source-plan"
+    assert jobs["assemble"]["needs"] == ["build", "update", "sources"]
+    assert jobs["attest"]["needs"] == "assemble" and jobs["release"]["needs"] == ["assemble", "attest"]
+    for name, job in jobs.items():
+        if name not in ("ci-green", "update"):
+            assert "!cancelled()" in job["if"], name  # a skipped ci-green must not skip or allow the rest
+    for need in ("build", "update", "sources"):
+        assert f"needs.{need}.result == 'success'" in jobs["assemble"]["if"]
+    for name in ("attest", "release"):
+        assert "needs.assemble.result == 'success'" in jobs[name]["if"]
     writers = [name for name, job in jobs.items() if job["permissions"].get("contents") == "write"]
     assert writers == ["release"]
+    assert not [s for s in jobs["release"]["steps"] if "checkout" in s.get("uses", "")]
+
+
+# the releases of GitHub, as far as the job uses them
+RELEASES = r"""#!/bin/bash
+set -e
+echo "$*" >> "$H/log"
+case "$1 $2" in
+"api --paginate")
+	case "$3" in
+	*/assets*) cd "$H/assets"; [ -z "$(ls)" ] || sha256sum -- * | sed 's/^/sha256:/' ;;
+	*)
+		[ ! -e "$H/release" ] || printf 'v1.0.1\t7\t%s\n' "$(cat "$H/release")"
+		printf 'v1.0.0\t3\ttrue\tx\n' ;;
+	esac ;;
+"release create") printf 'true\t%s' "INCOMPLETE, do not publish: OSINT OS v1.0.1" > "$H/release" ;;
+"run download")
+	n="${7#source-files-}"
+	[ -e "$H/artifacts/osint-os-1.0.1-sources-$n.tar" ] || { echo "no artifact" >&2; exit 1; }
+	mkdir -p "$9"; cp "$H/artifacts/osint-os-1.0.1-sources-$n.tar" "$9/" ;;
+"release upload") cp "$4" "$H/assets/" ;;
+"release edit") printf 'true\tOSINT OS v1.0.1' > "$H/release"; cp "${10}" "$H/notes" ;;
+*) exit 2 ;;
+esac
+"""
+
+
+class Draft:
+    def __init__(self, base: Path):
+        self.home, self.work = base / "hub", base / "work"
+        for d in ("bin", "assets", "artifacts"):
+            (self.home / d).mkdir(parents=True)
+        (self.home / "bin/gh").write_text(RELEASES)
+        (self.home / "bin/gh").chmod(0o755)
+        (self.work / "final").mkdir(parents=True)
+        (self.work / "out").mkdir()
+        self.files = ["a.iso", "b.tsv", "osint-os-1.0.1-sources-01.tar", "osint-os-1.0.1-sources-02.tar"]
+        lines: dict[str, str] = {"sha256": "", "sha512": ""}
+        for name in self.files:
+            where = self.home / "artifacts" if name.endswith(".tar") else self.work / "out"
+            (where / name).write_text(name)
+            for kind in lines:
+                lines[kind] += f"{hashlib.new(kind, name.encode()).hexdigest()}  {name}\n"
+        for kind, text in lines.items():
+            (self.work / f"final/{kind.upper()}SUMS").write_text(text)
+        (self.work / "final/notes.md").write_text("the text")
+
+    def run(self) -> subprocess.CompletedProcess:
+        script = next(s for s in steps("build-iso", "release") if s.get("name", "").startswith("Fill"))["run"]
+        env = {"PATH": f"{self.home}/bin:{os.environ['PATH']}", "H": str(self.home), "REPO": "o/r"}
+        env |= {"TAG": "v1.0.1", "RUN": "5", "GH_TOKEN": "x"}
+        return subprocess.run(
+            ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+            cwd=self.work, env=env, capture_output=True, text=True, check=False,
+        )  # fmt: skip
+
+    def title(self) -> str:
+        return (self.home / "release").read_text().split("\t")[1]
+
+    def there(self) -> list[str]:
+        return sorted(f.name for f in (self.home / "assets").iterdir())
+
+
+def test_a_draft_gets_its_title_when_all_files_are_there(tmp_path):
+    d = Draft(tmp_path)
+    r = d.run()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert d.title() == "OSINT OS v1.0.1" and (d.home / "notes").read_text() == "the text"
+    assert d.there() == sorted([*d.files, "SHA256SUMS", "SHA512SUMS"])
+
+
+def test_a_draft_without_all_sources_says_so_and_can_be_continued(tmp_path):
+    d = Draft(tmp_path)
+    last = d.home / "artifacts" / d.files[-1]
+    for state in ("missing", "wrong"):
+        last.unlink() if state == "missing" else last.write_text("other")
+        r = d.run()
+        assert r.returncode != 0 and d.title().startswith("INCOMPLETE, do not publish"), state
+        assert d.there() == sorted(d.files[:-1])
+    last.write_text(last.name)
+    (d.home / "log").unlink()
+    r = d.run()
+    assert r.returncode == 0 and d.title() == "OSINT OS v1.0.1", r.stdout + r.stderr
+    log = (d.home / "log").read_text()
+    assert "release create" not in log and "source-files-01" not in log  # what is there is not sent again
+
+
+def test_a_file_that_does_not_belong_there_stops_the_draft(tmp_path):
+    d = Draft(tmp_path)
+    (d.home / "assets/old.iso").write_text("x")
+    r = d.run()
+    assert r.returncode != 0 and "exactly the files" in r.stdout and d.title().startswith("INCOMPLETE")
+
+
+@pytest.mark.parametrize("state", ["false\tOSINT OS v1.0.1", "true\tOSINT OS v1.0.1"])
+def test_a_finished_or_published_release_is_not_touched(tmp_path, state):
+    d = Draft(tmp_path)
+    (d.home / "release").write_text(state)
+    r = d.run()
+    assert r.returncode != 0 and "another release" in r.stdout
+    assert not d.there() and (d.home / "release").read_text() == state
 
 
 def test_a_data_pack_without_a_key_ends_green():

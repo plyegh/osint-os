@@ -4,8 +4,8 @@ build-update).
 
     docs-html.py <docs dir> <new out dir>
 
-docs/{INSTALL,GUIDE}[.ko].md -> {INSTALL,GUIDE}.{ko,en}.html: one file each, no script, nothing loaded from
-outside (the page forbids it, too). Knows only the Markdown that these files use: headings, paragraphs,
+docs/<name>[.ko].md -> <name>.{ko,en}.html for the names in PAGES: one file each, no script, nothing loaded
+from outside (the page forbids it, too). Knows only the Markdown that these files use: headings, paragraphs,
 lists, tables, code, bold, italic, links. Everything else stops the build instead of looking wrong. All text
 is escaped; HTML in the source is shown as text. The same source gives the same bytes.
 """
@@ -24,6 +24,10 @@ PAGES = {
     "INSTALL.ko.md": "INSTALL.ko.html",
     "GUIDE.md": "GUIDE.en.html",
     "GUIDE.ko.md": "GUIDE.ko.html",
+    "RESPONSIBLE_USE.md": "RESPONSIBLE_USE.en.html",
+    "RESPONSIBLE_USE.ko.md": "RESPONSIBLE_USE.ko.html",
+    "PRIVACY.md": "PRIVACY.en.html",
+    "PRIVACY.ko.md": "PRIVACY.ko.html",
 }
 CSS = """
 :root { color-scheme: light dark }

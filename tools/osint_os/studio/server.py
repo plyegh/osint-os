@@ -88,7 +88,7 @@ UPLOAD_IDLE = 60.0         # seconds without a single byte: an upload that stall
 IMPORT_STALE = 6 * 3600.0  # seconds; an archive this old was left by a Studio that was killed
 VIEW_PATH = re.compile(r"/api/(?:cases/[^/]{1,64}/reports/[^/]{1,128}|docs/[A-Z]{1,20})/view")
 DOCS = Path("/usr/share/osint-os/docs")     # the guides of the system, made when the image is built
-DOC_NAMES = ("GUIDE", "INSTALL")
+DOC_NAMES = ("GUIDE", "INSTALL", "RESPONSIBLE_USE", "PRIVACY")
 TZ_RE = r"^[A-Za-z][A-Za-z0-9_+-]{0,31}(/[A-Za-z0-9_+-]{1,31}){0,2}$"
 VIEW_TYPES = {".html": "text/html; charset=utf-8", ".md": "text/plain; charset=utf-8"}
 UPLOAD_RESERVE = 256 << 20  # free space that must remain after an upload

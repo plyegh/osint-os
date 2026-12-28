@@ -1,0 +1,164 @@
+# Changelog
+
+What changed in each version, newest first. [한국어](CHANGELOG.ko.md). Details and decisions are in [docs/releases](docs/releases).
+
+## 1.0.1 (2026-12-28)
+
+The first version offered to the public. It has everything of 1.0.0, which was tested but not published.
+
+### Security
+
+- A long text with many spaces could freeze Studio and the AI gateway. Such text is now limited before it is read.
+- When the Tor address was set as proxy by hand, some checks still asked the normal name server. They are refused now.
+- An outside AI can no longer find out from error messages whether a case with a certain name exists.
+- Current Kali packages, among them fixes for libgme and Net::SSLeay.
+- The guides show how to check who built a download, not only its checksum. The same works for the update file.
+
+### Rights of others
+
+- OSINT OS has its own look and name everywhere: boot menu, disk password screen, desktop, system information. Kali's logos and pictures are gone. It is still based on Kali Linux, and says so.
+- Every release comes with the source code of the free software in it ([where to find it](docs/SOURCES.md)).
+- Places from OpenStreetMap name their source.
+
+### Responsible use
+
+- New pages about [responsible use](docs/RESPONSIBLE_USE.md) and [privacy](docs/PRIVACY.md): what leaves your computer, when, and to whom. They are also in Studio, without the internet.
+- Studio reminds you of the limits before a username search and before repeated checks of a person.
+
+## 1.0.0 (2026-12-27)
+
+Tested, but not published. 1.0.1 replaces it.
+
+### New
+
+- Nothing is left out in silence: large cases load completely, up to 50,000 items, or Studio says how many are shown.
+- Installation guide and user guide in English and Korean, inside the system.
+- Password, update and status windows in Korean. Times in the time zone you choose.
+- An update file can also bring new Python libraries.
+
+### Fixed
+
+- Links in Studio did not open in Firefox. This was so in all versions before.
+- A full disk or a missing permission is no longer called a damaged case.
+- The live system says that cases are gone at shutdown. A link opened in Tor mode warns that Firefox does not use Tor.
+
+## 0.9.0 (2026-12-27)
+
+### New
+
+- What a link says by itself: when a post or account was made, where a redirect leads, who shared it.
+- Reads your own chat export from KakaoTalk, Telegram, WhatsApp or a mailbox.
+- Remove an item or a whole case. Files and checks wait in a queue instead of pushing each other out.
+
+### Changed
+
+- "Nothing found" appears only when a source was really asked.
+- Hidden details in a report also cover shortened values and hashes of addresses.
+- The network services run in a tight sandbox. Ghostscript is gone.
+- An update survives a power cut: run the same command again.
+
+## 0.8.0 (2026-12-26)
+
+### New
+
+- Reads QR codes and bar codes in pictures, and leaves out what looks like a password.
+- Checks the signature of a picture (C2PA) and says what it does not prove.
+- Takes frames out of a video, with their times. Links pictures that look alike.
+- Text recognition also for Japanese, Chinese, Russian, Ukrainian and Arabic.
+- `osint sources check` tells which sources work on your connection.
+
+### Changed
+
+- Graphs open much faster: 300 items in 0.8 instead of 24 seconds in a test.
+- 123 packages fewer. The ISO went from 1,545 to 1,459 MB.
+
+## 0.7.0 (2026-12-25)
+
+### New
+
+- Ten step-by-step guides, for example for a photo, a missing person, a website or a phishing mail.
+- A page with 1,711 tools in ten groups, with search in Korean and English.
+- A new report: summary, findings, what could not be checked, evidence, method. Phone numbers, addresses and names can be hidden.
+- Studio comes back to the same place after a crash.
+
+### Changed
+
+- Programs that open downloaded files have no network and see no other files.
+
+### Fixed
+
+- The updater of 0.3.0 to 0.6.0 could delete the app when the very last step failed, for example on a full disk. The old version comes back now.
+
+## 0.6.0 (2026-12-25)
+
+### New
+
+- Follow a case over time: OSINT OS asks again and shows what is new, gone or different. A daily check is possible and off at first.
+- A map that works without the internet.
+- Export as CSV, GraphML, STIX and GeoJSON, and import of a case. Light theme.
+
+### Changed
+
+- The ISO went from 1,865 to 1,573 MB. The case list opens in 0.13 instead of 0.31 seconds.
+
+## 0.5.0 (2026-12-24)
+
+### New
+
+- Sanctions lists (USA, UN, UK), searched on your computer.
+- News, network data, Tor relays, people in Wikidata, Bluesky, aircraft, ships and satellite pictures.
+- Start screen "What do you have?".
+
+### Changed
+
+- A check that could not be done is shown as "not checked", never as "nothing found".
+- Private addresses are not sent to outside services.
+
+## 0.4.0 (2026-12-24)
+
+### New
+
+- Korean input, case titles in any language, a page with the key findings.
+- Position of the sun for a place and time, reading of e-mail files, open ports from Shodan's free database.
+- Links to Korean sources.
+
+### Fixed
+
+- The Tor modes start and stay on after a restart. If the setting is damaged, traffic is blocked.
+- The AI gateway starts. Two files with the same name stay two items.
+
+### Removed
+
+- Sherlock, subfinder and more than 100 packages that nothing used.
+
+## 0.3.0 (2026-12-23)
+
+### New
+
+- Reads the text of PDF files and the printed text in photos (English, Korean, Welsh).
+- Says when a picture declares itself AI-generated, or when its file type is not what the name says.
+- "Add file" button in Studio.
+- Update of an installed system without a new ISO.
+- ISO for Macs with Apple Silicon (arm64).
+
+## 0.2.0 (2026-12-22)
+
+### New
+
+- About fifteen more checks, among them certificates, company registers, phone numbers, Bitcoin addresses and videos.
+- API keys for sources, kept in the password store of the desktop.
+- Security updates by themselves on installed systems.
+
+### Changed
+
+- More protection in the kernel, against attacks through hardware and the processor. AppArmor for Studio, Firefox and the AI tools.
+
+## 0.1.0 (2026-12-21)
+
+### New
+
+- The first version: a live and installable system for virtual machines, based on Kali Linux, with an encrypted disk and no service that listens on the network.
+- OSINT Studio, the `osint` command, cases with evidence and a record of every step, reports.
+- A catalog of about 1,960 tools from cipher387's collection, and Maigret for usernames.
+- Three ways to connect: direct, Tor for the tools, Tor only.
+- AI helpers that ask before they touch a target.

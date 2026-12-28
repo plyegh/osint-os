@@ -26,8 +26,8 @@
 # for a new package stay upgraded. It does not upgrade anything else (that is `osint update`).
 # Every file is replaced by renaming (put): a power cut leaves the old one or the new one, never an empty firewall file.
 #
-# Trust: MANIFEST.sha256 only proves that the bundle is complete. The bundle is NOT signed yet; the
-# published SHA-256 is the only check. A signature belongs in that command, before unpacking.
+# Trust: MANIFEST.sha256 only proves that the bundle is complete. Its origin is proven by the build
+# attestation (docs/INSTALL.md, sections 1 and 5), its transport by the published SHA-256.
 set -euo pipefail
 shopt -s inherit_errexit
 umask 022
@@ -43,6 +43,7 @@ readonly TOOLS=/opt/osint-os/tools
 readonly SHARE=/usr/share/osint-os
 readonly INSTALL_TOOL=/usr/lib/osint-os/install-tool
 readonly NET_LIB=/usr/lib/osint-os/net-lib.sh
+readonly BRAND=/usr/lib/osint-os/brand
 readonly MANIFESTS=/var/lib/osint-os/manifests
 readonly BACKUP=/var/lib/osint-os/update-backup
 readonly KEPT=/var/lib/osint-os/kept-packages
@@ -606,7 +607,7 @@ printf '%s\n' "${brought[@]}" > "$BACKUP/new-packages"
 	cut -d' ' -f3- rootfs.list
 	[ "${#kept[@]}" -eq 0 ] || printf '%s.dpkg-dist\n' "${kept[@]#/}"
 	migrate files
-	printf '%s\n' "${SHARE#/}/BUILDINFO" "${SUDOERS_SUMS#/}" \
+	printf '%s\n' usr/lib/os-release etc/issue etc/issue.net etc/motd "${SHARE#/}/BUILDINFO" "${SUDOERS_SUMS#/}" \
 		"${MANIFESTS#/}"/osint-os-venv.sha256{,.links}
 	for t in "${!smaller[@]}" "${added[@]}"; do printf '%s\n' "${MANIFESTS#/}/tool-$t.sha256"{,.links}; done
 	[ "${#added[@]}" -eq 0 ] || printf 'usr/local/bin/%s\n' "${added[@]}"
@@ -710,6 +711,7 @@ for p in "${gone[@]}"; do [[ $'\n'"$left"$'\n' != *$'\n'"$p"$'\n'* ]]; done     
 { cat BUILDINFO; grep -E '^(python|preinstalled_tools)=' "$BACKUP/files/${SHARE#/}/BUILDINFO"; } > "$BACKUP/BUILDINFO"
 [ "${#added[@]}" -eq 0 ] || sed -i "s/^preinstalled_tools=.*/& ${added[*]}/" "$BACKUP/BUILDINFO"
 put 0644 "$BACKUP/BUILDINFO" "$SHARE/BUILDINFO"
+if [ -x "$BRAND" ]; then "$BRAND" --names; fi      # the version in os-release and in the login texts (since 1.0.1)
 systemctl daemon-reload
 migrate apply
 chown -R root:root "$VENV"
