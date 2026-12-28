@@ -13,7 +13,8 @@ This image contains free software under the GPL, LGPL and other licences. Every 
 The source of OSINT OS itself is the tag of the release in this repository.
 
 **What is in them.** The sources of all installed packages, of the installer and its packages, of the boot loaders, and
-of what was compiled into them (`Built-Using`, `Static-Built-Using`), as Kali publishes them; and the source archives of
+of what was compiled into them (`Built-Using`, `Static-Built-Using`), as Kali publishes them, or as Debian does when Kali has replaced a version
+meanwhile (the index then says `snapshot.debian.org`); and the source archives of
 the Python packages in `/opt/osint-os`, from PyPI. The packages with the processor microcode from Intel and AMD are
 there too, but they are not free software and contain no source of the microcode.
 
@@ -23,7 +24,7 @@ Two Python packages, `c2pa-python` and `curl-cffi`, bring a compiled library fro
 source of the Python part; the library comes from [c2pa-rs](https://github.com/contentauth/c2pa-rs) (MIT or Apache-2.0)
 and [curl-impersonate](https://github.com/lexiforest/curl-impersonate) (MIT).
 
-**How long.** For as long as we offer the image, and at least three years after.
+**How long.** For as long as we offer the image: they are on the same page and go only together with it.
 
 **Licences.** On the system: `/usr/share/doc/*/copyright` and `/usr/share/osint-os/LICENSES`.
 
@@ -51,11 +52,11 @@ key pinned in this repository, and each file with its SHA-256 in that index.
 
 OSINT OS 자체의 소스는 이 저장소에서 해당 릴리스의 태그입니다.
 
-**들어 있는 것.** 설치된 모든 패키지, 설치 프로그램과 그 패키지, 부트로더, 그리고 그 안에 함께 컴파일된 것(`Built-Using`, `Static-Built-Using`)의 소스를 Kali가 공개한 그대로 담습니다. `/opt/osint-os`에 있는 Python 패키지의 소스는 PyPI에서 가져옵니다. Intel과 AMD의 프로세서 마이크로코드 패키지도 있지만, 자유 소프트웨어가 아니며 마이크로코드의 소스는 들어 있지 않습니다.
+**들어 있는 것.** 설치된 모든 패키지, 설치 프로그램과 그 패키지, 부트로더, 그리고 그 안에 함께 컴파일된 것(`Built-Using`, `Static-Built-Using`)의 소스를 Kali가 공개한 그대로 담습니다. 그사이 Kali에서 바뀐 버전은 Debian의 보관소에서 가져오며, 목록에 `snapshot.debian.org`라고 적습니다. `/opt/osint-os`에 있는 Python 패키지의 소스는 PyPI에서 가져옵니다. Intel과 AMD의 프로세서 마이크로코드 패키지도 있지만, 자유 소프트웨어가 아니며 마이크로코드의 소스는 들어 있지 않습니다.
 
 **들어 있지 않은 것.** 소스가 하나라도 없으면 빌드가 멈춥니다. 사람이 [source-exceptions.txt](../installer/release/source-exceptions.txt)에서 예외를 승인한 경우만 다릅니다. 그때는 목록에 `NOT INCLUDED`와 이유가 적힙니다. Python 패키지 `c2pa-python`과 `curl-cffi`에는 다른 프로젝트가 컴파일한 라이브러리가 들어 있습니다. PyPI에는 Python 부분의 소스만 있고, 라이브러리의 소스는 [c2pa-rs](https://github.com/contentauth/c2pa-rs)(MIT 또는 Apache-2.0)와 [curl-impersonate](https://github.com/lexiforest/curl-impersonate)(MIT)에 있습니다.
 
-**보관 기간.** 이미지를 제공하는 동안, 그리고 그 후 최소 3년 동안 보관합니다.
+**보관 기간.** 이미지를 제공하는 동안 보관합니다. 같은 페이지에 있고, 지울 때는 이미지와 함께 지웁니다.
 
 **라이선스.** 시스템의 `/usr/share/doc/*/copyright`와 `/usr/share/osint-os/LICENSES`에 있습니다.
 

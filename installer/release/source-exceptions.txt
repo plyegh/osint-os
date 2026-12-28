@@ -1,5 +1,5 @@
-# Source packages that sources.py does not find in Kali's signed index (docs/SOURCES.md). Without a line here the
-# release stops. Every line is for one exact version. Three kinds:
+# Source packages that sources.py finds neither in Kali's signed index nor in Debian's archive of all versions
+# (docs/SOURCES.md). Without a line here the release stops. Every line is for one exact version. Three kinds:
 #
 #   own  SOURCE VERSION PATH                     we make this package ourselves; its source is PATH in this repository
 #   file SOURCE VERSION SHA256 SIZE URL          one file of a source package that Kali no longer has; one line for the
@@ -12,6 +12,3 @@
 #                                                (Debian policy 7.8: for information; what a licence asks for is in
 #                                                Built-Using, and that stays required). The index lists each of them.
 own osint-no-ghostscript 1 os/overlay/includes.chroot/usr/lib/osint-os/drop-ghostscript
-#
-# WAITS FOR THE OWNER'S APPROVAL, not active. To approve: take off the "# " and fill in the date, NAME and DATE.
-# none static * UNTIL Small libraries, mostly Rust, compiled into Kali packages in a version that Kali no longer has. Approved by NAME DATE

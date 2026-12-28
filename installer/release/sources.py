@@ -12,15 +12,18 @@ index    saves the signed source index of the Kali archive. The build does this 
 collect  lists the source package and version of everything on the ISO, out of live-build's work directory:
          installed packages, packages and udebs in the pools, the installer's initrd, the boot loaders, and
          what was compiled into them (Built-Using, Static-Built-Using).
-plan     finds every one of them in the indexes, adds the source archives of the Python packages (their
-         hashes are in installer/locks), and divides all into parts below GitHub's limit. Ends with 1 and a
-         list when something is missing and installer/release/source-exceptions.txt does not allow it.
+plan     finds every one of them in the indexes, or, when Kali no longer has a version that came from Debian
+         unchanged, in Debian's archive of all versions (snapshot.debian.org). Adds the source archives of
+         the Python packages (their hashes are in installer/locks), and divides all into parts below GitHub's
+         limit. Ends with 1 and a list when something is missing and
+         installer/release/source-exceptions.txt does not allow it.
 pack     downloads one part and writes osint-os-<version>-sources-NN.tar. The same plan gives the same
          bytes.
 
 Nothing is believed without a check: InRelease is signed by the key pinned in os/live-build-config.lock, it
-has the hash of the index, the index has the hash of each file. Only the standard library and gpgv; nothing
-downloaded is run.
+has the hash of the index, the index has the hash of each file. What Debian's archive has comes over https from
+Debian's own host, and its .dsc has the hash of each file. These files are only passed on, never built, and
+the index of the release says which they are. Only the standard library and gpgv; nothing downloaded is run.
 """
 
 from __future__ import annotations
@@ -49,6 +52,7 @@ from typing import NamedTuple
 
 REPO = Path(__file__).resolve().parents[2]
 MIRROR = os.environ.get("OSINT_SOURCES_MIRROR", "https://kali.download/kali")
+SNAPSHOT = os.environ.get("OSINT_SOURCES_SNAPSHOT", "https://snapshot.debian.org")
 PYPI = os.environ.get("OSINT_SOURCES_PYPI", "https://pypi.org/simple")
 COMPONENTS = ("main", "contrib", "non-free", "non-free-firmware")
 MAX_PART = 19 * 2**30 // 10  # 1.9 GiB; GitHub takes files below 2 GiB
@@ -435,6 +439,48 @@ def python_sources(root: Path) -> Iterator[tuple[str, str, str, File]]:
         yield from pool.map(ask, sorted(pins.items()))
 
 
+# ------------------------------------------------------------------ Debian's archive of all versions
+def from_debian(source: str, version: str) -> list[File] | None:
+    """The files of a version that Kali took from Debian and no longer has; None if Debian never had it."""
+    if "kali" in version:
+        return None
+    what = f"{source} {version} in Debian's archive"
+    package = f"{urllib.parse.quote(source)}/{urllib.parse.quote(version, safe='')}"
+    address = f"{SNAPSHOT}/mr/package/{package}/srcfiles?fileinfo=1"
+    try:
+        info = json.loads(get(address, 10_000_000))["fileinfo"]
+    except Problem as e:
+        if isinstance(e.__cause__, urllib.error.HTTPError) and e.__cause__.code == 404:
+            return None
+        raise
+    where: dict[str, tuple[str, int]] = {}
+    for sha1, places in info.items():
+        for place in places:
+            if not re.fullmatch(r"[0-9a-f]{40}", sha1) or not FILE.fullmatch(place["name"]):
+                raise Problem(f"{what}: bad entry")
+            where[place["name"]] = (f"{SNAPSHOT}/file/{sha1}", int(place["size"]))
+    dsc = [name for name in where if name.endswith(".dsc")]
+    if len(dsc) != 1:
+        raise Problem(f"{what}: {len(dsc)} .dsc files")
+    url, size = where[dsc[0]]
+    data = get(url, 1_000_000)
+    if len(data) != size or hashlib.sha1(data, usedforsecurity=False).hexdigest() != url.rsplit("/", 1)[1]:
+        raise Problem(f"{what}: the .dsc is another file")
+    text = re.sub(r"(?s)\A-----BEGIN PGP SIGNED MESSAGE-----\n.*?\n\n", "", data.decode("utf-8"))
+    fields = next(paragraphs(text.split("\n-----BEGIN PGP SIGNATURE-----")[0]))
+    if (fields.get("Source"), fields.get("Version")) != (source, version):
+        raise Problem(f"{what}: the .dsc is of {fields.get('Source')} {fields.get('Version')}")
+    files = [File(dsc[0], size, hashlib.sha256(data).hexdigest(), url)]
+    for line in filter(None, fields.get("Checksums-Sha256", "").splitlines()):
+        sha, length, name = line.split()
+        if not SHA256.fullmatch(sha) or name not in where or where[name][1] != int(length):
+            raise Problem(f"{what}: {name} does not fit its .dsc")
+        files.append(File(name, int(length), sha, where[name][0]))
+    if len(files) < 2:
+        raise Problem(f"{what}: not complete")
+    return files
+
+
 # ------------------------------------------------------------------ plan
 def tar_size(name: str, size: int) -> int:
     return 512 + (1024 if len(name) > 100 else 0) + -(-size // 512) * 512
@@ -502,6 +548,15 @@ def plan(
             if not any(f.name.endswith(".dsc") for f in files) or len(files) < 2:
                 raise Problem(f"{source} {ver}: not complete in the index of {index.suite}")
             found[key] = (index.suite, files)
+
+    known = found.keys() | exceptions.files.keys() | exceptions.own.keys() | exceptions.none.keys()
+    if exceptions.static:
+        known |= {key for key, seen in want.items() if seen["origin"] == {STATIC}}
+    ask = sorted(want.keys() - known)
+    with ThreadPoolExecutor(4) as pool:  # few at a time: it is a public service
+        for key, files in zip(ask, pool.map(lambda key: from_debian(*key), ask), strict=True):
+            if files:
+                found[key] = ("snapshot.debian.org", files)
 
     entries, rows, missing = [], [], []
     for key, seen in sorted(want.items()):

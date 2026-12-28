@@ -104,6 +104,8 @@ def archive(tmp_path, monkeypatch):
     a = Archive(tmp_path)
 
     def request(url: str, method: str = "GET", accept: str = "*/*"):
+        if url not in a.web and url.startswith(src.SNAPSHOT):
+            raise src.urllib.error.HTTPError(url, 404, "not there", {}, None)
         if url not in a.web:
             raise OSError(f"404 {url}")
         return Answer(a.web[url])
@@ -280,6 +282,45 @@ def test_an_older_index_still_finds_what_kali_replaced(archive, tmp_path):
     del archive.web[files[1]["url"]]  # in a signed index, but not on the server
     with pytest.raises(SystemExit, match="not on the server"):
         plan(tmp_path, [now, before], [("tiny", "1.0-1", "image", "tiny")])
+
+
+def debian(a: Archive, version: str, dsc: str, body: bytes = b"tar", listed: bytes = b"tar") -> None:
+    """One version in Debian's archive; `listed` is what the .dsc says about `body`."""
+    text = (
+        "-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA512\n\nFormat: 3.0\n"
+        f"Source: {dsc}\nVersion: {version}\n"
+        f"Checksums-Sha256:\n {hashlib.sha256(listed).hexdigest()} {len(listed)} x.tar.xz\n\n"
+        "-----BEGIN PGP SIGNATURE-----\n\nabc\n-----END PGP SIGNATURE-----\n"
+    ).encode()
+    info = {}
+    for name, data in (("x.dsc", text), ("x.tar.xz", body)):
+        sha1 = hashlib.sha1(data, usedforsecurity=False).hexdigest()
+        info[sha1] = [{"name": name, "size": len(data)}]
+        a.web[f"{src.SNAPSHOT}/file/{sha1}"] = data
+    address = f"{src.SNAPSHOT}/mr/package/rust-a/{version}/srcfiles?fileinfo=1"
+    a.web[address] = json.dumps({"fileinfo": info}).encode()
+
+
+def test_what_kali_no_longer_has_comes_from_debian(archive, tmp_path):
+    archive.publish()
+    now = index(archive, tmp_path / "now")
+    row = [("rust-a", "1.0-1", "static-built-using", "sqv")]
+    with pytest.raises(SystemExit, match="1 sources are missing"):
+        plan(tmp_path, [now], row)
+    debian(archive, "1.0-1", "rust-a")
+    files = plan(tmp_path, [now], row)["parts"]["01"][0]["files"]
+    assert [f["name"] for f in files] == ["x.dsc", "x.tar.xz"]
+    assert files[1]["sha256"] == hashlib.sha256(b"tar").hexdigest()
+    assert "\tsnapshot.debian.org\t" in (tmp_path / "plan/osint-os-1.0.1-sources.index.tsv").read_text()
+    debian(archive, "1.0-1", "rust-b")
+    with pytest.raises(SystemExit, match="the .dsc is of rust-b"):
+        plan(tmp_path, [now], row)
+    debian(archive, "1.0-1", "rust-a", listed=b"other")
+    with pytest.raises(SystemExit, match="does not fit its .dsc"):
+        plan(tmp_path, [now], row)
+    debian(archive, "1.0-1kali1", "rust-a")  # Debian cannot have it: nobody is asked
+    with pytest.raises(SystemExit, match="1 sources are missing"):
+        plan(tmp_path, [now], [("rust-a", "1.0-1kali1", "image", "a")])
 
 
 APPROVED = "2026-12-31 not there. Approved by Somebody 2026-12-28"
@@ -495,7 +536,7 @@ def test_the_text_of_a_release(parts):
         "--source-ref refs/tags/v1.0.1",
         "1,300 for amd64 and 7 for arm64",
         "`osint-os-1.0.1-sources-*.tar` of this release (2 files, 4.0 GB",
-        "at least three years",
+        "for as long as the image does",
         "KALI LINUX \u2122 is a trademark of OffSec",
         "blob/v1.0.1/CHANGELOG.ko.md",
     ):

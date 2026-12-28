@@ -47,7 +47,7 @@ Do not use a file that fails a check.
 
 ## Source code
 
-This image contains free software under the GPL, LGPL and other licences. {source} is in the files `{sources}-*.tar` of this release ({parts} files, {total} GB; `{sources}.index.tsv` says what is where); the source of OSINT OS itself is the tag `{tag}`.{exception} We keep them here for as long as we offer the image and at least three years after. Licences: `/usr/share/doc/*/copyright` and `/usr/share/osint-os/LICENSES`. The image also contains processor microcode from Intel and AMD, which is not free software. More: [SOURCES.md]({tree}/docs/SOURCES.md).
+This image contains free software under the GPL, LGPL and other licences. {source} is in the files `{sources}-*.tar` of this release ({parts} files, {total} GB; `{sources}.index.tsv` says what is where); the source of OSINT OS itself is the tag `{tag}`.{exception} They stay here for as long as the image does. Licences: `/usr/share/doc/*/copyright` and `/usr/share/osint-os/LICENSES`. The image also contains processor microcode from Intel and AMD, which is not free software. More: [SOURCES.md]({tree}/docs/SOURCES.md).
 
 ## Trademarks
 
