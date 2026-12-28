@@ -1,6 +1,6 @@
 #!/bin/bash
 # OSINT OS 1.0.0 -> 1.0.1 (role 3). Phases: ../README.
-# Hook 0965 (own name and look, HARDENING #73) and the longer list of 0970. No package comes or goes. Hook 0980 (name of
+# Hook 0400 (Firefox from Debian, new images only: an installed system gets it from Kali). Hook 0965 (own name and look, HARDENING #73) and the longer list of 0970. No package comes or goes. Hook 0980 (name of
 # the medium), the logo files of the installer (os/build.sh) and hook zz are for new images only; 0900: modes, set by
 # apply.sh. Names that stay on an updated system: the EFI directory "kali" (see efi_name).
 set -euo pipefail
