@@ -8,7 +8,7 @@ A hardened, verifiable, VM-first OSINT Linux distribution (Kali rolling, live IS
 our own engine (`osint` CLI), GUI (OSINT Studio) and a policy-guarded AI agent gateway (MCP).
 **Security outranks every other goal**: when in doubt, choose the safer default and document it.
 
-## Team (14 roles) — stay inside your directory
+## Team (17 roles) — stay inside your directory
 | # | Role | Owns |
 |---|---|---|
 | 1 | Architect | `docs/` (except `docs/security/`, `docs/design/`), `CLAUDE.md`, `docs/contracts/` |
@@ -25,8 +25,18 @@ our own engine (`osint` CLI), GUI (OSINT Studio) and a policy-guarded AI agent g
 | 12 | GUI (OSINT Studio) | `gui/`, `tools/osint_os/studio/` |
 | 13 | OS verification | `verify/` (QEMU boot tests, self-test expectations) — read-only elsewhere |
 | 14 | Design | `design/`, `docs/design/`, `os/overlay/includes.chroot/usr/share/osint-os/branding/` |
+| 15 | Red team (adversarial QA) | `qa/redteam/` — read-only elsewhere, reports, never fixes |
+| 16 | Supply-chain auditor | `qa/supply-chain/` — read-only elsewhere, second opinion to ⑩ |
+| 17 | Release manager (gatekeeper) | `qa/release/`, `qa/handoff/` — read-only elsewhere, GO/NO-GO |
 
 Contracts (`docs/contracts/`, `core/entities.py`, `core/module.py`) change only via ①.
+
+## Team verification (docs/verification-process.md)
+Builders never approve their own work. Before any release or OS-image merge, run the
+`release-gate` skill: ⑩ ⑬ ⑮ ⑯ verify independently and in parallel, ⑰ signs GO/NO-GO, a human merges.
+Project skills (`.claude/skills/`): `release-gate`, `cve-gate`, `iso-verify`, `os-lowlevel-review`,
+`session-handoff`. External skills/plugins are dependencies: known source, pinned commit, recorded
+(rule 1). No unvetted community skills.
 
 ## Non-negotiable security rules
 1. **CVE / version / 1-day**: before adding or bumping any dependency or tool, check it

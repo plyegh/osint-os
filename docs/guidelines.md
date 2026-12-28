@@ -63,6 +63,10 @@
 
 규칙: 담당 디렉터리 밖 수정 금지 / 결과는 PR / ⑩ 리뷰 후 사람이 머지 / 계약(`docs/contracts/`) 변경은 ①만. 동시 실행은 최대 4~5개.
 
+검증 전담 역할 ⑬ OS 검증, ⑮ 레드팀(`qa/redteam/`), ⑯ 공급망 감사(`qa/supply-chain/`), ⑰ 릴리스 매니저(`qa/release/`)는
+만드는 역할과 분리되어 있다. 릴리스 전 팀 검증 절차와 게이트(G1~G5): [`verification-process.md`](verification-process.md).
+전체 역할 표는 `CLAUDE.md`가 기준이다.
+
 ## 6. 보안·윤리 원칙
 - 기본 passive. active 모듈(브루트포스·스캔)은 `--active` + 권한 있는 대상만
 - 유출 DB 조회·얼굴 인식 모듈은 포함하지 않음
