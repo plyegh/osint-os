@@ -89,6 +89,7 @@ else
 	OSINT_TEST_USERPW="Ot-$(openssl rand -hex 12)"
 	OSINT_TEST_LUKSPW="Lk-$(openssl rand -hex 12)"
 	if [ "$KEEP" -eq 1 ]; then
+		[ ! -e "$SECRETS_FILE" ] || mv "$SECRETS_FILE" "$SECRETS_FILE.old.$(date +%s)"      # they open the disk of an earlier run
 		( umask 077; printf 'OSINT_TEST_USERPW=%s\nOSINT_TEST_LUKSPW=%s\n' "$OSINT_TEST_USERPW" "$OSINT_TEST_LUKSPW" >"$SECRETS_FILE" )
 	fi
 fi
