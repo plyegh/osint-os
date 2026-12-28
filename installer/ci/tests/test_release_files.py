@@ -218,6 +218,7 @@ def lbc(tmp_path):
         target.write_bytes(gzip.compress(cpio.stdout))
     deb = tmp_path / "deb"
     (deb / "DEBIAN").mkdir(parents=True)
+    (deb / "DEBIAN").chmod(0o755)  # dpkg-deb insists, whatever the umask is
     (deb / "DEBIAN/control").write_text(
         "Package: grub-common\nVersion: 2-1\nSource: grub2\nArchitecture: all\n"
         "Maintainer: x <x@example.com>\nDescription: x\n"
