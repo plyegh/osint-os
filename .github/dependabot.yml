@@ -4,18 +4,21 @@
 # in the repository settings and use the same flow. Not covered here (manual, via the daily scan):
 # external-tool pins in installer/requirements/*.in and the Kali container digest in
 # .github/workflows/{build-iso,scan-daily}.yml.
+# cooldown: a hijacked version is usually found within days. Security updates do not wait.
 version: 2
 updates:
   - package-ecosystem: pip
     directory: /tools
     schedule:
       interval: weekly
+    cooldown: { default-days: 7 }
     open-pull-requests-limit: 5
     labels: [dependencies, python]
   - package-ecosystem: npm
     directory: /gui
     schedule:
       interval: weekly
+    cooldown: { default-days: 7 }
     open-pull-requests-limit: 5
     labels: [dependencies, javascript]
   # Pinned AI CLIs (installed by /usr/lib/osint-os/ai/install-cli with npm ci --ignore-scripts).
@@ -23,16 +26,19 @@ updates:
     directory: /installer/locks/ai-clis/claude
     schedule:
       interval: weekly
+    cooldown: { default-days: 7 }
     open-pull-requests-limit: 2
     labels: [dependencies, javascript, ai-cli]
   - package-ecosystem: npm
     directory: /installer/locks/ai-clis/codex
     schedule:
       interval: weekly
+    cooldown: { default-days: 7 }
     open-pull-requests-limit: 2
     labels: [dependencies, javascript, ai-cli]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown: { default-days: 7 }
     labels: [dependencies, ci]

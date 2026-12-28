@@ -242,6 +242,7 @@ def test_nothing_is_published_before_ci_the_images_the_bundle_and_the_sources_ar
         assert f"needs.{need}.result == 'success'" in jobs["assemble"]["if"]
     for name in ("attest", "release"):
         assert "needs.assemble.result == 'success'" in jobs[name]["if"]
+    assert "git merge-base --is-ancestor HEAD origin/main" in str(jobs["ci-green"]["steps"])
     writers = [name for name, job in jobs.items() if job["permissions"].get("contents") == "write"]
     assert writers == ["release"]
     assert not [s for s in jobs["release"]["steps"] if "checkout" in s.get("uses", "")]

@@ -58,6 +58,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0    # is the commit on main?
+      - name: The tag names a commit of main
+        run: |
+          git merge-base --is-ancestor HEAD origin/main \
+            || { echo "::error::this tag is not on a commit of main"; exit 1; }
       - env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -185,7 +190,7 @@ jobs:
             out/*.sources.tsv
           if-no-files-found: error
           compression-level: 0
-          retention-days: 14
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 14 || 3 }}   # everyone can fetch test images
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-sums-${{ matrix.arch }}
