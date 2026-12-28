@@ -42,7 +42,8 @@ sources, keeps the evidence and helps you write the report.
 2. **Check it.** Go on only if the result is `OK`.
 
    ```sh
-   sha256sum -c SHA256SUMS --ignore-missing         # macOS: shasum -a 256 -c SHA256SUMS --ignore-missing
+   shasum -a 256 -c SHA256SUMS --ignore-missing   # Mac
+   sha256sum -c SHA256SUMS --ignore-missing       # Linux
    ```
 
 3. **Create a virtual machine**: Debian 64-bit, 2 CPUs, 4 GB of memory, a 30 GB disk, network **NAT**.

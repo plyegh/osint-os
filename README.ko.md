@@ -42,7 +42,8 @@ OSINT OS는 Kali Linux를 바탕으로 만들었습니다. 링크나 이름, 주
 2. 받은 파일을 **확인합니다**. 결과가 `OK`일 때만 쓰세요.
 
    ```sh
-   shasum -a 256 -c SHA256SUMS --ignore-missing     # 리눅스: sha256sum -c SHA256SUMS --ignore-missing
+   shasum -a 256 -c SHA256SUMS --ignore-missing   # Mac
+   sha256sum -c SHA256SUMS --ignore-missing       # Linux
    ```
 
 3. **가상 머신을 만듭니다**. Debian 64비트, CPU 2개, 메모리 4GB, 디스크 30GB, 네트워크는 **NAT**로 정합니다.
