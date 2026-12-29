@@ -1017,7 +1017,7 @@ def cmd_ai(a: argparse.Namespace) -> int:
         return sysc.cmd_ai_setup(a.provider)
     # `osint ai claude|codex`: start the pinned CLI as the unprivileged osint-ai user
     from .ai import launch
-    return launch.main([a.action])
+    return launch.main([a.action], validate_name(a.case) if a.case else "")
 
 
 def _read_key_value(name: str) -> str:
@@ -1250,6 +1250,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = cmd("ai", cmd_ai, "AI provider setup / start an AI agent CLI as osint-ai")
     sp.add_argument("action", choices=["setup", "claude", "codex"])
     sp.add_argument("provider", nargs="?", choices=["claude", "codex", "grok", "ollama"])
+    sp.add_argument("--case", metavar="NAME", help="tell the AI which case to work on (claude, codex)")
     sp = cmd("keys", cmd_keys, "data-source API keys in the OS keyring (list / set / rm)", js=True)
     sp.add_argument("action", choices=["list", "set", "rm"])
     sp.add_argument("name", nargs="?", help="key name (the value is read from a prompt or stdin)")

@@ -48,6 +48,15 @@ CRASH_LIMIT, CRASH_WINDOW = 3, 120.0
 _CASE_PATH = re.compile(r"^/api/cases/([a-z0-9][a-z0-9._-]{0,63})/(?!exports/)")
 
 
+# The AI pane: the unmodified Claude Code or Codex beside the case, as user osint-ai (ai/launch). The page can
+# only name one of them and a case; it never gets a way to type into the pane or to read it.
+ASSISTANTS = {"claude": "Claude Code", "codex": "Codex"}
+OSINT = "/usr/local/bin/osint"
+_CASE_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+_PANE_ENV = ("HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "XDG_RUNTIME_DIR")
+PANE_WIDTH = 500
+
+
 def debug_enabled() -> bool:
     return os.environ.get("OSINT_STUDIO_DEBUG") == "1"
 
@@ -151,6 +160,31 @@ def bootstrap_code(port: int, token: str) -> str:
     if not isinstance(code, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,200}", code):
         raise RuntimeError("bad bootstrap code")
     return code
+
+
+def assistant_request(message: str) -> tuple[str, str] | None:
+    """(program, case) of a message of the page, ("", "") to close the pane, None for anything else."""
+    if len(message) > 1024:
+        return None
+    try:
+        got = json.loads(message)
+    except ValueError:
+        return None
+    if got == {"close": True}:
+        return "", ""
+    if not isinstance(got, dict) or set(got) != {"open", "case"}:
+        return None
+    name, case = got["open"], got["case"]
+    if name not in tuple(ASSISTANTS) or not isinstance(case, str) or not _CASE_NAME.fullmatch(case):
+        return None
+    return name, case
+
+
+def assistant_argv(name: str, case: str, environ: dict[str, str]) -> list[str]:
+    """Fixed program, own environment: no display, no session bus, nothing else of this process."""
+    env = [f"{k}={environ[k]}" for k in _PANE_ENV if k in environ]
+    return ["/usr/bin/env", "-i", *env, "PATH=/usr/local/bin:/usr/bin:/bin", "TERM=xterm-256color",
+            "COLORTERM=truecolor", OSINT, "ai", name, "--case", case]
 
 
 def origin_of(port: int) -> str:
@@ -320,6 +354,12 @@ LINK_TEXT = {
            "how": "지금은 ‘Tor 전용’이라 Tor가 아닌 연결은 Firefox까지 모두 막아요. "
                   "설정의 연결 방식에서 바꿀 수 있어요."},
 }
+PANE_TEXT = {
+    "en": {"head": "{name} · case {case}", "close": "Close", "ended": "{name} has ended.",
+           "again": "Start again", "failed": "{name} could not be started: {why}"},
+    "ko": {"head": "{name} · 케이스 {case}", "close": "닫기", "ended": "{name}가 끝났어요.",
+           "again": "다시 시작", "failed": "{name}를 시작하지 못했어요: {why}"},
+}
 BACKEND_TEXT = {
     "en": {"close": "Close", "start": "Studio could not start: {why}",
            "stopped": "A part of Studio stopped. Your cases are safe. Please start OSINT Studio again."},
@@ -375,6 +415,11 @@ def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + Web
     gi.require_version("Gtk", "3.0")
     gi.require_version("WebKit2", "4.1")
     from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2
+    try:                                               # an updated system may not have it yet
+        gi.require_version("Vte", "2.91")
+        from gi.repository import Vte
+    except (ImportError, ValueError):
+        Vte = None
 
     debug = debug_enabled()
     state: dict[str, object] = {}
@@ -478,7 +523,9 @@ def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + Web
         retry = bar.add_button("", Gtk.ResponseType.ACCEPT)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         box.pack_start(bar, False, False, 0)
-        box.pack_start(view, True, True, 0)
+        split = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL, wide_handle=True)
+        split.pack1(view, True, False)
+        box.pack_start(split, True, True, 0)
         win.add(box)
         state["win"] = win
 
@@ -633,6 +680,100 @@ def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + Web
                 crashes.clear()
                 place = ""
                 view.load_uri(f"{origin}/")
+
+        # ---- the AI pane: a terminal with the program itself, nothing between it and the investigator
+        pane: dict[str, object] = {}
+
+        def tell_page() -> None:
+            now = json.dumps({"open": pane.get("name", ""), "case": pane.get("case", "")})
+            with contextlib.suppress(Exception):
+                view.evaluate_javascript(
+                    f"window.dispatchEvent(new CustomEvent('osint-assistant', {{detail: {now}}}))",
+                    -1, None, None, None, None)
+
+        def close_pane() -> None:
+            widget = pane.get("widget")
+            pane.clear()
+            if widget is not None:
+                widget.destroy()                       # type: ignore[attr-defined]  # hangs up: it ends
+                view.grab_focus()
+            tell_page()
+
+        def open_pane(name: str, case: str) -> None:
+            if (pane.get("name"), pane.get("case")) == (name, case):
+                pane["term"].grab_focus()              # type: ignore[attr-defined]
+                return
+            close_pane()
+            text, title = PANE_TEXT[ui_language()], ASSISTANTS[name]
+            term = Vte.Terminal(allow_hyperlink=False, audible_bell=False, scrollback_lines=5000,
+                                scroll_on_output=False, scroll_on_keystroke=True)
+            term.set_mouse_autohide(True)
+
+            def on_key(_t: object, event: Gdk.EventKey) -> bool:
+                both = Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK
+                if event.state & both != both:
+                    return False
+                key = Gdk.keyval_to_lower(event.keyval)
+                if key == Gdk.KEY_c and term.get_has_selection():
+                    term.copy_clipboard_format(Vte.Format.TEXT)
+                elif key == Gdk.KEY_v:
+                    term.paste_clipboard()
+                else:
+                    return False
+                return True
+
+            term.connect("key-press-event", on_key)
+            head = Gtk.Box(spacing=8, margin_start=10, margin_end=4, margin_top=2, margin_bottom=2)
+            label = Gtk.Label(label=text["head"].format(name=title, case=case), xalign=0,
+                              ellipsize=3, single_line_mode=True)
+            shut = Gtk.Button.new_from_icon_name("window-close-symbolic", Gtk.IconSize.MENU)
+            shut.set_relief(Gtk.ReliefStyle.NONE)
+            shut.set_tooltip_text(text["close"])
+            shut.connect("clicked", lambda *_: close_pane())
+            head.pack_start(label, True, True, 0)
+            head.pack_end(shut, False, False, 0)
+            over, over_text = Gtk.InfoBar(no_show_all=True), Gtk.Label(wrap=True, xalign=0, visible=True)
+            over.get_content_area().add(over_text)
+            over.add_button(text["again"], Gtk.ResponseType.ACCEPT)
+            scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+            scroll.add(term)
+            body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            for part, fill in ((head, False), (over, False), (scroll, True)):
+                body.pack_start(part, fill, fill, 0)
+
+            def ended(why: str = "") -> None:
+                over_text.set_text(text["failed" if why else "ended"].format(name=title, why=why))
+                over.show()
+
+            def start() -> None:
+                over.hide()
+                term.spawn_async(Vte.PtyFlags.DEFAULT, os.path.expanduser("~"),
+                                 assistant_argv(name, case, dict(os.environ)), [], GLib.SpawnFlags.DEFAULT,
+                                 None, None, -1, None,
+                                 lambda _t, _pid, error, *_: ended(error.message) if error else None)
+                term.grab_focus()
+
+            over.connect("response", lambda *_: (term.reset(True, True), start()))
+            term.connect("child-exited", lambda *_: ended())
+            pane.update(name=name, case=case, term=term, widget=body)
+            split.pack2(body, False, False)
+            body.set_size_request(320, -1)
+            body.show_all()
+            split.set_position(split.get_allocated_width() - PANE_WIDTH)
+            start()
+            tell_page()
+
+        def on_message(_m: object, result: WebKit2.JavascriptResult) -> None:
+            got = assistant_request(result.get_js_value().to_json(0) or "")
+            if got == ("", ""):
+                close_pane()
+            elif got:
+                open_pane(*got)
+
+        if Vte is not None:                            # without it the page shows the command instead
+            manager = view.get_user_content_manager()
+            manager.connect("script-message-received::assistant", on_message)
+            manager.register_script_message_handler("assistant")
 
         bar.connect("response", on_bar)
         view.connect("notify::uri", on_uri)

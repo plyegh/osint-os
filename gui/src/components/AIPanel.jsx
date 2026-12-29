@@ -5,6 +5,7 @@ import { problem } from '../lib/errors.js';
 import { useT } from '../lib/i18n.js';
 import { jsonText, visible } from '../lib/safe.js';
 import { ApprovalQueue } from './Approval.jsx';
+import { AssistantCard } from './Assistant.jsx';
 import { LevelBadge } from './common.jsx';
 
 const PROVIDER_NAMES = { anthropic: 'Anthropic (Claude)', openai: 'OpenAI', xai: 'xAI (Grok)', ollama: 'Ollama' };
@@ -85,7 +86,7 @@ function ToolCallCard({ c }) {
 }
 
 export function AIPanel({ caseInfo, onOpenExternal, onOpenSettings, approvals, approvalsError, receipts, netMode,
-  onResolve, reduceMotion, tz, queueRef, onApprovalHint, composerRef, active }) {
+  onResolve, reduceMotion, tz, queueRef, onApprovalHint, composerRef, active, pane, paneTitle, onCaseSaved, onAssistantOpened }) {
   const { t } = useT();
   const [providers, setProviders] = useState(null);
   const [perr, setPerr] = useState(null);
@@ -155,10 +156,12 @@ export function AIPanel({ caseInfo, onOpenExternal, onOpenSettings, approvals, a
     <ApprovalQueue approvals={caseApprovals} error={approvalsError} receipts={receipts} netMode={netMode}
       onResolve={onResolve} reduceMotion={reduceMotion} tz={tz} queueRef={queueRef} />
   );
+  const beside = <AssistantCard caseInfo={caseInfo} netMode={netMode} pane={pane} paneTitle={paneTitle} onCaseSaved={onCaseSaved} onOpened={onAssistantOpened} />;
   if (perr || (providers && !usableProviders.length)) {
     return (
       <div className="ai-panel">
         {queue}
+        {beside}
         <div className="card ai-none">
           <strong>{t('ai.none')}</strong>
           <p className="muted small">{t('ai.noneHint')}</p>
@@ -174,6 +177,7 @@ export function AIPanel({ caseInfo, onOpenExternal, onOpenSettings, approvals, a
   }
   return (
     <div className="ai-panel">
+      {beside}
       <div className="ai-head">
         <label className="sr-only" htmlFor="ai-provider">{t('ai.provider')}</label>
         <select id="ai-provider" className="input small" value={provider} onChange={(e) => setProvider(e.target.value)} disabled={!providers}>

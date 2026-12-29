@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { addAll, AddFilesButton } from './components/AddFiles.jsx';
 import { AIPanel } from './components/AIPanel.jsx';
+import { useAssistant } from './components/Assistant.jsx';
 import { caseLabel, CasesPage, NewCaseDialog } from './components/Cases.jsx';
 import { DeleteCaseDialog, RemoveItemDialog } from './components/Remove.jsx';
 import { Dialog, ExternalLinkDialog, ImportedNote, LiveNote, LoadError, openInShell, Toasts } from './components/common.jsx';
@@ -127,6 +128,7 @@ export default function App() {
   const i18n = useMemo(() => ({ lang: prefs.lang, t }), [prefs.lang, t]);
   const ceiling = (caseName && prefs.ceilings[caseName]) || 'passive';
   const netMode = net?.mode || (net || systemError ? 'unknown' : 'loading');
+  const pane = useAssistant();
   const status = securityStatus(system, systemError);
   const tz = zoneOf(prefs);
   const live = !!run && !run.done;
@@ -749,7 +751,9 @@ export default function App() {
               <AIPanel key={caseName || ''} caseInfo={caseInfo} onOpenExternal={openExternal} onOpenSettings={() => go('settings', 'ai')}
                 approvals={approvals} approvalsError={approvalsError} receipts={receipts} netMode={netMode}
                 onResolve={resolveApproval} reduceMotion={prefs.reduceMotion} tz={tz} queueRef={queueRef}
-                onApprovalHint={loadApprovals} composerRef={composerRef} active={dock.tab === 'ai'} />
+                onApprovalHint={loadApprovals} composerRef={composerRef} active={dock.tab === 'ai'}
+                pane={pane} paneTitle={pane.case ? caseTitleOf(pane.case) : ''} onCaseSaved={(info) => { setCaseInfo(info); loadCases(); }}
+                onAssistantOpened={() => setDock((d) => ({ ...d, open: false }))} />
             </div>
           </aside>
         )}
