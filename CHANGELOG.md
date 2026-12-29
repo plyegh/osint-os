@@ -2,15 +2,57 @@
 
 What changed in each version, newest first. [한국어](CHANGELOG.ko.md). Details and decisions are in [docs/releases](docs/releases).
 
+## 2.0.0 (2026-12-31)
+
+If you come from 1.0.1, this is new in all versions since then:
+
+- **Claude Code or Codex works beside your open case**, with your own account and without an API key. It installs itself when you open it for the first time.
+- **It investigates by itself, if you allow it for the case:** it opens public web pages, sees pictures, uses the tools of OSINT OS and picks the next step from what it found.
+- **It leaves its work in the case:** notes with sources, and a summary that the next AI goes on from.
+- **Shops and companies:** what several sites have in common, new domains, Korean business registration numbers.
+- **Pictures and documents of web pages** go into the case and are examined. Coordinates come with the nearest town.
+- **Copy and paste with your Mac**, once you turn it on.
+- **Korean input** also works in the terminal and in KeePassXC.
+- **Prepared questions**, for when you do not know how to start.
+
+One update file takes you from 1.0.1 to 2.0.0. [How to update](docs/INSTALL.md#5-update-an-installed-system-to-a-new-osint-os-version)
+
+What follows is new since 1.7.0. This version makes the first use easier and the answers of the AI clearer.
+
+### New
+
+- **The guide to the AI is written anew**, for somebody who has never used one: five steps to the first question, what you allow, what stays in the case, and what to do when something goes wrong. [Read it](docs/AI.md)
+- **The first start tells you what comes next.** Before you sign in, three lines say how it goes. The installation says which password it wants, and that you do not see it while you type.
+- **The AI can tell "found nothing" from "not looked".** After each search it gets a list of the sources that had no entry, and one of those that were not asked, with the reason.
+- **A source without a page is marked.** When the AI names a page that answered "not found", the note says so with `(HTTP 404)` or `(HTTP 410)`. Such a source can only support that nothing is there.
+
+### Changed
+
+- The question before the first start says in three points what goes to the AI company, what the AI may do, and what is kept.
+- Studio says which account you need: a paid Claude plan or an Anthropic Console account for Claude Code, a ChatGPT account for Codex. Without an open case it leads you to your cases.
+- Beside Claude Code and Codex, a line in Studio shows where the prepared questions are.
+- When the program or its installation fails, Studio and the terminal say so in your language, with the reason and what you can do.
+- The first setup says which connection works with the AI and which does not, and how to switch between Korean and English.
+- The AI sees which of the public sources gets what it looks up. It also sees when an account and a page are the same address, so it need not open it twice.
+
+### Good to know
+
+- **Nothing about the AI is on by itself.** In each case you decide whether an outside AI may read it, open web pages and see pictures. What it reads goes to its company.
+- The AI programs do not work with "Tor only". The AI can be wrong: look at the pages it names.
+- **After an update from 1.0.1, copy and paste is off.** Turn it on in the menu under "Clipboard sharing", and in the settings of the virtual machine, too.
+- The update from 1.0.1 needs the internet for a few small packages from Kali. Files in `/etc` that you changed stay.
+- "Found nothing" means that this source has no entry, not that there is nothing. A page that is missing today may have been there before.
+- No new program was added since 1.7.0.
+
 ## 1.7.0 (2026-12-31)
 
 This version makes the work with an AI easier to check, and gives places a name.
 
 ### New
 
-- **Coordinates come with the nearest town.** You see its name, the distance and the direction: in the item, in the list of all values in a report, and in the terminal. The AI gets it, too. The list is part of the system, so no position is sent anywhere. [More about it](docs/AI.md#the-nearest-town)
-- **Prepared questions in Studio.** Is this shop or site real? Where and when was this picture taken? Is this claim or article true? The two known ones are there, too: follow a user name, and what is public about me. Studio offers up to three that fit. In the chat a click fills the field. For Claude Code and Codex it copies the text. [More about it](docs/AI.md#prepared-questions)
-- **OpenAI can search the web in Studio's chat.** Until now only Claude could. It needs your own API key, and OpenAI charges extra for each search, about $10 for 1,000 by its price list of 29 December 2026. A case that allowed web pages before this version does not allow it yet: turn that setting off and on again. [More about it](docs/AI.md#web-search-in-the-chat-of-studio)
+- **Coordinates come with the nearest town.** You see its name, the distance and the direction: in the item, in the list of all values in a report, and in the terminal. The AI gets it, too. The list is part of the system, so no position is sent anywhere. [More about it](docs/AI.md#pictures-and-documents)
+- **Prepared questions in Studio.** Is this shop or site real? Where and when was this picture taken? Is this claim or article true? The two known ones are there, too: follow a user name, and what is public about me. Studio offers up to three that fit. In the chat a click fills the field. For Claude Code and Codex it copies the text. [More about it](docs/AI.md#the-way-in-five-steps)
+- **OpenAI can search the web in Studio's chat.** Until now only Claude could. It needs your own API key, and OpenAI charges extra for each search, about $10 for 1,000 by its price list of 29 December 2026. A case that allowed web pages before this version does not allow it yet: turn that setting off and on again. [More about it](docs/AI.md#web-search)
 - **Several files in one step.** The AI can take up to six pictures or documents into the case at once.
 - **Pictures from the server of another site are noticed.** When a page loads its pictures from a site that is in the case, the AI is told. A fake shop often does this with the real one.
 - **The AI can correct its own notes.** It can replace or withdraw them. The log of the case keeps the beginning of the old text.
@@ -41,9 +83,9 @@ This version is about what stays after an investigation, and about the pictures 
 
 ### New
 
-- **The AI leaves a summary in the case.** It writes down its conclusion, the evidence, what is uncertain and what to do next. Studio shows it above the AI's notes, marked as written by an AI and not checked. You can remove it. It is also in the report, with the notes. [More about it](docs/AI.md#the-summary-of-an-investigation)
+- **The AI leaves a summary in the case.** It writes down its conclusion, the evidence, what is uncertain and what to do next. Studio shows it above the AI's notes, marked as written by an AI and not checked. You can remove it. It is also in the report, with the notes. [More about it](docs/AI.md#what-it-leaves-in-the-case)
 - **The next AI goes on from there.** When you open Claude Code or Codex in the case another day, it can read the summary and need not start again. A new summary replaces the old one, and you can still see the ten before it.
-- **Pictures and documents from web pages go into the case.** When the AI opens the address of a picture or a document (PDF, office, HWP), the file is saved with the page it came from and examined in the same step: place and time in the file, camera, printed text, QR codes and barcodes, signature, hashes, and the text of a PDF. [What is examined](docs/AI.md#pictures-and-documents-of-a-page)
+- **Pictures and documents from web pages go into the case.** When the AI opens the address of a picture or a document (PDF, office, HWP), the file is saved with the page it came from and examined in the same step: place and time in the file, camera, printed text, QR codes and barcodes, signature, hashes, and the text of a PDF. [What is examined](docs/AI.md#pictures-and-documents)
 - **The AI can list the pictures of a page.** It gets up to twelve, with their captions. Logos, icons and adverts are left out where they can be told apart.
 - **The same picture on another site is noticed.** If a picture is already in the case from somewhere else, the AI is told where. Smaller copies are recognized, too.
 - **A new key finding: the same picture on several sites.** It states the fact and names harmless explanations. It can be a press photo of the maker, a picture of a shared supplier or a template, or one site copied the other.
@@ -102,9 +144,9 @@ This version is about shops and companies: who may be behind a site, and what se
 
 ### New
 
-- **The AI can press buttons that show more of a page.** It opens tabs, "more" and "next", up to four in one step. It does not fill in forms, log in, agree, vote, buy or send. This belongs to "AI may open web pages". [What it presses](docs/AI.md#buttons-that-show-more)
+- **The AI can press buttons that show more of a page.** It opens tabs, "more" and "next", up to four in one step. It does not fill in forms, log in, agree, vote, buy or send. This belongs to "AI may open web pages". [What it presses](docs/AI.md#web-pages)
 - **The AI can ask what is left to look at.** It gets a list of accounts, pages, names and pictures in the case that nobody has looked at yet, those closest to your subject first. This is meant to keep it from stopping too early.
-- **Claude with an API key can search the web in the chat of Studio.** It can when you allow web pages in the case with this version, where the question names the cost. You see the words of each search and the pages it found. [How it works](docs/AI.md#web-search-in-the-chat-of-studio)
+- **Claude with an API key can search the web in the chat of Studio.** It can when you allow web pages in the case with this version, where the question names the cost. You see the words of each search and the pages it found. [How it works](docs/AI.md#web-search)
 - Studio says so when the AI you chose has no web search in this chat. That is so for OpenAI, xAI and Ollama. They can still open web pages.
 
 ### Fixed
@@ -126,7 +168,7 @@ This version is about shops and companies: who may be behind a site, and what se
 ### New
 
 - **The AI can look at a web page, not only read its text.** It gets a picture of the page with its images, so it also sees maps, signs and text in images. It can scroll down pages that load more, up to six times. This belongs to "AI may open web pages".
-- **The AI can look at the pictures of your case, if you allow it.** It can enlarge a part of a photo to read a small sign. The new setting "AI may see pictures" is off at first, and you turn it on for each case. [What this means](docs/AI.md#an-ai-that-sees-your-pictures)
+- **The AI can look at the pictures of your case, if you allow it.** It can enlarge a part of a photo to read a small sign. The new setting "AI may see pictures" is off at first, and you turn it on for each case. [What this means](docs/AI.md#what-you-allow)
 - **You see what the AI has seen.** The chat of Studio shows the pictures that were made for the AI. Pictures of web pages are kept in the case, also those for Claude Code and Codex, and the evidence page now shows them.
 - **Studio tells you when the AI was refused something.** When Claude Code or Codex wanted to open a page or see a picture and the case does not allow it, Studio says so and offers the switch.
 
@@ -158,7 +200,7 @@ This version is about shops and companies: who may be behind a site, and what se
 
 - **The AI needs fewer steps.** It opens up to eight pages at once and gets shorter answers. In a test with made-up people, the same question took 21 tool calls instead of 39. This was one run with each version, with Claude Sonnet; your numbers will differ.
 - When a check does not fit what was entered, the AI is told why nothing ran and what the check takes.
-- Claude Code and Codex may use their own web search without asking, but only in a case with "AI may open web pages". Without it, Claude Code asks each time and Codex cannot search. [What this means](docs/AI.md#the-web-search-of-the-ai-program)
+- Claude Code and Codex may use their own web search without asking, but only in a case with "AI may open web pages". Without it, Claude Code asks each time and Codex cannot search. [What this means](docs/AI.md#web-search)
 
 ### Good to know
 
