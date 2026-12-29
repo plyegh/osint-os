@@ -1,22 +1,24 @@
 """Runs inside the sandbox of ``webrender.py`` with the system's python3: opens a page in WebKitGTK and prints
-``{"url", "status", "html", "cut", "error"}``. Stdlib, gi and cairo only; never imports osint_os.
+one ``frame``. Stdlib, gi and cairo only; never imports osint_os.
 
-    python3 -I webkit_page.py <url> <product for the user agent> <max characters> [<scroll> <picture: 0 or 1>]
+    python3 -I webkit_page.py <url> <product for the user agent> <max bytes> <seconds> <scroll> <picture: 0|1>
+
+After ``seconds`` it prints what it has by then, also while WebKit or cairo is still at work.
 
 ``scroll``: go to the end of the page so many times, for lists that load more; adds ``scrolled`` and ``end``
-(it did not grow any more). ``picture``: load the images of the page too and add ``picture``, a PNG of its
-top as base64, or ``picture_error``. Without it no image is loaded.
+(it did not grow any more). ``picture``: load the images of the page too and add a PNG of its top, or
+``picture_error``. Without it no image is loaded.
 
 There is no network here but the unix socket /work/net.sock, and no display: broadwayd (GTK's own, from
 libgtk-3-bin) stands in for one. Both of its sockets are inside the sandbox.
 """
 from __future__ import annotations
 
-import base64
 import io
 import json
 import os
 import socket
+import struct
 import subprocess  # nosec B404 - one fixed argv
 import sys
 import threading
@@ -26,10 +28,10 @@ SOCK = "/work/net.sock"
 RUNTIME = "/tmp/run"            # nosec B108 - private tmpfs of the sandbox
 QUIET, SETTLE = 1.0, 8.0        # done after this long without a new request, at the latest after SETTLE
 LAST = 40.0                     # then the page as it is
-LAST_SCROLL, LAST_PICTURE = 52.0, 60.0          # no new step after so many seconds
 STEP = 5.0                      # longest wait after one step
 ANSWER = 6.0                    # a page whose script never ends does not answer
 STOPPED = "the page stopped WebKit"
+SHORT = {"url": 4000, "error": 300, "picture_error": 200}       # characters: the line stays below 64 KB
 WIDTH, HEIGHT, TALLEST = 1280, 1600, 4000       # of the window; of the picture
 ENV = {"XDG_RUNTIME_DIR": RUNTIME, "GDK_BACKEND": "broadway", "BROADWAY_DISPLAY": ":5", "NO_AT_BRIDGE": "1",
        "GSETTINGS_BACKEND": "memory", "GIO_USE_VFS": "local", "GTK_USE_PORTAL": "0",
@@ -59,16 +61,26 @@ def step_over(now: float, since: float, last_request: float, pending: int) -> bo
 
 def steps(scroll: int, picture: bool) -> list[str | int]:
     """What follows when the page is loaded: "end", "html", "picture" or a position to scroll to.
+    The HTML comes first, so that there is something to print if the rest goes wrong, and again after
+    scrolling.
     A picture is taken from the top, after a look further down: many images load only when they come near."""
-    return ["end"] * scroll + ["html"] + ([HEIGHT, TALLEST - HEIGHT, 0, "picture"] if picture else [])
+    down = ["end"] * scroll + ["html"] if scroll else []
+    return ["html", *down, *([HEIGHT, TALLEST - HEIGHT, 0, "picture"] if picture else [])]
 
 
-def next_step(todo: list[str | int], elapsed: float, grows: bool) -> str | int | None:
+def last_steps(seconds: float) -> tuple[float, float, float]:
+    """After how many seconds the page is taken as it is, no more scrolling and no look further down begins,
+    so that text and picture are there before ``seconds``."""
+    return min(LAST, seconds - ANSWER), seconds - 4 * STEP, seconds - 2 * STEP - 4
+
+
+def next_step(todo: list[str | int], elapsed: float, grows: bool, seconds: float) -> str | int | None:
     """Takes it out of ``todo``, together with what there is no time for or no use in."""
+    _, last_scroll, last_picture = last_steps(seconds)
     while todo:
         step = todo.pop(0)
-        if step == "end" and (not grows or elapsed > LAST_SCROLL) or \
-                isinstance(step, int) and step and elapsed > LAST_PICTURE:
+        if step == "end" and (not grows or elapsed > last_scroll) or \
+                isinstance(step, int) and step and elapsed > last_picture:
             continue
         return step
     return None
@@ -94,8 +106,21 @@ CUT = f"""(() => {{ const set = (e, more) => {{ if (e) for (const [k, v] of Obje
   return JSON.stringify([d.scrollWidth, d.scrollHeight]); }})()"""
 
 
-def result(html: str, url: str, status: int, error: str, limit: int) -> dict[str, object]:
-    return {"url": url, "status": status, "html": html[:limit], "cut": len(html) > limit, "error": error}
+def frame(known: dict[str, object], limit: int) -> bytes:
+    """The answer: a line of JSON with everything short (at most 64 KB), then the HTML in UTF-8 and the
+    picture, each after its length in four bytes. The other side is ``webrender._frame``."""
+    known = dict(known)
+    page = str(known.pop("html", "")).encode("utf-8", "replace")
+    png = known.pop("picture", b"")
+    png = png if isinstance(png, bytes) else b""
+    url = str(known.get("url", ""))
+    if len(url) > SHORT["url"]:
+        known |= {"url": "", "error": "the address of the page is too long"}
+    line = {k: v[:SHORT.get(k, 300)] if isinstance(v, str) else v for k, v in known.items()}
+    line |= {"cut": len(page) > limit}
+    page = page[:limit]
+    return b"".join([json.dumps(line).encode("ascii"), b"\n", struct.pack(">I", len(page)), page,
+                     struct.pack(">I", len(png)), png])
 
 
 def _pass_on(a: socket.socket, b: socket.socket) -> None:
@@ -169,10 +194,13 @@ def to_png(surface: object) -> bytes:  # pragma: no cover - needs cairo
     return file.getvalue()
 
 
-def open_page(url: str, product: str, limit: int, scroll: int = 0,
-              picture: bool = False) -> dict[str, object]:  # pragma: no cover - needs WebKitGTK
+def open_page(url: str, product: str, seconds: float, scroll: int, picture: bool,
+              known: dict[str, object]) -> None:  # pragma: no cover - needs WebKitGTK
+    """Fills ``known`` as it goes: it is printed as it is when the time is over."""
+    begin = time.monotonic()
     os.environ.update(ENV)          # before WebKit is loaded: its processes inherit it
-    display, port = start_display(), forward()
+    start_display()
+    port = forward()
     import gi
     gi.require_version("Gtk", "3.0")
     gi.require_version("WebKit2", "4.1")
@@ -200,11 +228,14 @@ def open_page(url: str, product: str, limit: int, scroll: int = 0,
     window.add(view)
     window.show_all()
 
-    seen = {"finished": None, "last": time.monotonic(), "error": "", "html": "", "url": "", "status": 0,
-            "pending": 0, "since": None, "busy": 0.0, "height": -1, "grows": True}
-    more: dict[str, object] = {"scrolled": 0, "end": False} if scroll else {}
+    seen = {"finished": None, "last": time.monotonic(), "pending": 0, "since": None, "busy": 0.0,
+            "height": -1, "grows": True}
+    known |= {"scrolled": 0, "end": False} if scroll else {}
     todo = steps(scroll, picture)
-    begin = time.monotonic()
+    last, _, _ = last_steps(seconds)
+
+    def wrong(what: object) -> None:
+        known["error"] = known["error"] or str(getattr(what, "message", what))
 
     def run(script: str, then: object) -> None:
         def got(v: object, res: object) -> None:
@@ -213,7 +244,7 @@ def open_page(url: str, product: str, limit: int, scroll: int = 0,
             try:
                 then(json.loads(v.evaluate_javascript_finish(res).to_string()))
             except (GLib.Error, ValueError, TypeError) as e:
-                seen["error"] = seen["error"] or str(getattr(e, "message", e))
+                wrong(e)
                 if then is read:
                     Gtk.main_quit()
         seen["busy"] = time.monotonic()
@@ -221,21 +252,21 @@ def open_page(url: str, product: str, limit: int, scroll: int = 0,
 
     def at_end(got: list[int]) -> None:
         seen["grows"], seen["height"] = got[0] > seen["height"], got[0]
-        more["scrolled"] += 1
+        known["scrolled"] += 1
 
     def read(got: list[object]) -> None:
-        seen["url"], seen["html"] = got[0], got[1]
+        known.update(url=got[0], html=got[1])
         if scroll:
-            more["end"] = not seen["grows"] or got[2] <= seen["height"]
+            known["end"] = not seen["grows"] or got[2] <= seen["height"]
         if not todo:
             Gtk.main_quit()
 
     def draw(got: list[int]) -> None:
         def drawn(v: object, res: object) -> None:
             try:
-                more["picture"] = base64.b64encode(to_png(v.get_snapshot_finish(res))).decode("ascii")
+                known["picture"] = to_png(v.get_snapshot_finish(res))
             except Exception as e:  # noqa: BLE001 - the text of the page is there all the same
-                more["picture_error"] = f"{type(e).__name__}: {getattr(e, 'message', e)}"[:200]
+                known["picture_error"] = f"{type(e).__name__}: {getattr(e, 'message', e)}"
             Gtk.main_quit()
         seen["busy"] = time.monotonic()
         fits = got[0] <= 2 * WIDTH and got[1] <= 2 * TALLEST        # else what the window shows
@@ -246,11 +277,12 @@ def open_page(url: str, product: str, limit: int, scroll: int = 0,
         now = time.monotonic()
         if seen["busy"]:
             if now - seen["busy"] > ANSWER:
+                known.setdefault("picture_error", "the page stopped answering")
                 Gtk.main_quit()
             return True
-        ready = settled(now, seen["finished"], seen["last"]) or now - begin > LAST if seen["since"] is None \
+        ready = settled(now, seen["finished"], seen["last"]) or now - begin > last if seen["since"] is None \
             else step_over(now, seen["since"], seen["last"], seen["pending"])
-        if ready and (step := next_step(todo, now - begin, seen["grows"])) is not None:
+        if ready and (step := next_step(todo, now - begin, seen["grows"], seconds)) is not None:
             if step == "html":
                 run(READ, read)
             elif step == "picture":
@@ -268,17 +300,17 @@ def open_page(url: str, product: str, limit: int, scroll: int = 0,
             seen["finished"] = None
 
     def failed(_v: object, _event: object, _uri: str, error: object) -> bool:
-        seen["error"] = seen["error"] or str(getattr(error, "message", error))
+        wrong(error)
         Gtk.main_quit()
         return True
 
     def decide(_v: object, decision: object, kind: object) -> bool:
         if kind == WebKit2.PolicyDecisionType.RESPONSE:
             if decision.is_main_frame_main_resource():
-                seen["status"] = decision.get_response().get_status_code()
+                known["status"] = decision.get_response().get_status_code()
             if decision.is_mime_type_supported():
                 return False
-            seen["error"] = "a file, not a page"
+            known["error"] = "a file, not a page"
         elif kind == WebKit2.PolicyDecisionType.NAVIGATION_ACTION:
             uri = decision.get_navigation_action().get_request().get_uri() or ""
             if uri.startswith(("http://", "https://", "about:")):
@@ -314,19 +346,26 @@ def open_page(url: str, product: str, limit: int, scroll: int = 0,
     view.load_uri(url)
     GLib.timeout_add(250, tick)
     Gtk.main()
-    display.kill()
-    return result(str(seen["html"]), str(seen["url"]), int(seen["status"]), str(seen["error"]), limit) | more
 
 
-def main(argv: list[str]) -> int:  # pragma: no cover - needs WebKitGTK
-    url, product, limit, scroll, picture = [*argv, "0", "0"][:5]
+def main(argv: list[str]) -> None:
+    url, product, limit, seconds, scroll, picture = argv
+    known: dict[str, object] = {"url": "", "status": 0, "html": "", "error": ""}
+    once = threading.Lock()
+
+    def answer() -> None:
+        with once:                      # never given back: the process ends in here
+            with open(1, "wb", closefd=False) as out:
+                out.write(frame(known, int(limit)))
+            os._exit(0)                 # broadwayd and WebKit's processes end with the sandbox
+    watch = threading.Timer(float(seconds), answer)         # GLib's own timers wait for what WebKit does
+    watch.daemon = True
+    watch.start()
     try:
-        out = open_page(url, product, int(limit), int(scroll), picture == "1")
+        open_page(url, product, float(seconds), int(scroll), picture == "1", known)
     except Exception as e:  # noqa: BLE001 - the caller reads the reason from the answer
-        out = result("", "", 0, f"{type(e).__name__}: {e}"[:300], 0)
-    sys.stdout.write(json.dumps(out))
-    sys.stdout.flush()
-    os._exit(0)                     # WebKit's processes end with the sandbox
+        known["error"] = known["error"] or f"{type(e).__name__}: {e}"
+    answer()
 
 
 if __name__ == "__main__":  # pragma: no cover

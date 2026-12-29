@@ -26,6 +26,11 @@ RestrictRealtime=yes
 # bubblewrap then cannot build the tool sandbox. NoNewPrivileges already makes set-id bits useless here.
 SystemCallArchitectures=native
 LimitCORE=0
+# The programs of the sandbox count here, too. 2.4 GB of 4: a page with pictures took 0.3 GB when measured, and each of
+# its processes may take 2 GB at most. The rest stays for the desktop, whatever a hostile page does.
+MemoryMax=60%
+# Too much memory ends the largest process, usually the page, and not the gateway with every other call.
+OOMPolicy=continue
 
 [Install]
 WantedBy=default.target

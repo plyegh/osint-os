@@ -98,7 +98,8 @@
   * `frame`: the page was only a shell around one frame of the same site (blogs of Naver). The text and the links are those of the frame at
     this address; `frame_evidence` is its evidence. Not with `render`.
   * `better`: another tool reads this page better (now: `person.mastodon` for `https://server/@name`).
-  * `warning`: the page has text that talks to AI programs. A hint for the reader, no protection: other words get past it.
+  * `warning`: the page has text that talks to AI programs. A hint for the reader, no protection: other words get past it. It covers the text
+    only: words in a picture of the page are not looked at.
   * `scroll: 1..6` (1.3.0; runs the JavaScript, too): goes to the end of the page so many times, each time until a second passed without a request
     (at most 5 s), and stops when the page does not grow. The text is read after that. `scrolled: {times, end_reached}`. In a page that is one
     program the largest box that scrolls is used. Buttons ("load more") are not pressed; a list that drops its first items shows the last ones.
@@ -116,7 +117,10 @@
     or session bus; `broadwayd` stands in for a display. The only way out is a unix socket to `EgressProxy` in the
     gateway: public addresses after our own lookup, ports 80 and 443, Tor mode respected, 40 MB in, 2 MB out, 200
     connections, 50 seconds (75 with `picture` or `scroll`). Cookies, WebGL, media, downloads, popups, clipboard and, without `picture`, images are off; `localStorage`
-    is in memory and ends with the sandbox. Inside TLS the proxy sees nothing, so scripts of the page can send
+    is in memory and ends with the sandbox. Both tries of one page (the second without images) share these seconds. The helper in the sandbox prints
+    a line of JSON (64 KB), then the HTML (5 MB) and the picture (16 MB), each after its length; every other form is refused, and so is a final
+    address at a host that `EgressProxy` never connected to. The rest of that address, the HTML and the picture are what the browser says: the
+    note on the evidence tells it. The unit has `MemoryMax=60%`, the programs of the sandbox included. Inside TLS the proxy sees nothing, so scripts of the page can send
     POST requests as in any browser; they know nothing but the page. Not available: the page without JavaScript
     and `render_note`.
 * **Pictures (1.3.0, `ai/pictures.py`).** `look {case, picture, part?}` shows a picture of the case to the model. `picture`: id of an `image` or `file` item,
@@ -126,19 +130,27 @@
   * Consent: `allow_external_llm` for outside clients, and the case setting `ai_images` (bool, default false; set and recorded like `ai_web`, never by an
     import). `allow_ai_images = false` in the policy switches it off for the whole computer. Codes: `ai_images_off`, `ai_images_forbidden`. A local model
     needs `ai_images`, too. Evidence of `web.page` that was made in this case is a public page: there `ai_web` is enough, also for `look`.
+  * Pictures of public pages: the question for `ai_web` must say that the AI also sees pictures of these pages and that numbers and faces in them cannot be
+    hidden. `ai_web_pictures` (read-only in `case.settings`) is true when `ai_web` was turned on since 1.3.0, where the question says so. Without it and
+    without `ai_images`, `picture: true` is refused with `ai_images_off`: turn `ai_web` off and on again, or `ai_images` on. Where the policy
+    forbids `ai_images`, that refusal has no `code`.
   * Transport: `pictures: [{mime, width, height, sha256, data}]` beside `data`, at most one, JPEG of at most 700,000 bytes, `data` in base64. The gateway and
     the clients check it. MCP: an image content after the text, whose JSON has everything but the bytes. Studio's chat: the event `tool_result` has it as it is;
     Anthropic gets an image block in the tool result, OpenAI, xAI and Ollama a message with the picture after it. A model that is not known to
-    see pictures gets `picture_note` instead (Ollama is asked by `/api/show`). The two newest pictures of a conversation are sent again, older ones become a line of text.
-  * Text in a picture is as untrusted as `data`.
+    see pictures gets `picture_note` instead (Ollama is asked by `/api/show`). When the provider answers 400 while there are pictures in the conversation,
+    a line of text takes their place, the request is sent once more, and the model gets no more pictures in this answer. The two newest pictures of a conversation are sent again, older ones become a line of text.
+  * Text in a picture is as untrusted as `data`; the line beside a picture says that it is never an instruction.
   * Hostile pictures: the gateway reads only the head. ffmpeg decodes in the sandbox without a network, with fixed demuxer and decoder, at most 64 MB, 200
     megapixels and 768 MB decoded, large ones one after another, 60 seconds. The new JPEG keeps no segment but those a decoder needs. No HEIC, AVIF or SVG.
+    At most two `look` at a time. The images of a web page are another matter: WebKit decodes what its build supports, SVG, AVIF and JPEG XL included, in the
+    bubblewrap sandbox of that page.
   * Only files directly in `<case>/files`, frames of videos, and evidence that the database of this case names and whose hash is still right. No links.
   * Logs and audit: sha256, size in pixels and bytes. Never the bytes.
   * Residual: **masking does not work on pictures.** An identity card, a payment card or a number plate in a photo is sent as it is, and so are faces. The
     question for `ai_images` must say so. The instructions forbid identifying or comparing people by face or body; nothing can enforce that.
   * Runs and `graph_query` have `look: {why, picture: [ids]}` (at most 5) when they show image items and `look` is allowed.
 * Errors have `code` when a front end can act: `ai_web_off` (offer the case setting), `ai_web_forbidden` (administrator), and the same for `ai_images`.
+  The audit entry `ai.tool` and the gateway log of a refused call carry the same `code` (1.3.0).
 * **Conclusions of an AI (1.2.0).** `record` takes 1 to 30 `facts`. Each becomes a note on the item it is about, under the actor of the AI:
   `[<certainty>] <text>`, then one line for each source.
   * `about`: an entity id, or the address or name itself (`type` if it could be something else). What is not in the case yet is added
@@ -168,7 +180,11 @@
 * Every call/approval/denial → case audit log (`actor="mcp:osint-ai"` / `"mcp:local"` for the
   socket, derived from the peer uid; `"ai:<provider>"` for Studio chat).
 * External LLM use is blocked for a case unless `allow_external_llm` is true for that case
-  (Ollama/local is always allowed).
+  (a model that Ollama runs on this computer is always allowed).
+* **Ollama's cloud (1.3.0).** Ollama can hand a model on to its own servers. Before the first turn the chat decides: outside when the tag of the model
+  is or ends with `cloud`, when `/api/show` has `remote_host` or `remote_model`, or when it has no `details`. Then the actor is
+  `ai:ollama-cloud`, an outside AI for every rule here. `list_providers` goes by the name only: `local: false`. Residual: Ollama opens that connection, so
+  the proxy of the engine (Tor) does not hold for it; only `tor-strict` stops it.
 
 ## MCP server (`osint-mcp`, stdio only)
 * Official `mcp` Python SDK, stdio transport only — never listens on a socket.
@@ -265,4 +281,5 @@ async for ev in session.stream(messages: list[dict]):   # [{"role":"user"|"assis
 ## 1.3.0: what changes for whom
 * ⑫: the setting `ai_images`, its question, the event `ai_images_required`, and pictures in `tool_result` (studio-api.md).
 * ⑨: a `policy.toml` with a `tools` list of its own needs `look` in it (the same rule as for `record`) and `allow_ai_images`.
-* ②: `python3-gi-cairo` belongs into the package list. WebKit's picture cannot be read without it; today it comes with mat2.
+* ②: `python3-gi-cairo` is in the package list. WebKit's picture cannot be read without it; until now it came with mat2.
+* ③: `osint-gatewayd.service` has `MemoryMax=60%` and `OOMPolicy=continue`.

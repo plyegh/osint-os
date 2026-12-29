@@ -164,4 +164,6 @@ The audit log keeps type and value of a removed item; texts, notes and evidence 
 ## 1.3.0
 * `case.settings["ai_images"]` (bool, default False): an AI may see the pictures of this case (ai-gateway.md, "Pictures"). The rules are those of `ai_web`:
   only `cli` or `gui` change it, every change and refusal is in the audit log, an import does not take it over.
+* `case.settings["ai_web_pictures"]` (bool, read-only): set by the engine together with `ai_web`. False in a case where `ai_web` was turned on before 1.3.0:
+  the question did not name pictures of pages then (ai-gateway.md, "Pictures").
 * A picture of a page is evidence of the module `web.page` with `content_type` `image/png`.

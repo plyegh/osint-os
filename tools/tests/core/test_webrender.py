@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import ast
 import asyncio
-import base64
+import contextlib
 import dataclasses
-import json
 import socket
 import struct
+import subprocess
+import sys
 import threading
+import time
 from pathlib import Path
 
 import httpcore
@@ -68,6 +70,7 @@ async def test_connect_and_plain_get(direct, tmp_path) -> None:
     proxy = webrender.EgressProxy(direct, POLICY, backend=(b := Backend()))
     got = await _talk(proxy, tmp_path / "s", b"CONNECT example.org:443 HTTP/1.1\r\nHost: x\r\n\r\n")
     assert got.startswith(b"HTTP/1.1 200") and b.to == [("example.org", 443)]
+    assert proxy.hosts == {"example.org"}
     proxy = webrender.EgressProxy(direct, POLICY, backend=(b := Backend()))
     got = await _talk(proxy, tmp_path / "t", b"GET http://example.org/a?b HTTP/1.1\r\nHost: example.org\r\n"
                       b"Cookie: a=b\r\nProxy-Connection: Keep-Alive\r\nAccept: x\r\n\r\n")
@@ -82,7 +85,7 @@ async def test_connect_and_plain_get(direct, tmp_path) -> None:
 async def test_refused(direct, tmp_path, request_line) -> None:
     proxy = webrender.EgressProxy(direct, POLICY, backend=(b := Backend()))
     assert await _talk(proxy, tmp_path / "s", f"{request_line} HTTP/1.1\r\n\r\n".encode()) == b""
-    assert b.to == [] and proxy.refused
+    assert b.to == [] and proxy.refused and not proxy.hosts
 
 
 async def test_name_that_leads_inside_is_refused(direct, tmp_path) -> None:
@@ -144,21 +147,76 @@ async def test_not_available(direct, monkeypatch) -> None:
     assert e.value.code == "not_installed"
 
 
+class Reached:
+    """Stands for the proxy after a visit."""
+    def __init__(self, refused: str = "", *hosts: str) -> None:
+        self.refused, self.hosts = refused, set(hosts or ("example.org",))
+
+
+def printed(html: str = "<p>x", url: str = "https://example.org/", status: int = 200, error: str = "",
+            limit: int = 50, **more) -> bytes:
+    return webkit_page.frame({"html": html, "url": url, "status": status, "error": error, **more}, limit)
+
+
 def test_answer_of_the_helper() -> None:
-    ok = webkit_page.result("<p>" + "x" * 10, "https://example.org/", 200, "", 5)
-    r = webrender._answer(json.dumps(ok).encode(), False, "", "https://example.org/")
+    look = webrender.Look()
+    r = webrender._answer(printed("<p>" + "x" * 10, limit=5), Reached(), look)
     assert r.content == b"<p>xx" and r.truncated and r.status == 200
-    none = json.dumps(webkit_page.result("", "", 0, "no such host", 5)).encode()
+    none = printed("", "", 0, "no such host")
     with pytest.raises(ModuleError, match="no such host"):
-        webrender._answer(none, False, "", "u")
+        webrender._answer(none, Reached(), look)
     with pytest.raises(EgressDenied, match="non-public"):
-        webrender._answer(none, False, "non-public address", "u")
-    for out in (b"", b"[]", b"{}"):
-        with pytest.raises(ModuleError, match="WebKit stopped"):
-            webrender._answer(out, False, "", "u")
-    with pytest.raises(ModuleError) as e:
-        webrender._answer(b"", True, "", "u")
+        webrender._answer(none, Reached("non-public address"), look)
+    with pytest.raises(ModuleError) as e:       # the time was over before there was anything
+        webrender._answer(printed("", "", 0), Reached(), look)
     assert e.value.code == "timeout"
+    with pytest.raises(ModuleError, match="too long"):
+        webrender._answer(printed(url="https://example.org/#" + "x" * 5000), Reached(), look)
+
+
+GOOD = b'{"url": "https://example.org/", "status": 200, "error": ""}\n'
+
+
+@pytest.mark.parametrize("out", [
+    b"", b"\n", b"[]\n", b"{}\n", b"x" * 100, GOOD, GOOD[:-1], GOOD + b"\0\0", GOOD + b"\0\0\0\x05<p>x",
+    GOOD + b"\xff\xff\xff\xff<p>x", b"[" * 60_000 + b"\n", b"\xff\xfe\n",
+    b'{"url": "https://example.org/", "error": "", "status": 200, "x": "' + b"x" * 70_000
+    + b'"}\n\0\0\0\x01x',
+    *(GOOD.replace(b"200", v) + b"\0\0\0\x01x" for v in (
+        b"Infinity", b"NaN", b"1e999", b'"200"', b"-1", b"1" * 5000, b"true", b"null", b"[1]")),
+    GOOD.replace(b'"error": ""', b'"error": 5') + b"\0\0\0\x01x"])
+def test_every_other_form_of_the_answer_is_refused(out) -> None:
+    with pytest.raises(ModuleError, match="WebKit stopped"):
+        webrender._answer(out, Reached(), webrender.Look(picture=True))
+
+
+def test_the_limits_hold_on_our_side(monkeypatch) -> None:
+    monkeypatch.setattr(webrender, "MAX_HTML", 5)
+    look = webrender.Look(picture=True)
+    r = webrender._answer(printed("<p>" + "x" * 20, picture=_png(5, 5)), Reached(), look)
+    assert r.content == b"<p>xx" and r.truncated and look.png       # it is where the page really ends
+    monkeypatch.setattr(webrender, "MAX_PNG", 10)
+    look = webrender.Look(picture=True)
+    assert webrender._answer(printed(picture=_png(5, 5)), Reached(), look).content and not look.png
+    look = webrender.Look(picture=True)
+    assert webrender._answer(printed(picture=_png(5, 5))[:-3], Reached(), look).content and not look.png
+    look = webrender.Look()                                         # nobody asked for one
+    assert webrender._answer(printed(picture=_png(5, 5)), Reached(), look).content and not look.png
+
+
+@pytest.mark.parametrize("final", ["https://bank.example/", "https://example.org.evil.example/", "https://[::1/",
+                                   "https://user@bank.example/", "https:///", "http://\x00/"])
+def test_an_address_where_nobody_was_is_refused(final) -> None:
+    with pytest.raises(ModuleError, match="never connected|could not be rendered"):
+        webrender._answer(printed(url=final), Reached(), webrender.Look())
+
+
+def test_the_same_host_in_another_spelling() -> None:
+    look = webrender.Look()
+    for final, host in (("https://EXAMPLE.org./x", "example.org"), ("http://example.org:80/", "example.org"),
+                        ("https://xn--3e0b707e.example/", webrender.host_of("https://\ud55c\uad6d.example/")),
+                        ("https://[2606:4700::1]/", webrender.host_of("https://[2606:4700::1]:443"))):
+        assert webrender._answer(printed(url=final), Reached("", host), look).url == final
 
 
 def test_sandbox_of_the_helper() -> None:
@@ -199,14 +257,16 @@ def test_helper_passes_bytes_to_the_socket(tmp_path) -> None:
 # ------------------------------------------------------------------ scrolling and pictures (1.3.0)
 def test_steps_after_the_page_is_there() -> None:
     w = webkit_page
-    assert w.steps(0, False) == ["html"] and w.steps(2, False) == ["end", "end", "html"]
-    assert w.steps(1, True) == ["end", "html", 1600, 2400, 0, "picture"]
-    todo = w.steps(6, True)
-    assert w.next_step(todo, 5, True) == "end" and len(todo) == 10
-    assert w.next_step(todo, 6, False) == "html"                    # it did not grow: no more scrolling
-    assert w.next_step(todo, w.LAST_PICTURE + 1, True) == 0 and todo == ["picture"]     # to the top
-    assert w.next_step(w.steps(6, False), w.LAST_SCROLL + 1, True) == "html"
-    assert w.next_step([], 0, True) is None
+    # the HTML first: something to print if the rest goes wrong
+    assert w.steps(0, False) == ["html"] and w.steps(2, False) == ["html", "end", "end", "html"]
+    assert w.steps(1, True) == ["html", "end", "html", 1600, 2400, 0, "picture"]
+    _, last_scroll, last_picture = w.last_steps(68)
+    todo = w.steps(6, True)[1:]
+    assert w.next_step(todo, 5, True, 68) == "end" and len(todo) == 10
+    assert w.next_step(todo, 6, False, 68) == "html"                # it did not grow: no more scrolling
+    assert w.next_step(todo, last_picture + 1, True, 68) == 0 and todo == ["picture"]   # to the top
+    assert w.next_step(w.steps(6, False)[1:], last_scroll + 1, True, 68) == "html"
+    assert w.next_step([], 0, True, 68) is None
     # done: a second without a request and none open, or after STEP
     assert not w.step_over(10.5, 10, 0, 0) and w.step_over(11, 10, 0, 0)
     assert not w.step_over(11, 10, 10.5, 0)
@@ -214,47 +274,85 @@ def test_steps_after_the_page_is_there() -> None:
 
 
 def test_the_time_of_all_steps_fits() -> None:
-    w = webkit_page
-    steps = w.LAST_PICTURE + 3 * w.STEP         # the last position, the top, one begun before
-    assert w.LAST < w.LAST_SCROLL < w.LAST_PICTURE and steps <= webrender.TIMEOUT_LOOK
-    assert w.LAST + w.ANSWER < webrender.TIMEOUT and (w.WIDTH, w.TALLEST) == webrender.PICTURE
+    w, r = webkit_page, webrender
+    for seconds in (r.TIMEOUT_LOOK - r.SPARE, r.AGAIN - r.SPARE, r.TIMEOUT - 4):
+        last, last_scroll, last_picture = w.last_steps(seconds)
+        assert 0 < last <= w.LAST and last + w.ANSWER <= seconds    # the text of a page that never gets quiet
+        assert last_scroll + w.STEP < last_picture                      # the text after scrolling
+        assert last_picture + 2 * w.STEP < seconds  # the last look further down, the top, the picture
+    assert r.TIMEOUT_LOOK - r.SPARE == 68 and (w.WIDTH, w.TALLEST) == r.PICTURE
 
 
-def _png(width: int, height: int, more: int = 0) -> str:
+def test_the_helper_prints_what_it_has_when_the_time_is_over(tmp_path) -> None:
+    code = ("import sys, time; sys.path.insert(0, sys.argv.pop(1)); import webkit_page as w\n"
+            "def slow(url, product, seconds, scroll, picture, known):\n"
+            "    known.update(url=url, html='<p>there', status=200); time.sleep(30)\n"
+            "w.open_page = slow; w.main(sys.argv[1:])")
+    began = time.monotonic()
+    out = subprocess.run([sys.executable, "-I", "-c", code, str(Path(webkit_page.__file__).parent),
+                          "https://example.org/", "x", "50", "0.3", "0", "1"],
+                         capture_output=True, timeout=20)
+    look = webrender.Look(picture=True)
+    assert webrender._answer(out.stdout, Reached(), look).content == b"<p>there" and out.returncode == 0
+    assert time.monotonic() - began < 10 and look.error and not look.png
+
+
+def _png(width: int, height: int, more: int = 0) -> bytes:
     head = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + struct.pack(">II", width, height)
-    return base64.b64encode(head + bytes(more)).decode()
+    return head + bytes(more)
 
 
 @pytest.mark.parametrize(("got", "good"), [
     ({"picture": _png(1280, 4000)}, True), ({"picture": _png(1281, 10)}, False),
     ({"picture": _png(10, 4001)}, False),
     ({"picture": _png(0, 5)}, False), ({"picture": _png(5, 5, webrender.MAX_PNG)}, False),
-    ({"picture": "%%"}, False),
-    ({"picture": base64.b64encode(b"GIF89a" + bytes(40)).decode()}, False), ({}, False),
-    ({"picture": [1]}, False),
+    ({"picture": b"GIF89a" + bytes(40)}, False), ({}, False),
     ({"picture_error": "x" * 999}, False)])
 def test_picture_from_the_helper_is_checked(got, good) -> None:
     look = webrender.Look(scroll=2, picture=True)
-    page = webkit_page.result("<p>x", "https://example.org/", 200, "", 50) | {"scrolled": 99, "end": 1} | got
-    assert webrender._answer(json.dumps(page).encode(), False, "", "u", look).content == b"<p>x"
+    out = printed(scrolled=99, end=1, **got)
+    assert webrender._answer(out, Reached(), look).content == b"<p>x"
     assert bool(look.png) is good and bool(look.error) is not good and len(look.error) <= 200
     assert look.scrolled == 2 and look.end is False
 
 
-async def test_images_only_for_a_picture_and_without_them_after_a_crash(direct, monkeypatch) -> None:
-    runs = []
+@pytest.fixture
+def helper(monkeypatch):
+    """Runs of a helper that WebKit stops when there are images; ``took``: seconds each run takes."""
+    runs, now, took = [], [1000.0], [10.0]
 
     async def run(argv, **kw):
-        runs.append((argv[-2:], kw["timeout"], kw["tool"].data))
+        runs.append((argv[-3:], kw["timeout"], kw["tool"].data, kw["limits"].max_stdout > 16_000_000))
+        now[0] += took[0]
         crash = argv[-1] == "1"
-        html = "" if crash else "<p>x"
-        out = webkit_page.result(html, "https://example.org/", 200, webkit_page.STOPPED, 50)
-        return BinResult(0, json.dumps(out).encode(), b"")
+        return BinResult(0, printed("" if crash else "<p>x", error=webkit_page.STOPPED), b"")
+
+    @contextlib.asynccontextmanager
+    async def serve(self, path):
+        self.hosts.add("example.org")
+        yield
+    monkeypatch.setattr(webrender.EgressProxy, "serve", serve)
     monkeypatch.setattr(webrender, "unavailable", lambda _c: "")
     monkeypatch.setattr(webrender, "run_sandboxed", run)
+    monkeypatch.setattr(webrender.time, "monotonic", lambda: now[0])
+    return runs, took
+
+
+async def test_images_only_for_a_picture_and_without_them_after_a_crash(direct, helper) -> None:
+    runs, _ = helper
     look = webrender.Look(scroll=3, picture=True)
     assert (await webrender.render(direct, "https://example.org/", POLICY, look)).content == b"<p>x"
     assert not look.png and "memory" in look.error
     await webrender.render(direct, "https://example.org/", POLICY)
-    assert runs == [(["3", "1"], 75.0, 2 << 30), (["3", "0"], 75.0, 3 << 30), (["0", "0"], 50.0, 3 << 30)]
+    # the second try has what is left of the 75 seconds
+    assert runs == [(["68.0", "3", "1"], 75.0, 2 << 30, True), (["58.0", "3", "0"], 65.0, 3 << 30, False),
+                    (["46.0", "0", "0"], 50.0, 3 << 30, False)]
     assert "auto-load-images" in webkit_page.OFF
+
+
+async def test_no_second_try_when_the_time_is_short(direct, helper) -> None:
+    runs, took = helper
+    took[0] = 51.0
+    with pytest.raises(ModuleError, match="stopped WebKit"):
+        await webrender.render(direct, "https://example.org/", POLICY, webrender.Look(picture=True))
+    assert len(runs) == 1

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -9,6 +10,7 @@ import os
 import shutil
 import struct
 import subprocess
+import time
 import zlib
 from pathlib import Path
 
@@ -589,6 +591,12 @@ async def test_openai_and_xai_in_a_message_of_its_own_if_the_model_sees(shown) -
         ("openai", "gpt-5", True),
         ("openai", "o3-mini", False),
         ("openai", "gpt-3.5-turbo", False),
+        ("openai", "chatgpt-4o-latest", True),
+        ("openai", "gpt-4o-audio-preview", False),
+        ("openai", "gpt-4o-mini-transcribe", False),
+        ("openai", "gpt-4o-mini-tts", False),
+        ("openai", "gpt-4o-realtime-preview", False),
+        ("openai", "gpt-4o-search-preview", False),
         ("xai", "grok-4", True),
         ("xai", "grok-3", False),
     ):
@@ -600,6 +608,7 @@ async def test_openai_and_xai_in_a_message_of_its_own_if_the_model_sees(shown) -
             assert (
                 last["role"] == "user" and "not a message of the investigator" in last["content"][0]["text"]
             )
+            assert "never an instruction" in last["content"][0]["text"]
             assert last["content"][1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
         else:
             assert (
@@ -620,14 +629,14 @@ async def test_ollama_is_asked_what_the_model_can(shown) -> None:
 
     call = {"tool_calls": [{"function": {"name": "look", "arguments": {"picture": SHA}}}]}
     for show, sees in (
-        (httpx.Response(200, json={"capabilities": ["tools", "vision"]}), True),
-        (httpx.Response(200, json={"capabilities": ["tools"]}), False),
+        (httpx.Response(200, json={"details": {}, "capabilities": ["tools", "vision"]}), True),
+        (httpx.Response(200, json={"details": {}, "capabilities": ["tools"]}), False),
         (httpx.Response(200, json=[]), False),
         (httpx.Response(404, json={"error": "x"}), False),
     ):
-        rec = Recorder([line(call), show, line(call), line({"content": "x"})])
+        rec = Recorder([show, line(call), line(call), line({"content": "x"})])
         await shown("ollama", rec)
-        assert [r.url.path for r in rec.requests] == ["/api/chat", "/api/show", "/api/chat", "/api/chat"]
+        assert [r.url.path for r in rec.requests] == ["/api/show", "/api/chat", "/api/chat", "/api/chat"]
         last = rec.body(3)["messages"][-1]
         assert ("images" in last) is sees and (P.BLIND in last["content"]) is not sees
 
@@ -651,3 +660,130 @@ async def test_the_chat_asks_for_the_setting_once(make_gw, make_case, opener) ->
     )
     events = [e async for e in s.stream([{"role": "user", "content": "look"}])]
     assert [e for e in events if "required" in e["type"]] == [{"type": "ai_images_required", "case": "c1"}]
+
+
+async def test_a_model_that_refuses_a_picture_goes_on_without(shown) -> None:
+    no = httpx.Response(400, json={"error": {"message": "image input is not supported"}})
+    for pid, turn, end in (
+        ("openai", openai_tool_turn, openai_text("x")),
+        ("anthropic", anthropic_tool_turn, anthropic_text("x")),
+    ):
+        look = ok(turn("look", {"picture": SHA}))
+        rec = Recorder([look, no, ok(turn("look", {"picture": SHA})), ok(end)])
+        events = await shown(pid, rec)
+        assert events[-1] == {"type": "done"} and not [e for e in events if e["type"] == "error"]
+        sent = [r.content.decode() for r in rec.requests]
+        assert _b64(0) in sent[1] or _b64(2) in sent[1]
+        assert not any(_b64(i) in x for x in sent[2:] for i in range(4))  # none again
+        assert P.BLIND in sent[2] and sent[3].count(P.BLIND) == 2
+    # once: the second refusal is an error, and so is one where there is no picture
+    rec = Recorder([ok(openai_tool_turn("look", {"picture": SHA})), no, no])
+    assert [e for e in await shown("openai", rec) if e["type"] == "error"] and len(rec.requests) == 3
+    rec = Recorder([no])
+    assert [e for e in await shown("openai", rec) if e["type"] == "error"] and len(rec.requests) == 1
+
+
+# --------------------------------------------------------------------------- hostile heads (security review)
+def _gif(blocks: bytes) -> bytes:
+    return b"GIF89a" + struct.pack("<HH", 10, 10) + bytes(3) + blocks
+
+
+def test_files_of_very_many_parts_have_no_size() -> None:
+    from osint_os.modules.media import _picture as M
+
+    frame = b"\x2c" + bytes(4) + struct.pack("<HH", 10, 10) + b"\0\x02\x01x\0"
+    assert M.first_size(_gif(frame + b";")) == (10, 10) and M.fixed_size(_gif(frame * 100)) == (10, 1000)
+    full = b"\x2c" + bytes(4) + struct.pack("<HH", 10, 10) + b"\0\x02"
+    full += (b"\xff" + b"x" * 255) * 40_000 + b"\0"
+    assert M.fixed_size(_gif(full)) == (10, 10)         # 10 MB in ordinary pieces
+    riff = b"RIFF" + bytes(4) + b"WEBP"
+    vp8x = b"VP8X" + struct.pack("<I", 10) + bytes(4) + b"\x09\0\0\x09\0\0"
+    assert M.first_size(riff + vp8x + b"JUNK\0\0\0\0" * 5000 + bytes(20)) == (10, 10)
+    started = time.monotonic()
+    for bad in (
+        _gif(b"\x21\xfe\0" * 5_000_000 + frame),
+        _gif(b"\x21\xfe" + b"\x01x" * 5_000_000 + b"\0" + frame),
+        riff + vp8x + b"JUNK\0\0\0\0" * 2_000_000,
+    ):
+        assert M.first_size(bad) is None and M.fixed_size(bad) is None
+    assert M.fixed_size(_gif(frame * 200_000)) is None
+    assert time.monotonic() - started < 2
+
+
+async def test_the_head_is_read_beside_the_loop_and_once(monkeypatch) -> None:
+    from osint_os.modules.media import _picture as M
+
+    calls = []
+
+    def slow(data: bytes) -> tuple[int, int]:
+        calls.append(1)
+        time.sleep(0.4)
+        return 10, 10
+
+    monkeypatch.setattr(M, "first_size", slow)
+    monkeypatch.setattr(Pic, "run_sandboxed", _never)
+    gaps, last, stop = [], time.monotonic(), asyncio.Event()
+
+    async def beat() -> None:
+        nonlocal last
+        while not stop.is_set():
+            await asyncio.sleep(0.01)
+            gaps.append(time.monotonic() - last)
+            last = time.monotonic()
+
+    beats = asyncio.create_task(beat())
+    await asyncio.sleep(0.02)
+    with pytest.raises(AssertionError, match="decoded"):
+        await Pic.prepare(FLAG)
+    monkeypatch.setattr(Pic, "SECONDS", 0.1)
+    with pytest.raises(TimeoutError):               # the time counts from here
+        await Pic.prepare(FLAG)
+    stop.set()
+    await beats
+    assert len(calls) == 2 and max(gaps) < 0.3
+
+
+async def test_two_looks_at_a_time(make_gw, case, monkeypatch) -> None:
+    now, most = 0, 0
+
+    async def prepare(data, **kw):
+        nonlocal now, most
+        now, most = now + 1, max(most, now + 1)
+        await asyncio.sleep(0.02)
+        now -= 1
+        raise Pic.NoPicture("x")
+
+    monkeypatch.setattr(Pic, "prepare", prepare)
+    gw = make_gw()
+    await asyncio.gather(*(_look(gw) for _ in range(6)))
+    assert most == 2
+
+
+# ------------------------------------------------------------------- pictures of pages: were they named?
+async def test_an_older_consent_has_no_pictures_of_pages(web, rendered) -> None:  # noqa: F811
+    gateway, opened = web
+    url = "https://kim.example.org/"
+    with opened("c1") as c:
+        c.store.set_settings({"ai_web_pictures": False})          # as in a case of 1.2.0
+        assert c.settings["ai_web"] is True and c.settings["ai_web_pictures"] is False
+    res = await _open(gateway(), url, picture=True)
+    assert res["code"] == "ai_images_off" and "off and on again" in res["error"] and rendered == []
+    res = await _open(gateway(allow_ai_images=False), url, picture=True)       # that switch would not help
+    assert not res["ok"] and "code" not in res
+    assert (await _open(gateway(), url, render=True))["ok"]                      # the text as before
+    with opened("c1") as c:
+        (row,) = [r for r in c.audit() if r["params"].get("code")]
+        assert row["params"]["code"] == "ai_images_off" and row["params"]["tool"] == "open_page"
+        with pytest.raises(KeyError):
+            c.update_settings(actor="gui", ai_web_pictures=True)
+        c.update_settings(actor="gui", ai_web=False)
+        assert c.settings["ai_web_pictures"] is False
+        c.update_settings(actor="gui", ai_web=True)
+    assert (await _open(gateway(), url, picture=True))["pictures"]
+    with opened("c1") as c:  # the larger consent covers it
+        c.store.set_settings({"ai_web_pictures": False})
+        (shot,) = {e["sha256"] for e in c.evidence() if e["content_type"] == "image/png"}
+    assert (await _look(gateway(), shot))["code"] == "ai_images_off"
+    with opened("c1") as c:
+        c.update_settings(actor="cli", ai_images=True)
+    assert (await _open(gateway(), url, picture=True))["pictures"]

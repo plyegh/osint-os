@@ -158,13 +158,48 @@ async def test_ollama_round_trip(chat) -> None:
              {"message": {"role": "assistant", "content": ""}, "done": True, "done_reason": "stop"}]
     nd = ("\n".join(json.dumps(x) for x in lines) + "\n").encode()
     final = (json.dumps({"message": {"role": "assistant", "content": "domain"}, "done": True}) + "\n").encode()
-    rec = Recorder([ok(nd, "application/x-ndjson"), ok(final, "application/x-ndjson")])
-    events = await collect(chat("ollama", rec))
+    rec = Recorder([SHOW, ok(nd, "application/x-ndjson"), ok(final, "application/x-ndjson")])
+    events = await collect(s := chat("ollama", rec))
+    assert s.actor == "ai:ollama" and str(rec.requests.pop(0).url) == "http://127.0.0.1:11434/api/show"
     assert [e["type"] for e in events] == ["tool_call", "tool_result", "delta", "done"]
     assert str(rec.requests[0].url) == "http://127.0.0.1:11434/api/chat"
     assert "authorization" not in rec.requests[0].headers
     assert rec.body(1)["messages"][-1] == {"role": "tool", "content": rec.body(1)["messages"][-1]["content"],
                                            "tool_name": "detect"}
+
+
+SHOW = httpx.Response(200, json={"details": {"family": "qwen3"}, "capabilities": ["tools"]})
+
+
+@pytest.mark.parametrize(("model", "show"), [
+    ("gpt-oss:120b-cloud", None), ("glm-4.6:cloud", None), ("glm-4.6:Cloud", None),
+    ("mine", {"details": {}, "remote_host": "https://ollama.com:443"}),
+    ("mine", {"details": {}, "remote_model": "gpt-oss:120b"}), ("mine", {"capabilities": []}), ("mine", [])])
+async def test_a_cloud_model_of_ollama_is_an_outside_ai(make_gw, make_case, opener, model, show) -> None:
+    make_case("secret", allow_external_llm=False)
+    make_case("open", allow_external_llm=True)
+    P.set_provider("ollama", enabled=True, model=model)
+    asked = [] if show is None else [httpx.Response(200, json=show)]
+    rec = Recorder(list(asked))
+    s = ChatSession("secret", "ollama", gateway=make_gw(), transport=httpx.MockTransport(rec), case_opener=opener)
+    events = await collect(s)
+    assert [e["type"] for e in events] == ["error", "done"] and "outside AI" in events[0]["message"]
+    assert [r.url.path for r in rec.requests] == ["/api/show"] * len(asked)     # nothing of the case was sent
+    call = {"message": {"tool_calls": [{"function": {"name": "graph_query", "arguments": {}}}]}, "done": True}
+    end = {"message": {"content": "x"}, "done": True}
+    rec = Recorder([*asked, *(ok((json.dumps(x) + "\n").encode()) for x in (call, end))])
+    s = ChatSession("open", "ollama", gateway=make_gw(), transport=httpx.MockTransport(rec), case_opener=opener)
+    assert next(e for e in await collect(s) if e["type"] == "tool_result")["result"]["ok"]
+    with opener("open") as c:
+        assert [r["actor"] for r in c.audit() if r["action"] == "ai.tool"] == ["ai:ollama-cloud"]
+
+
+def test_the_list_of_providers_does_not_call_a_cloud_model_local() -> None:
+    from osint_os.ai.policy import is_external
+    P.set_provider("ollama", enabled=True, model="gpt-oss:120b-cloud")
+    row = next(p for p in P.list_providers() if p["id"] == "ollama")
+    assert row["local"] is False and row["name"] == "Ollama (cloud)" and row["configured"]
+    assert is_external("ai:ollama-cloud") and not P.cloud_name("qwen3:8b") and not P.cloud_name("cloudy:8b")
 
 
 # ----------------------------------------------------------------------------- safety
@@ -316,14 +351,15 @@ async def test_plain_answers_are_asked_for_and_packed_ones_still_read(chat) -> N
 async def test_a_packed_answer_is_limited_after_unpacking(chat, provider, monkeypatch) -> None:
     monkeypatch.setattr(P, "MAX_STREAM_BYTES", 1_000_000)
     bomb = gzip.compress(b"x" * 200_000_000, 9)     # one line without an end, 200 KB on the way
+    first = [SHOW] if provider == "ollama" else []
     tracemalloc.start()
     try:
-        got = await collect(chat(provider, Recorder([packed(bomb)])))
+        got = await collect(chat(provider, Recorder([*first, packed(bomb)])))
         peak = tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()
     assert {"type": "error", "message": "provider response too large"} in got and peak < 20_000_000
-    got = await collect(chat(provider, Recorder([packed(bomb, status=500)])))
+    got = await collect(chat(provider, Recorder([*first, packed(bomb, status=500)])))
     assert any(e["type"] == "error" and "HTTP 500" in e["message"] and len(e["message"]) < 700 for e in got)
 
 

@@ -97,7 +97,8 @@ def test_only_the_investigator_sets_it(make_case, opener) -> None:
         c.update_settings(ai_web=True, actor="gui")
         assert c.settings["ai_web"] is True
         last = c.audit(limit=10)
-        assert any(a["action"] == "case.update_settings" and a["params"] == {"ai_web": True}
+        on = {"ai_web": True, "ai_web_pictures": True}
+        assert any(a["action"] == "case.update_settings" and a["params"] == on
                    and a["result"] == "ok" and a["actor"] == "gui" for a in last)
     assert not any("ai_web" in t["input_schema"]["properties"] for t in TOOLS.values())
 

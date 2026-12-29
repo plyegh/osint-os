@@ -49,7 +49,7 @@ def test_ai_notes_limits(client: TestClient) -> None:
 
 
 def ask(tool: str, actor: str = "mcp:claude", policy: Policy | None = None, **args: object) -> str:
-    """A real call through the gateway: the words of its refusal are what ``refused`` looks for."""
+    """A real call through the gateway: the code of its refusal is what ``refused`` looks for."""
     gate = PolicyGateway(policy or Policy(), case_opener=api.open_case)
     return asyncio.run(gate.call(actor, tool, {"case": "acme", **args})).get("code", "")
 
@@ -82,6 +82,21 @@ def test_refused_settings(client: TestClient) -> None:
         except PermissionError:
             pass
     assert refused(client) == ["ai_web"]
+
+
+def test_refusals_of_older_versions_have_words_only(client: TestClient) -> None:
+    make_case(client)
+    def row(result: str, **more: str) -> None:
+        with api.open_case("acme") as case:
+            case.audit_event("mcp:claude", "ai.tool", {"tool": "look", "args": {}, **more}, result)
+    words = "denied: look: this case does not let an AI see its pictures. Ask"
+    row(words, code="ai_images_forbidden")
+    row("denied: something else")
+    assert refused(client) == []
+    row(words)
+    assert refused(client) == ["ai_images"]
+    row("denied: other words", code="ai_web_off")
+    assert refused(client) == ["ai_images", "ai_web"]
 
 
 def test_refused_by_the_administrator_or_long_ago_is_not_offered(client: TestClient, monkeypatch) -> None:

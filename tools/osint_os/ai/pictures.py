@@ -151,9 +151,17 @@ def _filters(turn: int, part: Mapping[str, int] | None, most: tuple[int, int], s
     return ",".join([*steps, _ON_WHITE if see_through else "format=yuvj420p"])
 
 
-async def prepare(data: bytes, *, most: tuple[int, int] = LOOK,
-                  part: Mapping[str, int] | None = None) -> Picture:
-    """``data`` as a small JPEG without metadata. ``part``: x, y, w, h in percent of what a person sees."""
+@dataclass(frozen=True, slots=True)
+class _Head:
+    coder: tuple[str, str]      # demuxer and decoder of ffmpeg
+    size: tuple[int, int]
+    need: int                   # bytes in memory when decoded
+    turn: int
+    see_through: bool
+
+
+def _head(data: bytes) -> _Head:
+    """What the first bytes say, once. In a thread: a hostile file can make even this slow."""
     from ..modules.media import _picture as P  # loads every module: at first use only
     kind = P.picture_kind(data)
     if kind == "heic":
@@ -161,33 +169,44 @@ async def prepare(data: bytes, *, most: tuple[int, int] = LOOK,
                         "JPEG or PNG")
     if kind not in P.KINDS:
         raise NoPicture("this is not a picture (JPEG, PNG, WebP, GIF, BMP or TIFF)")
-    size = P.image_size(data) or P.fixed_size(data, only_first=True)
+    size = P.first_size(data)
     if size is None or min(size) < 1 or size[0] * size[1] > P.MAX_PIXELS:
         raise NoPicture("the size of the picture is not usable")
-    need = P.check_size(data, kind)                 # raises when it would become too large in memory
-    turn = orientation(data) if kind == "jpeg" else 1
-    full = (size[1], size[0]) if turn >= 5 else (size[0], size[1])
-    demuxer, decoder = P.KINDS[kind]
-    before = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1",
-              "-filter_threads", "1", "-protocol_whitelist", "file,pipe", "-max_pixels", str(P.MAX_PIXELS),
-              "-noautorotate", "-f", demuxer, "-c:v", decoder, "-i", "input", "-frames:v", "1",
-              "-map_metadata", "-1", "-vf", _filters(turn, part, most, kind in ("png", "webp", "gif"))]
-    async with asyncio.timeout(SECONDS), P.one_at_a_time(need):
-        for quality in QUALITIES:
-            res = await run_sandboxed(
-                [*before, "-q:v", str(quality), "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"],
-                allowed_bins=("ffmpeg",), timeout=SECONDS, network=False, workdir_files={"input": data})
-            if res.timed_out or res.returncode != 0 or not res.stdout:
-                raise NoPicture("the picture cannot be decoded; it is damaged or too large")
-            jpeg = only_picture(res.stdout)
-            if len(jpeg) <= MAX_BYTES:
-                break
-        else:
-            raise NoPicture("the picture stays too large: ask for a part of it")
+    need = P.check_size(data, kind, size)           # raises when it would become too large in memory
+    return _Head(P.KINDS[kind], size, need, orientation(data) if kind == "jpeg" else 1,
+                 kind in ("png", "webp", "gif"))
+
+
+async def prepare(data: bytes, *, most: tuple[int, int] = LOOK,
+                  part: Mapping[str, int] | None = None) -> Picture:
+    """``data`` as a small JPEG without metadata. ``part``: x, y, w, h in percent of what a person sees."""
+    async with asyncio.timeout(SECONDS):
+        head = await asyncio.to_thread(_head, data)
+        from ..modules.media import _picture as P  # loaded by now
+
+        demuxer, decoder = head.coder
+        before = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1",
+                  "-filter_threads", "1", "-protocol_whitelist", "file,pipe", "-max_pixels",
+                  str(P.MAX_PIXELS), "-noautorotate", "-f", demuxer, "-c:v", decoder, "-i", "input",
+                  "-frames:v", "1", "-map_metadata", "-1",
+                  "-vf", _filters(head.turn, part, most, head.see_through)]
+        async with P.one_at_a_time(head.need):
+            for quality in QUALITIES:
+                res = await run_sandboxed(
+                    [*before, "-q:v", str(quality), "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"],
+                    allowed_bins=("ffmpeg",), timeout=SECONDS, network=False, workdir_files={"input": data})
+                if res.timed_out or res.returncode != 0 or not res.stdout:
+                    raise NoPicture("the picture cannot be decoded; it is damaged or too large")
+                jpeg = only_picture(res.stdout)
+                if len(jpeg) <= MAX_BYTES:
+                    break
+            else:
+                raise NoPicture("the picture stays too large: ask for a part of it")
     got = P.image_size(jpeg)
     if got is None or not (0 < got[0] <= most[0] and 0 < got[1] <= most[1]):
         raise NoPicture("the picture cannot be decoded")
-    return Picture(jpeg, got[0], got[1], full)
+    w, h = head.size
+    return Picture(jpeg, got[0], got[1], (h, w) if head.turn >= 5 else (w, h))
 
 
 def shape(size: tuple[int, int]) -> str:

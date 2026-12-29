@@ -640,3 +640,15 @@ packages on 2026-12-29, its index does not name them yet: a build takes them as 
 | CVE-2026-116337 | 2.3 Low | 0.004 | -9 | HTTP answer uses much memory |
 
 `osint security` watches all of them. Known fault without a security effect: the agent crashes when its daemon ends.
+
+## 1.3.0: packages (checked 2026-12-29)
+
+One new entry in the package list. The page renderer (`core/webkit_page.py`) gets WebKit's picture of a page as a cairo surface, and Python cannot read that
+without this package. It was in the image already, as a dependency of `mat2`; it is named so that it does not leave with it. Version and hash are from Kali's
+index of 2026-12-29 07:01 UTC, whose SHA-256 is the one in `InRelease`. No CVE is known for either source package, neither in OSV nor in Debian's tracker, and
+none is in CISA KEV (catalogue 2026.12.28).
+
+| Package | Version | SHA-256 of the amd64 `.deb` | Why |
+|---|---|---|---|
+| python3-gi-cairo (source `pygobject` 3.58.1-1) | 3.58.1-1+b1 | `efa350c42bdca3dc84371050c8a3f8160fae42f831597d8fcbb89a6cbba341ad` | the picture of a page |
+| python3-cairo (source `pycairo`) | 1.29.2-1 | `627d80652fbf7ff38704bff66e4ba1dfa0f26b418b78b9b5bdb5db6213846766` | needed by it; in the image before |

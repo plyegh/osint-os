@@ -422,13 +422,16 @@ class WebPage(Module):
                 yield inside
         ev = await ctx.save_evidence(r.content, url=r.url, content_type=kind, entity_ids=[final.id],
                                      note=f"{self.name}: HTTP {r.status or 'status unknown'}, {how}"
-                                          + (", after its JavaScript ran" if self.render else ""))
+                                          + (", after its JavaScript ran; the address was reported by the "
+                                             "sandboxed browser" if self.render else ""))
         yield ev
         if self.look is not None and self.look.scroll and self.render:
             self.result.update(scrolled=self.look.scrolled, end=self.look.end)
         if self.look is not None and how == "ok" and (size := png_size(self.look.png)):
             shot = await ctx.save_evidence(self.look.png, url=r.url, content_type="image/png",
-                                           entity_ids=[final.id], note=f"{self.name}: picture of the page")
+                                           entity_ids=[final.id],
+                                           note=f"{self.name}: picture of the page; picture and address were "
+                                                "reported by the sandboxed browser")
             self.result["picture"] = {"evidence": shot.sha256, "width": size[0], "height": size[1]}
             yield shot
         elif self.look is not None and self.look.error:

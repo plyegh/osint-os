@@ -9,10 +9,14 @@ AI is optional; everything else works without it. The exact rules are in [ai-gat
 |---|---|---|
 | Claude Code, Codex | beside the case in Studio, or in a terminal: `osint ai claude`, `osint ai codex` | Anthropic, OpenAI |
 | Anthropic, OpenAI, xAI (needs an API key) | AI panel of Studio | the company you chose |
-| Ollama | AI panel of Studio | stays on this computer |
+| Ollama, a model on this computer | AI panel of Studio | stays on this computer |
+| Ollama, a cloud model | AI panel of Studio | the company behind Ollama |
 
 You allow an outside AI for each case. Nothing of a case that you did not allow is sent. An outside AI can use a case
 that it made itself. API keys are kept in the password store, never in a file.
+
+Ollama can also pass a model on to its cloud. Studio asks Ollama before the first message. If the model runs there, or Ollama does not say where, it
+counts as an outside AI and needs the same permission. Ollama connects to its cloud itself, not through Tor.
 
 ## Claude Code or Codex beside a case
 
@@ -46,6 +50,7 @@ When it is on, the AI does these things without asking:
 - A page that is put together by JavaScript first runs in an isolated browser. This browser has no network and none of your
   files. One guarded way out leads to public addresses only, and the browser is thrown away after the page.
 - It can look at a page as you see it, with its images, and scroll down a list that loads more. The picture of the page is saved as evidence.
+  Numbers and faces in such a picture cannot be hidden: the AI sees them as they are.
 - It runs tools that ask many sites for a name, such as Maigret, and checks that visit the target's site in the ordinary way.
 
 What it does not do:
@@ -55,6 +60,7 @@ What it does not do:
 - At a CAPTCHA or a block it stops and says so. It does not look for a way round.
 - This setting does not allow scans.
 - Of a very long page it reads only a part, and says so.
+- If you allowed web pages in a case before version 1.3.0, the AI gets no pictures of pages there. Turn the setting off and on again to allow them.
 
 The sites see the IP address of your connection. With **Tor**, pages are opened through Tor. To forbid it in all cases, set
 `allow_ai_web` to `false` in `/etc/osint-os/policy.toml` as administrator.
@@ -62,9 +68,10 @@ The sites see the IP address of your connection. With **Tor**, pages are opened 
 ### An AI that sees your pictures
 
 With **AI may see pictures** in the case settings, the AI can look at the photos and screenshots of the case: read a sign, compare a map or a landscape,
-recognize a product. It is off at first and separate from web pages. Pictures of web pages that the AI opened itself do not need it.
+recognize a product. It is off at first and separate from web pages. Pictures of web pages that the AI opened itself
+do not need it: they belong to **AI may open web pages**.
 
-- With an outside AI, the picture goes to that company. With Ollama it stays on this computer.
+- With an outside AI, the picture goes to that company. With a model on this computer (Ollama) it stays here.
 - **Nothing in a picture can be hidden.** Identity numbers are masked in text, not in a photo. If a photo shows an identity card, a bank card or a face, the
   AI sees it. Turn this on only when all pictures of the case may be seen.
 - The AI gets a smaller copy without the data of the camera. It does not learn from it where or when the photo was taken.

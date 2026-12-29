@@ -85,7 +85,7 @@ MAX_BODY = 1 << 20
 MAX_UPLOAD = 512 << 20     # an added case file or a case archive; streamed to disk, never held in memory
 UPLOAD_PATH = re.compile(r"/api/cases/(?:import|[^/]{1,64}/files)")
 IMPORT_PREFIX = ".tmp-import-"
-# how the gateway writes these refusals into the audit log (ai/policy.py, `_web_off` and `_images_off`)
+# These refusals in the audit log have the code `<setting>_off` (ai/policy.py). Before 1.3.0: only the words
 REFUSED = {"ai_web": "this case does not let an AI visit web pages",
            "ai_images": "this case does not let an AI see its pictures"}
 REFUSED_FOR = 3600.0
@@ -619,7 +619,9 @@ def refused_settings(case: Case) -> list[str]:
         if row["action"] == "case.update_settings" and row["result"] == "ok":
             open_ -= row["params"].keys()
         elif row["action"] == "ai.tool" and row["actor"].startswith("mcp:"):
-            hit = {k for k in open_ if row["result"].startswith("denied: ") and REFUSED[k] in row["result"]}
+            code = row["params"].get("code")
+            hit = {k for k in open_ if (code == f"{k}_off" if code else
+                                        row["result"].startswith("denied: ") and REFUSED[k] in row["result"])}
             open_ -= hit
             found += hit
     return sorted(found)

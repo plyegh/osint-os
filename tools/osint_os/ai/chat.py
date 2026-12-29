@@ -8,7 +8,8 @@ off), ``{"type":"ai_images_required","case"}`` (the same for ``ai_images``),
 ``{"type":"error","message"}``, ``{"type":"done"}`` (always last).
 
 Safety properties:
-* external providers are refused unless the case has ``allow_external_llm=true``;
+* external providers are refused unless the case has ``allow_external_llm=true``. A model that Ollama runs in
+  its cloud, or does not say where, is one of them: its actor is ``ai:ollama-cloud``;
 * every tool call goes through the shared PolicyGateway with actor ``ai:<provider>``;
 * the ``case`` argument is always forced to the session's case (no case hopping);
 * tool results are returned to the model only as untrusted-wrapped JSON, a picture beside it;
@@ -33,6 +34,7 @@ from .untrusted import PREAMBLE, clean_text, dumps
 
 MAX_MESSAGES = 200
 MAX_MESSAGE_CHARS = 100_000
+OLLAMA_OUTSIDE = "ai:ollama-cloud"
 CHAT_EXCLUDED = frozenset({"case_list", "case_create"})   # session is bound to one case
 
 SYSTEM_PROMPT = """You are the OSINT assistant inside OSINT OS, working for a human investigator
@@ -103,7 +105,7 @@ class ChatSession:
             return f"unknown provider {pid!r}", []
         if pid not in self.policy.providers:
             return f"provider {pid!r} is disabled by policy", []
-        if self.actor != f"ai:{pid}":
+        if self.actor not in (f"ai:{pid}", OLLAMA_OUTSIDE if pid == "ollama" else ""):
             return "actor must be ai:<provider>", []
         cfg = P.load_config()
         if not cfg["providers"][pid]["enabled"]:
@@ -127,6 +129,11 @@ class ChatSession:
         if clean[-1]["role"] != "user":
             return "the last message must be from the user", []
         return None, clean
+
+    def _external_allowed(self) -> bool:
+        with contextlib.suppress(LookupError, ValueError, OSError), contextlib.closing(self._case()) as case:
+            return bool(case.settings["allow_external_llm"])
+        return False
 
     async def stream(self, messages: list[dict[str, Any]]) -> AsyncIterator[dict[str, Any]]:
         err, clean = self._preflight(messages)
@@ -152,9 +159,18 @@ class ChatSession:
                     self.gateway.pages.offer_text(case, m["content"])
         told: set[str] = set()
         try:
+            if P.PROVIDERS[self.provider_id]["local"]:
+                outside = await adapter.runs_outside()          # before anything of the case is sent
+                self.actor = OLLAMA_OUTSIDE if outside else f"ai:{self.provider_id}"
+                if outside and not self._external_allowed():
+                    raise P.ProviderError(
+                        f"the model {adapter.model!r} runs in the cloud of Ollama, or Ollama did not say "
+                        "that it runs on this computer, so it counts as an outside AI. This case does not "
+                        "allow external LLMs: enable 'allow external LLM' for this case or choose a model "
+                        "that is on this computer")
             for _step in range(self.policy.chat_max_steps):
                 turn: P.TurnResult | None = None
-                async for kind, val in adapter.turn(history, tools):
+                async for kind, val in adapter.answer(history, tools):
                     if kind == "delta":
                         yield {"type": "delta", "text": val}
                     else:
@@ -177,7 +193,7 @@ class ChatSession:
                     if ap is not None:
                         yield {"type": "approval_required", "approval": ap}
                     env, pictures = split_pictures(env)
-                    if pictures and not await adapter.sees():
+                    if pictures and (adapter.blind or not await adapter.sees()):
                         env, pictures = {**env, "picture_note": P.BLIND}, []
                     results.append((call, dumps(env), not env.get("ok"), pictures))
                 adapter.add_tool_results(history, turn, results)

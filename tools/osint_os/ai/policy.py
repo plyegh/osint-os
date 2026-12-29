@@ -19,8 +19,9 @@ Rules enforced here:
   ``active`` is not touched by it;
 * pictures go to a model only as small new JPEGs without metadata (``pictures``), at most one in an answer and
   beside ``data``. ``look`` needs the case setting ``ai_images`` (like ``ai_web``; ``allow_ai_images`` of the
-  policy can forbid it); pictures of public pages need ``ai_web`` only. Logs get the sha256 and the size;
-* external actors (any ``mcp:*``, ``ai:anthropic|openai|xai``) only see cases whose
+  policy can forbid it); pictures of public pages need ``ai_web`` only, allowed since 1.3.0, when the question
+  began to name them (``ai_web_pictures``). Logs get the sha256 and the size;
+* external actors (any ``mcp:*``, ``ai:anthropic|openai|xai|ollama-cloud``) only see cases whose
   ``allow_external_llm`` is true; local ``ai:ollama`` sees all;
 * every call / denial is audited in the case (hash-chained) and in the gateway log;
 * no answer or error holds a path of this computer (``local_paths``);
@@ -335,6 +336,7 @@ class PolicyGateway:
         self._runs = asyncio.Semaphore(max_concurrent_runs)
         self._visits = asyncio.Semaphore(3)         # pages do not wait for a long run of modules
         self._shots = asyncio.Semaphore(1)          # pages with their images take much memory
+        self._looks = asyncio.Semaphore(2)
         self.pages = Pages()
 
     # ------------------------------------------------------------------ public
@@ -378,7 +380,7 @@ class PolicyGateway:
                 if isinstance(data, Shown):
                     data, shown = data.data, data.picture
             except Denied as e:
-                self._audit(case, actor, tool, clean, f"denied: {e}")
+                self._audit(case, actor, tool, clean, f"denied: {e}", e.code)
                 return self._err(tool, f"denied: {e}", case, e.code)
             except TimeoutError:
                 self._audit(case, actor, tool, clean, "error: timeout")
@@ -409,12 +411,14 @@ class PolicyGateway:
         from .. import api
         return api.open_case(name)
 
-    def _audit(self, case: Any, actor: str, tool: str, args: Mapping[str, Any], result: str) -> None:
+    def _audit(self, case: Any, actor: str, tool: str, args: Mapping[str, Any], result: str,
+               code: str = "") -> None:
         result = clean_text(result, 1000)
-        self.log.write(actor=actor, tool=tool, case=args.get("case"), args=args, result=result)
+        more = {"code": code} if code else {}
+        self.log.write(actor=actor, tool=tool, case=args.get("case"), args=args, result=result, **more)
         if case is not None:
             try:
-                case.audit_event(actor, "ai.tool", {"tool": tool, "args": _short(args)}, result)
+                case.audit_event(actor, "ai.tool", {"tool": tool, "args": _short(args), **more}, result)
             except Exception as e:  # noqa: BLE001 - audit failure must not crash the gateway
                 log.warning("case audit failed: %s", e)
 
@@ -430,6 +434,17 @@ class PolicyGateway:
 
     def _images(self, case: Any) -> bool:
         return self.policy.allow_ai_images and case.settings["ai_images"]
+
+    def _page_pictures(self, case: Any) -> bool:
+        """Pictures of public pages: said when ``ai_web`` was allowed, or covered by ``ai_images``."""
+        return self._web(case) and (case.settings["ai_web_pictures"] or self._images(case))
+
+    def _page_pictures_off(self) -> Denied:
+        both = " or turn on \"AI may see pictures\"" if self.policy.allow_ai_images else ""
+        said = ("open_page: web pages were allowed in this case before that included pictures of them. Ask "
+                f"the investigator to turn \"AI may open web pages\" off and on again{both} in the case "
+                "settings of OSINT Studio, or go on without picture")
+        return (ImagesOff if both else Denied)(said)
 
     def _images_off(self) -> Denied:
         if not self.policy.allow_ai_images:
@@ -712,8 +727,9 @@ class PolicyGateway:
                 return await self._visit(actor, {**a, "url": url}, case, size)
             except (Denied, LookupError, ValueError, TypeError, RuntimeError, OSError, TimeoutError,
                     sqlite3.Error) as e:
-                self._audit(case, actor, "open_page", {"url": url}, f"denied: {e}" if isinstance(e, Denied)
-                            else f"error: {type(e).__name__}")
+                denied = isinstance(e, Denied)
+                self._audit(case, actor, "open_page", {"url": url}, f"denied: {e}" if denied else
+                            f"error: {type(e).__name__}", getattr(e, "code", "") if denied else "")
                 return {"url": url, "error": str(e) or type(e).__name__}
         return {"pages": await asyncio.gather(*(one(i, u) for i, u in enumerate(urls)))}
 
@@ -726,6 +742,8 @@ class PolicyGateway:
         from ..modules.person._profiles import on_platform
         if not self._web(case):
             raise self._web_off("open_page")
+        if a.get("picture") and not self._page_pictures(case):
+            raise self._page_pictures_off()
         asked = a["url"].strip()
         ent = Entity("url", asked if "://" in asked else f"https://{asked}")
         if sensitive_kind(ent.value):
@@ -799,9 +817,11 @@ class PolicyGateway:
         row = case.store.get_evidence(sha) if sha else None
         # a public page that an AI opened here, not one of which an archive says so
         public = row is not None and row["module"] == "web.page" and not case.sent_evidence()(row)
-        if not self._images(case) and not (public and self._web(case)):
+        if not self._images(case) and not (public and self._page_pictures(case)):
             raise self._images_off()
-        seen = await Pic.prepare(await asyncio.to_thread(Pic.find, case, a["picture"]), part=a.get("part"))
+        async with self._looks:                     # each holds a whole file in memory
+            seen = await Pic.prepare(await asyncio.to_thread(Pic.find, case, a["picture"]),
+                                     part=a.get("part"))
         out: dict[str, Any] = {"width": seen.full[0], "height": seen.full[1],
                                "orientation": Pic.shape(seen.full),
                                "shown": {"width": seen.width, "height": seen.height}}
