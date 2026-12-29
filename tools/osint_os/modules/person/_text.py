@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from html.parser import HTMLParser
 from typing import Any
 
+from ...core.detect import mask_sensitive
 from ._common import clip
 
 MAX_MARKUP = 20_000
@@ -27,17 +28,18 @@ def cut(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
 
 
-def clean(value: Any, limit: int = MAX_MARKUP) -> str:
-    """At most ``limit`` characters. Half a character pair ("\\ud800" in JSON) could not be stored."""
+def clean(value: Any, limit: int = MAX_MARKUP, *, mask: bool = True) -> str:
+    """At most ``limit`` characters; identity and payment numbers are starred out before the cut. Half a
+    character pair ("\\ud800" in JSON) could not be stored."""
     if not isinstance(value, (str, int, float)) or isinstance(value, bool):
         return ""
     text = clip(str(value)[:limit + 500], limit + 500).encode("utf-8", "replace").decode("utf-8")
-    return cut(text.strip(), limit)
+    return cut((mask_sensitive(text) if mask else text).strip(), limit)
 
 
 def address(value: Any) -> str:
     """An address from an answer, or "" when it is too long: half of one leads somewhere else."""
-    text = clean(value, 2001) if isinstance(value, str) else ""
+    text = clean(value, 2001, mask=False) if isinstance(value, str) else ""
     return text if len(text) <= 2000 and not text.endswith("…") else ""
 
 
@@ -75,7 +77,7 @@ class _Text(HTMLParser):
 
 def _tidy(text: str, limit: int) -> str:
     lines = (" ".join(clip(x, MAX_MARKUP).split()) for x in text.replace("\r", "\n").split("\n"))
-    return cut(re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip(), limit)
+    return cut(mask_sensitive(re.sub(r"\n{3,}", "\n\n", "\n".join(lines))).strip(), limit)
 
 
 def _parse(markup: str) -> _Text:

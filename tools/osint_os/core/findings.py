@@ -162,7 +162,7 @@ SAID: dict[str, tuple[str, str]] = {
 
 def said_by_ai(note: dict[str, Any], ko: bool) -> dict[str, Any]:
     """The note for a report: ``by_ai`` and its verdict in words when an AI wrote it."""
-    if not note["actor"].startswith(("ai:", "mcp:")):
+    if not note["actor"].removeprefix("imported:").startswith(("ai:", "mcp:")):
         return {**note, "by_ai": False, "said": ""}
     m = _VERDICT.match(note["text"])
     return {**note, "by_ai": True, "said": SAID[m[1]][ko] if m else "",
@@ -236,7 +236,8 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
         a, name = e["attrs"], _clip(e["value"])
         if e["type"] not in ("file", "image"):      # no module looks into another item: an import says so
             a = {k: v for k, v in a.items() if k not in OF_FILES}
-        if e["trust"] != "analyst" and e["type"] in CONTACT_TYPES and not a.get("match"):  # D2: a candidate
+        found = set(e["sources"]) - {"input", "ai"}     # not only typed in, by an AI
+        if e["trust"] != "analyst" and found and e["type"] in CONTACT_TYPES and not a.get("match"):  # D2
             groups[e["type"]].append(e)
         text_module = "media.ocr" if a.get("ocr_text") else "media.document_text"
         text_ev = [a["text_evidence"]] if isinstance(a.get("text_evidence"), str) else None
@@ -361,7 +362,8 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
                 left = [e for e in some if said.get(e["id"]) != "someone_else"]
                 other = [_clip(e["value"], 200) for e in some if said.get(e["id"]) == "someone_else"][:5]
                 fid = add("contacts", "info", first["id"], (first["sources"] or [""])[0], {
-                    "type": type_, "count": len(left), "values": [_clip(e["value"], 200) for e in left[:5]],
+                    "type": type_, "count": len(left or some),
+                    "values": [_clip(e["value"], 200) for e in (left or some)[:5]],
                     **({"someone_else": other} if other else {})},      # what an AI said, still to be seen
                     key=key, subject="")
                 members[fid] = [e["id"] for e in some]

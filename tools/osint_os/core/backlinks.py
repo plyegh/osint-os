@@ -1,7 +1,8 @@
 """Ties a page that was read to the accounts and pages of the case that it links to.
 
 Who names whom is the best evidence for "the same person": both sides (``certainty: both_ways``) is strong,
-one side (``one_way``) only says what that side claims. A site can link to anybody.
+one side (``one_way``) only says what that side claims. A site can link to anybody, and friends
+link each other too. Links that visitors left (``rel=ugc``) say nothing about the owner of a page.
 """
 from __future__ import annotations
 
@@ -10,7 +11,8 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from .entities import Relation
-from .store import Store
+from .store import CHECKED_HERE, Store
+from .webpage import Link
 
 MAX_TIES = 30
 
@@ -37,7 +39,7 @@ class _Nodes:
         return self.accounts.get(k.lower()) or self.urls.get(k)
 
 
-def tie(store: Store, page_url: str, links: Iterable[str], source: str) -> list[dict[str, Any]]:
+def tie(store: Store, page_url: str, links: Iterable[Link], source: str) -> list[dict[str, Any]]:
     """Relations between the page and what it links to, if that is in the case: ``{from, to, certainty}``."""
     nodes = _Nodes(store)
     here = nodes.find(page_url)
@@ -45,8 +47,14 @@ def tie(store: Store, page_url: str, links: Iterable[str], source: str) -> list[
         return []
     named_by = {r["src"]: r for r in store.relations(here)
                 if r["dst"] == here and r["src"] != here and _names(r)}
+    came = (store.settings().get("imported") or {}).get("at") or 0.0     # what an archive says proves nothing
+    named_by = {k: r for k, r in named_by.items()
+                if r["attrs"].get(CHECKED_HERE) is not False and r["ts"] > came}
     own, out, seen = key(page_url).split("/")[0], [], {here}
-    for url in links:
+    for link in links:
+        url = link.url
+        if link.rel == "ugc" or link.rel and not here.startswith("account:"):
+            continue                                    # profile sites put nofollow on every link
         there = nodes.find(url)
         if there is None or there in seen or len(out) >= MAX_TIES:
             continue
@@ -57,7 +65,8 @@ def tie(store: Store, page_url: str, links: Iterable[str], source: str) -> list[
         sure = {"certainty": "both_ways" if back else "one_way"}
         store.upsert_relation(Relation(here, there, "links_to", source, sure))
         if back:
-            store.upsert_relation(Relation(back["src"], here, back["kind"], back["source"], sure))
+            store.upsert_relation(Relation(back["src"], here, back["kind"], back["source"], sure,
+                                           ts=back["ts"]))
         out.append({"from": here, "to": there, **sure})
     return out
 

@@ -466,7 +466,8 @@ class Case:
             raise LookupError(f"no entity {entity_id!r}")
         text = str(text)[:MAX_NOTE]
         self.store.add_note(entity_id, text, actor)
-        self.store.audit_append(actor, "note.add", {"entity_id": entity_id, "chars": len(text)})
+        self.store.audit_append(actor, "note.add",
+                                {"entity_id": mask_sensitive(entity_id), "chars": len(text)})
 
     def remove_entity(self, entity_id: str, *, actor: str) -> dict[str, Any]:
         """Take an item out of the case: ``{relations, notes, evidence, files, wiped}`` (core/removal.py)."""

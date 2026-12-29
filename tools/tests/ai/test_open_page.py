@@ -372,3 +372,33 @@ async def test_somebody_else_is_kept_apart_in_the_findings(web) -> None:
     assert got["count"] == 1 and got["someone_else"] == ["https://b.example/kim"]
     graph = (await gw.call("mcp:claude", "graph_query", {"case": "c1"}))["data"]
     assert graph["notes"][0]["by"] == "mcp:claude"
+
+
+async def test_record_refuses_numbers_and_files_also_as_an_id(web) -> None:
+    gateway, opener = web
+    abouts = ["keyword:900101-1234568", "person:Kim 900101-1234568", "file:/etc/passwd", "keyword:kim\u202e"]
+    res = (await gateway().call("mcp:claude", "record", {"case": "c1", "facts": [
+        {"about": x, "text": "t", "certainty": "weak"} for x in abouts]}))["data"]["facts"]
+    assert [("error" in x) for x in res] == [True, True, True, False] and res[3]["entity_id"] == "keyword:kim"
+    with opener("c1") as c:
+        assert [e["id"] for e in c.entities()] == ["keyword:kim"]
+        assert "1234568" not in json.dumps([dict(r) for r in c.store.audit_rows()], default=str)
+        assert not [f for f in c.findings() if f["kind"] == "contacts"]
+
+
+async def test_links_of_visitors_and_claims_of_an_archive_prove_nothing(web, monkeypatch) -> None:
+    from osint_os.core.entities import Relation
+    gateway, opener = web
+    me, home, friend = ("account:https://social.example.net/@kim", "url:https://kim.example.org/",
+                        "url:https://friend.example.net/")
+    page = HOME.replace("</main>", "<a rel='nofollow ugc' href='https://friend.example.net/'>nice</a></main>")
+    monkeypatch.setitem(SITE, "https://kim.example.org/", (200, {"content-type": "text/html"}, page))
+    with opener("c1") as c:
+        for i in (me, home, friend):
+            t, _, v = i.partition(":")
+            c.store.upsert_entity(Entity(t, v, sources=["person.x"]))
+        c.store.upsert_relation(Relation(friend, home, "links_to", "web.page", {"certainty": "one_way"}))
+        c.store.upsert_relation(Relation(me, home, "links_to", "person.x",
+                                         {"certainty": "one_way", "checked_here": False}))
+    res = (await _open(gateway(), "https://kim.example.org/"))["data"]
+    assert res["ties"] == [{"from": home, "to": me, "certainty": "one_way"}]

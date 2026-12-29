@@ -106,7 +106,7 @@ def _end_later(path: Path, run_id: str, end: Callable[[Store], None]) -> None:
 
 def known_without_ai(row: Mapping[str, Any]) -> bool:
     """The investigator entered it, or a module found it in something that was not an AI's own words."""
-    found = bool(set(row["sources"]) - {"input"}) and not row["attrs"].get(AI_INPUT)
+    found = bool(set(row["sources"]) - {"input", "ai"}) and not row["attrs"].get(AI_INPUT)
     return found or row["trust"] == "analyst"
 
 

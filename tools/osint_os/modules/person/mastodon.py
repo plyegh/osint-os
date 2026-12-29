@@ -8,8 +8,8 @@ Who opted out of being found or indexed (``discoverable: false``, ``noindex: tru
 themselves here: only the profile is read. ``/@name@other.server`` is the copy that one server keeps of an
 account of another one. It stays an entity of its own: no server can speak for the accounts of another.
 
-A link with ``verified_at`` is one where the server found a link back to the profile: ``both_ways``. This
-program did not repeat that check, so the relation names the server that says so (``checked_by``).
+A link with ``verified_at`` is one where the server says it found a link back to the profile. Anybody can run
+a server that says so: the relation names it (``checked_by``) and stays ``one_way`` until that page is read.
 """
 
 from __future__ import annotations
@@ -118,7 +118,7 @@ class Mastodon(Module):
         if r.truncated:
             raise ModuleError("mastodon: response exceeded the size limit")
         p = as_dict(loads(r.content, "mastodon"))
-        uid, said = clean(p.get("id"), 65), clean(p.get("acct"), 400).lower()
+        uid, said = clean(p.get("id"), 65, mask=False), clean(p.get("acct"), 400, mask=False).lower()
         if not _ID.fullmatch(uid) or not said:
             raise ModuleError("mastodon: unexpected response shape")
         if said not in (acct.lower(), name.lower(), f"{name}@{host}".lower()):
@@ -178,7 +178,7 @@ class Mastodon(Module):
             back = where in led or (page is not None and page.value in led)
             proof = {"verified_at": verified, "checked_by": host} if verified else {}
             for x in linked(n, acc, url, ev.sha256, "mastodon-profile", me=True, by=acc.value,
-                            certainty="both_ways" if verified or back else "one_way", **proof):
+                            certainty="both_ways" if back else "one_way", **proof):
                 yield x
         if moved:
             for x in linked(n, acc, moved, ev.sha256, "mastodon-moved", me=True):

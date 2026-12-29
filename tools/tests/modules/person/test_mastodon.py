@@ -53,7 +53,8 @@ async def test_profile_and_posts():
         {"date": "2026-12-01T10:20:30Z", "url": PAGE + "/3",
          "text": "Talk at https://conf.example.org/2026/talks\n<script>alert(1)</script>\n\nSee you"},
         {"date": "2026-11-30T14:30:00Z", "url": PAGE + "/2", "text": "[food] Kimchi", "media": 2}]
-    assert certainty(r, "url:https://gildong.kr/") == {"both_ways"}
+    # the server says it checked; that is only its word
+    assert certainty(r, "url:https://gildong.kr/") == {"one_way"}
     assert certainty(r, "account:https://github.com/gildong") == {"one_way"}
     [proof] = [x.attrs for x in r.relations if x.dst == "url:https://gildong.kr/"]
     assert proof["checked_by"] == HOST and proof["verified_at"] == "2024-02-03T04:05:06Z"

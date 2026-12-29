@@ -83,7 +83,7 @@ class Pages:
         row = case.store.get_entity(entity.id)
         if row is not None and known_without_ai(row):
             return True
-        if entity.type == "url":
+        if entity.type in ("url", "account") and "://" in entity.value:
             return plain(entity.value)
         if entity.type in ("domain", "email"):
             return plain_host(entity.value.rpartition("@")[2]) and len(entity.value) <= 2 * MAX_NAME

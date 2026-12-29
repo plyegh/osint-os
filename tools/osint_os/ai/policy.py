@@ -43,7 +43,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from ..core.detect import mask_all, sensitive_kind
+from ..core.detect import mask_all, mask_sensitive, sensitive_kind
 from ..core.report_options import MASKS, default
 from . import tools as T
 from .local_paths import hider
@@ -55,6 +55,7 @@ log = logging.getLogger(__name__)
 SYSTEM_POLICY = Path("/etc/osint-os/policy.toml")
 MAX_POLICY_BYTES = 200_000
 MAX_NOTES = 30
+MAX_AI_NOTES = 2000            # in one case
 LEVELS = ("passive", "direct", "active")
 LOCAL_PROVIDERS = frozenset({"ollama"})
 ALL_PROVIDERS = ("anthropic", "openai", "xai", "ollama")
@@ -282,7 +283,7 @@ def brief_entity(row: Mapping[str, Any]) -> dict[str, Any]:
     for k, v in (row.get("attrs") or {}).items():
         if k in _DULL or v in (None, "", [], {}):
             continue
-        v = v[:300] if isinstance(v, str) else v[:8] if isinstance(v, list) else v
+        v = mask_sensitive(v)[:300] if isinstance(v, str) else v[:8] if isinstance(v, list) else v
         size = len(json.dumps(v, ensure_ascii=False, default=str))
         if size > left:
             out["more"] = True          # entity_get has it
@@ -295,7 +296,8 @@ def brief_entity(row: Mapping[str, Any]) -> dict[str, Any]:
 def brief_relation(row: Mapping[str, Any]) -> dict[str, Any]:
     attrs = row.get("attrs") or {}
     return {"from": row.get("src"), "kind": row.get("kind"), "to": row.get("dst"),
-            **{k: attrs[k] for k in ("certainty", "role", "via") if attrs.get(k)}}
+            **{k: attrs[k] for k in ("certainty", "role", "via", "verified_at", "checked_by")
+               if attrs.get(k)}}
 
 
 # --------------------------------------------------------------------------- gateway
@@ -476,8 +478,21 @@ class PolicyGateway:
                          level: str) -> tuple[list[str] | None, dict[str, Any]]:
         """C7 gate for runs without approval -> (modules to run, note for the model)."""
         send, rest = self._name_senders(case, entity, modules, level)
-        if not send or self._name_known(case, entity) or self._web_covers(case, entity, level):
+        if not send or self._web_covers(case, entity, level):
             return modules, {}
+        if self._name_known(case, entity):
+            # the host is known, the rest of the address is not: it could carry out what the AI read
+            visit = [m for m in send if self._goes_there(case, m)] \
+                if entity.type in ("url", "account") and not self.pages.allowed(case, entity) else []
+            if not visit:
+                return modules, {}
+            why = (f"{', '.join(visit)} would open this long address, which is neither in the case nor "
+                   "on a page you opened. Open the page that links to it first, or ask the "
+                   "investigator to add it.")
+            left = [m for m in send if m not in visit] + rest
+            if modules or not left:
+                raise Denied(why)
+            return left, {"not_run": visit, "not_run_reason": why}
         why = (f"{', '.join(send)} would send the name {dns_name(entity)!r} to outside DNS servers, and "
                "it is neither in the case scope nor entered by the investigator. If it is needed, use "
                "request_active with level 'passive' to ask the investigator"
@@ -485,6 +500,12 @@ class PolicyGateway:
         if modules or not rest:
             raise Denied(why)
         return rest, {"not_run": send, "not_run_reason": why}
+
+    @staticmethod
+    def _goes_there(case: Any, module: str) -> bool:
+        from ..core.runtime import default_registry
+        reg = case.registry if case.registry is not None else default_registry()
+        return bool(reg[module].level != "passive")
 
     def _web_covers(self, case: Any, entity: Any, level: str) -> bool:
         return level != "active" and self._web(case) and self.pages.allowed(case, entity)
@@ -640,6 +661,8 @@ class PolicyGateway:
                 return await self._visit(actor, {**a, "url": url}, case, size)
             except (Denied, LookupError, ValueError, TypeError, RuntimeError, OSError, TimeoutError,
                     sqlite3.Error) as e:
+                self._audit(case, actor, "open_page", {"url": url}, f"denied: {e}" if isinstance(e, Denied)
+                            else f"error: {type(e).__name__}")
                 return {"url": url, "error": str(e) or type(e).__name__}
         return {"pages": await asyncio.gather(*(one(i, u) for i, u in enumerate(urls)))}
 
@@ -684,8 +707,12 @@ class PolicyGateway:
             here = Entity("url", page["url"]).id if page["access"] == "ok" else ""
             self.pages.offer(case, [page["url"], *page["page"].links] if here else [], here)
             if here:
-                links = page["page"].links
-                if ties := await case.store.write(tie, case.store, page["url"], links, "web.page"):
+                links = page["page"].links.values()
+                # on a server of many people the frame can be somebody else's page
+                name = page["url"].partition("://")[2].partition("/")[2].partition("/")[0]
+                frame = page.get("frame", "")
+                owner = page["url"] if not frame or name and name in frame else frame
+                if ties := await case.store.write(tie, case.store, owner, links, "web.page"):
                     more["ties"] = ties
         if re.fullmatch(r"https?://[^/]+/@[\w.-]+/?", page["url"]) and not on_platform(page["url"]) \
                 and self._takes("person.mastodon", ent):
@@ -703,11 +730,18 @@ class PolicyGateway:
     async def _t_record(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         """What an AI concluded, as notes under its own name, never as the word of the investigator."""
         done: list[dict[str, Any]] = []
-        for f in a["facts"]:
+        room = MAX_AI_NOTES - sum(n["actor"].startswith(("ai:", "mcp:")) for n in case.store.notes())
+        for i, f in enumerate(a["facts"]):
+            await asyncio.sleep(0)                          # each one is a write: others get a turn
             try:
+                if i and i % 5 == 0 and not self.rate.hit(actor):       # five of them count as a call
+                    raise Denied(f"rate limit ({self.policy.max_calls_per_minute} calls/minute)")
+                if room <= 0:
+                    raise Denied("this case has too many notes of AI programs already")
                 eid = self._about(case, f["about"], f.get("type"))
             except (Denied, LookupError, ValueError, OSError) as e:
-                done.append({"about": f["about"][:200], "error": str(e)})
+                self._audit(case, actor, "record", {"about": f["about"]}, f"denied: {e}")
+                done.append({"about": clean_text(f["about"], 200), "error": str(e)})
                 continue
             said = f"[{f['certainty']}] {clean_text(f['text'], 2000)}"
             if f.get("sources"):
@@ -715,6 +749,7 @@ class PolicyGateway:
             again = any(n["text"] == said and n["actor"] == actor for n in case.store.notes(eid))
             if not again:
                 case.add_note(eid, said, actor)
+                room -= 1
             done.append({"entity_id": eid, "recorded": "already there" if again else True})
         return {"facts": done}
 
@@ -722,18 +757,23 @@ class PolicyGateway:
     def _about(case: Any, about: str, type_: str | None) -> str:
         """The item of the case that is meant; a new one for an address, name ... that is not in it yet."""
         from ..core.case import resolve_input
-        from ..core.registry import entity_from_id
-        if type_ and about.startswith(f"{type_}:"):     # an id and its type
-            about = about.partition(":")[2]
+        from ..core.entities import ENTITY_TYPES
         if case.store.get_entity(about) is not None:
             return about
-        ent = entity_from_id(about) if type_ is None else None
-        ent = ent or resolve_input(about, allow_local_files=False, type=type_)
+        if sensitive_kind(about):
+            raise Denied("this holds an identity or payment number: nothing was stored")
+        about = clean_text(about, 2000)
+        head, _, rest = about.partition(":")
+        if rest and head in ENTITY_TYPES and type_ in (None, head):     # an id: the type and the value
+            type_, about = head, rest
+        ent = resolve_input(about, allow_local_files=False, type=type_)
+        if ent.type in ("file", "image"):
+            raise Denied("files are added by the investigator")
         for t in ("account", ent.type):                 # https://github.com/name is there as an account
             if ent.type in ("url", "account") and case.store.get_entity(f"{t}:{ent.value}") is not None:
                 return f"{t}:{ent.value}"
         if case.store.get_entity(ent.id) is None:
-            ent.trust, ent.sources = "untrusted", ["input"]     # typed in by an AI: see ai/pages.py
+            ent.trust, ent.sources = "untrusted", ["ai"]        # its own words: see known_without_ai
             case.store.upsert_entity(ent)
         return str(ent.id)
 
@@ -745,7 +785,7 @@ class PolicyGateway:
         shown = ids | {r["id"] for r in rels}       # "gone": no source has shown it since a check
         return {"entities": [brief_entity(e) for e in ents], "relations": [brief_relation(r) for r in rels],
                 "total": case.store.count_entities(type=a.get("type"), q=a.get("q")),
-                "notes": [{"about": n["entity_id"], "by": n["actor"], "text": n["text"][:500]}
+                "notes": [{"about": n["entity_id"], "by": n["actor"], "text": mask_sensitive(n["text"])[:500]}
                           for n in case.store.notes() if n["entity_id"] in ids][-MAX_NOTES * 2:],
                 "gone": [{"id": k, **v} for k, v in case.gone().items() if k in shown]}
 

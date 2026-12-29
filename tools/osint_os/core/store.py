@@ -76,7 +76,7 @@ def _union(a: list[Any], b: list[Any]) -> list[Any]:
     return out
 
 
-_AS_READ = frozenset({"repos", "languages", "posts"})
+_AS_READ = frozenset({"repos", "languages", "posts", "fields"})
 
 
 def merge_attrs(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
