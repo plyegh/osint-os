@@ -111,3 +111,49 @@ def test_addresses_for_mail_are_found_in_the_text_too() -> None:
     began = time.monotonic()
     read_page(("<p>" + "a." * 200_000 + "a@" * 50_000 + "</p>").encode(), "text/html", "https://a.example/")
     assert time.monotonic() - began < 5
+
+
+def owner(html: str, url: str = "https://shop.example/") -> tuple[list[str], list[str]]:
+    p = read_page(html.encode(), "text/html; charset=utf-8", url)
+    return p.contacts, p.businesses
+
+
+def test_only_the_contacts_of_the_page_itself_count() -> None:
+    one = "<p>문의: help@shop.example</p>"
+    assert owner(one)[0] == ["help@shop.example"]
+    assert owner("<h1>x</h1><footer><a href='mailto:Help@Shop.example?subject=a'>mail</a></footer>")[0] == [
+        "help@shop.example"]
+    assert owner("<p>" + " ".join(f"a{i}@shop.example" for i in range(4)))[0] == []         # a list of people
+    # what visitors wrote, by the element, by the heading, by the address of the page
+    for theirs in ("<div class='comment-list'><div>x</div>me@x.example</div>",
+                   "<h2>후기 (3)</h2><p>me@x.example</p>",
+                   "<ul id=reviews><li>me@x.example<li>you@x.example</ul>", "<h3>Comments</h3>me@x.example"):
+        page = read_page((one + theirs).encode(), "text/html; charset=utf-8", "https://shop.example/")
+        assert page.contacts == ["help@shop.example"] and "me@x.example" in page.emails, theirs
+    assert owner("<div class=comments><p>a</p></div>" + one)[0] == ["help@shop.example"]
+    for url in ("https://x.example/board/5521", "https://forum.x.example/a", "https://cafe.naver.com/a/1",
+                "https://x.example/bbs/board.php?bo_table=free", "https://x.example/company/staff",
+                "https://web.archive.org/web/20251103100540/https://x.example/qna/3"):
+        assert owner(one, url)[0] == [], url
+    assert owner(one, "https://web.archive.org/web/20251103100540/https://x.example/contact")[0] != []
+    assert owner("<title>교직원 소개</title>" + one)[0] == [] == owner("<h1>Our team</h1>" + one)[0]
+    assert owner("<p>홍길동 기자 hong@news.example</p>" + one)[0] == ["help@shop.example"]
+
+
+@pytest.mark.parametrize(("html", "want"), [
+    ("<footer>사업자등록번호 124-81-00998</footer>", ["124-81-00998"]),
+    ("<table><tr><th>사업자 번호<td>1248100998</table>", ["124-81-00998"]),
+    ("<p>사업자등록번호 : 124 81 00998 [확인]", ["124-81-00998"]),
+    ("<p>사업자등록번호 124-81-00997", []), ("<p>사업자등록번호 000-00-00000", []),
+    ("<p>124-81-00998", []), ("<p>사업자 계좌번호 124-81-00998", []),
+    ("<p>사업자 전화 124-81-00998", []),
+    ("<p>사업자등록번호 124-81-009981", []), ("<h2>댓글</h2><p>사업자등록번호 124-81-00998", [])])
+def test_business_numbers(html, want) -> None:
+    assert owner(html)[1] == want
+
+
+def test_finding_the_owner_s_contacts_is_fast() -> None:
+    began = time.monotonic()
+    owner("<div class=comments>" * 40_000 + "사업자 " * 60_000 + "a@b.example " * 20_000)
+    owner("<p>" + "사업자" * 100_000 + "\n댓글" * 50_000)
+    assert time.monotonic() - began < 8

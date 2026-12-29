@@ -166,7 +166,8 @@ class Mastodon(Module):
             yield info(f"mastodon: this is only the copy that {host} has of an account at {copy}; posts can "
                        f"be missing. The account itself: https://{copy}/@{name}", "copy_of_account")
         # the account or page that led here: when this profile names it too, both sides say so
-        led = {entity.attrs.get("claimed_by"), entity.attrs.get("named_by_account")} - {None, ""}
+        led = {x for k in ("claimed_by", "named_by_account") if (v := entity.attrs.get(k))
+               for x in (v if isinstance(v, list) else [v]) if isinstance(x, str)}
         done = set()
         for url, verified in sorted(links, key=lambda x: x[1] is None):       # the proven ones win
             target = profile_of(url, True)

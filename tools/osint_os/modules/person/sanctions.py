@@ -15,7 +15,7 @@ from collections.abc import AsyncIterator
 from ...core.datalists import MAX_WORDS, UPDATE_COMMAND, age_text, as_of, search
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
-from ._common import info, mk, rel, warn
+from ._common import business_note, info, mk, rel, warn
 
 NOTE = "possible match, check it: the same name does not mean the same person or company"
 _TYPES = {"person": "person", "entity": "organization"}  # ships and aircraft: keyword
@@ -53,6 +53,9 @@ class Sanctions(Module):
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
+        if (note := business_note(entity, "sanctions")) is not None:
+            yield note
+            return
         try:
             res = await asyncio.to_thread(search, entity.type, entity.value)
         except ModuleError as e:

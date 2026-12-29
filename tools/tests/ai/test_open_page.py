@@ -178,6 +178,35 @@ async def test_page_links_evidence_and_trail(web, asked) -> None:
         c.watch_sources(ent["id"])
 
 
+async def test_what_a_page_gives_as_its_own_is_kept(web, monkeypatch) -> None:
+    gateway, open_case = web
+    foot = "<footer>사업자등록번호 124-81-00998 | 입금 계좌 123-45-67890</footer>"
+    for host, body in (("one", "<p>help@one.example</p>"), ("two", ""),
+                       ("forum", "<p>me@x.example</p>")):
+        monkeypatch.setitem(SITE, f"https://{host}.example/",
+                            (200, {"content-type": "text/html"}, body + foot))
+    gw = gateway()
+    d = unwrap((await _open(gw, "https://one.example/"))["data"])
+    assert d["business_numbers"] == [{"number": "124-81-00998"}] and d["emails"] == ["help@one.example"]
+    d = unwrap((await _open(gw, "https://two.example/"))["data"])
+    assert d["business_numbers"] == [{"number": "124-81-00998", "also_on": ["https://one.example/"]}]
+    d = unwrap((await _open(gw, "https://forum.example/"))["data"])
+    assert d["emails"] == ["me@x.example"] and "business_numbers" not in d
+    with open_case("c1") as c:
+        assert [e["value"] for e in c.entities(type="email")] == ["help@one.example"]
+        mail = c.entity("email:help@one.example")
+        assert mail["sources"] == ["web.page"] and mail["trust"] == "untrusted"
+        named = [(r["src"], r["dst"], r["kind"], r["attrs"]) for r in c.relations()]
+        assert ("url:https://one.example/", mail["id"], "mentions", {"certainty": "one_way"}) in named
+        assert [x[0] for x in named if x[3].get("role") == "business_number"] == [
+            "url:https://one.example/", "url:https://two.example/"]
+        assert [e["value"] for e in c.entities(type="organization")] == ["124-81-00998"]
+        assert not any("67890" in e["value"] for e in c.entities())
+        found = {f["kind"]: f for f in c.findings()}
+        assert found["same_business_number"]["params"]["domains"] == ["one.example", "two.example"]
+        assert len(found["same_business_number"]["evidence"]) == 2
+
+
 async def test_offset_and_find_do_not_visit_again(web, asked) -> None:
     gateway, _ = web
     gw, url = gateway(), "https://kim.example.org/about"
@@ -343,7 +372,7 @@ async def test_a_page_is_tied_to_what_the_case_has(web, asked, monkeypatch) -> N
     res = (await _open(gateway(), "https://kim.example.org/"))["data"]
     assert res["ties"][0]["certainty"] == "both_ways"
     with opener("c1") as c:
-        assert {r["attrs"]["certainty"] for r in c.relations()} == {"both_ways"}
+        assert {r["attrs"]["certainty"] for r in c.relations() if r["kind"] == "links_to"} == {"both_ways"}
 
 
 async def test_the_frame_of_an_empty_shell_is_read_in_its_place(web, asked) -> None:
@@ -545,8 +574,8 @@ async def test_leads_shows_what_is_left_without_a_visit(web, asked) -> None:
     assert got["leads"][0] == {"entity_id": "url:https://social.example.net/@kim", "why": "linked_from",
                                "from": "url:https://kim.example.org/", "try": ["open_page"],
                                "text": "my account", "not_in_case": True}
-    assert [x["entity_id"][-6:] for x in got["leads"][1:]] == [LONG[-6:], "/about"]
-    assert len((await left(limit=1))["leads"]) == 1 and got["total"] == 3
+    assert [x["entity_id"][-6:] for x in got["leads"][1:]] == [LONG[-6:], "le.org", "/about"]
+    assert len((await left(limit=1))["leads"]) == 1 and got["total"] == 4
     # with visits turned off there is nothing to offer, and without the tool nobody is sent to it
     with open_case("c1") as c:
         c.update_settings(ai_web=False, actor="gui")

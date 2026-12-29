@@ -317,6 +317,127 @@ def test_pages_of_a_big_site_about_itself(url, own) -> None:
     assert platform_page(url) is own
 
 
+INFRA = {m.name: m for m in (
+    _module("infra.crtsh_cert", "certificate"), _module("infra.internetdb", "ip"),
+    _module("infra.gleif", "organization"), _module("infra.hashlookup", "hash"), _module("t.mail", "email"),
+    _module("infra.rdap", "domain"))}
+
+
+@pytest.fixture
+def shop(case) -> Case:
+    """A domain that the investigator entered, and what the modules said about it."""
+    case.registry = INFRA
+    put(case, "domain:shop.example", trust="analyst")
+    ran(case, "domain:shop.example", "infra.rdap")
+    return case
+
+
+def test_what_stands_behind_a_domain(shop) -> None:
+    for i, day in enumerate(("2024-01-01T00:00:00", "2026-01-01T00:00:00Z", "2025-01-01")):
+        put(shop, f"certificate:crt.sh:{i}", not_before=day)
+        link(shop, f"certificate:crt.sh:{i}", "issued_for", "domain:shop.example")
+    link(shop, "certificate:crt.sh:1", "issued_for", "domain:www.shop.example")
+    link(shop, "domain:shop.example", "resolves_to", "ip:93.184.216.34")
+    link(shop, "domain:shop.example", "resolves_to", "ip:104.16.1.1")          # Cloudflare
+    link(shop, "domain:shop.example", "resolves_to", "ip:93.184.216.35")
+    link(shop, "ip:93.184.216.35", "belongs_to", put(shop, "asn:AS1", name="FASTLY, US"))
+    link(shop, "domain:shop.example", "resolves_to", "ip:10.0.0.7")
+    link(shop, "domain:shop.example", "registered_by", "organization:Shop Ltd", role="registrant")
+    link(shop, "domain:shop.example", "registered_by", "organization:Names Inc", role="registrar")
+    link(shop, put(shop, "hash:" + "ab" * 32, kind="favicon"), "derived_from", "url:https://shop.example/f.ico")
+    for h in ("ab" * 16, "cd" * 20, "ef" * 32):
+        link(shop, f"hash:{h}", "derived_from", "file:a.pdf")
+    link(shop, "url:https://shop.example/", "mentions", "organization:124-81-00998", role="business_number")
+    ran(shop, "url:https://shop.example/", "web.page")
+    got = leads(shop, web=True)
+    assert [(x["entity_id"], x["why"], x.get("from")) for x in got["leads"]] == [
+        ("organization:Shop Ltd", "registered_by", "domain:shop.example"),
+        ("certificate:crt.sh:1", "certificate_of", "domain:shop.example"),
+        ("ip:93.184.216.34", "address_of", "domain:shop.example"),
+        ("hash:" + "ef" * 32, "derived_from", "file:a.pdf")]
+    assert got["left_out"] == {"more_certificates": 2, "shared_addresses": 2, "service_contacts": 1,
+                               "site_icons": 2, "more_hashes": 2, "nothing_fits": 4}    # also 10.0.0.7
+    ran(shop, "certificate:crt.sh:1", "infra.crtsh_cert")
+    got = leads(shop, web=True)
+    assert not any("certificate" in x for x in ids(got)) and got["left_out"]["more_certificates"] == 2
+
+
+def test_many_addresses_are_cut_and_counted(shop) -> None:
+    for i in range(25):
+        link(shop, "domain:shop.example", "resolves_to", f"ip:93.184.216.{i + 1}")
+    got = leads(shop, web=True, limit=100)
+    assert got["total"] == len(got["leads"]) == 10 and got["left_out"]["more_of_one_kind"] == 15
+
+
+def test_mailboxes_of_registrars_and_hosts_are_no_leads(shop) -> None:
+    dom = "domain:shop.example"
+    link(shop, dom, "registered_by", "email:abuse@names.example", role="abuse")
+    link(shop, "netblock:93.184.216.0/24", "registered_by", "email:kim@host.example", role="technical")
+    link(shop, dom, "registered_by", "email:owner@shop.example", role="registrant")
+    link(shop, dom, "has_email", "email:hostmaster@shop.example", via="soa")
+    link(shop, dom, "has_email", "email:admin@dns.example", via="soa")
+    link(shop, dom, "has_email", "email:x1@reports.example", via="dmarc")
+    link(shop, dom, "has_email", "email:kim.shop@gmail.com", via="soa")     # the owner's own
+    link(shop, "url:https://shop.example/", "mentions", "email:admin@shop.example", certainty="one_way")
+    link(shop, "url:https://shop.example/", "hosted_on", dom)
+    link(shop, dom, "has_email", "email:admin@shop.example", via="soa")
+    ran(shop, "url:https://shop.example/", "web.page")
+    link(shop, dom, "name_server", "domain:ns1.dns.example")
+    link(shop, "domain:other.example", "subdomain_of", dom)
+    got = leads(shop, web=True)
+    assert ids(got) == ["email:owner@shop.example", "email:admin@shop.example", "domain:other.example",
+                        "email:kim.shop@gmail.com", "domain:ns1.dns.example"]
+    assert got["left_out"]["service_contacts"] == 5
+    put(shop, "email:abuse@names.example", trust="analyst")                         # asked for by name
+    assert ids(leads(shop, web=True))[0] == "email:abuse@names.example"
+
+
+def test_an_archived_page_is_one_lead(shop) -> None:
+    def copy(day: str, path: str) -> str:
+        live = f"url:https://shop.example{path}"
+        old = f"url:https://web.archive.org/web/{day}/https://shop.example{path}"
+        link(shop, live, "archived_as", old)
+        link(shop, live, "hosted_on", "domain:shop.example")
+        return old
+    copy("20160101000000", "/contact")
+    newest = copy("20180101000000", "/contact")
+    root = copy("20170101000000", "/")
+    ran(shop, "url:https://shop.example/", "web.page")
+    got = leads(shop, web=True)["leads"]
+    assert got == [
+        {"entity_id": "url:https://shop.example/contact", "why": "page_of", "from": "domain:shop.example",
+         "try": ["open_page"], "older_copy": newest.removeprefix("url:")},
+        {"entity_id": root, "why": "older_copy_of", "from": "url:https://shop.example/",
+         "try": ["open_page"]}]
+    # what the old page names belongs to the subject's own page
+    link(shop, root, "mentions", "email:kim@mail.example", certainty="one_way")
+    ran(shop, root, "web.page")
+    got = leads(shop, web=True)["leads"]
+    assert [x["entity_id"] for x in got] == ["email:kim@mail.example", "url:https://shop.example/contact"]
+    # a site that refused us is not read by way of the archive either
+    ran(shop, "url:https://shop.example/contact", "web.page", "failed", "blocked", NOTES["login"])
+    got = leads(shop, web=True)
+    assert ids(got) == ["email:kim@mail.example"] and got["left_out"]["login"] == 1
+
+
+def test_an_account_that_several_pages_claim(case) -> None:
+    ran(case, "username:kim", "t.name")
+    for claimed in ("https://a.example/", ["https://a.example/", "https://b.example/"]):
+        put(case, "account:https://keybase.io/kim", source="person.keybase", claimed_by=claimed)
+        assert ids(leads(case, web=True)) == ["account:https://keybase.io/kim"]
+
+
+def test_five_thousand_certificates_and_copies(shop) -> None:
+    with shop.store.tx():
+        for i in range(2500):
+            link(shop, f"certificate:crt.sh:{i}", "issued_for", f"domain:s{i % 50}.shop{i % 40}.example")
+            link(shop, f"url:https://shop.example/{i}", "archived_as",
+                 f"url:https://web.archive.org/web/20160101000000/https://shop.example/{i}")
+    began = time.perf_counter()
+    got = leads(shop, web=True, limit=100)
+    assert time.perf_counter() - began < 3 and got["left_out"]["more_certificates"] == 2460
+
+
 def test_five_thousand_items_and_the_real_modules(case) -> None:
     case.registry = default_registry()
     with case.store.tx():

@@ -270,6 +270,7 @@ WORDS: dict[str, tuple[str, str]] = {
     "role_looks_alike": ("looks alike", "비슷해 보임"),
     "role_video_frame": ("picture from the video", "동영상 속 장면"),
     "role_registrar": ("registrar", "등록 기관"), "role_registrant": ("registrant", "등록자"),
+    "role_business_number": ("names this business number", "이 사업자등록번호를 적어 둠"),
     "role_abuse": ("abuse contact", "신고 연락처"),
     "sure_both_ways": ("linked both ways", "서로 연결됨"),
     "sure_both_ways_note": ("Linked both ways: each side names the other. This is strong evidence that both "

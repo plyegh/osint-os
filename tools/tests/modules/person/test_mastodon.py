@@ -229,3 +229,9 @@ async def test_other_addresses_are_not_asked(entity):
     ctx = FakeContext(Mastodon, target_host=HOST)
     r = await run_module(Mastodon, ctx, entity)
     assert not ctx.http.calls and [x.code for x in r.logs] == ["other_site"]
+
+
+async def test_several_claims_on_an_account():
+    led = Entity("account", PAGE, attrs={"claimed_by": ["https://a.example/", "https://github.com/gildong"]})
+    _ctx, r = await ask(entity=led)
+    assert certainty(r, "account:https://github.com/gildong") == {"both_ways"}

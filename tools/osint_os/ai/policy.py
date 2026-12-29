@@ -337,6 +337,26 @@ def _offers(page: Mapping[str, Any], here: str) -> tuple[list[Any], set[str]]:
     return offers, {x.url for x in page["page"].links.values() if x.rel == "ugc"}
 
 
+def _also_on(case: Any, numbers: list[str], url: str) -> list[dict[str, Any]]:
+    """The Korean business registration numbers of a page, each with other sites whose pages name it."""
+    from ..core.hosts import site_of, snapshot_of
+    from ..core.kr_numbers import BUSINESS
+    from ..core.webrender import host_of
+
+    def site(u: str) -> str:
+        return site_of(host_of((snapshot_of(u) or (u,))[0]))
+    out = []
+    for n in numbers:
+        pages: dict[str, str] = {}
+        for r in case.store.relations(f"organization:{n}"):
+            kind, _, u = r["src"].partition(":")
+            if r["attrs"].get("role") == BUSINESS and kind == "url" and u.startswith("http") \
+                    and site(u) != site(url):
+                pages.setdefault(site(u), u)
+        out.append({"number": n, **({"also_on": list(pages.values())[:5]} if pages else {})})
+    return out
+
+
 def _led_to(page: Mapping[str, Any]) -> list[str]:
     """Where the buttons that were pressed lead to, if that was not opened: as good as links of the page."""
     from ..core.entities import InvalidEntity, normalize
@@ -820,6 +840,8 @@ class PolicyGateway:
             self.pages.remember(case, ent.value, rendered, now, page)
             here = Entity("url", page["url"]).id if page["access"] == "ok" else ""
             if here:
+                if numbers := _also_on(case, page["page"].businesses, page["url"]):
+                    more["business_numbers"] = numbers
                 links = page["page"].links.values()
                 offers, visitors = _offers(page, here)
                 self.pages.offer(case, [page["url"], *page["page"].links, *_led_to(page)], here, visitors)

@@ -89,6 +89,12 @@ describe('describeFinding', () => {
         [f('email_suspicious', { file: 'm.eml', signs: [{ code: 'from_decoy', shown: 'help@bank.example', real: 'x@evil.example' }, { code: 'nope' }, null] }), 'help@bank.example'],
         [f('email_suspicious', { file: 'm.eml', signs: [{ code: 'link_text', shown: 'bank.example', real: 'evil.example' }] }), 'evil.example'],
         [f('dangerous_attachment', { file: 'm.eml', name: 'a.pdf.exe', flags: ['double_extension', 'x'] }), translate(lang, 'finding.flag.double_extension')],
+        [f('same_business_number', { number: '124-81-00998', domains: ['a.example', 'b.example'], count: 7 }), 'a.example, b.example, …'],
+        [f('shared_certificate', { domains: ['a.example', 'b.example'], certificate: 'x', since: '2026-04-01' }), '2026-04-01'],
+        [f('young_domain', { domain: 'a.example', registered: '2026-11-24', days: 35 }), '35'],
+        [f('shared_ip', { domains: ['a.example', 'b.example'], ips: ['93.184.216.34'] }), '93.184.216.34'],
+        [f('same_favicon', { domains: ['a.example', 'b.example'] }), 'a.example, b.example'],
+        [f('shared_certificate', { domains: 5 }), ''], [f('same_business_number', {}), ''], [f('shared_ip', null), ''],
         [f('brand_new_kind', { value: 'zz' }), 'zz'],
       ];
       for (const [x, part] of text) {
@@ -104,6 +110,7 @@ describe('describeFinding', () => {
     expect(describeFinding(f('ocr_text', { text: { a: 1 } }), ctx('en')).title).not.toContain('object');
     expect(findingGroup(f('document_field', { group: 'place' }))).toBe('place');
     expect(findingGroup(f('document_field', { group: 'person' }))).toBe('text');
+    expect(findingGroup(f('young_domain', {}))).toBe('site');
   });
 });
 

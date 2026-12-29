@@ -20,7 +20,20 @@ from urllib.parse import urlsplit
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
-from ._common import as_dict, as_list, clip, fetch, info, is_subdomain, long_text, mk, opt_int, rel, s
+from ._common import (
+    as_dict,
+    as_list,
+    business_note,
+    clip,
+    fetch,
+    info,
+    is_subdomain,
+    long_text,
+    mk,
+    opt_int,
+    rel,
+    s,
+)
 
 API = "https://api.gdeltproject.org/api/v2/doc/doc"
 MAX_QUERY = 200
@@ -83,7 +96,7 @@ class GdeltNews(Module):
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
-        if (note := long_text(entity, "gdelt")) is not None:
+        if (note := long_text(entity, "gdelt") or business_note(entity, "gdelt")) is not None:
             yield note
             return
         query = build_query(entity)
@@ -121,8 +134,8 @@ class GdeltNews(Module):
             elif is_subdomain(urlsplit(url.value).hostname or "", site):
                 yield rel(url, entity, "hosted_on", n, via="gdelt")
         if not articles:
-            yield info("gdelt: no article of the last 3 months "
-                       + ("comes from this site" if site else "matches this text"), "no_result")
+            if site is None:            # few sites are newspapers: of the others there is nothing to say
+                yield info("gdelt: no article of the last 3 months matches this text", "no_result")
         elif not shown:
             raise ModuleError("gdelt: no usable article in the answer")
         elif site is None:

@@ -157,3 +157,26 @@ async def test_theharvester_stays_passive():
     assert argv == ["theHarvester", "-d", "example.com", "-b", "crtsh", "-l", "500", "-q"]
     assert not {"duckduckgo", "otx", "commoncrawl"} & {*SAFE_SOURCES, *DEFAULT_SOURCES}
     assert set(DEFAULT_SOURCES) <= set(SAFE_SOURCES) and "example.com" not in json.dumps(SAFE_SOURCES)
+
+
+# ------------------------------------------------------------------ Korean business registration numbers
+@pytest.mark.parametrize("name", ["infra.gleif", "infra.gdelt_news", "infra.org_registry_links",
+                                  "person.wikidata", "person.sanctions"])
+@pytest.mark.parametrize(("type_", "value", "words"), [
+    ("organization", "124-81-00998", "are not known there"), ("keyword", "124-81-00999", "no valid Korean"),
+    ("keyword", "000-00-00000", "no valid Korean")])
+async def test_a_business_number_is_not_searched_as_a_name(name, type_, value, words):
+    cls = REGISTRY[name]
+    if type_ not in cls.input_types:
+        pytest.skip("never asked")
+    ctx = FakeContext(cls)
+    r = await run_module(cls, ctx, Entity(type_, value))
+    assert not ctx.http.calls and not r.entities
+    assert [x.code for x in r.logs] == ["not_a_name_there"] and words in r.logs[0].message
+
+
+async def test_a_domain_is_seldom_a_newspaper_or_a_handle():
+    r = await run_module(REGISTRY["infra.gdelt_news"], ctx_for(REGISTRY["infra.gdelt_news"], resp({})), DOM)
+    assert not r.logs
+    sky = ctx_for(REGISTRY["person.bluesky"], resp({"message": "Profile not found"}, status=400))
+    assert not (await run_module(REGISTRY["person.bluesky"], sky, DOM)).logs

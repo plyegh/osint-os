@@ -21,6 +21,8 @@ from urllib.parse import unquote, urljoin, urlsplit
 from .detect import mask_sensitive
 from .egress import EgressPolicy
 from .entities import Entity, Evidence, Finding, InvalidEntity, LogEvent, Relation, normalize
+from .hosts import snapshot_of
+from .kr_numbers import BUSINESS, business_number
 from .module import Context, EgressDenied, HttpResponse, Module, ModuleError
 from .sandbox import run_worker
 from .webrender import Look, png_size
@@ -69,6 +71,25 @@ _FOR_AI = re.compile(
     r"[^.\n]{0,60}(?:세요|시오|해라|해야)")
 _MAIL = re.compile(r"(?<![\w.%+-])[A-Za-z0-9][\w.+-]{0,63}@"
                    r"[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,5}(?![\w@])", re.ASCII)
+MAX_OWN = 3                     # more addresses or numbers than this are a list of people or shops
+# Who speaks on a page. Below these headings, in these elements and at these addresses it is visitors, or it
+# is a list of staff: their addresses are in the answer, but never become items of the case.
+_COMMENTS = re.compile(r"(?im)^(?:# .{0,20})?(?:댓글|덧글|답글|후기|리뷰|구매평|상품평|방명록"
+                       r"|comments?|reviews?|replies|responses|guestbook|testimonials)"
+                       r"[ \d()\[\]:개건]{0,12}$")
+_VISITORS = re.compile(r"(?i)(?:^|[\s_-])(?:comments?|comment-?list|replies|reply|reviews?|guestbook"
+                       r"|testimonials?|disqus_thread|respond|forum|thread|bbs)(?:$|[\s_-]|s|list|area|wrap|box)")
+_CONTAINERS = frozenset("div section article ul ol li dl table form aside".split())
+_FORUM = re.compile(r"(?i)//(?:[^/]*\.)?(?:forum|community|board|bbs|cafe|gall)\.[^/]+/"
+                    r"|/(?:board|bbs|forums?|threads?|topics?|community|communities|qna|questions?|answers?|comments?"
+                    r"|reviews?|guestbook)(?:[/._?-]|$)|[?&](?:bo_table|bbs_?id|board_?(?:id|no))=")
+_PEOPLE = re.compile(r"(?i)/(?:staff|teams?|people|members?|employees|directory|faculty|professors?|alumni)"
+                     r"(?:[/._?-]|$)")
+_PEOPLE_TITLE = re.compile(r"(?i)교직원|임직원|직원 ?(?:소개|안내|명단)|조직도|구성원|교수진|동문|회원 ?명단"
+                           r"|\bstaff\b|\b(?:our|the) (?:team|people)\b|\bfaculty\b")
+_REPORTER = re.compile(r"(?i)(?:기자|특파원|논설위원|reporter|correspondent|journalist)\W{0,8}$")
+_BUSINESS = re.compile(r"사업자([^\d]{0,20})(?<![\d-])(\d{3}[- ]?\d{2}[- ]?\d{5})(?![\d-])")
+_OTHER_NUMBER = re.compile(r"계좌|은행|뱅크|예금|입금|전화|연락|고객|통신판매|법인등록|주민")
 _REFUSED = frozenset({403, 407, 429, 451, 503, 999})        # 999: LinkedIn
 
 
@@ -93,6 +114,8 @@ class Page:
     readable: bool = True
     cut: bool = False
     for_ai: str = ""            # a piece of text that talks to AI programs
+    contacts: list[str] = field(default_factory=list)       # of ``emails``, those of whoever runs the page
+    businesses: list[str] = field(default_factory=list)     # Korean business registration numbers, as well
 
 
 def _one_line(text: str, limit: int) -> str:
@@ -136,6 +159,8 @@ class _Html(HTMLParser):
         self.page, self.base = page, url
         self.main: list[str] = []
         self.aside: list[str] = []
+        self.own: tuple[list[str], list[str]] = ([], [])     # main and aside, without what visitors left
+        self.visitors = ["", 0]                         # element that holds comments, how deep we are in it
         self.size = 0
         self.skip: list[str] = []                       # open elements whose content is no text
         self.regions: list[str] = []                    # open elements of _ASIDE
@@ -150,6 +175,8 @@ class _Html(HTMLParser):
             return
         self.size += len(text)
         (self.aside if self.regions else self.main).append(text)
+        if not self.visitors[1]:
+            self.own[bool(self.regions)].append(text)
         if self.link:
             self.link_text.append(text)
 
@@ -179,6 +206,10 @@ class _Html(HTMLParser):
             page.password = True
         elif tag in ("iframe", "frame") and a.get("src"):
             _add_link(page, self.base, a["src"], "[frame] " + a.get("title", ""), False)
+        if self.visitors[1]:
+            self.visitors[1] += tag == self.visitors[0]
+        elif tag in _CONTAINERS and _VISITORS.search(f"{a.get('class', '')} {a.get('id', '')}"[:500]):
+            self.visitors = [tag, 1]
         page.scripts = page.scripts or tag == "script"
         if tag in _NOT_TEXT and tag not in self.skip:   # its first end tag ends it: each name once
             self.skip.append(tag)
@@ -196,6 +227,9 @@ class _Html(HTMLParser):
             self._end_link()
             self.link_text, self.link_title = [], _one_line(a.get("title") or a.get("aria-label", ""), 200)
             self.link = _add_link(page, self.base, a["href"], "", me, rel)
+            head, _, address = a["href"].strip()[:300].partition(":")
+            if not self.visitors[1] and head.lower() == "mailto":
+                self.own[bool(self.regions)].append(f" {unquote(address.partition('?')[0])} ")
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         before = len(self.skip)
@@ -203,6 +237,8 @@ class _Html(HTMLParser):
         del self.skip[before:]                          # <svg/> has no content
 
     def handle_endtag(self, tag: str) -> None:
+        if self.visitors[1] and tag == self.visitors[0]:
+            self.visitors[1] -= 1
         if tag == "title" and self.titles is not None:
             self.page.title, self.titles = _one_line("".join(self.titles), 300), None
         elif tag == "a":
@@ -226,6 +262,28 @@ def _clean(text: str) -> str:
     lines = (_SPACES.sub(" ", x).strip() for x in text.replace("\r", "\n").split("\n"))
     text = "\n".join(x for x in lines if x not in ("-", "#"))
     return mask_sensitive(re.sub(r"\n{3,}", "\n\n", text)).strip()
+
+
+def _of_the_owner(url: str, title: str, main: str, aside: str) -> tuple[list[str], list[str]]:
+    """(mail addresses, Korean business numbers) that the page gives as those of whoever runs it: at most
+    ``MAX_OWN`` of each, none when there are more. Account and phone numbers are never picked out."""
+    if (copy := snapshot_of(url)) is not None:
+        url = copy[0]
+    if _FORUM.search(url):
+        return [], []
+    if m := _COMMENTS.search(main):
+        main = main[:m.start()]
+    said = f"{main}\n{aside}"
+    heading = re.search(r"(?m)^# (.{1,200})", main)
+    mails: dict[str, None] = {}
+    if not (_PEOPLE.search(url) or _PEOPLE_TITLE.search(f"{title}\n{heading[1] if heading else ''}")):
+        for m in _MAIL.finditer(said):
+            with contextlib.suppress(InvalidEntity):
+                if not _REPORTER.search(said[max(0, m.start() - 30):m.start()]):
+                    mails[normalize("email", m[0])] = None
+    numbers = {n: None for m in _BUSINESS.finditer(said)
+               if not _OTHER_NUMBER.search(m[1]) and (n := business_number(m[2]))}
+    return [list(x) if len(x) <= MAX_OWN else [] for x in (mails, numbers)]     # type: ignore[return-value]
 
 
 def decode(content: bytes, content_type: str) -> str:
@@ -253,6 +311,8 @@ def read_page(content: bytes, content_type: str, url: str) -> Page:
         page.text = _clean("".join(p.main))
         if aside := _clean("".join(p.aside)):
             page.text += f"\n\n(menu, header and footer of the page)\n{aside}"
+        page.contacts, page.businesses = _of_the_owner(
+            url, page.title, *(_clean("".join(x)) for x in p.own))
     elif kind.startswith("text/") or kind.endswith(("json", "xml")) or not kind:
         for m in _TEXT_URL.finditer(text[:MAX_TEXT]):
             _add_link(page, url, m[0].rstrip(".,;:!?*_"), "", False)
@@ -362,6 +422,8 @@ def view(result: Mapping[str, Any], *, offset: int = 0, find: str = "", size: in
         if offset + size < len(page.text):
             out["next_offset"] = offset + size
         out["emails"] = page.emails
+        if page.businesses:
+            out["business_numbers"] = page.businesses
         if offset:          # the links were in the first answer
             return out
     home = _host(result["url"])
@@ -391,7 +453,7 @@ class WebPage(Module):
     description_ko = "공개 웹페이지 하나를 열어 증거로 저장합니다."
     category = "person"
     input_types = frozenset({"url"})
-    output_types = frozenset({"url"})
+    output_types = frozenset({"url", "email", "organization"})
     level = "direct"
     hosts = ("*",)
     timeout = 90.0
@@ -470,10 +532,24 @@ class WebPage(Module):
             if final.id != entity.id:
                 pressed = self.look is not None and self.look.pressed
                 yield Relation(entity.id, final.id, "links_to", attrs={} if pressed else {"redirect": True})
+            async for x in self._own(final, page, ev.sha256):
+                yield x
         elif how == "not_found":
             yield LogEvent("info", NOTES[how], "no_result")
         else:
             raise ModuleError(NOTES[how], code="error" if how == "error" else "blocked")
+
+
+    @staticmethod
+    async def _own(here: Entity, page: Page, evidence: str) -> AsyncIterator[Finding]:
+        for address in page.contacts:
+            mail = Entity("email", address, attrs={"evidence": evidence})
+            yield mail
+            yield Relation(here.id, mail.id, "mentions", attrs={"certainty": "one_way"})
+        for number in page.businesses:          # the type that core/detect.py gives this number, too
+            org = Entity("organization", number, attrs={"kind": BUSINESS})
+            yield org
+            yield Relation(here.id, org.id, "mentions", attrs={"role": BUSINESS})
 
 
 def _after(look: Look | None) -> str:

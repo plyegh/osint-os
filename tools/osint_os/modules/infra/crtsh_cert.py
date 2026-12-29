@@ -18,6 +18,7 @@ from collections.abc import AsyncIterator
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
 from ._busy import fetch
+from ._certs import on_certificate
 from ._common import clip, first, info, mk, rel
 from ._x509 import CertParseError, parse_cert
 from .crtsh import URL
@@ -98,7 +99,7 @@ class CrtShCertificate(Module):
             "not_after": cert.not_after,
             "self_issued": cert.self_issued,
             "is_ca": cert.is_ca,
-            "san_dns_count": len(cert.dns_names),
+            **on_certificate(cert.dns_names, n),
             "url": f"https://crt.sh/?q={cert.sha256}",
         }
         main = mk("certificate", entity.value, n, evidence=ev, **attrs)

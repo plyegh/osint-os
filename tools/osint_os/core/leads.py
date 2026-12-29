@@ -8,33 +8,47 @@ what the investigator entered; ``near`` counts the steps from there along links 
 from __future__ import annotations
 
 import collections
+import ipaddress
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from . import egress
 from .backlinks import key
 from .findings import SEEN_KEY, STATUS_KEY, verdicts
+from .hosts import (
+    maybe_role_mailbox,
+    role_mailbox,
+    shared_address,
+    shared_network,
+    site_of,
+    snapshot_of,
+)
+from .kr_numbers import business_number
 from .module import Module
 from .registry import default_registry, local_only, missing_bins
-from .store import CHECKED_HERE, IMPORTED
+from .store import CHECKED_HERE, IMPORTED, OTHERS
 from .webpage import NOTES, VISITOR
 
 if TYPE_CHECKING:
     from .case import Case
 
 PAGE = "web.page"                       # the module of ``open_page``
-TYPES = ("account", "url", "username", "email", "domain", "image", "file")     # among equals in this order
+# among equals in this order; no phone: no module here looks one up, they are only taken apart
+TYPES = ("account", "url", "username", "email", "domain", "organization", "certificate", "ip", "image",
+         "file", "hash")
+MOST = {"certificate": 10, "ip": 10, "organization": 10, "hash": 5}     # of these, in one answer
 MAX_TRY = 5
 FROM_PAGE = 20, 10                      # links of one page that count: to other sites, within the site
 MAX_ITEMS, MAX_RELATIONS = 20_000, 100_000      # of a case: a second or two
 REFUSED = ("login", "captcha", "blocked")
 # Tiers. ENTERED by the investigator; TIED: named by the subject's own pages and accounts, one step away; FAR:
-# more steps, or it only names the subject itself; NAME: the same user name; LOOSE: everything else; SENT:
-# only an imported archive says so.
-ENTERED, TIED, FAR, NAME, LOOSE, SENT = range(6)
+# more steps, or it only names the subject itself; NAME: the same user name; LOOSE: everything else;
+# SERVICE: a name server, a mail server or the host of the network; SENT: only an imported archive says so.
+ENTERED, TIED, FAR, NAME, LOOSE, SERVICE, SENT = range(7)
 
 #: relations that say "this belongs to it": from -> to, and those that say it the other way round, too
 _FORWARD = frozenset({"links_to", "mentions", "has_email", "same_as", "derived_from", "registered_by",
@@ -43,10 +57,13 @@ _BOTH = frozenset({"same_as", "derived_from"})
 _WHY = {"links_to": "linked_from", "has_email": "email_of", "has_account": "account_of",
         "derived_from": "taken_from", "hosted_on": "host_of"}
 #: of many in the infrastructure of a domain: true, but seldom about somebody
-_INFRA = frozenset({"subdomain_of", "resolves_to", "name_server", "mail_handled_by", "issued_for"})
+_INFRA = frozenset({"subdomain_of", "name_server", "mail_handled_by"})
+#: what stands behind a domain, said from the domain: (of the source of the relation, of its target)
+_BEHIND = {"issued_for": ("certificate_of", "on_certificate"), "resolves_to": ("resolves_to", "address_of")}
 
 #: what is tried first; the rest follows by name
-_FIRST = ("infra.rdap", "infra.wayback", "infra.crtsh", "infra.urlscan", "media.exif", "media.ocr")
+_FIRST = ("infra.rdap", "infra.wayback", "infra.crtsh", "infra.urlscan", "infra.internetdb", "media.exif",
+          "media.ocr")
 _READ = re.compile(r"web\.page: HTTP (?:\d+|status unknown), ok\b")       # note on the evidence of a page
 #: they make links or numbers and look nothing up
 _LOOKS_NOWHERE = re.compile(r"_links$|^media\.(?:hashes|link_info)$")
@@ -115,6 +132,9 @@ class _Modules:
         return self.there[m.name]
 
     def fit(self, e: Mapping[str, Any]) -> list[str]:
+        if e["type"] == "ip" and not egress.is_public_ip(ipaddress.ip_address(e["value"])) \
+                or e["type"] == "organization" and (business_number(e["value"]) or e["attrs"].get("match")):
+            return []                   # nobody to ask; a number, or a name on a list, is no name to look up
         out = []
         for m in self.of[e["type"]]:
             ends = _FILES.get(m.name)
@@ -193,14 +213,110 @@ def _key(url: str) -> str:
         return url
 
 
-def _near(ids: Iterable[str], relations: Iterable[Mapping[str, Any]], stop: set[str]) -> dict[str, int]:
+def _said(r: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The attributes of a relation as each of its sources gives them."""
+    others = r["attrs"].get(OTHERS)
+    return [r["attrs"], *(v for v in others.values() if isinstance(v, dict))] if isinstance(others, dict) \
+        else [r["attrs"]]
+
+
+def _service(r: Mapping[str, Any]) -> bool:
+    """Does this relation only lead to who keeps the network, the names or the mail of a domain running?"""
+    kind = r["kind"]
+    if kind == "registered_by":
+        return not r["src"].startswith("domain:") or all(
+            a.get("role") and "registrant" not in str(a["role"]) for a in _said(r))
+    via = {"has_email": ("soa", "dmarc"), "links_to": ("spf",)}.get(kind, ())
+    return kind in ("name_server", "mail_handled_by") \
+        or bool(via) and all(a.get("via") in via for a in _said(r))
+
+
+class _Behind:
+    """What the relations say about certificates, addresses, mailboxes and copies of pages, so that one of
+    many is offered and the rest is only counted."""
+
+    def __init__(self, entities: Mapping[str, Mapping[str, Any]], relations: Iterable[Mapping[str, Any]],
+                 seen: _Seen) -> None:
+        self.icons: set[str] = set()                    # favicons, and their hashes
+        self.shared: set[str] = set()                   # addresses in the network of a CDN
+        self.mine: set[str] = set()                     # certificates and hashes that are offered
+        self.copies: dict[str, tuple[str, str]] = {}    # live address (``_key``) -> (time, newest copy)
+        self._to: dict[str, list[Mapping[str, Any]]] = collections.defaultdict(list)
+        certs: dict[str, set[str]] = collections.defaultdict(set)       # site -> its certificates
+        hashes: dict[str, set[str]] = collections.defaultdict(set)      # file -> its hashes
+        for r in relations:
+            src, dst, kind = r["src"], r["dst"], r["kind"]
+            if dst.startswith(("email:", "organization:")):
+                self._to[dst].append(r)
+            if src not in entities or dst not in entities:
+                continue
+            if kind == "issued_for":
+                certs[site_of(entities[dst]["value"])].add(src)
+            elif kind == "belongs_to" and src.startswith("ip:") and shared_network(
+                    entities[dst]["attrs"].get("name")):
+                self.shared.add(src)
+            elif kind == "derived_from" and src.startswith("hash:"):
+                if entities[src]["attrs"].get("kind") == "favicon":
+                    self.icons |= {src, dst}
+                else:
+                    hashes[dst].add(src)
+        for some in certs.values():
+            if not any(seen.at(entities[x]) for x in some):
+                self.mine.add(max(some, key=lambda x: (str(entities[x]["attrs"].get("not_before"))[:19], x)))
+        for some in hashes.values():
+            if not any(seen.at(entities[x]) for x in some):
+                self.mine.add(max(some, key=lambda x: (len(x), x)))
+        self.many = set().union(*certs.values(), *hashes.values()) - self.mine
+        read: set[str] = set()
+        for e in entities.values():
+            if e["type"] == "url" and (copy := snapshot_of(e["value"])):
+                live = _key(copy[0])
+                if seen.at(e):
+                    read.add(live)
+                self.copies[live] = max(self.copies.get(live, ("", "")), (copy[1], e["value"]))
+        for live in read:
+            self.copies.pop(live, None)
+
+    def why_not(self, e: Mapping[str, Any]) -> str:
+        """The name in ``left_out`` for an item that is no lead."""
+        eid, kind, value = e["id"], e["type"], e["value"]
+        if eid in self.icons:
+            return "site_icons"
+        if kind == "ip" and (eid in self.shared or shared_address(value)):
+            return "shared_addresses"
+        if eid in self.many:
+            return "more_certificates" if kind == "certificate" else "more_hashes"
+        to = self._to.get(eid, ())
+        if kind == "organization" and to and all(_service(r) and r["src"].startswith("domain:") for r in to):
+            return "service_contacts"
+        return "service_contacts" if kind == "email" and self._runs_it(value, to) else ""
+
+    @staticmethod
+    def _runs_it(address: str, to: Iterable[Mapping[str, Any]]) -> bool:
+        """The mailbox of a registrar, a host or a role. In the SOA record of a small site it can also be the
+        owner's own: that one stays."""
+        if role_mailbox(address):
+            return True
+        host = address.rpartition("@")[2]
+        return bool(to) and all(_service(r) and (
+            r["kind"] == "registered_by" or maybe_role_mailbox(address)
+            or not _mail_host(host) and site_of(host) != site_of(r["src"].partition(":")[2])) for r in to)
+
+
+def _near(ids: Collection[str], relations: Iterable[Mapping[str, Any]], stop: set[str]) -> dict[str, int]:
     """Steps from the subject to each item that is tied to it. Both sides say so: no step."""
     out: dict[str, list[tuple[str, int]]] = collections.defaultdict(list)
     for r in relations:
         a, src, dst = r["attrs"], r["src"], r["dst"]
+        if _service(r) or src.startswith("hash:"):      # two sites can have the same icon
+            continue
         sure = a.get("certainty") == "both_ways" or a.get("redirect") is True or r["kind"] in _BOTH
         # the user name of a tied account is tied; an account that only has the name is not
         name = r["kind"] == "has_account" and src.startswith("username:") and not a.get("certainty")
+        if r["kind"] == "archived_as":
+            out[src].append((dst, 0))
+        elif r["kind"] == "hosted_on" and dst in ids:           # a page of the subject's own domain
+            out[dst].append((src, 1))
         if r["kind"] in _FORWARD and not name or sure:
             out[src].append((dst, 0 if sure else 1))
         if sure or name:
@@ -231,21 +347,26 @@ def _reasons(relations: Iterable[Mapping[str, Any]], near: Mapping[str, int], st
     for r in relations:
         a, src, dst, kind = r["attrs"], r["src"], r["dst"], r["kind"]
         sure = a.get("certainty")
-        if src == dst or a.get("role") == "looks_alike":
+        if src == dst or a.get("role") == "looks_alike" or kind == "archived_as":
             continue
         if sure == "both_ways":
             for eid, other in ((src, dst), (dst, src)):
                 say(eid, tier(other), "both_ways", other)
         elif kind in _INFRA:
             say(src, LOOSE, kind, dst)
-            say(dst, LOOSE, kind, src)
+            say(dst, SERVICE if _service(r) else LOOSE, kind, src)
+        elif kind in _BEHIND:           # of the subject's own domain; who else is on it is only a hint
+            of_src, of_dst = _BEHIND[kind]
+            say(src, tier(dst) if kind == "issued_for" else LOOSE, of_src, dst)
+            say(dst, tier(src) if kind == "resolves_to" else LOOSE, of_dst, src)
         elif kind == "has_account" and src.startswith("username:") and not sure:
             say(dst, NAME if src in near else LOOSE, "same_name", src)
             say(src, tier(dst), "name_of", dst)
         else:
             why = _WHY.get(kind) or ("named_in_file" if src.startswith(("file:", "image:")) else
                                      "named_on_page" if kind == "mentions" else kind)
-            say(dst, tier(src), why, src)
+            if not src.startswith("hash:"):
+                say(dst, SERVICE if _service(r) else tier(src), why, src)
             back = {"links_to": "links_to", "mentions": "names", "hosted_on": "page_of"}.get(kind, kind)
             say(src, FAR if dst in near and sure else LOOSE, back, dst)
     return best
@@ -278,6 +399,7 @@ def leads(case: Case, *, web: bool, images: bool = False, limit: int = 30, offer
     near = _near(sorted(roots), ours, stop)
     why, whose = _reasons(ours, near, stop), _reasons(relations, near, stop) if since else {}
     seen = _Seen(case, came, since, modules.asks)
+    behind = _Behind(entities, relations, seen)
     rows: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
     done = set(seen.pages)
 
@@ -293,7 +415,16 @@ def leads(case: Case, *, web: bool, images: bool = False, limit: int = 30, offer
         eid, kind, value = e["id"], e["type"], e["value"]
         if kind not in TYPES or seen.at(e):
             continue
+        if kind == "domain" and value.startswith("www.") and f"domain:{value[4:]}" in entities:
+            continue
         url = value if kind in ("url", "account") else f"https://{value}/" if kind == "domain" else ""
+        copy = ""                               # this is an older copy of that address
+        if kind == "url" and (old := snapshot_of(value)):
+            live = _key(old[0])
+            if behind.copies.get(live, ("", ""))[1] != value or f"url:{old[0]}" in entities \
+                    and live not in seen.pages or live in seen.refused:
+                continue
+            copy = old[0]
         if url and kind != "domain":
             if (k := _key(url)) in done:        # the same address as an account and as a page
                 continue
@@ -303,17 +434,24 @@ def leads(case: Case, *, web: bool, images: bool = False, limit: int = 30, offer
         if kind == "domain" and _mail_host(value):
             left["platform_pages"] += 1
             continue
+        if e["trust"] != "analyst" and (reason := behind.why_not(e)):
+            left[reason] += 1
+            continue
         attempts = (["open_page"] if web and url.startswith(("http://", "https://")) else []) + (
             ["look"] if images and kind == "image" else []) + modules.fit(e)
         if not attempts:
             left["needs_ai_web" if url and not web else "nothing_fits"] += 1
             continue
         tier, steps, reason, other = why.get(eid, (LOOSE, 99, "in_case", ""))
+        if copy:
+            tier, reason, other = max(tier, LOOSE), "older_copy_of", f"url:{copy}"
         if e["trust"] == "analyst":
             tier, steps, reason, other = ENTERED, 0, "entered", ""
         elif since and (e["attrs"].get(CHECKED_HERE) is False or e["first_seen"] <= since) and eid not in why:
             tier, (_, steps, reason, other) = SENT, whose.get(eid, (0, 99, "in_archive", ""))
         row = {"entity_id": eid, "why": reason, **({"from": other} if other else {}), "try": attempts}
+        if kind in ("url", "account") and not copy and (old := behind.copies.get(_key(url))):
+            row["older_copy"] = old[1]
         if eid in seen.failed:
             row["failed_before"] = seen.failed[eid]
         rows.append(((tier, eid in seen.failed, steps, TYPES.index(kind), e["first_seen"], eid), row))
@@ -336,7 +474,15 @@ def leads(case: Case, *, web: bool, images: bool = False, limit: int = 30, offer
             "entity_id": eid, "why": "linked_from", "from": o.page, "try": ["open_page"],
             **({"text": o.text[:80]} if o.text else {}), "not_in_case": True}))
     rows.sort(key=lambda x: x[0])
-    return {"total": len(rows), "leads": [row for _, row in rows[:limit]],
+    shown, of_kind = [], collections.Counter[str]()
+    for _, row in rows:
+        kind = row["entity_id"].partition(":")[0]
+        of_kind[kind] += 1
+        if of_kind[kind] > MOST.get(kind, len(rows)):
+            left["more_of_one_kind"] += 1
+        else:
+            shown.append(row)
+    return {"total": len(shown), "leads": shown[:limit],
             "left_out": {k: n for k, n in sorted(left.items()) if k and n}}
 
 

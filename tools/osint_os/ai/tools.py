@@ -85,7 +85,7 @@ TOOLS: dict[str, dict[str, Any]] = {
     },
     "open_page": {
         "description": ("Read public web pages (GET, no login, no forms): title, main text, numbered "
-                        "links ('[3]' in the text is link 3), mailto addresses, HTTP status. Use it for "
+                        "links ('[3]' in the text is link 3), mail addresses, HTTP status. Use it for "
                         "profiles, personal sites and links found so far; the page is saved as evidence. "
                         "'access' says whether the site shows the page: ok, login, captcha, blocked, "
                         "not_found, error. At login, captcha or blocked stop and report it. Long pages: "
@@ -96,7 +96,9 @@ TOOLS: dict[str, dict[str, Any]] = {
                         "once, the texts are shorter then. picture shows you how the page looks (maps, "
                         "signs, products, text in images); scroll loads more of an endless list. 'ties': "
                         "items of the case that the page links to, "
-                        "both_ways when they link here too."),
+                        "both_ways when they link here too. "
+                        "'business_numbers': Korean business registration numbers of the page, 'also_on' "
+                        "other sites with the same one: a copy names it, too."),
         "input_schema": _obj({
             "case": _case,
             "url": {"type": "string", "minLength": 4, "maxLength": 4000},
@@ -165,7 +167,8 @@ TOOLS: dict[str, dict[str, Any]] = {
     },
     "leads": {
         "description": ("What in the case nobody has looked at yet, best first: 'why' and 'from' say how it "
-                        "is tied, 'try' what can look at it. 'left_out' counts what is no lead and why. "
+                        "is tied, 'try' what can look at it, 'older_copy' where an archive has the page. "
+                        "'left_out' counts what is no lead and why. "
                         "You judge what is worth following."),
         "input_schema": _obj({"case": _case, "limit": {"type": "integer", "minimum": 1, "maximum": 100}},
                              ["case"]),
@@ -177,7 +180,10 @@ TOOLS: dict[str, dict[str, Any]] = {
                              ["case", "entity_id"]),
     },
     "findings": {
-        "description": "List the key findings of a case: points to check and facts, with their evidence.",
+        "description": ("List the key findings of a case: points to check and facts, with their "
+                        "evidence. Also what sites have in common (certificate, IP address, icon, Korean "
+                        "business number) and new domains: hints with more than one explanation, no proof of "
+                        "one operator."),
         "input_schema": _obj({
             "case": _case,
             "severity": {"type": "string", "enum": ["check", "info"]},

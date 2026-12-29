@@ -24,6 +24,7 @@ from ._common import (
     Fetched,
     as_dict,
     as_list,
+    business_note,
     clip,
     dedupe,
     fetch_json,
@@ -150,7 +151,7 @@ class Wikidata(Module):
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
         query = entity.value
-        if (note := long_text(entity, "wikidata")) is not None:
+        if (note := long_text(entity, "wikidata") or business_note(entity, "wikidata")) is not None:
             yield note
             return
         if not 2 <= len(query) <= MAX_QUERY:

@@ -12,7 +12,7 @@ import secrets
 import sqlite3
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -77,6 +77,18 @@ def _union(a: list[Any], b: list[Any]) -> list[Any]:
 
 
 _AS_READ = frozenset({"repos", "languages", "posts", "fields"})
+#: A text while one says so, a list of texts when several do: who comes later does not replace the first.
+_SEVERAL = frozenset({"claimed_by"})
+#: What several sources report of the same two things, each at its own time and in its own way. The relations
+#: between profiles are not among them: there, two reports together say more than each (core/backlinks.py).
+_SIGHTINGS = frozenset({"resolves_to", "subdomain_of", "hosted_on", "belongs_to", "uses_technology",
+                        "name_server", "mail_handled_by", "registered_by", "issued_for", "has_email"})
+OTHERS = "other_sightings"
+_ITSELF = 2
+
+
+def _listed(v: Any) -> list[Any]:
+    return v if isinstance(v, list) else [v]
 
 
 def merge_attrs(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
@@ -84,11 +96,45 @@ def merge_attrs(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
     account at one time (``_AS_READ``) are replaced: a repository with a new star is no second one."""
     out = dict(old)
     for k, v in new.items():
-        if k not in _AS_READ and isinstance(v, list) and isinstance(out.get(k), list):
+        if k in _SEVERAL and v and out.get(k):
+            both = _union(_listed(out[k]), _listed(v))
+            out[k] = both if len(both) > 1 else both[0]
+        elif k not in _AS_READ and isinstance(v, list) and isinstance(out.get(k), list):
             out[k] = _union(out[k], v)
         else:
             out[k] = v
     return out
+
+
+def _currency(attrs: Mapping[str, Any]) -> tuple[int, str]:
+    """How well a report says what is so now: a record of the past (it names its date) comes after the word
+    of a third party (``via``), and that after what the source itself answered."""
+    when = attrs.get("seen") or attrs.get("last_seen")
+    return (0, str(when)[:19]) if when else (1 if attrs.get("via") else _ITSELF, "")
+
+
+def merge_sighting(source: str, old: dict[str, Any], by: str,
+                   new: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """(source, attributes) of a relation that ``source`` and now ``by`` report. The attributes belong to one
+    source: those of the most current one stand in front, the others below their source in ``OTHERS``. So the
+    date of an old scan is never read as the date of what the DNS says today, whoever came first."""
+    kept = old.get(OTHERS)              # of an imported case, it can be anything
+    others = {k: v for k, v in kept.items() if isinstance(v, dict)} if isinstance(kept, dict) else {}
+    old, new = {k: v for k, v in old.items() if k != OTHERS}, {k: v for k, v in new.items() if k != OTHERS}
+    source = source or by
+    a, b = _currency(old), _currency(new)
+    if a == b and (by == source or a[0] == _ITSELF):
+        old = merge_attrs(old, new)         # nothing in them names a time or a third party: they add up
+    elif by == source:
+        old = max(old, new, key=_currency)
+    else:
+        if by in others:            # what the same source said before gives way unless it is more current
+            new = max(new, others.pop(by), key=_currency)
+        if _currency(new) >= _currency(old):
+            source, old, by, new = by, new, source, old
+        if new:
+            others[by] = new
+    return source, {**old, **({OTHERS: others} if others else {})}
 
 
 def _each(rows: list[sqlite3.Row]) -> Iterator[sqlite3.Row]:
@@ -427,8 +473,12 @@ class Store:
             if row is not None:
                 old = _relation_row(row)
                 old["attrs"].pop(CHECKED_HERE, None)
-                d.update(source=old["source"] or rel.source,
-                         attrs=merge_attrs(old["attrs"], dict(rel.attrs)), ts=max(old["ts"], rel.ts))
+                source, attrs = old["source"] or rel.source, old["attrs"]
+                if rel.kind in _SIGHTINGS:
+                    source, attrs = merge_sighting(source, attrs, rel.source, dict(rel.attrs))
+                else:
+                    attrs = merge_attrs(attrs, dict(rel.attrs))
+                d.update(source=source, attrs=attrs, ts=max(old["ts"], rel.ts))
             c.execute(
                 "INSERT INTO relations(id, src, dst, kind, source, attrs_json, ts)"
                 " VALUES (?,?,?,?,?,?,?) ON CONFLICT(src, kind, dst) DO UPDATE SET"

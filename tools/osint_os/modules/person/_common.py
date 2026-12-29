@@ -20,11 +20,14 @@ from typing import Any
 
 from ...core import cuts
 from ...core.entities import Entity, Evidence, InvalidEntity, LogEvent, Relation
+from ...core.kr_numbers import business_number
 from ...core.module import BinResult, Context, HttpResponse, ModuleError
 
 MAX_TEXT = 1000  # max length of a free-text attribute we keep
 MAX_LIST = 200  # default cap for lists stored inside attrs
 _CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+_KR_BUSINESS = re.compile(r"[0-9]{3}-[0-9]{2}-[0-9]{5}")
+_SECOND_LEVEL = frozenset("co com or go ac ne re pe net org gov edu mil gob".split())
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[@-_]")
 
 
@@ -91,6 +94,18 @@ def long_text(entity: Entity, what: str) -> LogEvent | None:
         return None
     return info(f"{what}: only names and short terms are looked up (up to 60 characters and 6 words); "
                 "nothing was sent", "text_too_long")
+
+
+def business_note(entity: Entity, what: str, more: str = "") -> LogEvent | None:
+    """A note when the input is written like a Korean business registration number: no source that is asked
+    here knows such numbers, and a search for it as a name only finds chance hits."""
+    if entity.type not in ("organization", "keyword") or not _KR_BUSINESS.fullmatch(entity.value):
+        return None
+    if business_number(entity.value) is None:
+        return info(f"{what}: this is no valid Korean business registration number (the check digit or the "
+                    "tax office code is wrong), so it was not looked up", "not_a_name_there")
+    return info(f"{what}: Korean business registration numbers are not known there, so it was not looked "
+                f"up{more}", "not_a_name_there")
 
 
 def opt(ctx: Context, module: str, key: str, default: Any) -> Any:
@@ -207,6 +222,13 @@ def dedupe(items: Iterable[str]) -> list[str]:
     for i in items:
         seen.setdefault(i, None)
     return list(seen)
+
+
+def site_of(host: str) -> str:
+    """Rough registrable name: enough to tell shop.co.kr from evil.co.kr."""
+    labels = host.lower().rstrip(".").split(".")
+    second = len(labels) > 2 and len(labels[-1]) == 2 and labels[-2] in _SECOND_LEVEL
+    return ".".join(labels[-3 if second else -2:])
 
 
 def is_subdomain(name: str, parent: str) -> bool:
