@@ -93,3 +93,6 @@ Posts are not read when the owner opted out of being found or indexed (`opted_ou
 ## Files with the same name (0.4.0)
 A `file`/`image` entity is named after the file. Investigator input carries `attrs.sha256`; a second file with the same name
 but other content becomes `name (sha256:<first 8 hex>)`, so two files never share attributes.
+The same bytes are one item: a picture that an AI takes from a web page (1.6.0, ai-gateway.md, "Files of web pages") and that is in the case already gets one
+more `derived_from` relation to a `url`, no second item. Such an item has no `path`: its bytes are the evidence of `web.page` with its `sha256`. `url` is the address
+of the file, `source_url` the page that shows it. The ending of its name is that of the content.

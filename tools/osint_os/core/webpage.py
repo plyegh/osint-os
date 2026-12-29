@@ -25,12 +25,14 @@ from .hosts import copy_like, link_on, live_address
 from .kr_numbers import BUSINESS, business_number
 from .module import Context, EgressDenied, HttpResponse, Module, ModuleError
 from .sandbox import run_worker
+from .webfile import MAX_FILE, sniff
 from .webrender import Look, png_size
 
 MAX_PAGE = 3_000_000            # bytes that are read
 MAX_TEXT = 500_000              # characters of text that are kept
 MAX_LINKS, MAX_EMAILS = 2000, 20
 SHOWN_SAME, SHOWN_OUTSIDE = 40, 80      # links in one answer
+MAX_IMAGES, SHOWN_IMAGES = 100, 12      # content pictures: kept of a page, in one answer
 MAX_HITS, AROUND = 20, 200
 READ_SECONDS, _MEMORY = 20.0, 1 << 30
 _FOR_AI_TEXT = 100_000
@@ -93,6 +95,16 @@ _PEOPLE_TITLE = re.compile(r"(?i)교직원|임직원|직원 ?(?:소개|안내|�
 _REPORTER = re.compile(r"(?i)(?:기자|특파원|논설위원|reporter|correspondent|journalist)\W{0,8}$")
 _BUSINESS = re.compile(r"사업자([^\d]{0,20})(?<![\d-])(\d{3}[- ]?\d{2}[- ]?\d{5})(?![\d-])")
 _OTHER_NUMBER = re.compile(r"계좌|은행|뱅크|예금|입금|전화|연락|고객|통신판매|법인등록|주민")
+# Pictures that say nothing about what a page shows: by a word in their address, class or alternative text.
+_DECORATION = re.compile(r"(?i)(?:^|[^a-z])(?:logos?|icons?|ico|favicon|sprites?|spacer|blank|pixel|loading"
+                         r"|loader|placeholder|emoji|emoticons?|btn|buttons?|captcha|tracking|tracker|beacon|counter"
+                         r"|1x1)(?:$|[^a-z])|로고|아이콘")
+_ADVERT = re.compile(r"(?i)//[^/]*(?:doubleclick|googlesyndication|google-analytics|googletagmanager"
+                     r"|adservice|scorecardresearch|criteo|wcs\.naver)|facebook\.com/tr\b|/ads?/")
+_PICTURE_AT = re.compile(r"(?i)^[^:?#]*\.(?:jpe?g|png|webp|gif|heic|heif|avif|tiff?)$")
+_SRCSET = re.compile(r"([^\s,]\S*)\s+(\d{1,5}(?:\.\d+)?)[wx](?=\s*(?:,|$))")
+_LAZY = ("data-src", "data-original", "data-lazy-src", "data-lazy", "src")
+SMALL = 50                      # pixels: a side that the page gives as smaller is an icon
 _REFUSED = frozenset({403, 407, 429, 451, 503, 999})        # 999: LinkedIn
 
 
@@ -103,6 +115,16 @@ class Link:
     url: str
     me: bool = False            # rel="me": the owner of the page says "this is me too"
     rel: str = ""               # "ugc" or "nofollow" when it is only linked that way (comments, adverts)
+
+
+@dataclass(slots=True)
+class Image:
+    url: str
+    alt: str = ""
+    caption: str = ""
+    width: int = 0              # as the page gives them, 0: it does not
+    height: int = 0
+    visitor: bool = False       # in the comments
 
 
 @dataclass(slots=True)
@@ -119,6 +141,7 @@ class Page:
     for_ai: str = ""            # a piece of text that talks to AI programs
     contacts: list[str] = field(default_factory=list)       # of ``emails``, those of whoever runs the page
     businesses: list[str] = field(default_factory=list)     # Korean business registration numbers, as well
+    images: list[Image] = field(default_factory=list)       # what it shows: no icons, logos or adverts
 
 
 def _one_line(text: str, limit: int) -> str:
@@ -156,6 +179,78 @@ def _add_link(page: Page, base: str, href: str, text: str, me: bool,
     return link
 
 
+def _pixels(value: str) -> int:
+    m = re.fullmatch(r"\s*(\d{1,5})(?:\.\d+)?(?:px)?\s*", value)
+    return int(m[1]) if m else 0
+
+
+class _Images:
+    """The pictures of a page as its markup names them."""
+
+    def __init__(self, page: Page) -> None:
+        self.page = page
+        self.seen: set[str] = set()
+        self.sources: list[tuple[float, str]] = []      # of an open <picture>
+        self.figure: list[Image] = []                   # those of an open <figure>
+        self.caption: list[str] | None = None           # text of an open <figcaption>
+        self.front = ""                                 # og:image
+
+    def start(self, tag: str, a: Mapping[str, str]) -> None:
+        if tag == "picture":
+            self.sources = []
+        elif tag == "source" and not re.search(r"(?i)avif|svg|jxl|video|audio", a.get("type", "")):
+            self.sources += self._set(a)
+        elif tag == "figure":
+            self.figure, self.caption = [], None
+        elif tag == "figcaption":
+            self.caption = []
+
+    def end(self, tag: str) -> None:
+        if tag == "picture":
+            self.sources = []
+        elif tag == "figure":
+            text = _one_line("".join(self.caption or ()), 200)
+            for x in self.figure:
+                x.caption = text
+            self.figure, self.caption = [], None
+
+    @staticmethod
+    def _set(a: Mapping[str, str]) -> list[tuple[float, str]]:
+        some = (a.get("srcset") or a.get("data-srcset", ""))[:20_000]
+        return [(float(m[2]), m[1]) for m in _SRCSET.finditer(some)]
+
+    def add(self, base: str, a: Mapping[str, str], link: str, visitor: bool) -> None:
+        """``link``: where a click on the picture leads to; often it is the large version."""
+        some, self.sources = [*self.sources, *self._set(a)], []
+        src = next((v for k in _LAZY if (v := a.get(k, "").strip()) and v[:5].lower() != "data:"), "")
+        if some:
+            src = max(some, key=lambda x: x[0])[1]
+        alt, size = _one_line(a.get("alt", ""), 200), [_pixels(a.get(k, "")) for k in ("width", "height")]
+        if any(0 < x < SMALL for x in size) or _DECORATION.search(
+                _CAMEL.sub(" ", f"{a.get('class', '')} {a.get('id', '')}"[:500]) + f" {alt}"):
+            return
+        if _PICTURE_AT.search(urlsplit(link).path if link else "") and not visitor:
+            src, size = link, [0, 0]
+        self.keep(base, src, Image("", alt, "", *size, visitor))
+
+    def keep(self, base: str, src: str, image: Image) -> None:
+        if not src or len(src) > 4000 or src[:5].lower() == "data:" or len(self.page.images) >= MAX_IMAGES:
+            return
+        try:
+            full = link_on(base, src)
+            url = normalize("url", full) if full else ""
+        except (InvalidEntity, ValueError):
+            return
+        path = urlsplit(url).path
+        if not url or url in self.seen or path.lower().endswith((".svg", ".ico")) or _ADVERT.search(url) \
+                or _DECORATION.search("/".join(path.split("/")[-2:])):
+            return
+        self.seen.add(url)
+        image.url = url
+        self.page.images.append(image)
+        self.figure.append(image)
+
+
 class _Html(HTMLParser):
     def __init__(self, url: str, page: Page) -> None:
         super().__init__(convert_charrefs=True)
@@ -171,6 +266,11 @@ class _Html(HTMLParser):
         self.link: Link | None = None
         self.link_text: list[str] = []
         self.link_title = ""
+        self.images = _Images(page)
+
+    def close(self) -> None:
+        super().close()
+        self.images.keep(self.base, self.images.front, Image(""))
 
     def _say(self, text: str) -> None:
         if self.size >= MAX_TEXT:
@@ -182,6 +282,8 @@ class _Html(HTMLParser):
             self.own[bool(self.regions)].append(text)
         if self.link:
             self.link_text.append(text)
+        if self.images.caption is not None:
+            self.images.caption.append(text)
 
     def _end_link(self) -> None:
         if (link := self.link) is not None:
@@ -204,6 +306,8 @@ class _Html(HTMLParser):
         elif tag == "meta" and not page.description and (a.get("name") or a.get("property", "")).lower() in (
                 "description", "og:description"):
             page.description = _one_line(a.get("content", ""), 1000)
+        elif tag == "meta" and a.get("property", "").lower() == "og:image" and not self.images.front:
+            self.images.front = a.get("content", "").strip()
         elif tag == "link" and me:
             _add_link(page, self.base, a.get("href", ""), "", True)
         elif tag == "input" and a.get("type", "").lower() == "password":
@@ -222,6 +326,9 @@ class _Html(HTMLParser):
             self.skip.append(tag)
         if self.skip:
             return
+        self.images.start(tag, a)
+        if tag == "img" and not {"nav", "footer", "aside"} & set(self.regions):
+            self.images.add(self.base, a, self.link.url if self.link else "", bool(self.visitors[1]))
         if tag in _ASIDE and tag not in self.regions:
             self.regions.append(tag)
         if tag in _BLOCKS:
@@ -246,6 +353,7 @@ class _Html(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if self.visitors[1] and tag == self.visitors[0]:
             self.visitors[1] -= 1
+        self.images.end(tag)
         if tag == "title" and self.titles is not None:
             self.page.title, self.titles = _one_line("".join(self.titles), 300), None
         elif tag == "a":
@@ -351,7 +459,8 @@ async def read_apart(content: bytes, content_type: str, url: str) -> Page:
     if got is None:
         raise ModuleError("the page is built in a way that takes too long to read" if res.timed_out else
                           "the page cannot be read within the memory limit", code="bad_input")
-    return Page(**{**got, "links": {k: Link(**v) for k, v in got["links"].items()}})
+    return Page(**{**got, "links": {k: Link(**v) for k, v in got["links"].items()},
+                   "images": [Image(**x) for x in got["images"]]})
 
 
 def access(status: int, asked: str, final: str, headers: Mapping[str, str], raw: bytes, page: Page) -> str:
@@ -390,8 +499,21 @@ def _host(url: str) -> str:
     return (urlsplit(url).hostname or "").removeprefix("www.")
 
 
-def view(result: Mapping[str, Any], *, offset: int = 0, find: str = "", size: int = 12_000) -> dict[str, Any]:
-    """One answer: a piece of the text, or what is around the hits of ``find``, with links."""
+def _shown_images(page: Page, find: str) -> dict[str, Any]:
+    """The pictures for one answer, those of visitors last."""
+    some = [x for x in page.images if not find or find.lower() in f"{x.url} {x.alt} {x.caption}".lower()]
+    some.sort(key=lambda x: x.visitor)
+    rows = [{k: v for k, v in (("url", x.url), ("alt", x.alt), ("caption", x.caption), ("width", x.width),
+                               ("height", x.height), ("left_by_visitor", x.visitor)) if v}
+            for x in some[:SHOWN_IMAGES]]
+    left = len(some) - len(rows)
+    return {"images": rows, **({"images_left_out": left} if left else {})}
+
+
+def view(result: Mapping[str, Any], *, offset: int = 0, find: str = "", size: int = 12_000,
+         images: bool = False) -> dict[str, Any]:
+    """One answer: a piece of the text, or what is around the hits of ``find``, with links. ``images``: also
+    the pictures of the page; without it only their number, unless the page has few words."""
     page: Page = result["page"]
     out = {k: result[k] for k in ("url", "status", "access", "rendered", "evidence")}
     out |= {k: result[k] for k in ("frame", "frame_evidence") if k in result}
@@ -408,7 +530,8 @@ def view(result: Mapping[str, Any], *, offset: int = 0, find: str = "", size: in
     if result["access"] in NOTES:
         out["note"] = NOTES[result["access"]]
     elif not page.readable:
-        out["note"] = f"No text page but {result['type'] or 'a file'}: saved as evidence, not read."
+        out["note"] = result.get("file_note") or (
+            f"No text page but {result['type'] or 'a file'}: saved as evidence, not read.")
     elif len(page.text) < 200 and page.scripts and not result["rendered"]:
         out["note"] = "Almost no text: the page is probably made by JavaScript. Try render: true."
     elif len(page.text) < 200 and result["rendered"] and "picture" not in result:
@@ -432,6 +555,10 @@ def view(result: Mapping[str, Any], *, offset: int = 0, find: str = "", size: in
             out["business_numbers"] = page.businesses
         if offset:          # the links were in the first answer
             return out
+    if images or page.images and len(page.text) < _SHORT and not find:
+        out |= _shown_images(page, find)
+    elif page.images and not find:
+        out["image_count"] = len(page.images)
     home = _host(live_address(result["url"]))
     if copy_like(result["url"], "x"):
         out["links_note"] = ("This is a copy at web.archive.org, its links are the original addresses. "
@@ -472,6 +599,7 @@ class WebPage(Module):
     came_from: ClassVar[str] = ""
     by_visitor: ClassVar[bool] = False
     look: ClassVar[Look | None] = None
+    files: ClassVar[bool] = False           # take a picture or document whole
 
     async def _frame(self, ctx: Context, url: str, outer: Entity) -> Evidence | LogEvent | None:
         """Reads the frame in place of its empty shell: what a person sees at the address of the shell."""
@@ -497,9 +625,16 @@ class WebPage(Module):
         if self.render:
             r = await self.render[0](entity.value, ctx.http.policy)     # type: ignore[attr-defined]
         else:
-            r = await ctx.http.get(entity.value, headers=_HEADERS, max_bytes=MAX_PAGE, timeout=30.0)
+            r = await ctx.http.get(entity.value, headers=_HEADERS, timeout=60.0 if self.files else 30.0,
+                                   max_bytes=MAX_FILE if self.files else MAX_PAGE)
         kind = r.headers.get("content-type", "")
-        page = await read_apart(r.content, kind, r.url)
+        file = None if self.render else sniff(r.content)        # by its content, whatever the server says
+        if file is not None:
+            page, content = Page(readable=False), r.content
+        else:
+            content = r.content if self.render else r.content[:MAX_PAGE]
+            page = await read_apart(content, kind, r.url)
+            page.cut = page.cut or len(content) < len(r.content)
         page.cut = page.cut or r.truncated
         how = access(r.status, entity.value, r.url, r.headers, r.content, page)
         final = Entity("url", r.url)
@@ -509,9 +644,16 @@ class WebPage(Module):
                 yield inside
         ran = (f", after its JavaScript ran{_after(self.look)}; the address was reported by the sandboxed "
                "browser")
-        ev = await ctx.save_evidence(r.content, url=r.url, content_type=kind, entity_ids=[final.id],
+        said = kind.partition(";")[0].strip().lower()
+        about = "" if file is None else f"; {file.kind} by its content" + (
+            f", the site calls it {said[:60] or 'nothing'}" if said != file.mime else "") + (
+            f"; only the first {len(content)} bytes" if r.truncated else "")
+        # a file that becomes an item belongs to that alone, and goes with it (ai/files.py, removal.py)
+        taken = file is not None and how == "ok" and self.files and not r.truncated
+        ev = await ctx.save_evidence(content, url=r.url, content_type=file.mime if file else kind,
+                                     entity_ids=[] if taken else [final.id],
                                      note=f"{self.name}: HTTP {r.status or 'status unknown'}, {how}"
-                                          f"{ran if self.render else ''}")
+                                          f"{ran if self.render else ''}{about}")
         yield ev
         if self.look is not None and how == "ok":
             self.result["buttons"] = [mask_sensitive(x) for x in self.look.buttons]
@@ -533,10 +675,19 @@ class WebPage(Module):
             self.result["picture_error"] = self.look.error
         page = self.result.get("page", page)            # what is in the frame, if there was one
         self.result.update(url=final.value, status=r.status, access=how, rendered=bool(self.render),
-                           page=page, evidence=ev.sha256, type=kind.partition(";")[0])
+                           page=page, evidence=ev.sha256, type=file.mime if file else kind.partition(";")[0])
+        if file is not None and how == "ok":
+            if taken:
+                self.result["file"] = {**file.to_dict(), "size": len(content)}
+            elif self.files:
+                self.result["file_note"] = (f"A {file.kind} file of more than {len(content)} bytes: too "
+                                            "large to take. Only its beginning is in the evidence.")
+            else:
+                self.result["file_note"] = (f"A {file.kind} file. Open it alone, with url, to take it into "
+                                            "the case and have it examined.")
         if how == "ok":
             final.attrs = {k: v for k, v in (("title", page.title), ("description", page.description),
-                                             ("evidence", ev.sha256)) if v}
+                                             ("evidence", "" if taken else ev.sha256)) if v}
             yield final
             if final.id != entity.id:
                 pressed = self.look is not None and self.look.pressed
@@ -576,9 +727,10 @@ def _only_frame(page: Page, url: str) -> str:
 
 
 def reader(result: dict[str, Any], *, render: Renderer | None = None, came_from: str = "",
-           by_visitor: bool = False, look: Look | None = None) -> type[WebPage]:
+           by_visitor: bool = False, look: Look | None = None, files: bool = False) -> type[WebPage]:
     """The module for one visit (``look``: the object that ``render`` fills); what it read is
     in ``result`` afterwards (empty: it could not connect)."""
     return type("WebPage", (WebPage,), {"result": result, "render": [render] if render else [],
                                         "came_from": came_from, "by_visitor": by_visitor, "look": look,
+                                        "files": files,
                                         "timeout": 130.0 if look else WebPage.timeout})

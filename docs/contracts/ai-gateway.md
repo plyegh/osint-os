@@ -11,7 +11,7 @@
   *stricter*). Defaults: `level_max = "passive"`, `allow_direct = false`,
   `allow_active = false`, `allow_ai_web = true`, `allow_ai_images = true`, `max_calls_per_minute = 60`, `max_run_modules = 20`.
 * Tools exposed: `detect`, `suggest`, `list_modules`, `case_list`, `case_create`,
-  `run_passive`, `pivot_passive`, `open_page`, `look`, `record`, `graph_query`, `leads`, `entity_get`, `findings`, `changes`, `report`,
+  `run_passive`, `pivot_passive`, `open_page`, `look`, `record`, `write_summary`, `graph_query`, `leads`, `entity_get`, `findings`, `changes`, `report`,
   `request_active`, `run_approved`. `case_list`: cases this AI may read, each with `ai_web` and `ai_images` (as in force: setting and policy).
   * `list_modules {type?}` -> `[{name, input, level, does, not_available?}]`. With `type` only the modules that take it, and `does` is the
     description; without it the title.
@@ -24,6 +24,7 @@
   * `leads {case, limit?}` (1.4.0, read-only) -> `{total, leads: [{entity_id, why, from?, try, older_copy?, older_copy_read?, failed_before?, text?, not_in_case?}], left_out}`:
     what nobody has looked at yet, best first; see "Leads".
   * `record {case, facts: [{about, type?, text, certainty, sources?}]}` writes conclusions into the case; see "Conclusions of an AI".
+  * `write_summary {case, text?, sources?}` (1.6.0) leaves the state of the investigation in the case, or returns it; see "Summary of an AI".
   * `findings` is read-only: the key findings of a case (0.4.0 C5), filtered by severity / status.
     Since 1.5.0 also what sites have in common, see "Findings about sites".
     No AI tool can confirm or reject a finding.
@@ -107,7 +108,7 @@
   * OpenAI and xAI offer their search only in the Responses API, which Studio does not use. Ollama's is a service in its cloud with a key of
     its own. `list_providers` says who can search: `web_search: bool`.
   * Residual: as for the AI programs, injected text can make a model put case data into a search. Here the log shows it.
-* `open_page {case, url | urls, render?, press?, picture?, scroll?, find?, offset?}` reads public pages. Exactly one of `url` and `urls`. Answer for `url`:
+* `open_page {case, url | urls, render?, press?, picture?, images?, scroll?, find?, offset?}` reads public pages. Exactly one of `url` and `urls`. Answer for `url`:
   `{entity_id, url, status, access, rendered, evidence, frame?, frame_evidence?, title, description, text_length, warning?, note?, text, offset,
   next_offset?, emails, business_numbers?, links: {outside: [{n, text, url, rel_me?}], same_site: [...]}, links_note?, links_left_out?, page_cut?, render_note?, ties?, better?}`;
   with `find`: `{find, hits, passages: [{offset, text}]}` instead of the text, and only the links that match.
@@ -171,6 +172,12 @@
     of the page are loaded. `picture: {evidence, width, height}` is the full PNG in the evidence store; the model gets it at most 1000 pixels
     wide, see "Pictures". Not with `urls`, and none of a page with an `access` other than `ok`. `picture_note`: why there is none. When
     the images need too much memory, the page is read again without them.
+  * `images: true` (1.6.0): the content pictures that the markup of the page names, at most 12: `images: [{url, alt?, caption?, width?, height?,
+    left_by_visitor?, in_case?}]`, `images_left_out`. Also without asking when the page has fewer than 600 characters; else only `image_count`. `url` is the
+    largest version (`srcset`, or a picture that the small one links to), `width` and `height` are what the page says, `in_case` the item it became.
+    Left out by simple rules: menu and footer, sides below 50 pixels, SVG, `data:`, adverts, and names such as logo, icon or sprite. Background pictures of style
+    sheets are not seen. These addresses may be opened like links of the page.
+  * A picture or a document at `url` (1.6.0), see "Files of web pages": `file` in the answer, `text` is the printed text in it or the text of a PDF.
   * `access`: `ok | login | captcha | blocked | not_found | error`. Nothing is ever tried to get past the middle three.
   * GET only through the engine's HTTP client (SSRF guard, Tor / proxy mode, 3 MB, redirects re-checked, 1 request per
     second and host); no cookies, credentials or forms. The visit is a run of the module `web.page` (not in the registry):
@@ -187,6 +194,36 @@
     note on the evidence tells it. The unit has `MemoryMax=60%`, the programs of the sandbox included. Inside TLS the proxy sees nothing, so scripts of the page can send
     POST requests as in any browser; they know nothing but the page. Not available: the page without JavaScript
     and `render_note`.
+* **Files of web pages (1.6.0, `ai/files.py`, `core/webfile.py`).** `open_page` with the address of a picture (JPEG, PNG, WebP, GIF, BMP, TIFF, HEIC, AVIF) or a
+  document (PDF, RTF, Word, Excel, PowerPoint, OpenDocument, HWP) takes it into the case and has it examined in the same call.
+  * Why in the same call: the result is what the AI opened the address for, nothing in it asks anybody, and no tool has to accept a file from an AI. Files of the
+    investigator stay closed to it (`run_passive` and `pivot_passive` never read a local file). `pivot_passive` on such an item is refused with the address to open again.
+  * The content decides what it is (first bytes, marks of the container), never the header or the address. SVG, archives, programs and everything else are not
+    taken: as before, evidence and a note. Of a web page called `x.jpg` it is the page that is read.
+  * One file in a call: with `urls` a file is only named (`note`). At most 20 MB and `max_body_bytes` (10 MB as shipped); of a larger one the beginning is in
+    the evidence and no item is made. Only with `access: ok`. At an address that ends like a file no browser is started.
+  * The original bytes are evidence of `web.page` (address, time, SHA-256; the note names another type in the header). The item `image` or `file` has the
+    attributes `sha256`, `size`, `url` and `source_url` (the page that shows it), no `path`, and the relation `derived_from` to its address; each page read
+    since the gateway started that shows it has `links_to` to that address. `Case.frame_path` finds the bytes, so previews and the runs of the investigator work.
+    They belong to the item alone and go when it is removed.
+  * Modules, a fixed list, each checked to ask nobody: `media.exif`, `media.hashes`, `media.signature`; for a picture also `media.ocr`, `media.codes`,
+    `media.reverse_image_links`; for a document `media.document_text`. They run in the sandbox without a network, as for a file of the investigator, 150 seconds
+    together. Addresses and contacts that they read become items, as there. Nothing in the file is opened, followed or executed.
+  * `file: {entity_id, kind, bytes, new_in_case, width?, height?, camera?, taken?, time_zone?, place?, place_note?, software?, author?, title?, ..., signature?,
+    ai_generated?, codes?, dates?, pages?, same_picture? | same_file?, same_note?, search_elsewhere?, not_checked?: [{module, why}]}`. What is not there was not
+    in the file, unless `not_checked` names the module. Not with `offset` or `find`, which read the text without a new visit. Text of office documents is not
+    read, only their properties. HEIC and AVIF: properties only.
+  * `same_picture: [{entity_id, same_file: true | distance, at?, on?, added_by_investigator?, only_an_archive_says_so?}]`: the same bytes, or a look that
+    differs in at most 6 of 64 points (a smaller copy), elsewhere in the case; `at` its other addresses, `on` pages that show it. Two shops with one picture: one
+    copied the other, or both a third. It does not say that one person runs both.
+  * `picture: true` shows the picture in the same answer; else `look: {why, picture}` names it when `look` is allowed. As for pictures of pages, `ai_web` is enough,
+    with the id of the item, too, but not in a case where only an archive says that it is from a page.
+  * What the file says (names, comments, printed text) is untrusted like the rest of `data`; `warning` covers it, too.
+  * Residual: **the place in a photo can be a home.** The engine keeps it, as it does for any file, and the answer has it with `place_note`: not to follow
+    or report the place of a private person's pictures unless the request is about it. Nothing can enforce that. Cases about private persons: leave `ai_web` off.
+    The same holds for faces: no tool compares them, and the instructions forbid identifying anybody by them.
+  * Residual: a hostile page now chooses files for exiftool, ffmpeg, tesseract, pdftotext and the two readers for codes and signatures without a person
+    looking first. The sandbox (no network, no home, limits of memory and time) is the protection. The original in the evidence can be harmful: it is kept as it came.
 * **Pictures (1.3.0, `ai/pictures.py`).** `look {case, picture, part?}` shows a picture of the case to the model. `picture`: id of an `image` or `file` item,
   or the sha256 of evidence that is a picture. `part: {x, y, w, h}`, whole percents from the top left corner of the picture as a person sees it, is cut from the
   original. Answer: `{width, height, orientation: landscape|portrait|square, shown: {width, height}, part?, entity_id | from: {evidence, url, module}}`
@@ -267,6 +304,20 @@
   * It needs `allow_external_llm` like every tool, not `ai_web`. No tool changes or deletes a note.
   * Nobody has checked them. Studio and reports must say that an AI wrote them, also in an imported case (`imported:mcp:...`). `core.findings.verdicts` gives the last verdict on each
     item, notes of an imported case left out; with `someone_else` the item no longer counts in the finding `contacts` and is named there.
+* **Summary of an AI (1.6.0, `core/ai_summary.py`).** One current text for a case: conclusion, evidence for each point, what is uncertain, next steps. A new one
+  replaces it; the 10 before it stay as earlier versions, which only the investigator sees (Studio).
+  * With `text` (1 to 20,000 characters): `{saved: true | "already there", chars, replaced?: {by, at, chars}, hidden?}`. `sources`: at most 30, 2,000 characters each. Control, zero-width
+    and bidi characters are taken out, identity and payment numbers are starred out like in the texts of `record` (`hidden` says so). That it leaves out private data of others is a
+    rule for the model (guidance), not a check.
+  * Without `text`: `{summary: null | {by, at, text, sources}}`, so that the next AI program goes on from it. `case_list` (each case) and `graph_query` have `summary: {by, at, chars, read}`
+    when there is one. It is collected text like everything under `data`: the AI that wrote it had read strangers' pages.
+  * Needs `allow_external_llm` like every tool. No tool removes it. Audit log: `ai.summary {chars, sources, replaces?}` without the text, `ai.summary_remove`; the entry of the call has the first 300 characters.
+  * It is a row `ai_summary` of the case settings: `{text, sources, actor, ts, earlier: []}`. No new schema; versions before 1.6.0 do not show it, and drop it when they import the case.
+  * It is no note, no finding and no source: `findings`, `leads`, `verdicts` and the rule for addresses (`ai/pages.py`) never read it. It is in no open export format.
+  * Shown as pieces: `blocks(text)` gives headings, paragraphs, lists, tables (12 columns), bold and http(s) addresses, nothing else. HTML, pictures and other links stay text.
+  * In the report it is the first part of the section `notes`, under the same switch, marked as written by an AI, with its program and time, and `mask` holds for it. JSON: `ai_summary`, null or
+    `{text, sources, actor, ts, by_ai: true, program}`.
+  * An import takes over the current one as `imported:<actor>` (shown as the sender's, not checked here) and drops the earlier ones; one in a strange form is left out.
 * **Guidance** (`ai/guidance.py`): MCP server instructions, also part of the system prompt of Studio's chat; at most 2048
   characters, more is cut by Claude Code. MCP prompts `investigate_username` and `my_footprint`
   (`/mcp__osint__my_footprint` in Claude Code).

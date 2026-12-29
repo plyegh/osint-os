@@ -9,12 +9,13 @@ import { formatTs, middle, visible } from '../lib/safe.js';
 import { typeLabel } from '../lib/visual.js';
 import { EntityIcon, LoadError } from './common.jsx';
 
-const NONE = { items: [], total: 0, others: new Set(), refused: [], error: null };
+const NONE = { items: [], total: 0, summaryAt: 0, others: new Set(), refused: [], error: null };
 const LOOK_EVERY = 10_000;
 const rows = (v) => (Array.isArray(v) ? v : []);
+const stateOf = (d) => `${Number(d?.total) || 0} ${Number(d?.summary_at) || 0}`;
 
-/** AI notes of the case: {items, total, others, refused, error, retry}; `refused`: settings that the program beside the case was missing; `others`: items that an AI last judged to be somebody else.
- *  An AI beside the window writes without a word to this page, so the number is looked at again; `onNew`: it is another one. */
+/** AI notes of the case: {items, total, summaryAt, others, refused, error, retry}; `refused`: settings that the program beside the case was missing; `others`: items that an AI last judged to be somebody else.
+ *  An AI beside the window writes without a word to this page, so the number and the time of the summary are looked at again; `onNew`: one of them is another. */
 export function useAiNotes(caseName, version, onNew) {
   const [st, setSt] = useState(NONE);
   const [n, setN] = useState(0);
@@ -27,8 +28,8 @@ export function useAiNotes(caseName, version, onNew) {
     const ctl = new AbortController();
     api.get(path.aiNotes(caseName), { signal: ctl.signal })
       .then((d) => {
-        known.current = Number(d?.total) || 0;
-        setSt({ items: rows(d?.items), total: known.current, others: new Set(rows(d?.someone_else)), refused: rows(d?.refused), error: null });
+        known.current = stateOf(d);
+        setSt({ items: rows(d?.items), total: Number(d?.total) || 0, summaryAt: Number(d?.summary_at) || 0, others: new Set(rows(d?.someone_else)), refused: rows(d?.refused), error: null });
       })
       .catch((e) => { if (e.name !== 'AbortError') setSt((s) => ({ ...s, error: e })); });
     return () => ctl.abort();
@@ -39,7 +40,7 @@ export function useAiNotes(caseName, version, onNew) {
     const id = setInterval(() => {
       if (document.hidden || known.current === null) return;
       api.get(`${path.aiNotes(caseName)}?limit=1`, { signal: ctl.signal }).then((d) => {
-        const now = Number(d?.total) || 0;
+        const now = stateOf(d);
         const refused = rows(d?.refused);
         setSt((s) => (s.refused.join() === refused.join() ? s : { ...s, refused }));
         if (now === known.current) return;

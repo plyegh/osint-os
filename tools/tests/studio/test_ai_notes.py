@@ -19,7 +19,7 @@ def test_ai_notes(client: TestClient) -> None:
     make_case(client)
     for value in ("a.example", "b.example", "c.example"):
         client.post("/api/cases/acme/entities", headers=AUTH, json={"type": "domain", "value": value})
-    nothing = {"total": 0, "items": [], "someone_else": [], "refused": []}
+    nothing = {"total": 0, "items": [], "someone_else": [], "refused": [], "summary_at": 0}
     assert client.get(URL, headers=AUTH).json() == nothing
     case = api.open_case("acme")
     try:
@@ -107,3 +107,25 @@ def test_refused_by_the_administrator_or_long_ago_is_not_offered(client: TestCli
     assert ask("look", picture="image:x.png") == "ai_images_off"
     monkeypatch.setattr("osint_os.studio.server.REFUSED_FOR", 0.0)
     assert refused(client) == []
+
+
+def test_ai_summary(client: TestClient) -> None:
+    make_case(client)
+    url = "/api/cases/acme/ai-summary"
+    assert client.get(url, headers=AUTH).json() == {"summary": None, "earlier": []}
+    with api.open_case("acme") as case:
+        case.write_ai_summary("old", [], actor="mcp:claude")
+        case.write_ai_summary("# T\nsee https://a.example/", ["https://b.example/"], actor="ai:xai")
+        at = case.ai_summary()["ts"]
+    got = client.get(url, headers=AUTH).json()
+    assert got["summary"] == {"actor": "ai:xai", "ts": at, "sources": ["https://b.example/"], "blocks": [
+        {"kind": "heading", "level": 1, "spans": [{"text": "T"}]},
+        {"kind": "text", "lines": [[{"text": "see "}, {"url": "https://a.example/"}]]}]}
+    assert [x["actor"] for x in got["earlier"]] == ["mcp:claude"]
+    notes = client.get(URL + "?limit=1", headers=AUTH).json()
+    assert notes["summary_at"] == at and notes["total"] == 0
+    assert client.get(url).status_code == client.delete(url).status_code == 401
+    assert client.get("/api/cases/none/ai-summary", headers=AUTH).status_code == 404
+    assert client.delete(url, headers=AUTH).status_code == 204
+    assert client.get(url, headers=AUTH).json()["summary"] is None
+    assert client.get(URL, headers=AUTH).json()["summary_at"] == 0

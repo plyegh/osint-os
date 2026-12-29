@@ -10,8 +10,8 @@ The archive is hostile input. Nothing in it is trusted:
 
 Not taken over: the permission for outside AI services, approvals (an approved one would open a door on
 this computer), the scope, the "analyst" mark (it lets an AI client send the name to DNS servers), local
-paths, reports (web pages; make them again) and the draft of the next one, the ticks in the guides, the
-schedule of watches. Notes are marked as the sender's
+paths, reports (web pages; make them again) and the draft of the next one, earlier versions of the summary of
+an AI, the ticks in the guides, the schedule of watches. Notes and that summary are marked as the sender's
 (``imported:`` before the author, and before the note of evidence), results about files and pictures too
 (``from_sender``, store.py), until the module that makes them runs here. The audit log is taken over as it is,
 its chain would break otherwise; the chain proves that nothing was changed after the fact, not who wrote it.
@@ -36,7 +36,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import IO, Any
 
-from . import audit, ocr_langs
+from . import ai_summary, audit, ocr_langs
 from .case import MAX_NOTE, Case, clean_title, looks_like_local_path, validate_name
 from .entities import LEVEL_ORDER, Entity, InvalidEntity, Relation, entity_id
 from .errors import CaseDamaged, InvalidCaseName
@@ -608,6 +608,9 @@ class _Rows:
             elif key == ocr_langs.KEY:              # left out in a strange form: the default holds then
                 with contextlib.suppress(ValueError, TypeError):
                     keep[key] = ocr_langs.well_formed(v)
+            elif key == ai_summary.KEY:             # marked as the sender's, like the notes
+                if (theirs := ai_summary.imported(v, time.time())) is not None:
+                    keep[key] = theirs
             elif key in ("report", "guides"):       # the sender's text and author, the sender's work steps
                 continue
             elif kind + ":" in (STATUS_KEY, SEEN_KEY):
@@ -780,7 +783,8 @@ def _rebuild(fh: IO[bytes], size: int, tmp: Path, name: str | None, root: Path |
             "name": name, "from_case": top, "files": len(files), "database_sha256": files["case.db"],
             "archive_sha256": archive_sha256, "missing_evidence": missing,
             "not_taken_over": ["allow_external_llm", "ai_web", "ai_images", "approvals", "scope", "trust",
-                               "local paths", "reports", "report draft", "guide ticks", "watch schedule"]})
+                               "local paths", "reports", "report draft", "earlier AI summaries",
+                               "guide ticks", "watch schedule"]})
     finally:
         store.close()
     _check_usable(case_dir)

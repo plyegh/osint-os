@@ -44,7 +44,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validat
 
 from .. import __version__, api, catalog
 from ..config import user_config_dir
-from ..core import guides, ocr_langs
+from ..core import ai_summary, guides, ocr_langs
 from ..core import sources as source_check
 from ..core.case import (
     Case,
@@ -970,13 +970,32 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
         with _mapped_errors(), studio.case(name) as case:
             notes = case.store.notes()
             refused = refused_settings(case)
+            summary = case.ai_summary()
         by_ai = [n for n in notes if n["actor"].removeprefix(IMPORTED).startswith(("ai:", "mcp:"))]
         keep = ("id", "entity_id", "ts", "actor")
         return {"total": len(by_ai),
                 "items": [{**{k: n[k] for k in keep}, "text": n["text"][:MAX_AI_NOTE]}
                           for n in by_ai[::-1][:limit]],
                 "someone_else": [k for k, v in verdicts(notes).items() if v == "someone_else"],
-                "refused": refused}
+                "refused": refused, "summary_at": summary["ts"] if summary else 0}
+
+    @app.get("/api/cases/{name}/ai-summary", dependencies=authed)
+    def get_ai_summary(name: str) -> dict[str, Any]:
+        """Where an AI says the investigation stands, in pieces that hold no markup (core/ai_summary.py), and
+        the ones that it has replaced."""
+        with _mapped_errors(), studio.case(name) as case:
+            now = case.ai_summary(earlier=True)
+
+        def shown(s: dict[str, Any]) -> dict[str, Any]:
+            return {k: s[k] for k in ("actor", "ts", "sources")} | {"blocks": ai_summary.blocks(s["text"])}
+        return {"summary": shown(now) if now else None,
+                "earlier": [shown(x) for x in now["earlier"]] if now else []}
+
+    @app.delete("/api/cases/{name}/ai-summary", dependencies=authed, status_code=204)
+    def remove_ai_summary(name: str) -> Response:
+        with _mapped_errors(), studio.case(name) as case:
+            case.remove_ai_summary(actor=ACTOR)
+        return Response(status_code=204)
 
     @app.get("/api/cases/{name}/findings", dependencies=authed)
     def get_findings(name: str) -> list[dict[str, Any]]:

@@ -99,8 +99,8 @@ else
 		esac
 		# age of the last refresh that worked, whatever the last run did
 		ok="$(sed -n 's/^last_success=//p' "$ST" | head -n1 | tr -cd '0-9TZ:-')"
-		okd=9999
-		[ -z "$ok" ] || okd=$(( ($(date +%s) - $(date -u -d "$ok" +%s 2>/dev/null || echo 0)) / 86400 ))
+		[ -n "$ok" ] || ok="$(stat -c %w /etc/machine-id 2>/dev/null | grep '^[0-9]')"	# none yet: since the installation
+		okd=$(( ($(date +%s) - $(date -u -d "${ok:-1970-01-01}" +%s 2>/dev/null || echo 0)) / 86400 ))
 		if [ "$okd" -gt 30 ]; then fail osint.autoupdate_age "no successful security update for more than 30 days: run 'osint update'"
 		elif [ "$okd" -gt 7 ]; then warn osint.autoupdate_age "last successful security update ${okd} days ago"
 		else pass osint.autoupdate_age "last successful security update ${okd} day(s) ago"; fi

@@ -22,6 +22,7 @@ export const path = {
   case: (c) => `/api/cases/${enc(c)}`,
   entity: (c, id) => `/api/cases/${enc(c)}/entities/${id.split('/').map(enc).join('/')}`,
   note: (c, id) => `/api/cases/${enc(c)}/notes/${id.split('/').map(enc).join('/')}`,
+  aiSummary: (c) => `/api/cases/${enc(c)}/ai-summary`,
   aiNotes: (c) => `/api/cases/${enc(c)}/ai-notes`,
   thumbnail: (c, id) => `/api/cases/${enc(c)}/thumbnails/${id.split('/').map(enc).join('/')}`,
   findings: (c) => `/api/cases/${enc(c)}/findings`,

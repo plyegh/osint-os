@@ -3,8 +3,8 @@
 Only the investigator can do either. The audit log is never touched: it keeps that the item was there, and
 the hash chain stays whole. Besides that the value of a removed item can still be in what belongs to something
 else: texts, attributes, notes, evidence and changes of other items, notes of their runs, title, description,
-scope and report draft of the case, and reports and exports made before. Nothing here is a secure erase of the
-disk.
+scope, report draft and AI summary of the case, and reports and exports made before. Nothing here is a secure
+erase of the disk.
 """
 
 from __future__ import annotations

@@ -15,6 +15,7 @@ CASE_RE = r"^[a-z0-9][a-z0-9._-]{0,63}$"
 ENTITY_ID_RE = r"^[a-z_]{2,32}:.{1,2000}$"
 APPROVAL_RE = r"^apr-[0-9a-f]{16}$"
 MODULE_RE = r"^[a-z0-9][a-z0-9_.-]{0,63}$"
+MAX_SUMMARY = 20_000            # core/ai_summary.py
 
 _case = {"type": "string", "pattern": CASE_RE, "description": "Case name."}
 _modules = {"type": "array", "maxItems": 50, "items": {"type": "string", "pattern": MODULE_RE},
@@ -98,7 +99,11 @@ TOOLS: dict[str, dict[str, Any]] = {
                         "items of the case that the page links to, "
                         "both_ways when they link here too. "
                         "'business_numbers': Korean business registration numbers of the page, 'also_on' "
-                        "other sites with the same one: a copy names it, too."),
+                        "other sites with the same one: a copy names it, too. "
+                        "images lists the pictures of a page. At the address of a picture, PDF or "
+                        "office document (one per call) the file goes into the case and is examined here: "
+                        "'file' has place, time, camera, codes, signature and the same or a similar picture "
+                        "in the case, 'text' its printed text."),
         "input_schema": _obj({
             "case": _case,
             "url": {"type": "string", "minLength": 4, "maxLength": 4000},
@@ -109,6 +114,8 @@ TOOLS: dict[str, dict[str, Any]] = {
             "picture": {"type": "boolean",
                         "description": "Also a picture of the top of the page (4000 pixels) with its "
                                        "images. Not with urls. Small print: look at picture.evidence."},
+            "images": {"type": "boolean",
+                       "description": "Also the addresses of up to 12 pictures of the page."},
             "scroll": {"type": "integer", "minimum": 1, "maximum": 6,
                        "description": "Go to the end of the page so many times first."},
             "press": {"type": "array", "minItems": 1, "maxItems": 4,
@@ -153,6 +160,22 @@ TOOLS: dict[str, dict[str, Any]] = {
                             "description": "Addresses where it can be read."},
             }, ["about", "text", "certainty"])},
         }, ["case", "facts"]),
+    },
+    "write_summary": {
+        "description": ("Leave the state of the investigation in the case, for the investigator, the report "
+                        "and the next AI: conclusion, evidence for each point with its address and how sure "
+                        "it is, what is uncertain or was not checked, next steps. One text for the case: a "
+                        "new one replaces it, so carry over what still holds. Without text: returns the one "
+                        "that is there. Markdown: headings, bold, lists, tables, plain addresses. In the "
+                        "language of the investigator. It is marked as written by an AI. No identity or "
+                        "payment numbers."),
+        "input_schema": _obj({
+            "case": _case,
+            "text": {"type": "string", "minLength": 1, "maxLength": MAX_SUMMARY,
+                     "description": f"At most {MAX_SUMMARY} characters."},
+            "sources": {"type": "array", "maxItems": 30, "items": {"type": "string", "maxLength": 2000},
+                        "description": "Addresses that are not in the text."},
+        }, ["case"]),
     },
     "graph_query": {
         "description": ("Query entities (optionally by type / substring) and their relations in a case. "

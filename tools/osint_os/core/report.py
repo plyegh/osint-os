@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Any
 import jinja2
 
 from .. import __version__
+from . import ai_summary
 from ._report_modules import NOTES, REASONS, SECRETS
 from .entities import ENTITY_TYPES
 from .findings import SUBJECT_VERDICTS, describe, said_by_ai
@@ -114,20 +115,51 @@ def _md_plain(text: str) -> str:
     return _MD_MARK.sub(r"\\\1", text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
+def _md_line(line: str) -> str:
+    out, last = "", 0
+    for m in re.finditer(r"\S+", line):
+        if _MD_LINK.search(m[0]):
+            out += _md_plain(line[last:m.start()]) + md_code(m[0], 100_000)
+            last = m.end()
+    return out + _md_plain(line[last:])
+
+
 def md_prose(text: Any) -> MdSafe:
     """Text of the investigator: readable, with its lines, and just as inert. Marks are escaped; what a
     viewer would turn into a link by itself becomes a code span."""
-    lines = []
-    for line in str(text).split("\n"):
-        line, out, last = _CTRL_RE.sub(" ", line).strip(), "", 0
-        for m in re.finditer(r"\S+", line):
-            if not _MD_LINK.search(m[0]):
-                continue
-            out += _md_plain(line[last:m.start()]) + md_code(m[0], 100_000)
-            last = m.end()
-        lines.append(out + _md_plain(line[last:]))
+    lines = [_md_line(_CTRL_RE.sub(" ", line).strip()) for line in str(text).split("\n")]
     return MdSafe("\n".join(x + "  " if x and i + 1 < len(lines) and lines[i + 1] else x
                             for i, x in enumerate(lines)))
+
+
+def _md_spans(parts: list[dict[str, str]]) -> str:
+    out = ""
+    for p in parts:
+        (kind, text), = p.items()
+        text = _CTRL_RE.sub(" ", text)
+        out += md_code(text, 100_000) if kind == "url" else f"**{_md_line(text)}**" if kind == "bold" \
+            else _md_line(text)
+    return out.strip()
+
+
+def md_blocks(parts: list[dict[str, Any]]) -> MdSafe:
+    """The pieces of an AI's summary as a quotation: nothing in it can pass for a part of the report."""
+    out: list[str] = []
+    for n, b in enumerate(parts):
+        if b["kind"] == "heading":
+            out.append(f"{'#' * min(b['level'] + 3, 6)} {_md_spans(b['spans'])}")
+        elif b["kind"] == "text":
+            out += [f"{_md_spans(x)}  " for x in b["lines"][:-1]] + [_md_spans(b["lines"][-1])]
+        elif b["kind"] == "list":
+            out += [f"{'    ' * b['depth']}{f'{b["start"] + i}.' if b['ordered'] else '-'} {_md_spans(x)}"
+                    for i, x in enumerate(b["items"])]
+            if n + 1 < len(parts) and parts[n + 1]["kind"] == "list":
+                continue                    # one inside the other
+        else:
+            rows = ["| " + " | ".join(map(_md_spans, r)) + " |" for r in (b["head"], *b["rows"])]
+            out += [rows[0], "|" + "---|" * len(b["head"]), *rows[1:]]
+        out.append("")
+    return MdSafe("\n".join(f"> {x}" if x else ">" for x in out[:-1]))
 
 
 # Headings and fixed words; the collected data itself is never translated.
@@ -189,6 +221,11 @@ WORDS: dict[str, tuple[str, str]] = {
     "notes": ("Notes", "메모"),
     "by_ai": ("written by an AI, not checked by a person", "AI가 적음, 사람이 확인하지 않음"),
     "source_ai": ("written by an AI", "AI가 적음"),
+    "ai_summary": ("Summary by an AI", "AI가 쓴 정리"),
+    "ai_summary_note": ("Written by an AI, not checked by a person. These are its conclusions, not findings "
+                        "of this report.",
+                        "AI가 적었고 사람이 확인하지 않았습니다. 이 보고서가 확인한 사실이 아니라 AI가 내린 "
+                        "결론입니다."),
     "no_notes": ("No notes.", "메모가 없습니다."),
     "changes": ("What changed", "달라진 것"),
     "changes_note": ("Seen by repeated checks of the same source.", "같은 출처를 다시 확인해서 알게 된 "
@@ -464,6 +501,7 @@ def _env(fmt: str, lang: str, tz: str = "UTC") -> jinja2.Environment:
     env.filters["size"] = lambda n: ours(_size(n))
     env.filters["ours"] = ours
     env.filters["prose"] = md_prose if fmt == "md" else str
+    env.filters["blocks"] = lambda s: md_blocks(ai_summary.blocks(s)) if fmt == "md" else ai_summary.blocks(s)
     env.filters["short"] = _short
     env.filters["thing"] = lambda i: _thing(str(i), lang)
     env.filters["details"] = lambda t: _details(t, lang)
@@ -674,6 +712,8 @@ def report_data(case: Case, lang: str = "en", options: Mapping[str, Any] | None 
         del runs
     if "notes" in parts:
         data["notes"] = [said_by_ai(n, lang == "ko") for n in case.store.notes()]
+        summary = case.ai_summary()
+        data["ai_summary"] = summary and {**summary, "by_ai": True}
     if "changes" in parts:
         data["watched"] = len(case.watches())
         data["counts"]["changes"] = case.store.count("changes")
@@ -704,9 +744,12 @@ def report_data(case: Case, lang: str = "en", options: Mapping[str, Any] | None 
         data["relations"] = case.relations()
         data["gone"] = case.gone()
     states = [case.files.state(e["sha256"]) for e in data["evidence"]] if "evidence" in parts else []
+    who = ai_summary.program(s["actor"]) if (s := data.get("ai_summary")) else ""
     if opts["mask"]:
         data = _hide(case, data, opts["mask"], lang)
     data["report"]["tz"] = opts["tz"]       # our words stay
+    if s := data.get("ai_summary"):
+        s["program"] = who or s["actor"].removeprefix("imported:")
     for r in data.get("relations", ()):
         if words := _certainty_text(r, data["imported"], lang == "ko"):
             r["certainty_text"] = words
@@ -726,7 +769,8 @@ def _more_names(case: Case, data: dict[str, Any]) -> list[tuple[str, str]]:
     until = time.monotonic() + MASK_SECONDS / 2
     out: dict[tuple[str, str], None] = {}
     texts = [data["report"]["title"], data["report"]["summary"], data["case"]["title"],
-             data["case"]["description"], *(str(n["text"]) for n in case.store.notes())]
+             data["case"]["description"], *(str(n["text"]) for n in case.store.notes()),
+             *((s["text"], *s["sources"]) if (s := case.ai_summary()) else ())]
     for text in texts:
         out |= dict.fromkeys(labelled_names(text))
     accounts: dict[tuple[str, str], None] = {}

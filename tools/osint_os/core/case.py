@@ -429,22 +429,25 @@ class Case:
             since <= ev["retrieved_at"] <= now)
 
     def frame_path(self, entity: Mapping[str, Any]) -> Path | None:
-        """The stored picture of a frame that ``media.frames`` took out of a video. Such an item has no file
+        """The stored picture of a frame that ``media.frames`` took out of a video, or the picture or document
+        that an AI took from a web page (``web.page``, ai/files.py). Such an item has no file
         of its own. It is found by the evidence of this case, never by an attribute: every module that looks
         at the frame writes some of those, and an imported case can say anything. A picture that was made here
         comes before one of the sender, whatever its date; one that was replaced on disk is not shown."""
-        if entity["type"] != "image" or entity["attrs"].get("path"):
+        if entity["type"] not in ("image", "file") or entity["attrs"].get("path"):
             return None
         root = (self.path / "evidence").resolve()
         rows = [ev for ev in reversed(self.store.evidence(entity["id"]))        # the newest first
-                if ev["module"] == "media.frames" and ev["content_type"] == "image/jpeg"]
+                if ev["module"] == "web.page" or ev["module"] == "media.frames"
+                and ev["content_type"] == "image/jpeg" and entity["type"] == "image"]
         for ev in sorted(rows, key=self.sent_evidence()):
             path = self.files.path_for(ev["sha256"])
             if not path.resolve().is_relative_to(root) or not self.files.unchanged(ev["sha256"]):
                 continue
             with path.open("rb") as fh:
-                if fh.read(3) == b"\xff\xd8\xff":
-                    return path
+                head = fh.read(3)
+            if head == b"\xff\xd8\xff" or ev["module"] == "web.page":
+                return path
         return None
 
     def evidence_path(self, sha256: str) -> Path:
@@ -480,6 +483,20 @@ class Case:
         self.store.add_note(entity_id, text, actor)
         self.store.audit_append(actor, "note.add",
                                 {"entity_id": mask_sensitive(entity_id), "chars": len(text)})
+
+    def ai_summary(self, *, earlier: bool = False) -> dict[str, Any] | None:
+        """What an AI wrote last about the state of the investigation: ``{text, sources, actor, ts}``. It is
+        no note and no finding. ``earlier``: also the ones that it has replaced."""
+        from . import ai_summary
+        return ai_summary.read(self.store, earlier=earlier)
+
+    def write_ai_summary(self, text: str, sources: list[str], *, actor: str) -> dict[str, Any]:
+        from . import ai_summary
+        return ai_summary.write(self.store, text, sources, actor)
+
+    def remove_ai_summary(self, *, actor: str) -> bool:
+        from . import ai_summary
+        return ai_summary.remove(self.store, actor)
 
     def remove_entity(self, entity_id: str, *, actor: str) -> dict[str, Any]:
         """Take an item out of the case: ``{relations, notes, evidence, files, wiped}`` (core/removal.py)."""

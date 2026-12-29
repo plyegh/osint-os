@@ -30,6 +30,7 @@ MAX_HOST, MAX_PATH, MAX_QUERY, MAX_LABELS = 60, 100, 80, 5
 MAX_NAME = 64
 MAX_CASES, MAX_ADDRESSES, MAX_PAGES, KEEP_SECONDS = 16, 20_000, 16, 900.0
 MAX_OFFERS = 5000
+MAX_SHOWN_ON = 20
 PER_PAGE = 40, 20               # links of a page to other sites, within the site: twice what ``leads`` shows
 _URL = re.compile(r"https?://[^\s<>\"'`\\]{3,4000}")
 
@@ -54,6 +55,8 @@ class Pages:
         # what pages link to: address -> link; left there by visitors; page -> how many more it has
         self._offers: collections.OrderedDict[
             str, tuple[dict[str, Offer], dict[str, None], dict[str, int]]] = collections.OrderedDict()
+        # pictures that pages show: address -> ids of these pages
+        self._images: collections.OrderedDict[str, dict[str, list[str]]] = collections.OrderedDict()
         self._read: collections.OrderedDict[tuple[str, str, bool], tuple[float, dict[str, Any]]] = \
             collections.OrderedDict()
 
@@ -90,6 +93,23 @@ class Pages:
 
     def by_visitor(self, case: Any, url: str) -> bool:
         return self._links.get(self._case(case), {}).get(url, ("", False))[1]
+
+    def show(self, case: Any, page: str, images: list[str]) -> None:
+        """``page`` (id) shows these pictures: one address can be on the pages of several sites."""
+        key = self._case(case)
+        shown = self._images.setdefault(key, {})
+        self._images.move_to_end(key)
+        for url in images:
+            pages = shown.setdefault(url, [])
+            if page not in pages and len(pages) < MAX_SHOWN_ON:
+                pages.append(page)
+        while len(shown) > MAX_ADDRESSES:
+            del shown[next(iter(shown))]
+        while len(self._images) > MAX_CASES:
+            self._images.popitem(last=False)
+
+    def shown_on(self, case: Any, url: str) -> list[str]:
+        return list(self._images.get(self._case(case), {}).get(url, ()))
 
     # -------------------------------------------------- links that nobody has followed yet, for ``leads``
     def keep_offers(self, case: Any, offers: list[Offer], visitors: Set[str]) -> None:

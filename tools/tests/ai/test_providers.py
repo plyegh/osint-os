@@ -387,4 +387,4 @@ async def test_chat_asks_once_for_the_web_setting(chat, make_case) -> None:
     turn = [ok(anthropic_tool_turn("open_page", {"url": "https://example.org/"}, f"t{i}")) for i in range(2)]
     events = await collect(chat("anthropic", rec := Recorder([*turn, ok(anthropic_text("Please turn it on."))])))
     assert [e for e in events if e["type"] == "ai_web_required"] == [{"type": "ai_web_required", "case": "c1"}]
-    assert "decide which lead is best" in rec.body(0)["system"]
+    assert "pick the best lead" in rec.body(0)["system"]

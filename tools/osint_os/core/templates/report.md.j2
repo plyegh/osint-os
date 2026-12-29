@@ -82,6 +82,29 @@
 
 {% endif %}
 {% elif part == "notes" %}
+{% if ai_summary %}
+### {{ t.ai_summary }}
+
+{{ t.ai_summary_note }}
+
+**{{ ai_summary.ts|when }} {{ zone }}** · {{ ai_summary.program }}{% if ai_summary.actor.startswith("imported:") %} · {{ t.sent }}{% endif %}
+
+
+{{ ai_summary.text|blocks }}
+
+{% if ai_summary.sources %}
+{{ t.sources }}:
+
+{% for s in ai_summary.sources %}
+- {{ s }}
+{% endfor %}
+
+{% endif %}
+{% if notes %}
+### {{ t.notes }}
+
+{% endif %}
+{% endif %}
 {% for n in notes %}
 **{{ n.ts|when }} {{ zone }}** · {{ n.entity_id|thing }}{% if n.actor.startswith("imported:") %} · {{ t.from_sender }}{% endif %}{% if n.by_ai %} · {{ t.by_ai }}{% if n.said %}: {{ n.said }}{% endif %}{% endif %}
 
@@ -89,8 +112,10 @@
 {{ n.text|prose }}
 
 {% else %}
+{% if not ai_summary %}
 {{ t.no_notes }}
 
+{% endif %}
 {% endfor %}
 {% elif part == "changes" %}
 {% if changes %}

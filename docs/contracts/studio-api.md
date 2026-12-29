@@ -150,7 +150,7 @@ Runs on a removed item stay in the history with `entity_id: null` and an empty i
 
 ## 1.2.0: what an AI wrote
 ```
-GET /api/cases/{name}/ai-notes?limit=500   (1..2000) -> {total, items: [{id, entity_id, ts, actor, text}], someone_else: [entity ids], refused: ["ai_images"|"ai_web"]}
+GET /api/cases/{name}/ai-notes?limit=500   (1..2000) -> {total, items: [{id, entity_id, ts, actor, text}], someone_else: [entity ids], refused: ["ai_images"|"ai_web"], summary_at}
 ```
 * `items`: the notes of AIs, newest first, each text cut at 8,000 characters. `total` counts all of them, also those over the limit. Notes that
   came with an imported case are in it (`actor` begins with `imported:`).
@@ -172,3 +172,13 @@ GET /api/cases/{name}/ai-notes?limit=500   (1..2000) -> {total, items: [{id, ent
   new in the sandbox, so the page may show it as `data:image/jpeg;base64,...` (allowed by the CSP). Text in it is untrusted.
 * `ai-notes` has `refused`: settings that are off and that an AI program beside the case (`mcp:*`, not the chat) was refused for in the last hour, since the
   investigator last changed them. Studio reads it with the same request every 10 s and shows a note whose [Allow] opens the question.
+
+## 1.6.0: the summary of an AI
+```
+GET    /api/cases/{name}/ai-summary -> {summary: null | {actor, ts, sources: [text], blocks}, earlier: [the same, newest first, at most 10]}
+DELETE /api/cases/{name}/ai-summary -> 204, also when there is none; the earlier versions go with it
+```
+* `blocks`: `{kind: "heading", level, spans}`, `{kind: "text", lines: [spans]}`, `{kind: "list", ordered, start, depth, items: [spans]}`, `{kind: "table", head: [spans], rows: [[spans]]}`.
+  `spans`: a list of `{text}`, `{bold}` or `{url}`. All of it is untrusted text: show it as text, an address only through the question before it opens.
+* `ai-notes` has `summary_at`: the time of the current summary, 0 without one. The request every 10 s compares it like `total`.
+* Studio shows it above the notes of the AI, as written by an AI and not checked, with the program, the time, whether it came with an imported case, and a button that removes it.

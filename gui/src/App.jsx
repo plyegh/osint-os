@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { addAll, AddFilesButton } from './components/AddFiles.jsx';
 import { AiNotesPanel, useAiNotes } from './components/AiNotes.jsx';
+import { AiSummary } from './components/AiSummary.jsx';
 import { AIPanel } from './components/AIPanel.jsx';
 import { AiRefused, useAssistant } from './components/Assistant.jsx';
 import { caseLabel, CasesPage, NewCaseDialog } from './components/Cases.jsx';
@@ -637,7 +638,7 @@ export default function App() {
   const more = missing(graph);
   const hasPlaces = more > 0 || [...graph.nodes.values()].some((n) => n.type === 'geo');
   const openChecks = (findings.list || []).filter(isOpenCheck).length;
-  const emptyCase = caseInfo?.counts?.entities === 0 && !graph.nodes.size && findings.list?.length === 0 && !live;
+  const emptyCase = caseInfo?.counts?.entities === 0 && !graph.nodes.size && findings.list?.length === 0 && !live && !aiNotes.summaryAt;
   const caseTitleNow = caseInfo ? caseLabel(caseInfo, cases, t) : '';
   const caseTitleOf = (name) => { const c = cases.find((x) => x.name === name); return c ? caseLabel(c, cases, t) : name; };
   const start = <StartScreen onGuide={(id) => go('guides', id)} onChoose={(types) => omniRef.current?.choose(types)} onPickFile={() => fileRef.current?.click()} busy={adding} />;
@@ -712,6 +713,7 @@ export default function App() {
                 top={<>{(findings.list || []).some((f) => f.status !== 'open') && <ImportedNote imported={caseInfo?.imported} tz={tz} />}
                   {!live && ended[caseName] && <RunResults runs={ended[caseName]} modules={modules} onSelect={selectEntity} onClose={() => setEnded((e) => ({ ...e, [caseName]: undefined }))} onOcrLangs={ocrLangs}
                     next={{ more: (id) => setPivotFor({ id }), tools: () => { setToolWord(''); go('tools', 'people'); }, again: (value) => omniRef.current?.fill(value) }} />}
+                  <AiSummary key={`summary ${caseName}`} caseName={caseName} at={aiNotes.summaryAt} onOpen={openExternal} onRemoved={changed} tz={tz} />
                   <AiNotesPanel key={caseName} notes={aiNotes} nodes={graph.nodes} onSelect={selectEntity} tz={tz} /></>} />}
               {!tiles && view === 'graph' && <GraphView caseName={caseName} graph={graph} selected={selected} onSelect={selectEntity}
                 onOpenInspector={(id) => { setSelected(id); setDock({ open: true, tab: 'inspector' }); }}

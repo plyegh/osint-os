@@ -293,7 +293,7 @@ def _consume_approval(case: Any, approval_id: str, actor: str) -> bool:
 
 #: Attributes that help no reader: hashes and times of the evidence. ``entity_get`` shows everything.
 _DULL = frozenset({"evidence", "avatar_url", "github_id", "updated_at", "from_sender", "checked_here",
-                   "ai_input", "named_by_account"})
+                   "ai_input", "named_by_account", "reverse_image_links", "md5", "sha1"})
 _BRIEF = 700
 
 
@@ -412,6 +412,8 @@ class PolicyGateway:
 
         case, shown = None, None
         longest = max(p.max_string_chars, p.max_page_chars) if tool == "open_page" else p.max_string_chars
+        if tool == "write_summary":                     # it comes back whole: the next AI goes on from it
+            longest = max(longest, T.MAX_SUMMARY)
         try:
             try:
                 if tool in T.CASE_TOOLS:
@@ -711,12 +713,13 @@ class PolicyGateway:
             try:
                 with api.open_case(c["name"]) as cc:
                     allow, web, images = cc.settings["allow_external_llm"], self._web(cc), self._images(cc)
+                    summary = self._summary(cc)
             except (LookupError, ValueError, OSError):
                 continue
             if is_external(actor) and not allow:
                 continue
             out.append({"name": c["name"], "description": c["description"], "entities": c["entities"],
-                        "allow_external_llm": allow, "ai_web": web, "ai_images": images})
+                        "allow_external_llm": allow, "ai_web": web, "ai_images": images, **summary})
         return out
 
     async def _t_case_create(self, actor: str, a: dict[str, Any], case: Any) -> Any:
@@ -756,6 +759,11 @@ class PolicyGateway:
     async def _t_pivot_passive(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         level = self._check_level(case, a)
         ent = self._entity_for(case, "pivot", a["entity_id"])
+        if stored := case.frame_path(case.store.get_entity(a["entity_id"])):
+            row = case.store.get_evidence(stored.name)
+            if row and row["module"] == "web.page":
+                raise Denied("this file was examined when open_page took it: entity_get has what was found. "
+                             f"To have it examined again, open its address: {row['url']}")
         self._check_scope(case, ent, level)
         self._check_modules(a.get("modules"), ent.type, level)
         modules, note = self._passive_modules(case, ent, a.get("modules"), level)
@@ -796,7 +804,8 @@ class PolicyGateway:
         from ..core.entities import Entity
         from ..core.hosts import copy_like
         from ..core.runtime import Runtime
-        from ..core.webpage import reader, view
+        from ..core.webfile import FILE_ADDRESS
+        from ..core.webpage import Link, reader, view
         from ..modules.person._profiles import on_platform
         if not self._web(case):
             raise self._web_off("open_page")
@@ -814,7 +823,8 @@ class PolicyGateway:
         render, more = None, {}
         look = None
         press = tuple(a.get("press", ()))
-        if a.get("render") or a.get("picture") or a.get("scroll") or press:
+        file = FILE_ADDRESS.search(ent.value.partition("?")[0]) is not None     # nothing to draw or press
+        if not file and (a.get("render") or a.get("picture") or a.get("scroll") or press):
             from ..core import webrender
             if why := webrender.unavailable(case.config):
                 more["render_note"] = f"render is not available here ({why}): page without JavaScript"
@@ -830,7 +840,8 @@ class PolicyGateway:
         if page is None:
             page = {}
             cls = reader(page, render=render, came_from=self.pages.came_from(case, ent.value),
-                         by_visitor=self.pages.by_visitor(case, ent.value), look=look)
+                         by_visitor=self.pages.by_visitor(case, ent.value), look=look,
+                         files=not a.get("urls"))
             runtime = Runtime(case_name=case.name, store=case.store, files=case.files, config=case.config,
                               case_settings=case.settings, registry={cls.name: cls}, transport=case.transport)
             gen = runtime.run(ent, input_text=ent.value, modules=[cls.name], level_max="direct", actor=actor,
@@ -842,6 +853,8 @@ class PolicyGateway:
                 raise RuntimeError("; ".join(str(e["message"]) for e in done["errors"]) or "nothing was read")
             if look:
                 page |= {"asked_scroll": look.scroll, "asked_press": look.press}
+            if page.get("file"):
+                await self._take_file(actor, case, page, ent.value)
             self.pages.remember(case, ent.value, rendered, now, page)
             here = Entity("url", page["url"]).id if page["access"] == "ok" else ""
             if here:
@@ -850,21 +863,31 @@ class PolicyGateway:
                 links = page["page"].links.values()
                 offers, visitors = _offers(page, here)
                 self.pages.offer(case, [page["url"], *page["page"].links, *_led_to(page)], here, visitors)
-                copies = {x: copy_like(page["url"], x) for x in page["page"].links}
+                images = [x for x in page["page"].images if x.url not in page["page"].links]
+                visitors |= {x.url for x in images if x.visitor}
+                self.pages.offer(case, [x.url for x in images], here, visitors)
+                self.pages.show(case, here, [x.url for x in page["page"].images if not x.visitor])
+                copies = {x: copy_like(page["url"], x)
+                          for x in [*page["page"].links, *(x.url for x in images)]}
                 self.pages.offer(case, [y for y in copies.values() if y], here, {copies[x] for x in visitors})
                 self.pages.keep_offers(case, offers, visitors)
                 # on a server of many people the frame can be somebody else's page
                 name = page["url"].partition("://")[2].partition("/")[2].partition("/")[0]
                 frame = page.get("frame", "")
                 owner = page["url"] if not frame or name and name in frame else frame
-                if ties := await case.store.write(tie, case.store, owner, links, "web.page"):
+                pictures = [Link(0, x.alt, x.url, rel="ugc" if x.visitor else "") for x in images]
+                if ties := await case.store.write(tie, case.store, owner, [*links, *pictures], "web.page"):
                     more["ties"] = ties
         if re.fullmatch(r"https?://[^/]+/@[\w.-]+/?", page["url"]) and not on_platform(page["url"]) \
                 and self._takes("person.mastodon", ent):
             more["better"] = ("run_passive with this address as input and modules [person.mastodon] "
                               "reads the profile and the posts")
         data = {"entity_id": Entity("url", page["url"]).id,
-                **view(page, offset=a.get("offset", 0), find=a.get("find", ""), size=size), **more}
+                **view(page, offset=a.get("offset", 0), find=a.get("find", ""), size=size,
+                       images=a.get("images", False)), **more}
+        self._in_case(case, data.get("images", ()))
+        if page.get("taken") and not a.get("offset") and not a.get("find"):
+            return await self._show_file(a, case, page, data)
         if not a.get("picture") or look is None:
             return data
         if "picture" not in page:
@@ -877,9 +900,63 @@ class PolicyGateway:
             return {**data, "picture": page["picture"], "picture_note": f"the picture cannot be shown: {e}"}
         return Shown({**data, "picture": page["picture"]}, seen)
 
+    async def _take_file(self, actor: str, case: Any, page: dict[str, Any], asked: str) -> None:
+        """A picture or document that was just read: an item of the case, examined by modules that ask nobody.
+        ``page`` gets its text and ``taken``, the answer about it."""
+        from ..core.webpage import MAX_TEXT, read_apart, talks_to_ai
+        from ..modules.media._picture import first_size
+        from . import files as F
+        shown_on = list(dict.fromkeys(x for u in (asked, page["url"]) for x in self.pages.shown_on(case, u)))
+        if not shown_on and not self.pages.by_visitor(case, asked):
+            shown_on = [x for x in (self.pages.came_from(case, asked),) if x]
+        ent, new = await case.store.write(F.enter, case, page, shown_on)
+        size = None
+        if ent.type == "image":
+            data = await asyncio.to_thread(Pic.read_evidence, case, page["evidence"])
+            size = await asyncio.to_thread(first_size, data)
+        missing = await F.run(case, ent, page, actor, partial(self._collect, hide=hider(case)))
+        text = F.text_of(case, ent)
+        page["taken"] = F.answer(case, ent, page, new=new, size=size, missing=missing)
+        # made here, of the address of the picture only
+        self.pages.offer(case, list(page["taken"].get("search_elsewhere", {}).values()))
+        if ent.type == "file" and text:             # its addresses are links, as those of a page of text
+            page["page"] = await read_apart(text.encode(), "text/plain; charset=utf-8", page["url"])
+        else:
+            page["page"].text, page["page"].readable = mask_sensitive(text)[:MAX_TEXT], True
+        page["page"].for_ai = talks_to_ai(F.said(page["taken"], text))
+
+    async def _show_file(self, a: Mapping[str, Any], case: Any, page: Mapping[str, Any],
+                         data: dict[str, Any]) -> Any:
+        """The answer for a file; with ``picture`` the picture itself beside it."""
+        data["file"] = page["taken"]
+        if page["file"]["type"] != "image" or "look" not in self.policy.tools and not a.get("picture"):
+            return data
+        if not a.get("picture"):
+            if self._page_pictures(case) and page["file"]["kind"] not in ("heic", "avif"):
+                data["look"] = {"why": "the tool look shows this picture", "picture": [page["evidence"]]}
+            return data
+        try:
+            async with self._looks:
+                seen = await Pic.prepare(await asyncio.to_thread(Pic.read_evidence, case, page["evidence"]))
+        except (ValueError, RuntimeError, OSError) as e:
+            return {**data, "picture_note": f"the picture cannot be shown: {e}"}
+        return Shown(data, seen)
+
+    @staticmethod
+    def _in_case(case: Any, images: Any) -> None:
+        """Which pictures of a page were taken into the case already."""
+        from ..core.entities import entity_id
+        for x in images:
+            address = entity_id("url", x["url"])
+            if item := next((r["src"] for r in case.store.relations(address)
+                             if r["kind"] == "derived_from" and r["dst"] == address), ""):
+                x["in_case"] = item
+
     async def _t_look(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         sha = "" if ":" in a["picture"] else a["picture"].lower()
-        row = case.store.get_evidence(sha) if sha else None
+        item = None if sha else case.store.get_entity(a["picture"])
+        stored = case.frame_path(item) if item else None        # taken from a page: the same rule as for one
+        row = case.store.get_evidence(sha or stored.name) if sha or stored else None
         # a public page that an AI opened here, not one of which an archive says so
         public = row is not None and row["module"] == "web.page" and not case.sent_evidence()(row)
         if not self._images(case) and not (public and self._page_pictures(case)):
@@ -892,10 +969,10 @@ class PolicyGateway:
                                "shown": {"width": seen.width, "height": seen.height}}
         if a.get("part"):
             out["part"] = a["part"]
-        if row is not None:
-            out["from"] = {"evidence": row["sha256"], "url": row["url"], "module": row["module"]}
-        else:
+        if not sha:
             out["entity_id"] = a["picture"]
+        if row is not None and (sha or public):
+            out["from"] = {"evidence": row["sha256"], "url": row["url"], "module": row["module"]}
         return Shown(out, seen)
 
     @staticmethod
@@ -954,6 +1031,23 @@ class PolicyGateway:
             case.store.upsert_entity(ent)
         return str(ent.id)
 
+    async def _t_write_summary(self, actor: str, a: dict[str, Any], case: Any) -> Any:
+        """Where the investigation stands, one text for the case; without ``text`` the one that is there."""
+        if "text" in a:
+            return case.write_ai_summary(a["text"], a.get("sources", []), actor=actor)
+        if a.get("sources"):
+            raise ValueError("sources without a text: nothing was written")
+        if (now := case.ai_summary()) is None:
+            return {"summary": None}
+        return {"summary": {"by": now["actor"], "at": now["ts"], "text": now["text"],
+                            "sources": now["sources"]}}
+
+    def _summary(self, case: Any) -> dict[str, Any]:
+        """For other tools: that an AI has left one."""
+        from ..core.ai_summary import about
+        there = about(case.ai_summary()) if "write_summary" in self.policy.tools else None
+        return {"summary": {**there, "read": "write_summary without text"}} if there else {}
+
     async def _t_graph_query(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         limit = min(a.get("limit", 100), self.policy.max_items)
         ents = case.entities(type=a.get("type"), q=a.get("q"), limit=limit)
@@ -965,7 +1059,7 @@ class PolicyGateway:
                 "notes": [{"about": n["entity_id"], "by": n["actor"], "text": mask_sensitive(n["text"])[:500]}
                           for n in case.store.notes() if n["entity_id"] in ids][-MAX_NOTES * 2:],
                 "gone": [{"id": k, **v} for k, v in case.gone().items() if k in shown],
-                **self._look_hint(case, ents)}
+                **self._summary(case), **self._look_hint(case, ents)}
 
     async def _t_leads(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         """What is left to look at. Facts for a choice: nothing is run."""
