@@ -13,6 +13,10 @@ Rules enforced here:
 * a module that sends the target's name to the target's own DNS servers (``resolves_target``, or
   any level above passive) runs without approval only for a name in the case scope or entered by
   the investigator: a name made up by the model could carry case data out (C7);
+* the case setting ``ai_web`` (set by the investigator only, off by default; ``allow_ai_web`` of the policy
+  can forbid it) stands for all approvals of ordinary visits: ``open_page``, modules that look names up and
+  modules of level ``direct``. What may be put into an address or name is limited in ``pages``.
+  ``active`` is not touched by it;
 * external actors (any ``mcp:*``, ``ai:anthropic|openai|xai``) only see cases whose
   ``allow_external_llm`` is true; local ``ai:ollama`` sees all;
 * every call / denial is audited in the case (hash-chained) and in the gateway log;
@@ -43,6 +47,7 @@ from ..core.detect import mask_all, sensitive_kind
 from ..core.report_options import MASKS, default
 from . import tools as T
 from .local_paths import hider
+from .pages import Pages
 from .untrusted import clean_text, envelope
 
 log = logging.getLogger(__name__)
@@ -64,7 +69,8 @@ class Policy:
     allow_direct: bool = False            # may an AI even *request* direct / active runs
     allow_active: bool = False
     direct_requires_scope: bool = True    # approved direct runs also need an in-scope target
-    max_calls_per_minute: int = 30
+    allow_ai_web: bool = True             # does the case setting "AI may open web pages" count
+    max_calls_per_minute: int = 60
     max_run_modules: int = 20
     max_pending_approvals: int = 5        # per actor and case (approval-fatigue guard)
     approval_ttl_seconds: int = 900       # approved -> must be used within this window
@@ -72,10 +78,11 @@ class Policy:
     tools: tuple[str, ...] = T.TOOL_NAMES
     providers: tuple[str, ...] = ALL_PROVIDERS
     ai_created_cases_allow_external_llm: bool = True
-    chat_max_steps: int = 8
+    chat_max_steps: int = 30
     max_result_chars: int = 200_000
     max_string_chars: int = 4000
     max_items: int = 200
+    max_page_chars: int = 12_000          # text of a web page in one answer (open_page)
 
 
 _TIGHTEN: dict[str, Callable[[Any, Any], Any]] = {
@@ -83,6 +90,7 @@ _TIGHTEN: dict[str, Callable[[Any, Any], Any]] = {
     "allow_direct": lambda a, b: a and b,
     "allow_active": lambda a, b: a and b,
     "direct_requires_scope": lambda a, b: a or b,
+    "allow_ai_web": lambda a, b: a and b,
     "ai_created_cases_allow_external_llm": lambda a, b: a and b,
     "tools": lambda a, b: tuple(x for x in a if x in b),
     "providers": lambda a, b: tuple(x for x in a if x in b),
@@ -162,7 +170,17 @@ def load_policy(system: Path | None = None, user: Path | None = None) -> Policy:
 
 # --------------------------------------------------------------------------- helpers
 class Denied(PermissionError):
-    pass
+    code = ""
+
+
+class WebOff(Denied):
+    """The case does not let an AI visit pages. Front ends can offer the setting."""
+    code = "ai_web_off"
+
+
+class WebForbidden(Denied):
+    """The administrator has turned it off for every case."""
+    code = "ai_web_forbidden"
 
 
 def is_external(actor: str) -> bool:
@@ -260,6 +278,8 @@ class PolicyGateway:
         self.rate = RateLimiter(self.policy.max_calls_per_minute)
         self._open = case_opener
         self._runs = asyncio.Semaphore(max_concurrent_runs)
+        self._visits = asyncio.Semaphore(3)         # pages do not wait for a long run of modules
+        self.pages = Pages()
 
     # ------------------------------------------------------------------ public
     def tool_schemas(self) -> list[dict[str, Any]]:
@@ -301,7 +321,7 @@ class PolicyGateway:
                 data = await getattr(self, f"_t_{tool}")(actor, clean, case)
             except Denied as e:
                 self._audit(case, actor, tool, clean, f"denied: {e}")
-                return self._err(tool, f"denied: {e}", case)
+                return self._err(tool, f"denied: {e}", case, e.code)
             except TimeoutError:
                 self._audit(case, actor, tool, clean, "error: timeout")
                 return self._err(tool, "timed out")
@@ -315,12 +335,13 @@ class PolicyGateway:
             if case is not None:
                 with contextlib.suppress(Exception):
                     case.close()
-        return envelope(tool, data, max_string=p.max_string_chars, max_items=p.max_items,
-                        max_chars=p.max_result_chars)
+        longest = max(p.max_string_chars, p.max_page_chars) if tool == "open_page" else p.max_string_chars
+        return envelope(tool, data, max_string=longest, max_items=p.max_items, max_chars=p.max_result_chars)
 
     # ------------------------------------------------------------------ plumbing
-    def _err(self, tool: str, msg: str, case: Any = None) -> dict[str, Any]:
-        return envelope(tool, hider(case)(msg), ok=False, max_string=2000)
+    def _err(self, tool: str, msg: str, case: Any = None, code: str = "") -> dict[str, Any]:
+        env = envelope(tool, hider(case)(msg), ok=False, max_string=2000)
+        return {**env, "code": code} if code else env
 
     def _case(self, name: str) -> Any:
         if self._open is not None:
@@ -337,10 +358,25 @@ class PolicyGateway:
             except Exception as e:  # noqa: BLE001 - audit failure must not crash the gateway
                 log.warning("case audit failed: %s", e)
 
-    def _check_level(self, level: str) -> str:
-        if LEVELS.index(level) > LEVELS.index(self.policy.level_max):
-            raise Denied(f"level {level!r} exceeds the policy ceiling {self.policy.level_max!r} "
-                         "(use request_active for human approval)")
+    def _web(self, case: Any) -> bool:
+        return self.policy.allow_ai_web and case.settings["ai_web"]
+
+    def _web_off(self, what: str) -> Denied:
+        if not self.policy.allow_ai_web:
+            return WebForbidden(f"{what}: the administrator of this computer has turned visits by an AI off "
+                                f"(allow_ai_web in {SYSTEM_POLICY})")
+        return WebOff(f"{what}: this case does not let an AI visit web pages. Ask the investigator to turn "
+                      "on \"AI may open web pages\" in the case settings of OSINT Studio, then try again")
+
+    def _check_level(self, case: Any, a: Mapping[str, Any]) -> str:
+        web = self._web(case)
+        # modules named one by one are meant: with ai_web nobody has to say "direct" as well
+        level = str(a.get("level") or ("direct" if web and a.get("modules") else "passive"))
+        if LEVELS.index(level) > LEVELS.index(self.policy.level_max) and not (web and level == "direct"):
+            if self.policy.allow_direct:
+                raise Denied(f"level {level!r} exceeds the policy ceiling {self.policy.level_max!r} "
+                             "(use request_active for human approval)")
+            raise self._web_off(f"level {level!r}")
         return level
 
     def _check_modules(self, modules: list[str] | None, entity_type: str, level: str) -> None:
@@ -409,17 +445,22 @@ class PolicyGateway:
                          level: str) -> tuple[list[str] | None, dict[str, Any]]:
         """C7 gate for runs without approval -> (modules to run, note for the model)."""
         send, rest = self._name_senders(case, entity, modules, level)
-        if not send or self._name_known(case, entity):
+        if not send or self._name_known(case, entity) or self._web_covers(case, entity, level):
             return modules, {}
         why = (f"{', '.join(send)} would send the name {dns_name(entity)!r} to outside DNS servers, and "
                "it is neither in the case scope nor entered by the investigator. If it is needed, use "
-               "request_active with level 'passive' to ask the investigator.")
+               "request_active with level 'passive' to ask the investigator"
+               + ("." if self._web(case) else ", or ask for the case setting \"AI may open web pages\"."))
         if modules or not rest:
             raise Denied(why)
         return rest, {"not_run": send, "not_run_reason": why}
 
+    def _web_covers(self, case: Any, entity: Any, level: str) -> bool:
+        return level != "active" and self._web(case) and self.pages.allowed(case, entity)
+
     def _check_scope(self, case: Any, entity: Any, level: str) -> None:
-        if level == "passive" or (level == "direct" and not self.policy.direct_requires_scope):
+        if level == "passive" or level == "direct" and (
+                not self.policy.direct_requires_scope or self._web(case)):
             return
         from ..core.scope import in_scope
         scope = case.settings.get("scope") or []
@@ -428,10 +469,11 @@ class PolicyGateway:
         if not in_scope(entity, scope):
             raise Denied(f"{entity.id} is outside the case scope")
 
-    async def _collect(self, gen: AsyncIterator[Any], hide: Callable[[Any], Any]) -> dict[str, Any]:
+    async def _collect(self, gen: AsyncIterator[Any], hide: Callable[[Any], Any],
+                       turn: asyncio.Semaphore | None = None) -> dict[str, Any]:
         summary: dict[str, Any] = {"run_id": None, "status": "unknown", "stats": {}, "entities": [],
                                    "relations": 0, "errors": [], "notes": [], "notes_left_out": 0}
-        async with self._runs, asyncio.timeout(self.policy.run_timeout_seconds):
+        async with turn or self._runs, asyncio.timeout(self.policy.run_timeout_seconds):
             async with contextlib.aclosing(gen):
                 async for ev in gen:
                     d = ev.to_dict() if hasattr(ev, "to_dict") else dict(ev)
@@ -479,13 +521,13 @@ class PolicyGateway:
         for c in api.list_cases():
             try:
                 with api.open_case(c["name"]) as cc:
-                    allow = cc.settings["allow_external_llm"]
+                    allow, web = cc.settings["allow_external_llm"], self._web(cc)
             except (LookupError, ValueError, OSError):
                 continue
             if is_external(actor) and not allow:
                 continue
             out.append({"name": c["name"], "description": c["description"], "entities": c["entities"],
-                        "allow_external_llm": allow})
+                        "allow_external_llm": allow, "ai_web": web})
         return out
 
     async def _t_case_create(self, actor: str, a: dict[str, Any], case: Any) -> Any:
@@ -499,7 +541,7 @@ class PolicyGateway:
             return {"name": c.name, "scope": [], "allow_external_llm": allow}
 
     async def _t_run_passive(self, actor: str, a: dict[str, Any], case: Any) -> Any:
-        level = self._check_level(a.get("level", "passive"))
+        level = self._check_level(case, a)
         ent = self._entity_for(case, "run", a["input"])
         self._check_scope(case, ent, level)
         self._check_modules(a.get("modules"), ent.type, level)
@@ -508,13 +550,54 @@ class PolicyGateway:
         return {**await self._collect(gen, hider(case)), **note}
 
     async def _t_pivot_passive(self, actor: str, a: dict[str, Any], case: Any) -> Any:
-        level = self._check_level(a.get("level", "passive"))
+        level = self._check_level(case, a)
         ent = self._entity_for(case, "pivot", a["entity_id"])
         self._check_scope(case, ent, level)
         self._check_modules(a.get("modules"), ent.type, level)
         modules, note = self._passive_modules(case, ent, a.get("modules"), level)
         gen = case.pivot(a["entity_id"], modules=modules, level_max=level, actor=actor)
         return {**await self._collect(gen, hider(case)), **note}
+
+    async def _t_open_page(self, actor: str, a: dict[str, Any], case: Any) -> Any:
+        from ..core.egress import EgressPolicy
+        from ..core.entities import Entity
+        from ..core.runtime import Runtime
+        from ..core.webpage import reader, view
+        if not self._web(case):
+            raise self._web_off("open_page")
+        asked = a["url"].strip()
+        ent = Entity("url", asked if "://" in asked else f"https://{asked}")
+        if sensitive_kind(ent.value):
+            raise Denied("the address holds an identity or payment number")
+        EgressPolicy("open_page", frozenset({"*"})).check_url(ent.value)
+        if not self.pages.allowed(case, ent):
+            raise Denied("this long address is neither a link on a page you opened, nor in the case, nor "
+                         "entered by the investigator. Open the page that links to it first, or ask the "
+                         "investigator to add it to the case")
+        render, more = None, {}
+        if a.get("render"):
+            from ..core import webrender
+            if why := webrender.unavailable(case.config):
+                more["render_note"] = f"render is not available here ({why}): page without JavaScript"
+            else:
+                render = partial(webrender.render, case.config)
+        now, rendered = self.clock(), render is not None
+        page = self.pages.recall(case, ent.value, rendered, now) if a.get("offset") or a.get("find") else None
+        if page is None:
+            page = {}
+            cls = reader(page, render=render, came_from=self.pages.came_from(case, ent.value))
+            runtime = Runtime(case_name=case.name, store=case.store, files=case.files, config=case.config,
+                              case_settings=case.settings, registry={cls.name: cls}, transport=case.transport)
+            gen = runtime.run(ent, input_text=ent.value, modules=[cls.name], level_max="direct", actor=actor,
+                              seed=False)
+            done = await self._collect(gen, hider(case), self._visits)
+            if not page:
+                raise RuntimeError("; ".join(str(e["message"]) for e in done["errors"]) or "nothing was read")
+            self.pages.remember(case, ent.value, rendered, now, page)
+            here = Entity("url", page["url"]).id if page["access"] == "ok" else ""
+            self.pages.offer(case, [page["url"], *page["page"].links] if here else [], here)
+        return {**view(page, offset=a.get("offset", 0), find=a.get("find", ""),
+                       size=self.policy.max_page_chars), **more}
 
     async def _t_graph_query(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         limit = min(a.get("limit", 100), self.policy.max_items)
@@ -561,6 +644,8 @@ class PolicyGateway:
 
     async def _t_request_active(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         level = a["level"]
+        if level == "direct" and self._web(case):
+            raise Denied("no approval needed: use run_passive or pivot_passive with level 'direct'")
         if level != "passive" and not getattr(self.policy, f"allow_{level}"):
             raise Denied(f"policy does not allow AI requests for level {level!r} "
                          f"(admin: set allow_{level} = true in {SYSTEM_POLICY})")
@@ -570,7 +655,7 @@ class PolicyGateway:
         self._check_modules(modules, ent.type, level)
         send, rest = self._name_senders(case, ent, modules, level)
         if level == "passive":
-            if not send or self._name_known(case, ent):
+            if not send or self._name_known(case, ent) or self._web_covers(case, ent, level):
                 raise Denied("no approval needed: use run_passive or pivot_passive")
             modules = send + (rest if modules else [])     # the card lists exactly what will run
         pending = [x for x in case.approvals("pending") if x["actor"] == actor]

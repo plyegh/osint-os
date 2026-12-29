@@ -592,3 +592,26 @@ Kali hands on Debian's file unchanged: the amd64 `.deb` of 153.8.0esr-2 has the 
 Debian's archive of all versions over https and checks the hash; hook 0400 installs it with `dpkg` and fetches nothing else. No source of packages is added:
 later versions come from Kali as before. The line leaves the lock as soon as Kali has this version, and the build says so. An update from 1.0.0 does not
 bring this Firefox; `osint security` shows it there when Kali has it.
+
+## 1.1.0: packages (checked 2026-12-29)
+
+Two new entries in the package list, at the owner's request. Both come from Kali, signed; Debian's tracker and OSV have nothing open for these versions,
+and none of the CVEs is in CISA KEV (catalogue 2026.12.28). EPSS was not asked.
+
+| Package | Version | SHA-256 of the amd64 `.deb` | Why |
+|---|---|---|---|
+| spice-vdagent | 0.23.0-4 | `3fb6070ceb5516a231de7024bca444e0f424b0a2f0a27219f86d6b1e01f99718` | clipboard with the host, off as shipped (HARDENING #30). Needs nothing that was not there |
+| gir1.2-vte-2.91 | 0.84.1-1+b1 | `e0e8978c540a8aa2b2644fefcddf01b4ef73122cf39cb675d7cad345b7edfea6` | terminal in Studio |
+| libvte-2.91-0 | 0.84.1-1+b1 | `88c13557d0045e157e6e7e8e4b9dee96f2a6a924f529fa27bae4b483e59464db` | needed by it |
+| libvte-2.91-common | 0.84.1-1+b1 | `dd4c8284fc8f51c10e2d289fce935688d3e2548abe97ad19c80c9f21d90e617d` | needed by it |
+
+Kali is a rolling archive: the hash is of the file that was read, a later build takes the version of its day.
+
+| Package | CVE | Fixed in |
+|---|---|---|
+| spice-vdagent | CVE-2026-57965 (integer and heap overflow, data from the host), CVE-2026-57966 (path of a transferred file) and CVE-2026-57964 (Debian gives no text) | 0.23.0-3 |
+| spice-vdagent | CVE-2020-25650, -25651, -25652, -25653 | 0.20.0-2 |
+| spice-vdagent | CVE-2017-15108 | 0.18.0-1 |
+| vte2.91 | CVE-2024-37535 | 0.76.3-6 |
+
+`osint security` watches both. Known fault without a security effect: the agent crashes when its daemon ends.

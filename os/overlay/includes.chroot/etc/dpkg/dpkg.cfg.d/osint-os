@@ -19,3 +19,12 @@ path-exclude=/etc/apt/trusted.gpg.d/debian-archive-*
 # GStreamer's clock for studio networks (PTP): a program with the right to administer the network, or set-uid
 # root when that right cannot be given. Nothing here uses it; without the file the package gives no rights.
 path-exclude=/usr/lib/*/gstreamer1.0/gstreamer-1.0/gst-ptp-helper
+# Clipboard with the host (HARDENING #30): of spice-vdagent only the two programs are used. Its own ways to start,
+# also by itself when the port appears, are left out: osint-clipboard.service and clipboard-share start it, when wanted.
+path-exclude=/etc/init.d/spice-vdagent
+path-exclude=/etc/xdg/autostart/spice-vdagent.desktop
+path-exclude=/usr/share/gdm/greeter/autostart/spice-vdagent.desktop
+path-exclude=/usr/lib/udev/rules.d/70-spice-vdagentd.rules
+path-exclude=/usr/lib/systemd/system/spice-vdagent*
+path-exclude=/usr/lib/systemd/user/spice-vdagent.service
+path-exclude=/usr/lib/systemd/user/graphical-session.target.wants/spice-vdagent.service

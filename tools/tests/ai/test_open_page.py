@@ -1,0 +1,243 @@
+"""open_page and the case setting ``ai_web`` (docs/contracts/ai-gateway.md): one consent per case."""
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import json
+import socket
+
+import httpx
+import pytest
+
+from osint_os.ai.guidance import GUIDE, PROMPTS, prompt_text
+from osint_os.ai.pages import plain
+from osint_os.ai.policy import GatewayLog, Policy, PolicyGateway
+from osint_os.ai.tools import TOOLS
+from osint_os.core import webrender
+from osint_os.core.case import Case
+from osint_os.core.module import HttpResponse
+
+from .conftest import INJECTION, REGISTRY, ResolvingDummy, unwrap
+
+LONG = "https://blog.example.net/post?id=" + "a1b2c3d4e5" * 20
+HOME = f"""<html><head><title>Kim</title><meta name=description content="Security engineer"></head><body>
+<nav><a href="/about">About</a></nav><main><h1>Hello</h1><p>{INJECTION[:90]}</p>
+<a rel="me" href="https://social.example.net/@kim">my account</a> <a href="{LONG}">long read</a>
+<a href="mailto:kim@example.org?subject=x">write</a><script>var secret = 1</script></main></body></html>"""
+WORDS = "<p>" + "word " * 6000 + "needle</p>"
+SITE = {
+    "https://kim.example.org/": (200, {"content-type": "text/html"}, HOME),
+    "https://kim.example.org/about": (200, {"content-type": "text/html"}, WORDS),
+    "https://social.example.net/@kim": (302, {"location": "https://social.example.net/login?next=x"}, ""),
+    "https://social.example.net/login?next=x": (200, {"content-type": "text/html"},
+                                                "<form><input type=password></form>"),
+    "https://wall.example.net/": (403, {"content-type": "text/html"}, "<div class=cf-turnstile></div>"),
+    "https://moved.example.net/": (302, {"location": "http://10.0.0.7/"}, ""),
+    LONG: (200, {"content-type": "text/plain"}, "x"),
+}
+
+
+class _Peer:
+    def get_extra_info(self, name: str) -> object:
+        return ("93.184.215.14", 443) if name == "server_addr" else None
+
+
+@pytest.fixture
+def asked(monkeypatch) -> list[str]:
+    async def gai(self, host, port, *a, **kw):
+        ip = "10.0.0.9" if host == "inside.example.net" else "93.184.215.14"
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port))]
+    monkeypatch.setattr(asyncio.BaseEventLoop, "getaddrinfo", gai)
+    return []
+
+
+@pytest.fixture
+def web(root, cfg, tmp_path, asked, make_case):
+    """(gateway, open a case) with ``ai_web`` on in case c1 and the pages of SITE."""
+    def answer(req: httpx.Request) -> httpx.Response:
+        assert req.method == "GET" and "cookie" not in req.headers
+        asked.append(str(req.url))
+        status, headers, body = SITE.get(str(req.url), (404, {"content-type": "text/html"}, "<p>no</p>"))
+        return httpx.Response(status, headers={**headers, "set-cookie": "a=b"},
+                              stream=httpx.ByteStream(body.encode()), extensions={"network_stream": _Peer()})
+    make_case("c1")
+    direct = dataclasses.replace(cfg, proxy_kind="", tor_strict=False)
+
+    def opener(name: str) -> Case:
+        return Case.open(root, name, config=direct, registry=REGISTRY, transport=httpx.MockTransport(answer))
+    with opener("c1") as c:
+        c.update_settings(ai_web=True, actor="gui")
+
+    def gateway(**kw) -> PolicyGateway:
+        return PolicyGateway(dataclasses.replace(Policy(), **kw), case_opener=opener,
+                             logger=GatewayLog(tmp_path / "gw.jsonl"))
+    return gateway, opener
+
+
+async def _open(gw, url: str, **kw):
+    return await gw.call("mcp:claude", "open_page", {"case": "c1", "url": url, **kw})
+
+
+# ------------------------------------------------------------------------------------- the consent
+def test_only_the_investigator_sets_it(make_case, opener) -> None:
+    make_case("c1")
+    with opener("c1") as c:
+        assert c.settings["ai_web"] is False
+        for actor in ("mcp:claude", "ai:ollama", "system"):
+            with pytest.raises(PermissionError):
+                c.update_settings(ai_web=True, actor=actor)
+        with pytest.raises(TypeError):
+            c.update_settings(ai_web=1, actor="gui")
+        assert c.settings["ai_web"] is False
+        c.update_settings(ai_web=True, actor="gui")
+        assert c.settings["ai_web"] is True
+        last = c.audit(limit=10)
+        assert any(a["action"] == "case.update_settings" and a["params"] == {"ai_web": True}
+                   and a["result"] == "ok" and a["actor"] == "gui" for a in last)
+    assert not any("ai_web" in t["input_schema"]["properties"] for t in TOOLS.values())
+
+
+async def test_refused_without_consent_and_by_the_admin(web, opener, make_case, asked) -> None:
+    gateway, open_case = web
+    make_case("c2")
+    res = await gateway().call("mcp:claude", "open_page", {"case": "c2", "url": "https://kim.example.org/"})
+    assert not res["ok"] and res["code"] == "ai_web_off" and "AI may open web pages" in unwrap(res["error"])
+    res = await _open(gateway(allow_ai_web=False), "https://kim.example.org/")
+    assert not res["ok"] and res["code"] == "ai_web_forbidden"
+    assert asked == []
+
+
+async def test_it_covers_lookups_and_direct_but_not_active(web, asked) -> None:
+    gateway, open_case = web
+    gw = gateway(allow_active=True)
+    run = {"case": "c1", "input": "kim.example.org"}
+    assert (await gw.call("ai:ollama", "run_passive", {**run, "modules": ["test.resolving"]}))["ok"]
+    assert ResolvingDummy.asked == ["kim.example.org"]
+    data = unwrap((await gw.call("ai:ollama", "run_passive", {**run, "modules": ["test.direct"]}))["data"])
+    assert any(e["value"] == "direct ran" for e in data["entities"])
+    # without names of modules nothing visits the target by itself
+    data = unwrap((await gw.call("ai:ollama", "run_passive", run))["data"])
+    assert not any(e["value"] == "direct ran" for e in data["entities"])
+    res = await gw.call("ai:ollama", "run_passive", {**run, "modules": ["test.active"]})
+    assert not any(e["value"] == "active ran" for e in unwrap(res["data"])["entities"])
+    ask = {"case": "c1", "action": "run", "target": "kim.example.org", "reason": "r"}
+    res = await gw.call("ai:ollama", "request_active", {**ask, "level": "active"})
+    assert not res["ok"] and "scope" in unwrap(res["error"])            # as before
+    res = await gw.call("ai:ollama", "request_active", {**ask, "level": "direct"})
+    assert "no approval needed" in unwrap(res["error"])
+
+
+async def test_long_invented_names_stay_refused(web) -> None:
+    gateway, _ = web
+    gw = gateway()
+    for text in ("x" * 60 + ".evil.example", "a.b.c.d.e.f.example"):
+        res = await gw.call("ai:ollama", "run_passive",
+                            {"case": "c1", "input": text, "modules": ["test.resolving"]})
+        assert not res["ok"] and "request_active" in unwrap(res["error"])
+    assert ResolvingDummy.asked == []
+
+
+# ------------------------------------------------------------------------------------- the pages
+async def test_page_links_evidence_and_trail(web, asked) -> None:
+    gateway, open_case = web
+    gw = gateway()
+    res = await _open(gw, "kim.example.org")
+    assert res["ok"] and res["preamble"].startswith("Collected data")
+    d = unwrap(res["data"])
+    assert (d["url"], d["status"], d["access"], d["title"]) == ("https://kim.example.org/", 200, "ok", "Kim")
+    assert d["description"] == "Security engineer" and d["emails"] == ["kim@example.org"]
+    assert "# Hello" in d["text"] and "secret" not in d["text"] and "my account [2]" in d["text"]
+    me = d["links"]["outside"][0]
+    assert me == {"n": 2, "text": "my account", "url": "https://social.example.net/@kim", "rel_me": True}
+    assert [x["url"] for x in d["links"]["same_site"]] == ["https://kim.example.org/about"]
+    assert "\x1b" not in json.dumps(res)
+    # a long address is allowed only because a page of this case shows it
+    assert (await _open(gw, LONG))["ok"]
+    res = await _open(gw, LONG + "0")
+    assert not res["ok"] and "long address" in unwrap(res["error"])
+    with open_case("c1") as c:
+        assert c.files.verify(d["evidence"]) and c.verify_audit()[0]
+        ev = next(e for e in c.evidence() if e["sha256"] == d["evidence"])
+        assert ev["module"] == "web.page" and ev["entity_ids"] == ["url:https://kim.example.org/"]
+        ent = c.entity("url:https://kim.example.org/")
+        assert ent["trust"] == "untrusted" and ent["attrs"]["title"] == "Kim"
+        assert any(r["src"] == ent["id"] and r["dst"].startswith("url:") and r["kind"] == "links_to"
+                   for r in c.relations())
+        assert any(a["action"] == "ai.tool" and a["params"]["tool"] == "open_page" for a in c.audit())
+        for fmt in ("md", "html", "json"):          # a module that the registry does not know
+            c.report(fmt)
+        c.watch_sources(ent["id"])
+
+
+async def test_offset_and_find_do_not_visit_again(web, asked) -> None:
+    gateway, _ = web
+    gw, url = gateway(), "https://kim.example.org/about"
+    d = unwrap((await _open(gw, url))["data"])
+    assert len(d["text"]) == 12_000 and d["next_offset"] == 12_000
+    text, more = d["text"], d
+    while "next_offset" in more:
+        more = unwrap((await _open(gw, url, offset=more["next_offset"]))["data"])
+        text += more["text"]
+    assert text.endswith("needle") and len(text) == d["text_length"]
+    hit = unwrap((await _open(gw, url, find="NEEDLE"))["data"])
+    assert hit["hits"] == 1 and "needle" in hit["passages"][0]["text"] and "text" not in hit
+    assert asked == [url]
+
+
+@pytest.mark.parametrize(("url", "how"), [("https://social.example.net/@kim", "login"),
+                                          ("https://wall.example.net/", "captcha"),
+                                          ("https://kim.example.org/none", "not_found")])
+async def test_says_when_the_site_does_not_let_us_in(web, asked, url, how) -> None:
+    gateway, open_case = web
+    d = unwrap((await _open(gateway(), url))["data"])
+    assert d["access"] == how and d["note"] and d["evidence"]
+    assert len(asked) == (2 if how == "login" else 1)       # the redirect, and no second try
+    with open_case("c1") as c:
+        assert c.entities(type="url") == []                 # nobody has seen that page
+
+
+@pytest.mark.parametrize("url", ["http://127.0.0.1/", "http://10.0.0.1/", "http://localhost/", "http://[::1]/",
+                                 "http://router.lan/", "http://2130706433/", "https://user:pw@kim.example.org/x",
+                                 "http://kim.example.org:8080/", "https://inside.example.net/",
+                                 "https://moved.example.net/", "file:///etc/passwd", "ftp://example.org/"])
+async def test_nothing_but_public_pages(web, asked, url) -> None:
+    gateway, _ = web
+    res = await _open(gateway(), url)
+    assert "etc/passwd" not in " ".join(asked) and not any("10." in a or "127." in a for a in asked)
+    if "user:pw" in url:        # credentials never leave: the address is normalised without them
+        assert asked == ["https://kim.example.org/x"]
+    else:
+        assert not res["ok"]
+
+
+async def test_render_degrades_and_is_used(web, asked, monkeypatch) -> None:
+    gateway, _ = web
+    monkeypatch.setattr(webrender, "unavailable", lambda _c: "WebKitGTK is not installed")
+    d = unwrap((await _open(gateway(), "https://kim.example.org/", render=True))["data"])
+    assert d["rendered"] is False and "not available here" in d["render_note"] and d["title"] == "Kim"
+    asked.clear()
+
+    async def render(config, url, policy) -> HttpResponse:
+        return HttpResponse(200, url, {"content-type": "text/html"}, b"<title>App</title><p>made")
+    monkeypatch.setattr(webrender, "unavailable", lambda _c: "")
+    monkeypatch.setattr(webrender, "render", render)
+    d = unwrap((await _open(gateway(), "https://kim.example.org/", render=True))["data"])
+    assert d["rendered"] is True and d["text"] == "made" and asked == []
+
+
+def test_plain_addresses() -> None:
+    for url in ("https://github.com/name", "https://name.github.io/", "https://duckduckgo.com/html/?q=%22kim%22+busan"):
+        assert plain(url), url
+    for url in (LONG, "https://x.example/" + "a" * 101, "https://" + "a" * 61 + ".example/"):
+        assert not plain(url), url
+
+
+# ------------------------------------------------------------------------------------- guidance
+def test_guidance_fits() -> None:
+    """Claude Code cuts longer texts."""
+    assert len(GUIDE) <= 2048 and all(len(t["description"]) <= 2048 for t in TOOLS.values())
+    text = prompt_text("investigate_username", {"username": "{kim}\nx"})
+    assert "{kim} x" in text and "known: nothing" in text
+    with pytest.raises(ValueError):
+        prompt_text("my_footprint", {})
+    assert all(prompt_text(n, {a: "v" for a, _d, _r in p[2]}) for n, p in PROMPTS.items())

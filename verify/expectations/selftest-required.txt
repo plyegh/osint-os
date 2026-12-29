@@ -192,3 +192,12 @@ branding.pictures
 branding.start_menu
 branding.boot
 branding.prompt
+# 1.1.0: clipboard with the host: in the image, off, confined. An image that ships it turned on says WARN here.
+vm.spice_vdagent
+vm.clipboard_units
+apparmor.profile.osint-vdagent
+apparmor.profile.osint-vdagentd
+apparmor.probe.osint-vdagent
+auth.perms.osint-clipboard
+service.sandbox.osint-clipboard
+service.sandbox.probe.osint-clipboard

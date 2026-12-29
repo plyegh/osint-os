@@ -87,9 +87,9 @@ def _clean_settings(kw: Mapping[str, Any]) -> dict[str, Any]:
             out[k] = clean_title(v)
         elif k == "scope":
             out[k] = parse_scope(v.split(",") if isinstance(v, str) else list(v or []))
-        elif k == "allow_external_llm":
+        elif k in ("allow_external_llm", "ai_web"):
             if not isinstance(v, bool):
-                raise TypeError("allow_external_llm must be a bool")
+                raise TypeError(f"{k} must be a bool")
             out[k] = v
         elif k == ocr_langs.KEY:
             out[k] = ocr_langs.clean(v)
@@ -328,6 +328,7 @@ class Case:
         return {"title": raw.get("title", ""), "description": raw.get("description", ""),
                 "scope": raw.get("scope", []),
                 "allow_external_llm": bool(raw.get("allow_external_llm", False)),
+                "ai_web": raw.get("ai_web") is True,    # an AI may open web pages without asking each time
                 "created": raw.get("created", 0.0),
                 ocr_langs.KEY: raw.get(ocr_langs.KEY) or list(ocr_langs.DEFAULT),
                 "imported": raw.get("imported")}    # None | {at, sha256, missing_evidence}
@@ -337,6 +338,9 @@ class Case:
         clean = _clean_settings(kw)
         if clean.get("title") == "":
             raise ValueError("a case title needs 1 to 120 visible characters")
+        if "ai_web" in clean and actor not in RESOLVER_ACTORS:
+            self.store.audit_append(actor, "case.update_settings", clean, "denied: actor")
+            raise PermissionError("only the investigator may let an AI open web pages")
         self.store.set_settings(clean)
         self.store.audit_append(actor, "case.update_settings", clean)
 

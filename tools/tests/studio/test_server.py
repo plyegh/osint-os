@@ -229,7 +229,11 @@ def test_case_crud(client: TestClient) -> None:
     info = client.get("/api/cases/acme", headers=AUTH).json()
     assert info["scope"] == ["example.com"] and info["allow_external_llm"] is False
     r = client.patch("/api/cases/acme", headers=AUTH, json={"allow_external_llm": True})
-    assert r.json()["allow_external_llm"] is True
+    assert r.json()["allow_external_llm"] is True and r.json()["ai_web"] is False
+    assert client.patch("/api/cases/acme", headers=AUTH, json={"ai_web": True}).json()["ai_web"] is True
+    assert client.get("/api/cases", headers=AUTH).json()[0]["ai_web"] is True
+    r = client.post("/api/cases", headers=AUTH, json={"name": "web", "ai_web": True})
+    assert r.status_code == 201 and r.json()["ai_web"] is True
     assert client.patch("/api/cases/acme", headers=AUTH, json={"scope": ["not a scope!"]}).status_code == 400
     assert client.get("/api/cases/nope", headers=AUTH).status_code == 404
     with api.open_case("acme") as c:

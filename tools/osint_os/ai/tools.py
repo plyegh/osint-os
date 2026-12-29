@@ -1,5 +1,5 @@
 """AI tool definitions (JSON Schema) shared by the MCP server and provider function calling,
-plus a small strict validator (subset of JSON Schema: object / string / integer / array /
+plus a small strict validator (subset of JSON Schema: object / string / integer / boolean / array /
 enum / pattern / bounds; ``additionalProperties`` is always false).
 
 Pure data + stdlib only: imported by ``osint-mcp`` (runs as ``osint-ai``) without pulling in
@@ -20,7 +20,9 @@ _case = {"type": "string", "pattern": CASE_RE, "description": "Case name."}
 _modules = {"type": "array", "maxItems": 50, "items": {"type": "string", "pattern": MODULE_RE},
             "description": "Module names (see list_modules). Omit for all matching modules."}
 _level_run = {"type": "string", "enum": ["passive", "direct"],
-              "description": "Highest collection level; 'direct' only if the policy allows it."}
+              "description": ("Highest collection level. 'direct' (ordinary visits to the target's own "
+                              "site) needs the case setting ai_web; then it is the default when you name "
+                              "modules.")}
 
 
 def _obj(props: dict[str, Any], required: list[str]) -> dict[str, Any]:
@@ -29,11 +31,13 @@ def _obj(props: dict[str, Any], required: list[str]) -> dict[str, Any]:
 
 TOOLS: dict[str, dict[str, Any]] = {
     "detect": {
-        "description": "Detect the entity type(s) of an input string (domain, email, ip, username, ...).",
+        "description": ("Detect the entity type(s) of an input string (domain, email, ip, username, "
+                        "...). Choose the modules by the type."),
         "input_schema": _obj({"text": {"type": "string", "minLength": 1, "maxLength": 2000}}, ["text"]),
     },
     "suggest": {
-        "description": "Suggest catalog OSINT tools for an input or entity type.",
+        "description": ("Suggest OSINT tools and sites of the catalog for an input or entity type, for "
+                        "ideas when the modules here do not help."),
         "input_schema": _obj({
             "text": {"type": "string", "minLength": 1, "maxLength": 2000},
             "limit": {"type": "integer", "minimum": 1, "maximum": 50},
@@ -41,7 +45,8 @@ TOOLS: dict[str, dict[str, Any]] = {
         }, ["text"]),
     },
     "list_modules": {
-        "description": "List the engine's collection modules (name, input types, level, availability).",
+        "description": ("List the engine's collection modules (name, input types, level, availability). "
+                        "Look here once, then name the modules that fit instead of running all."),
         "input_schema": _obj({}, []),
     },
     "case_list": {
@@ -56,20 +61,43 @@ TOOLS: dict[str, dict[str, Any]] = {
         }, ["name"]),
     },
     "run_passive": {
-        "description": ("Run passive collection modules on an input and store findings in the case. Modules "
-                        "that look the name up in DNS need a target in the case scope or entered by the "
-                        "investigator."),
+        "description": ("Run collection modules on an input (user name, e-mail address, domain, URL, "
+                        "...) and store the findings in the case. 'notes' and 'errors' say what was not "
+                        "checked. Modules that send the name to outside servers (person.maigret, "
+                        "infra.dns, ...) need the case setting ai_web, or a target in the case scope or "
+                        "entered by the investigator."),
         "input_schema": _obj({"case": _case, "input": {"type": "string", "minLength": 1, "maxLength": 2000},
                               "modules": _modules, "level": _level_run}, ["case", "input"]),
     },
     "pivot_passive": {
-        "description": "Run passive modules on an existing entity of the case (pivot).",
+        "description": ("Run modules on an entity that is already in the case: the usual next step after a "
+                        "finding. Same rules as run_passive."),
         "input_schema": _obj({"case": _case, "entity_id": {"type": "string", "pattern": ENTITY_ID_RE},
                               "modules": _modules, "level": _level_run}, ["case", "entity_id"]),
     },
+    "open_page": {
+        "description": ("Read one public web page (GET, no login, no forms): title, main text, numbered "
+                        "links ('[3]' in the text is link 3), mailto addresses, HTTP status. Use it for "
+                        "profiles, personal sites and links found so far; the page is saved as evidence. "
+                        "'access' says whether the site shows the page: ok, login, captcha, blocked, "
+                        "not_found, error. At login, captcha or blocked stop and report it. Long pages: "
+                        "call again with offset = next_offset, or with find. Set render when the text is "
+                        "almost empty because JavaScript makes the page. Needs the case setting ai_web. "
+                        "Allowed addresses: links on pages you opened, addresses in the case, and short "
+                        "plain ones you know, such as https://github.com/name."),
+        "input_schema": _obj({
+            "case": _case,
+            "url": {"type": "string", "minLength": 4, "maxLength": 4000},
+            "render": {"type": "boolean", "description": "Run the JavaScript of the page first (slower)."},
+            "find": {"type": "string", "minLength": 1, "maxLength": 100,
+                     "description": "Only the passages and links that contain this text."},
+            "offset": {"type": "integer", "minimum": 0, "maximum": 1_000_000},
+        }, ["case", "url"]),
+    },
     "graph_query": {
         "description": ("Query entities (optionally by type / substring) and their relations in a case. "
-                        "'gone' lists those that no source has shown since a check."),
+                        "Start here to see what is known. 'gone' lists those that no source has shown "
+                        "since a check."),
         "input_schema": _obj({
             "case": _case,
             "type": {"type": "string", "pattern": r"^[a-z_]{2,32}$"},
@@ -173,6 +201,9 @@ def _check(value: Any, schema: dict[str, Any], where: str) -> None:
             raise ToolArgError(f"{where}: must be one of {schema['enum']}")
         if "pattern" in schema and not re.fullmatch(schema["pattern"], value):
             raise ToolArgError(f"{where}: invalid format")
+    elif t == "boolean":
+        if not isinstance(value, bool):
+            raise ToolArgError(f"{where}: expected true or false")
     elif t == "integer":
         if not isinstance(value, int) or isinstance(value, bool):
             raise ToolArgError(f"{where}: expected integer")

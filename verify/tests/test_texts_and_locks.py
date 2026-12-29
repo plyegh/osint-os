@@ -1,6 +1,7 @@
 """Offline tests of os/overlay: Korean and English texts, the lock of the root helpers, the user guide.
 
   python3 -m pytest verify/tests"""
+import json
 import os
 import re
 import stat
@@ -22,6 +23,7 @@ def sh(tmp_path, name, *args, stubs=(), change=(), stdin="", **env):
         (b / prog).write_text("#!/bin/bash\n" + code)
         (b / prog).chmod(0o755)
     text = (LIB / name).read_text().replace("/usr/lib/osint-os/lang.sh", str(LIB / "lang.sh"))
+    text = text.replace("\n. /usr/lib/osint-os/clipboard-lib.sh\n", f"\n. {LIB}/clipboard-lib.sh\nCLIP_PORT=${{TEST_PORT:-/none}}\n")
     text = re.sub(r"^PATH=", f"PATH={b}:", text, flags=re.MULTILINE)
     for old, new in change:
         assert old in text, old
@@ -119,6 +121,98 @@ def test_wizard_says_that_a_live_session_forgets(tmp_path, live, mount, warned):
     text = next(a for a in args if a.startswith("--text="))
     assert "인터넷에 어떻게 연결할까요?" in text and ("컴퓨터를 끄면 케이스가 모두 사라져요" in text) == warned
     assert "연결 방식" in " ".join(args) and any(a.startswith("Tor 전용") for a in args)
+
+
+# ------------------------------------------------------------------------------ clipboard with the host
+RISK = {"ko": "켜 둔 동안에는 이 OS의 프로그램이 Mac에서 복사한 내용을 비밀번호까지 읽을 수 있고, Mac도 여기서 복사한 내용을 볼 수 있어요",
+        "en": "while it is on, programs in this OS can read what you copy on the Mac, passwords too, and the Mac sees what you copy here"}
+# notes each window; answers: language, then $YES to questions
+CLIP_ZENITY = """printf '%s|' "$@" | tr '\\n' ' ' >>"$HOME/log"; echo >>"$HOME/log"
+case " $* " in
+	*" --progress "*) cat >/dev/null ;;
+	*"--text=언어"*) echo "$UI" ;;
+	*" --forms "*) rm -f "$PENDING"; printf 'x\\nx\\n' ;;
+	*" --question "*) exit "${YES}" ;;
+	*" --list "*) exit 1 ;;
+esac"""
+CLIP_STUBS = {"zenity": CLIP_ZENITY, "findmnt": "", "pgrep": "exit 1", "setxkbmap": "", "dbus-update-activation-environment": "",
+              "sudo": 'echo "SUDO ppid=$PPID $*" >>"$HOME/log"; case "$*" in *" on") touch "$HOME/on" ;; *" off") rm "$HOME/on" ;; esac',
+              "pkexec": "cat >/dev/null", "setsid": 'echo "SETSID $*" >>"$HOME/log"',
+              "systemctl": '[ "$1" != is-enabled ] || [ -e "$HOME/on" ]'}
+
+
+def clip(tmp_path, name, *args, ui="ko", port=True, pending=False, yes=0, **env):
+    marker = tmp_path / "pending"
+    if pending:
+        marker.touch()
+    change = [("/run/osint-os/initial-password-pending", str(marker))]
+    if name == "firstboot":
+        change.append(('[ "$(id -u)" -ne 0 ] || exit 0', ":"))
+    else:
+        change += [('[ "$(id -u)" -ne 0 ] ||', "true ||"), ("/usr/lib/osint-os/firstboot --password", f"rm {marker}")]
+    p = sh(tmp_path, name, *args, stubs=CLIP_STUBS, change=change, TEST_PORT=str(tmp_path if port else tmp_path / "no"),
+           XDG_RUNTIME_DIR=str(tmp_path), UI=ui, YES=str(yes), PENDING=str(marker), **env)
+    assert p.returncode == 0, p.stderr
+    return (tmp_path / "home/log").read_text().splitlines()
+
+
+@pytest.mark.parametrize("ui", ["ko", "en"])
+@pytest.mark.parametrize("port, pending, steps", [(True, True, 4), (True, False, 3), (False, True, 3), (False, False, 2)])
+def test_wizard_asks_for_the_clipboard_only_with_a_port(tmp_path, ui, port, pending, steps):
+    log = clip(tmp_path, "firstboot", "--again", ui=ui, port=port, pending=pending, yes=1)
+    titles = [re.search(r"--title=.*?\((\d/\d)\)", line)[1] for line in log if "--title=" in line]
+    assert titles == [f"{n}/{steps}" for n in range(1, steps + 1)]
+    asked = [line for line in log if "--question|" in line]
+    assert len(asked) == port
+    if port:
+        assert RISK[ui] in asked[0] and "--default-cancel|" in asked[0]
+        on, no = ("켜기", "나중에 (꺼진 채로)") if ui == "ko" else ("Turn on", "Later (stays off)")
+        assert f"--ok-label={on}|" in asked[0] and f"--cancel-label={no}|" in asked[0]
+    assert not any("SUDO" in line or "SETSID" in line for line in log) and not (tmp_path / "home/on").exists()
+
+
+def test_wizard_turns_it_on_at_once_with_one_password(tmp_path):
+    log = clip(tmp_path, "firstboot", "--again", pending=True)
+    sudo = [line for line in log if line.startswith("SUDO")]
+    assert [line.split(" ", 2)[2] for line in sudo] == ["-A -v", "-A /usr/lib/osint-os/osint-clipboard on"]
+    assert len({line.split()[1] for line in sudo}) == 1         # one parent process: sudo asks once
+    assert "SETSID -f /usr/lib/osint-os/clipboard-share agent" in log
+
+
+def test_menu_turns_it_on_and_off(tmp_path):
+    log = clip(tmp_path, "clipboard-share", pending=True, LANG="ko_KR.UTF-8")
+    assert "SETSID -f /usr/lib/osint-os/clipboard-share agent" in log and any("켰어요" in line for line in log)
+    (tmp_path / "home/log").unlink()
+    log = clip(tmp_path, "clipboard-share", LANG="en_US.UTF-8")
+    assert [line.split(" ", 2)[2] for line in log if "SUDO" in line] == ["-A /usr/lib/osint-os/osint-clipboard off"]       # no "-v"
+    assert any("It is off" in line for line in log) and not (tmp_path / "home/on").exists()
+
+
+def test_menu_without_a_port_explains(tmp_path):
+    log = clip(tmp_path, "clipboard-share", port=False)
+    assert len(log) == 1 and "UTM" in log[0] and "virt-manager" in log[0] and "SUDO" not in log[0]
+
+
+def test_clipboard_texts_have_both_languages():
+    text = (LIB / "clipboard-lib.sh").read_text()
+    ko, en = (set(re.findall(r"\[(\w+)\]=", part)) for part in text.split("\n\telse\n", 1))
+    assert ko == en == set(re.findall(r"C\[(\w+)\]", text + (LIB / "clipboard-share").read_text() + (LIB / "firstboot").read_text())) | {"title"}
+
+
+@pytest.mark.parametrize("args", [[], ["on", "x"], ["ON"], ["status", "--json "], ["--json"], ["off;id"]])
+def test_clipboard_helper_takes_only_its_forms(tmp_path, args):
+    p = sh(tmp_path, "osint-clipboard", *args, stubs={"systemctl": "echo RAN >&2", "pkill": "echo RAN >&2"})
+    assert p.returncode == 1 and "usage" in p.stderr and "RAN" not in p.stderr
+
+
+@pytest.mark.parametrize("enabled, port, daemon, state", [
+    (False, True, False, "off"), (True, False, False, "waiting"), (True, True, True, "on"), (True, True, False, "broken")])
+def test_clipboard_status(tmp_path, enabled, port, daemon, state):
+    stubs = {"systemctl": f'case "$1" in is-enabled) exit {int(not enabled)} ;; is-active) exit {int(not daemon)} ;; esac', "pgrep": "exit 1"}
+    p = sh(tmp_path, "osint-clipboard", "status", "--json", stubs=stubs,
+           change=[("/dev/virtio-ports/com.redhat.spice.0", str(tmp_path if port else tmp_path / "no"))])
+    got = json.loads(p.stdout)
+    assert got["state"] == state and (got["enabled"], got["port"], got["daemon"], got["agent"]) == (enabled, port, daemon, False)
 
 
 @pytest.mark.parametrize("lang", ["ko", "en"])

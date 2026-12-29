@@ -16,6 +16,7 @@ fi
 EXPECT_NET='osint ALL=(root) NOPASSWD: OSINT_NET_SAFE'
 EXPECT_AI='osint ALL=(osint-ai) NOPASSWD: OSINT_AI_LAUNCH'
 EXPECT_TOOLS='osint ALL=(root) NOPASSWD: OSINT_TOOLS_VERIFY'
+EXPECT_CLIP='osint ALL=(root) NOPASSWD: OSINT_CLIPBOARD_SAFE'
 MANIFEST=/usr/lib/osint-os/selftest/sudoers.sha256
 PENDING=/run/osint-os/initial-password-pending
 
@@ -50,16 +51,17 @@ if needs_root auth.sudo_nopasswd; then
 			if [ "$f" = /etc/sudoers.d/osint-net ] && [ "$l" = "$EXPECT_NET" ]; then continue; fi
 			if [ "$f" = /etc/sudoers.d/osint-ai ] && [ "$l" = "$EXPECT_AI" ]; then continue; fi
 			if [ "$f" = /etc/sudoers.d/osint-tools ] && [ "$l" = "$EXPECT_TOOLS" ]; then continue; fi
+			if [ "$f" = /etc/sudoers.d/osint-clipboard ] && [ "$l" = "$EXPECT_CLIP" ]; then continue; fi
 			bad+=("${f}: ${l}")
 		done < <(grep -h 'NOPASSWD' "$f" 2>/dev/null | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
 	done
 	if [ ! -r "$MANIFEST" ]; then
 		bad+=("${MANIFEST} missing")
 	elif ! (cd / && sha256sum --quiet --strict -c "$MANIFEST" >/dev/null 2>&1); then
-		bad+=("sudoers.d/osint-net, osint-ai or osint-tools differs from the shipped file")
+		bad+=("sudoers.d/osint-net, osint-ai, osint-tools or osint-clipboard differs from the shipped file")
 	fi
 	if [ "${#bad[@]}" -eq 0 ]; then
-		pass auth.sudo_nopasswd "only the shipped osint-net (status/strict/deny), osint-ai (launch) and osint-tools (install-tool --verify) rules"
+		pass auth.sudo_nopasswd "only the shipped osint-net (status/strict/deny), osint-ai (launch), osint-tools (install-tool --verify) and osint-clipboard (off) rules"
 	else
 		fail auth.sudo_nopasswd "${bad[*]}"
 	fi
@@ -93,7 +95,7 @@ if needs_root auth.sudo_nopasswd; then
 	else
 		fail auth.sudoers_tools "$T is not the shipped rule set"
 	fi
-	for f in /etc/sudoers.d/osint-net /etc/sudoers.d/osint-ai /etc/sudoers.d/osint-tools /etc/sudoers.d/live; do
+	for f in /etc/sudoers.d/osint-net /etc/sudoers.d/osint-ai /etc/sudoers.d/osint-tools /etc/sudoers.d/osint-clipboard /etc/sudoers.d/live; do
 		[ -e "$f" ] || continue
 		m="$(stat -c '%a %U %G' "$f")"
 		if [ "$m" = "440 root root" ]; then pass "auth.perms.$(basename "$f")" "$m"; else fail "auth.perms.$(basename "$f")" "$m"; fi

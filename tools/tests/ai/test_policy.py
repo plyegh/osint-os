@@ -21,7 +21,7 @@ def test_shipped_policy_is_the_safest_default() -> None:
     assert load_policy(system=OVERLAY_POLICY, user=Path("/nonexistent")) == Policy()
     p = Policy()
     assert (p.level_max, p.allow_direct, p.allow_active) == ("passive", False, False)
-    assert p.max_calls_per_minute == 30 and p.max_run_modules == 20
+    assert p.max_calls_per_minute == 60 and p.max_run_modules == 20
 
 
 def test_user_policy_can_only_tighten(tmp_path: Path) -> None:
@@ -141,7 +141,10 @@ async def test_level_ceiling(make_gw, make_case, opener) -> None:
     make_case("c1", scope=["example.com"])
     res = await make_gw().call("mcp:claude", "run_passive", {"case": "c1", "input": "example.com",
                                                              "level": "direct"})
-    assert not res["ok"] and "ceiling" in unwrap(res["error"])
+    assert not res["ok"] and res["code"] == "ai_web_off"
+    res = await make_gw(allow_direct=True).call("mcp:claude", "run_passive", {
+        "case": "c1", "input": "example.com", "level": "direct"})
+    assert not res["ok"] and "ceiling" in unwrap(res["error"]) and "code" not in res
     res = await make_gw(level_max="direct").call("mcp:claude", "run_passive",
                                                  {"case": "c1", "input": "example.com", "level": "direct"})
     assert res["ok"]

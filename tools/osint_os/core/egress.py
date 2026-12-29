@@ -94,6 +94,8 @@ class EgressPolicy:
     def host_allowed(self, host: str) -> bool:
         host = host.lower().rstrip(".")
         for pattern in self.hosts:
+            if pattern == "*":          # any public host: core/webpage.py only, no module of the registry
+                return True
             if pattern.startswith("*."):
                 if host.endswith(pattern[1:]):
                     return True

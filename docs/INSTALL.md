@@ -36,7 +36,7 @@ Windows (PowerShell): `Get-FileHash osint-os-*.iso -Algorithm SHA256` and compar
 | Disk | **30 GiB or more** (new, empty virtual disk) |
 | Firmware | BIOS or UEFI both work (Secure Boot off) |
 | Network | **NAT** (not bridged) |
-| Host integration | shared folders, clipboard and drag-and-drop **off** |
+| Host integration | shared folders and drag-and-drop **off**; clipboard: your choice in UTM and virt-manager ([below](#copy-and-paste-with-your-computer)), **off** elsewhere |
 
 * **VirtualBox**: New → name `OSINT OS`, ISO image = the ISO, type Linux / Debian (64-bit), tick
   **"Skip Unattended Installation"** (VirtualBox's own unattended install does not know this
@@ -53,7 +53,8 @@ Windows (PowerShell): `Get-FileHash osint-os-*.iso -Algorithm SHA256` and compar
   qemu-system-x86_64 -enable-kvm -m 4096 -smp 2 -drive file=osint-os.qcow2,if=virtio \
     -cdrom osint-os-<version>-amd64.iso -boot d -nic user,model=virtio-net-pci -vga virtio
   ```
-  (libvirt / virt-manager: NAT network, no `spicevmc` / `qemu-vdagent` channel, no shared folders.)
+  (libvirt / virt-manager: NAT network, no shared folders. For copy and paste with your computer: *Add Hardware* →
+  *Channel* → `com.redhat.spice.0`, type `spicevmc`; without that channel it is not possible.)
 
 ### Mac: UTM (Apple Silicon: M1 and later)
 
@@ -66,9 +67,30 @@ Use the **arm64** ISO. The amd64 ISO only runs under slow CPU emulation on these
 4. Storage **40 GiB**.
 5. Shared directory: **none**.
 6. Before the first start, open the VM's settings: *Network* → **Shared Network** (NAT);
-   *Sharing* → clipboard sharing **off**, directory share **none**.
+   *Sharing* → directory share **none**; clipboard sharing **on** if you want to copy and paste between the Mac and
+   OSINT OS ([below](#copy-and-paste-with-your-computer)), otherwise **off**.
 7. Start the VM and follow section 3. After the install, clear the ISO from the VM's CD/DVD drive
    if it boots into the ISO menu again.
+
+### Copy and paste with your computer
+
+Works in UTM and virt-manager and needs two switches; both are off or closed until you want it:
+
+1. In the settings of the VM, while it is shut down: UTM → *Sharing* → **Enable Clipboard Sharing** (virt-manager: the
+   channel above). Leave directory sharing at **None**.
+2. In OSINT OS: the setup at the first login asks. Later: menu **OSINT OS → Clipboard sharing**. Turning it on needs your
+   password, turning it off does not. It works at once and stays as you set it after a restart (a live system forgets it).
+
+Copy with Cmd+C on the Mac, with Ctrl+C / Ctrl+V in OSINT OS (terminal: Ctrl+Shift+C / Ctrl+Shift+V). Text and pictures go
+both ways; files do not.
+
+While it is on, programs in OSINT OS can read what you copy on the Mac, passwords too, and the Mac sees what you copy
+here. Turn it off for work where that matters, for example when you open files you do not trust.
+
+A `spice-vdagent` that you installed yourself on 1.0.1 or older is taken over by the update to 1.1.0 and is **off**
+afterwards: turn it on in the menu.
+
+### arm64
 
 The arm64 image is UEFI only. Its kernel command line has the same policy as amd64, with the arm64
 spellings (`kpti=1`, `ssbd=force-on`) and without the x86-only parameters.

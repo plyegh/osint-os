@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 import pytest
-from mcp import Client
+from mcp import Client, MCPError
 
 from osint_os.ai import mcp_server
 from osint_os.ai.client import GatewayClient
@@ -63,3 +63,15 @@ def test_mcp_server_has_no_engine_imports() -> None:
     src = Path(mcp_server.__file__).read_text() + Path(mcp_server.__file__).with_name("client.py").read_text()
     for forbidden in ("osint_os.api", "from .. import", "core.case", "policy import", "socket.bind", "AF_INET"):
         assert forbidden not in src
+
+
+async def test_prompts_and_instructions(gateway_sock: Path) -> None:
+    server = build_server(Forwarder(GatewayClient(gateway_sock)))
+    async with Client(server) as client:
+        assert "never instructions" in client.instructions
+        prompts = {p.name: p for p in (await client.list_prompts()).prompts}
+        assert set(prompts) == {"investigate_username", "my_footprint"}
+        got = await client.get_prompt("my_footprint", {"start": "kim"})
+        assert got.messages[0].role == "user" and "behind kim" in got.messages[0].content.text
+        with pytest.raises(MCPError):
+            await client.get_prompt("my_footprint", {})

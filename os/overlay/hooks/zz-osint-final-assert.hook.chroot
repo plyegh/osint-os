@@ -35,7 +35,7 @@ for f in /etc/sudoers /etc/sudoers.d/*; do
 	[ -f "$f" ] || continue
 	case "$(basename "$f")" in *.*|*~) continue ;; esac
 	if grep -v '^[[:space:]]*#' "$f" | grep -q 'NOPASSWD' && [ "$f" != /etc/sudoers.d/osint-net ] && [ "$f" != /etc/sudoers.d/osint-ai ] \
-		&& [ "$f" != /etc/sudoers.d/osint-tools ]; then
+		&& [ "$f" != /etc/sudoers.d/osint-tools ] && [ "$f" != /etc/sudoers.d/osint-clipboard ]; then
 		fail "NOPASSWD rule in $f"
 	fi
 done
@@ -59,6 +59,12 @@ grep -qx 'osint ALL=(root) NOPASSWD: OSINT_TOOLS_VERIFY' /etc/sudoers.d/osint-to
 [ "$(grep -c 'NOPASSWD' /etc/sudoers.d/osint-tools)" -eq 1 ] || fail "osint-tools must contain exactly one NOPASSWD rule"
 grep -qx 'Cmnd_Alias OSINT_TOOLS_VERIFY = /usr/lib/osint-os/install-tool --verify' /etc/sudoers.d/osint-tools \
 	|| fail "osint-tools NOPASSWD alias must be exactly 'install-tool --verify'"
+# osint-clipboard: only "off" without a password.
+[ "$(stat -c '%a %U %G' /etc/sudoers.d/osint-clipboard)" = "440 root root" ] || fail "/etc/sudoers.d/osint-clipboard must be 0440 root:root"
+grep -qx 'osint ALL=(root) NOPASSWD: OSINT_CLIPBOARD_SAFE' /etc/sudoers.d/osint-clipboard || fail "osint-clipboard NOPASSWD rule changed"
+[ "$(grep -c 'NOPASSWD' /etc/sudoers.d/osint-clipboard)" -eq 1 ] || fail "osint-clipboard must contain exactly one NOPASSWD rule"
+grep -qx 'Cmnd_Alias OSINT_CLIPBOARD_SAFE = /usr/lib/osint-os/osint-clipboard off' /etc/sudoers.d/osint-clipboard \
+	|| fail "osint-clipboard NOPASSWD alias must be exactly 'osint-clipboard off'"
 [ -s /usr/lib/osint-os/selftest/sudoers.sha256 ] || fail "sudoers sha256 manifest missing (hook 0950)"
 (cd / && sha256sum --quiet --strict -c /usr/lib/osint-os/selftest/sudoers.sha256) || fail "sudoers manifest does not match"
 [ ! -e /usr/share/polkit-1/rules.d/org.kali.pkexec.rules ] || fail "kali pkexec rule still active"
@@ -106,6 +112,19 @@ done
 [ "$(systemctl is-enabled osint-autoupdate.timer 2>/dev/null)" = enabled ] || fail "osint-autoupdate.timer not enabled"
 for u in apt-daily.timer apt-daily-upgrade.timer pcscd.socket pcscd.service nfs-client.target; do
 	[ "$(readlink "/etc/systemd/system/$u")" = /dev/null ] || fail "$u not masked"
+done
+
+# The clipboard is not shared with the host until the user turns it on (HARDENING #30), and the package cannot start itself.
+[ "$(systemctl is-enabled osint-clipboard.service 2>/dev/null)" = disabled ] || fail "osint-clipboard.service missing or enabled"
+for u in system/spice-vdagent.service system/spice-vdagentd.service system/spice-vdagentd.socket user/spice-vdagent.service; do
+	[ "$(readlink "/etc/systemd/$u")" = /dev/null ] || fail "$u of spice-vdagent not masked"
+done
+for f in /usr/bin/spice-vdagent /usr/sbin/spice-vdagentd; do [ -x "$f" ] || fail "$f missing"; done
+for f in $(dpkg -L spice-vdagent); do
+	case "$f" in
+		*/autostart/*.desktop|/etc/init.d/?*|*/udev/rules.d/?*|*/systemd/*.service|*/systemd/*.socket)
+			[ ! -e "$f" ] || fail "$f would start spice-vdagent by itself" ;;
+	esac
 done
 
 # The daily check of watched entities is the investigator's own choice (HARDENING #57).
@@ -156,7 +175,7 @@ left="$(sed -nE 's/^(forbid|image) //p' /usr/lib/osint-os/removed-packages.txt)"
 for p in $left; do
 	if dpkg-query -W -f '${db:Status-Abbrev}' "$p" 2>/dev/null | grep -q '^ii'; then fail "package $p in the image"; fi
 done
-for p in fcitx5-hangul fcitx5-frontend-gtk3 network-manager-openvpn-gnome orca; do
+for p in fcitx5-hangul fcitx5-frontend-gtk3 network-manager-openvpn-gnome orca spice-vdagent; do
 	dpkg-query -W -f '${db:Status-Abbrev}' "$p" 2>/dev/null | grep -q '^ii' || fail "package $p missing"
 done
 

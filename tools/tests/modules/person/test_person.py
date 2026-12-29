@@ -43,6 +43,8 @@ GH_USER = {
 async def test_github_profile():
     ctx = FakeContext(GitHubProfile, secrets={"github_token": "ghp_secret"})
     ctx.http.add("https://api.github.com/users/octocat", resp(GH_USER))
+    ctx.http.add("https://api.github.com/users/octocat/social_accounts", resp([]))
+    ctx.http.add("https://api.github.com/repos/octocat/octocat/readme", resp({}, status=404))
     r = await run_module(GitHubProfile, ctx, Entity("username", "octocat"))
     acc = r.get("account", "https://github.com/octocat")
     assert acc.attrs["display_name"] == "The Octocat" and acc.attrs["followers"] == 9000

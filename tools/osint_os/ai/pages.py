@@ -1,0 +1,98 @@
+"""Which addresses an AI may open, and what it has read lately (used by ``policy.PolicyGateway``).
+
+A model that follows an instruction hidden in a page could carry case data out in an address: the server of
+``https://evil.example/?d=<data>`` reads it. With the case setting ``ai_web`` the investigator accepts
+visits, so the rule only keeps the opening small. An address is allowed when
+
+* the investigator entered it, or a module or page of this case gave it (an entity with a source other than
+  the AI's own input, a link on a page opened since the gateway started);
+* it is short and plain: see ``plain``.
+
+What this does not stop: a short address carries up to about 240 characters, and the choice between many
+offered links says something too. It makes leaking slow and visible (every address is in the audit log), not
+impossible. Cases that must not leak at all: leave ``ai_web`` off.
+"""
+from __future__ import annotations
+
+import collections
+import re
+from typing import Any
+from urllib.parse import unquote_plus, urlsplit
+
+MAX_HOST, MAX_PATH, MAX_QUERY, MAX_LABELS = 60, 100, 80, 5
+MAX_NAME = 64
+MAX_CASES, MAX_ADDRESSES, MAX_PAGES, KEEP_SECONDS = 16, 20_000, 16, 900.0
+_URL = re.compile(r"https?://[^\s<>\"'`\\]{3,4000}")
+
+
+def plain_host(host: str) -> bool:
+    return 0 < len(host) <= MAX_HOST and host.count(".") < MAX_LABELS
+
+
+def plain(url: str) -> bool:
+    """Short enough to type: ``https://github.com/name``, or a search page with a few words."""
+    u = urlsplit(url)
+    return (plain_host(u.hostname or "") and len(unquote_plus(u.path)) <= MAX_PATH
+            and len(unquote_plus(u.query)) <= MAX_QUERY)
+
+
+class Pages:
+    """In memory only: after a restart the AI opens the page again that a link was on."""
+
+    def __init__(self) -> None:
+        self._links: collections.OrderedDict[str, dict[str, str]] = collections.OrderedDict()
+        self._read: collections.OrderedDict[tuple[str, str, bool], tuple[float, dict[str, Any]]] = \
+            collections.OrderedDict()
+
+    def _case(self, case: Any) -> str:
+        return f"{case.path}|{case.settings['created']}"
+
+    def offer(self, case: Any, urls: list[str], page: str = "") -> None:
+        """These addresses may be opened. ``page``: id of the entity of the page they are on."""
+        key = self._case(case)
+        links = self._links.setdefault(key, {})
+        self._links.move_to_end(key)
+        for url in urls:
+            links.setdefault(url, page)
+        while len(links) > MAX_ADDRESSES:
+            del links[next(iter(links))]
+        while len(self._links) > MAX_CASES:
+            self._links.popitem(last=False)
+
+    def offer_text(self, case: Any, text: str) -> None:
+        """Addresses in what the investigator wrote to the chat of Studio."""
+        from ..core.entities import InvalidEntity, normalize
+        urls = []
+        for m in _URL.finditer(text):
+            try:
+                urls.append(normalize("url", m[0].rstrip(".,;:!?)]}*_")))
+            except InvalidEntity:
+                continue
+        self.offer(case, urls[:200])
+
+    def came_from(self, case: Any, url: str) -> str:
+        return self._links.get(self._case(case), {}).get(url, "")
+
+    def allowed(self, case: Any, entity: Any) -> bool:
+        """May the AI send this value out (as an address, a host name or a user name)?"""
+        if entity.type == "url" and entity.value in self._links.get(self._case(case), {}):
+            return True
+        row = case.store.get_entity(entity.id)
+        if row is not None and (row["trust"] == "analyst" or set(row["sources"]) - {"input"}):
+            return True
+        if entity.type == "url":
+            return plain(entity.value)
+        if entity.type in ("domain", "email"):
+            return plain_host(entity.value.rpartition("@")[2]) and len(entity.value) <= 2 * MAX_NAME
+        return len(entity.value) <= MAX_NAME
+
+    # -------------------------------------------------- pages read lately, for ``offset`` and ``find``
+    def recall(self, case: Any, url: str, render: bool, now: float) -> dict[str, Any] | None:
+        at, page = self._read.get((self._case(case), url, render), (0.0, None))
+        return page if now - at < KEEP_SECONDS else None
+
+    def remember(self, case: Any, url: str, render: bool, now: float, page: dict[str, Any]) -> None:
+        self._read[self._case(case), url, render] = now, page
+        self._read.move_to_end((self._case(case), url, render))
+        while len(self._read) > MAX_PAGES:
+            self._read.popitem(last=False)

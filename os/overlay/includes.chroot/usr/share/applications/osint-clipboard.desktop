@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Clipboard sharing
+Name[ko]=복사 붙여넣기 공유
+Comment=Copy and paste between this VM and your computer
+Comment[ko]=이 VM과 내 컴퓨터 사이의 복사와 붙여넣기
+Exec=/usr/lib/osint-os/clipboard-share
+Icon=edit-paste
+Terminal=false
+Categories=X-OSINT-OS;
+Keywords=copy;paste;clipboard;utm;spice;
+Keywords[ko]=복사;붙여넣기;클립보드;공유;맥;
+StartupNotify=false

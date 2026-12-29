@@ -123,6 +123,7 @@ class CaseCreate(_Model):
     description: str = Field(default="", max_length=10_000)
     scope: list[Annotated[str, Field(max_length=300)]] = Field(default_factory=list, max_length=500)
     allow_external_llm: bool = False
+    ai_web: bool = False
 
 
 class CasePatch(_Model):
@@ -130,6 +131,7 @@ class CasePatch(_Model):
     description: str | None = Field(default=None, max_length=10_000)
     scope: list[Annotated[str, Field(max_length=300)]] | None = Field(default=None, max_length=500)
     allow_external_llm: bool | None = None
+    ai_web: bool | None = None          # an AI may open web pages without asking each time
     ocr_langs: list[Annotated[str, Field(max_length=20)]] | None = Field(default=None, max_length=20)
 
 
@@ -731,7 +733,7 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
             s = case.settings
             runs = case.store.runs()
             return {**c, "title": s.get("title") or c["name"], "scope": s["scope"],
-                    "allow_external_llm": s["allow_external_llm"], "runs": len(runs),
+                    "allow_external_llm": s["allow_external_llm"], "ai_web": s["ai_web"], "runs": len(runs),
                     "imported": s.get("imported"),
                     "updated": max([c["created"]] + [r["started"] for r in runs]),
                     "pending_approvals": len(case.approvals("pending"))}
@@ -774,6 +776,8 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
                                    scope=body.scope, allow_external_llm=body.allow_external_llm)
             try:
                 case.audit_event(ACTOR, "case.create.gui", {"name": case.name})
+                if body.ai_web:
+                    case.update_settings(actor=ACTOR, ai_web=True)
                 return {"name": case.name, **case.settings}
             finally:
                 case.close()

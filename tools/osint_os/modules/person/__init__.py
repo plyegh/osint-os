@@ -14,7 +14,9 @@ from .email_domain import EmailDomain
 from .github import GitHubProfile
 from .gitxray import GitXray
 from .gravatar import Gravatar
+from .keybase import Keybase
 from .keyword import KeywordLinks
+from .own_page import GitHubSite, PageLinksModule
 from .pgp import OpenPgpKey
 from .phone import PhoneNumber
 from .sanctions import Sanctions
@@ -23,6 +25,9 @@ from .wikidata import Wikidata
 
 MODULES: list[type[Module]] = [
     GitHubProfile,
+    GitHubSite,
+    PageLinksModule,
+    Keybase,
     Gravatar,
     OpenPgpKey,
     Maigret,

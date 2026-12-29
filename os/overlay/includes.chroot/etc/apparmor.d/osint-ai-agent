@@ -35,6 +35,8 @@ profile osint-ai-agent /usr/lib/osint-os/ai/launch flags=(attach_disconnected) {
   deny @{run}/user/[0-9]*/** mrwlkx,
   deny /tmp/.X11-unix/* w,
   deny unix (connect) type=stream peer=(addr="@/tmp/.X11-unix/X[0-9]*"),
+  # nor the clipboard shared with the host (the daemon refuses other users as well)
+  deny @{run}/spice-vdagentd/{,**} rw,
   # OSINT OS code, policy and helpers are read/execute only (DAC already: root-owned)
   deny /opt/osint-os/** wl,
   deny /etc/osint-os/** wl,

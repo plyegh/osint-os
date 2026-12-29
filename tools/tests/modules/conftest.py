@@ -22,6 +22,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 
 import pytest
 
+from osint_os.core.egress import EgressPolicy
 from osint_os.core.entities import Entity, Evidence, LogEvent, Relation
 from osint_os.core.module import BinResult, EgressDenied, HttpResponse, Module, ModuleError
 
@@ -73,10 +74,8 @@ class FakeHttp:
 
     def _allowed(self, host: str) -> bool:
         mod = self.ctx.module_cls
-        allowed = set(mod.hosts) if mod else set()
-        if mod and mod.level != "passive" and self.ctx.target_host:
-            allowed.add(self.ctx.target_host)
-        return host in allowed
+        target = self.ctx.target_host if mod and mod.level != "passive" else None
+        return EgressPolicy("test", frozenset(mod.hosts if mod else ()), target=target).host_allowed(host)
 
     async def _do(self, method: str, url: str, params: Any, max_bytes: int, payload: Any) -> HttpResponse:
         host = (urlsplit(url).hostname or "").lower()
@@ -94,7 +93,7 @@ class FakeHttp:
         final = route.final_url or key
         fhost = (urlsplit(final).hostname or "").lower()
         if not self._allowed(fhost):
-            raise EgressDenied(f"redirect to undeclared host {fhost}")
+            raise EgressDenied(f"test: host {fhost!r} is not declared in Module.hosts")
         body = route.body
         truncated = len(body) > max_bytes
         headers = {k.lower(): v for k, v in route.headers.items()}

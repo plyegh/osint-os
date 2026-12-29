@@ -1,12 +1,14 @@
 #!/bin/bash
 # OSINT OS first-boot wizard (role 3). Autostarted by /etc/xdg/autostart/osint-firstboot.desktop.
-# Three steps, in the language chosen in the first one:
+# Up to four steps, in the language chosen in the first one:
 #   1. language: Korean or English - session locale, Hangul toggle keys, Studio's language
 #   2. password: while /run/osint-os/initial-password-pending exists the user has the PUBLIC
 #      password "osint" and NO sudo; the root helper set-initial-password (pkexec, polkit action
 #      org.osintos.set-initial-password) sets the new one and enables password-protected sudo.
 #      Skipped when the user already has a password.
-#   3. connection: normal / Tor for the engine / Tor only, via osint-net
+#   3. copy and paste with the host: off as shipped. Only in a VM with a SPICE port (UTM, virt-manager);
+#      texts and work in clipboard-lib.sh, shared with the menu entry "Clipboard sharing"
+#   4. connection: normal / Tor for the engine / Tor only, via osint-net
 # Then the wizard is done (stamp file) and Studio opens. No closing question; "First setup" in the
 # OSINT OS menu starts it again.
 #
@@ -40,6 +42,8 @@ esac
 # Studio's autostart waits for this marker; always leave it behind, whatever happens.
 finish() { : >"$RUN_MARKER" 2>/dev/null || true; }
 trap finish EXIT
+# shellcheck source=SCRIPTDIR/clipboard-lib.sh
+. /usr/lib/osint-os/clipboard-lib.sh
 
 command -v zenity >/dev/null || exit 0
 [ "$(id -u)" -ne 0 ] || exit 0
@@ -57,6 +61,7 @@ L=en
 case "$(head -c 5 "$LOCALE_FILE" 2>/dev/null || true)${LANG:-}" in ko*) L=ko ;; esac
 declare -A T
 load_texts() {
+	clip_texts "$L"
 	UILANG=en_US.UTF-8
 	if [ "$L" = ko ]; then
 		UILANG=ko_KR.UTF-8
@@ -121,7 +126,7 @@ and save it on another drive, or install OSINT OS."
 }
 load_texts
 
-STEP="" STEPS=3
+STEP="" STEPS=2
 # GSK_RENDERER=cairo: GTK4's GL renderer (Mesa llvmpipe in GPU-less VMs) segfaulted every
 # dialog in the QEMU live test; these dialogs are simple, software rendering is enough.
 z() {
@@ -260,7 +265,15 @@ ${out}"
 	done
 }
 
-# ---- 3. connection --------------------------------------------------------------------------
+# ---- 3. copy and paste with the host ------------------------------------------------------
+ask_password() { set_initial_password; }
+clipboard_step() {
+	if clip_dialog && clip_enabled; then z --info --no-markup --ok-label="${T[next]}" --text="${C[now_on]}
+
+${C[host]}" || true; fi
+}
+
+# ---- 4. connection --------------------------------------------------------------------------
 # forgets: 0 on a live session that keeps nothing (tmpfs on top). With persistence the home directory is on a disk.
 # When in doubt: yes.
 forgets() {
@@ -314,12 +327,17 @@ if [ "$MODE" = password ]; then
 	if pending; then set_initial_password; else change_password; fi
 	exit 0
 fi
-pending || STEPS=2
-STEP=1
+ask_clip=0 STEP=1 STEPS=2
+if pending; then STEPS=$((STEPS + 1)); fi
+if clip_port; then ask_clip=1 STEPS=$((STEPS + 1)); fi
 language_step || exit 0
 if pending; then
-	STEP=2
+	STEP=$((STEP + 1))
 	set_initial_password
+fi
+if [ "$ask_clip" = 1 ]; then
+	STEP=$((STEP + 1))
+	clipboard_step
 fi
 STEP="$STEPS"
 network_step

@@ -8,7 +8,7 @@
 > 3. **Python 패키지 단일화**: `tools/osint_os/{core,catalog,modules/{infra,person,media},ai,studio}` (역할 경계는 그대로, 디렉터리만 패키지 구조로 정리).
 > 4. **GUI 셸**: pywebview 대신 **Debian 패키지 `python3-gi` + WebKitGTK 직접 사용**(pywebview의 Linux 백엔드와 동일 엔진, 서드파티 의존성 0, 내비게이션 정책·개발자도구 차단을 직접 통제).
 > 5. **수집 레벨 3단계**: `passive`(제3자 소스만) / `direct`(대상에 일반 요청, 스캔 없음) / `active`(스캔·브루트포스: `--active` + 케이스 scope + AI는 사람 승인).
-> 6. **펌웨어·RDP·호스트 에이전트 제외**: VM 우선이므로 `kali-linux-firmware`, `xrdp`, `qemu-guest-agent`, `spice-vdagent`, `hyperv-daemons` 미포함(이미지 크기·공격 표면 축소).
+> 6. **펌웨어·RDP·호스트 에이전트 제외**: VM 우선이므로 `kali-linux-firmware`, `xrdp`, `qemu-guest-agent`, `hyperv-daemons` 미포함(이미지 크기·공격 표면 축소). `spice-vdagent`도 1.0.1까지는 뺐지만 **사용자 요청으로 변경 (2026-12-29)**: 1.1.0부터 이미지에 넣되 **꺼진 채로** 두고, 켤지는 첫 부팅 마법사가 묻는다(8.2).
 > 7. **신뢰 앵커**: Kali 아카이브 키 지문 `827C8569F2518CC677FECA1AED65462EC8D5E4C5` 고정, `live-build-config` 커밋 고정.
 
 ## 1. 목표
@@ -135,7 +135,7 @@
 ### 8.2 위협 모델 — "VM이니까 괜찮다"는 절반만 맞다
 | 위험 | VM이 막아 주나 | 대책 |
 |---|---|---|
-| 호스트 PC 감염 | 대부분 막음 | 공유 폴더·클립보드·드래그앤드롭 기본 OFF, 게스트 툴 최소화 |
+| 호스트 PC 감염 | 대부분 막음 | 공유 폴더·클립보드·드래그앤드롭 기본 OFF, 게스트 툴 최소화. **예외(사용자 요청, 2026-12-29)**: SPICE 클립보드 공유(UTM, virt-manager)는 사용자가 마법사나 메뉴에서 비밀번호로 켤 수 있다. 켜 둔 동안 OS 안의 모든 프로그램이 호스트에서 복사한 내용(비밀번호 포함)을 읽을 수 있고, 호스트도 여기서 복사한 내용을 본다: 이 위험은 줄일 수 없고 알리기만 한다. 파일 전송은 항상 막고, 두 프로그램은 AppArmor와 systemd로 가둔다 |
 | **프롬프트 인젝션** (수집한 웹페이지·프로필에 숨은 지시) | 못 막음 | 수집 데이터는 `untrusted`로 태깅해 지시로 취급 금지, 도구 결과로 새 active 작업 자동 실행 금지 |
 | 무단 active 스캔 → 법적 문제 | 못 막음 | 에이전트는 기본 passive만, active는 사람 승인 + 케이스별 허가 대상 scope |
 | API 키 유출 | 못 막음 | OS 키링(libsecret) 저장, 환경변수·평문 파일 금지, 프로바이더별 지출 한도 권장 |

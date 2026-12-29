@@ -23,7 +23,9 @@ def test_registry_metadata_is_complete():
         assert name == m.name and name.split(".")[0] == m.category
         assert m.input_types and m.input_types <= ENTITY_TYPES and m.output_types <= ENTITY_TYPES
         assert m.level in ("passive", "direct", "active") and 0 < m.rate_per_host <= 1.0
-        assert all(h and h == h.lower() and "/" not in h and "*" not in h for h in m.hosts)
+        assert all(h and h == h.lower() and "/" not in h for h in m.hosts)
+        wide = {h for h in m.hosts if "*" in h}                 # one host for each user, nothing wider
+        assert wide == ({"*.github.io"} if name == "person.github_site" else set())
         assert all(r == r.lower() for r in m.catalog_refs)
         info = m.info()
         assert info["name"] == name

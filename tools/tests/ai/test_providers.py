@@ -198,11 +198,11 @@ async def test_provider_disabled_by_policy_or_config(make_gw, make_case, opener)
 
 
 async def test_max_steps_and_unknown_tools(chat) -> None:
-    rec = Recorder([ok(anthropic_tool_turn("resolve_approval", {"id": "x"}, f"t{i}")) for i in range(8)])
+    rec = Recorder([ok(anthropic_tool_turn("resolve_approval", {"id": "x"}, f"t{i}")) for i in range(30)])
     events = await collect(chat("anthropic", rec))
     results = [e for e in events if e["type"] == "tool_result"]
-    assert len(results) == 8 and all(not r["result"]["ok"] for r in results)
-    assert events[-2]["type"] == "error" and "stopped after 8" in events[-2]["message"]
+    assert len(results) == 30 and all(not r["result"]["ok"] for r in results)
+    assert events[-2]["type"] == "error" and "stopped after 30" in events[-2]["message"]
     assert events[-1] == {"type": "done"}
 
 
@@ -345,3 +345,10 @@ async def test_what_follows_the_end_of_a_packed_answer_is_not_read(chat) -> None
 async def test_an_unknown_packing_is_refused(chat, encoding) -> None:
     got = await collect(chat("openai", Recorder([packed(b"xx", encoding)])))
     assert any("not asked for" in e.get("message", "") for e in got)
+
+
+async def test_chat_asks_once_for_the_web_setting(chat, make_case) -> None:
+    turn = [ok(anthropic_tool_turn("open_page", {"url": "https://example.org/"}, f"t{i}")) for i in range(2)]
+    events = await collect(chat("anthropic", rec := Recorder([*turn, ok(anthropic_text("Please turn it on."))])))
+    assert [e for e in events if e["type"] == "ai_web_required"] == [{"type": "ai_web_required", "case": "c1"}]
+    assert "There is no fixed order" in rec.body(0)["system"]

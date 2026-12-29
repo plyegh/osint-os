@@ -1,6 +1,7 @@
 #!/bin/bash
 # AppArmor profiles for OSINT OS's own components (HARDENING #47, hook 0920):
-#   allow-list, enforce: osint-net, osint-lan-prefixes, osint-gatewayd, osint-watch, osint-parser
+#   allow-list, enforce: osint-net, osint-lan-prefixes, osint-gatewayd, osint-watch, osint-parser, osint-vdagent,
+#     osint-vdagentd (clipboard with the host)
 #   "allow all" + deny rules, enforce: osint-studio, osint-firefox, osint-ai-agent, osint-fcitx5,
 #     osint-tool, osint-exiftool
 #   programs that open downloaded files (more in 74-openers.sh): osint-viewer, osint-archive, osint-metadata, osint-thumbnailer
@@ -14,7 +15,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
 PROFILES=(osint-net osint-lan-prefixes osint-gatewayd osint-watch osint-studio osint-firefox osint-ai-agent osint-fcitx5
-	osint-tool osint-exiftool osint-parser osint-viewer osint-archive osint-metadata osint-thumbnailer)
+	osint-tool osint-exiftool osint-parser osint-viewer osint-archive osint-metadata osint-thumbnailer osint-vdagent osint-vdagentd)
 U=osint
 UNIT=/usr/lib/systemd/user/osint-gatewayd.service
 
@@ -162,6 +163,11 @@ mapfile -t ff < <(pids_exe /usr/lib/firefox-esr/firefox-esr)
 check_running apparmor.firefox osint-firefox "Firefox ESR" "${ff[@]}"
 mapfile -t ai < <(pgrep -u osint-ai 2>/dev/null || true)
 check_running apparmor.ai_agent osint-ai-agent "AI agent (user osint-ai)" "${ai[@]}"
+# Clipboard with the host: only when the user turned it on (80-privacy.sh says so).
+mapfile -t vd < <(pids_exe /usr/sbin/spice-vdagentd)
+mapfile -t va < <(pids_exe /usr/bin/spice-vdagent)
+[ "${#vd[@]}" -eq 0 ] || check_running apparmor.vdagentd osint-vdagentd "clipboard daemon" "${vd[@]}"
+[ "${#va[@]}" -eq 0 ] || check_running apparmor.vdagent osint-vdagent "clipboard agent of the session" "${va[@]}"
 
 # The agent is started in a PID namespace of its own (ai/launch): the investigator's command lines name persons.
 box="$(sed -n 's#^exec \(/usr/bin/bwrap .*\) -- /usr/bin/env .*#\1#p' /usr/lib/osint-os/ai/launch 2>/dev/null)"
@@ -308,6 +314,18 @@ with open(sys.argv[1], "rb") as f:
 			fail apparmor.probe.osint-fcitx5.code "code from the home directory can be loaded (or the probe does not work)"
 		fi
 	fi
+	# Clipboard with the host: both programs load under their profiles (-h only prints its help), nothing else runs in there.
+	# "su" is a quiet deny rule of the agent's profile, so the attempt leaves no line in the log.
+	if grep -qx "osint-vdagent (enforce)" "$pf" && grep -qx "osint-vdagentd (enforce)" "$pf"; then
+		r1="$(rc_of osint-vdagent /usr/bin/spice-vdagent -h)" r2="$(rc_of osint-vdagentd /usr/sbin/spice-vdagentd -h)"
+		r3="$(rc_of osint-vdagent /usr/bin/su --version)" r4=0
+		/usr/bin/su --version >/dev/null 2>&1 || r4=$?
+		if [ "$r1 $r2 $r4" = "0 0 0" ] && [ "$r3" != 0 ]; then
+			pass apparmor.probe.osint-vdagent "agent and daemon start, no other program does"
+		else
+			fail apparmor.probe.osint-vdagent "agent -h rc=$r1, daemon -h rc=$r2, su rc=$r3 (without the profile rc=$r4) (want 0, 0, non-zero, 0)"
+		fi
+	fi
 	# Root helper: works (firewall readable), but no home directory access even as root.
 	if grep -qx "osint-net (enforce)" "$pf"; then
 		r1="$(rc_of osint-net /usr/sbin/nft list table inet osint)"
@@ -325,19 +343,20 @@ fi
 # These profiles list everything the helpers need, so a denial is a bug in the profile or an
 # attack; both are failures (a denied bind() kept Tor from starting in 0.2.0 and 0.3.0). 73-watch.sh looks at
 # osint-watch once more after it started the programs of the daily check (apparmor.watch_denials), 95-tools.sh at
-# osint-parser (apparmor.parser_denials).
+# osint-parser (apparmor.parser_denials). Not osint-vdagent: GTK looks for themes and modules in many places, and does
+# without what it is refused.
 klog+="
 $(kernel_log | tail -n 4000)"
 den="$(printf '%s\n' "$klog" | grep 'apparmor="DENIED"' \
-	| grep -E 'profile="osint-(net|lan-prefixes|gatewayd|watch|parser)' || true)"
+	| grep -E 'profile="osint-(net|lan-prefixes|gatewayd|watch|parser|vdagentd)' || true)"
 if [ -z "${klog//[[:space:]]/}" ]; then
 	fail apparmor.osint_denials "the kernel log cannot be read: denials would not be noticed"
 elif [ -z "$den" ]; then
-	pass apparmor.osint_denials "no AppArmor denials for osint-net, osint-lan-prefixes, osint-gatewayd (AI gateway), osint-watch (daily check) and osint-parser (codes, signatures) this boot"
+	pass apparmor.osint_denials "no AppArmor denials for osint-net, osint-lan-prefixes, osint-gatewayd (AI gateway), osint-watch (daily check), osint-parser (codes, signatures) and osint-vdagentd (clipboard) this boot"
 else
 	den="$(printf '%s\n' "$den" | sort -u)"
 	n="$(printf '%s\n' "$den" | wc -l)"
 	first="$(printf '%s\n' "$den" | head -n1 | grep -oE '(operation|profile|name|requested_mask)="[^"]*"' | tr '\n' ' ')"
-	fail apparmor.osint_denials "${n} denial(s) this boot (osint-net, osint-lan-prefixes, osint-gatewayd, osint-watch or osint-parser), first: ${first}"
+	fail apparmor.osint_denials "${n} denial(s) this boot (osint-net, osint-lan-prefixes, osint-gatewayd, osint-watch, osint-parser or osint-vdagentd), first: ${first}"
 fi
 exit 0

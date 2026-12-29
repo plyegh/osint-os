@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Clipboard sharing
+Name[ko]=복사 붙여넣기 공유
+Comment=Shares the clipboard with the host while it is turned on (off as shipped)
+Exec=/usr/lib/osint-os/clipboard-share agent
+TryExec=/usr/lib/osint-os/clipboard-share
+Icon=edit-paste
+Terminal=false
+NoDisplay=true

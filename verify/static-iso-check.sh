@@ -240,7 +240,7 @@ for f in "$R/etc/sudoers" "$R"/etc/sudoers.d/*; do
 	{ echo "## ${f#"$R"} $(entry "${f#"$R"}" | awk '{print $1, $2}')"; grep -vE '^\s*(#|$)' "$f"; } >>"$OUT/sudoers-active.txt"
 	if [ -n "$(grep -vE '^\s*#' "$f" | grep 'NOPASSWD')" ]; then
 		case "$b" in
-			osint-net|osint-ai|osint-tools)
+			osint-net|osint-ai|osint-tools|osint-clipboard)
 				if cmp -s "$f" "$REPO/os/overlay/includes.chroot/etc/sudoers.d/$b"; then :; else nopw_bad+=" /etc/sudoers.d/$b(differs from overlay)"; fi ;;
 			*) nopw_bad+=" ${f#"$R"}" ;;
 		esac
@@ -248,7 +248,7 @@ for f in "$R/etc/sudoers" "$R"/etc/sudoers.d/*; do
 	m="$(entry "${f#"$R"}" | awk '{print $1, $2}')"
 	case "$m" in "-r--r----- 0/0") ;; *) nopw_bad+=" ${f#"$R"}(mode/owner '$m', want -r--r----- 0/0)" ;; esac
 done
-if [ -z "$nopw_bad" ]; then r PASS sudo.nopasswd "NOPASSWD only in the documented osint-net/osint-ai/osint-tools rules (byte-identical to os/overlay), all 0440 root (sudoers-active.txt)"
+if [ -z "$nopw_bad" ]; then r PASS sudo.nopasswd "NOPASSWD only in the documented osint-net/osint-ai/osint-tools/osint-clipboard rules (byte-identical to os/overlay), all 0440 root (sudoers-active.txt)"
 else r FAIL sudo.nopasswd "$nopw_bad"; fi
 if [ -f "$R/etc/sudoers.d/kali-grant-root" ]; then r FAIL sudo.kali_grant_root "/etc/sudoers.d/kali-grant-root active"
 else r PASS sudo.kali_grant_root "kali-grant-root not active ($(find "$R/etc/sudoers.d" -maxdepth 1 -name "*.osint-disabled" | wc -l) diverted *.osint-disabled)"; fi
@@ -330,7 +330,7 @@ if [ -z "$ww_bad" ]; then r PASS fs.world_writable "$nww world-writable entries,
 else r FAIL fs.world_writable "unexpected: $ww_bad"; fi
 
 # Hardening overlay present
-for p in /usr/lib/osint-os/selftest/run-all /usr/lib/osint-os/osint-net /etc/nftables.conf \
+for p in /usr/lib/osint-os/selftest/run-all /usr/lib/osint-os/osint-net /usr/lib/osint-os/osint-clipboard /etc/nftables.conf \
 	/etc/sysctl.d/90-osint-hardening.conf /etc/modprobe.d/osint-blacklist.conf /etc/systemd/system/osint-selftest.service \
 	/etc/firefox-esr/policies/policies.json; do
 	e="$(entry "$p")"

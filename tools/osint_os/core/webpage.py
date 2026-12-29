@@ -1,0 +1,367 @@
+"""One public web page, read for an AI (gateway tool ``open_page``): its text, its links, and whether the site
+lets us in at all.
+
+``WebPage`` is a module, so a visit is a run like any other: evidence, audit log, rate limit, egress policy.
+It is not in the registry, because only the gateway may start it: it is the one module that may contact any
+public host. GET only; no cookies, no credentials, no forms. A page that wants a login, shows a CAPTCHA or
+refuses us is reported as such and never tried in another way.
+"""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import re
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from dataclasses import dataclass, field
+from html.parser import HTMLParser
+from typing import Any, ClassVar
+from urllib.parse import unquote, urljoin, urlsplit
+
+from .detect import mask_sensitive
+from .egress import EgressPolicy
+from .entities import Entity, Finding, InvalidEntity, LogEvent, Relation, normalize
+from .module import Context, HttpResponse, Module, ModuleError
+
+MAX_PAGE = 3_000_000            # bytes that are read
+MAX_TEXT = 500_000              # characters of text that are kept
+MAX_LINKS, MAX_EMAILS = 2000, 20
+SHOWN_SAME, SHOWN_OUTSIDE = 40, 80      # links in one answer
+MAX_HITS, AROUND = 20, 200
+_SHORT = 600                    # a page with less text than this and a password field is a login page
+
+_HEADERS = {"Accept": "text/html,application/xhtml+xml;q=0.9,text/plain;q=0.8,*/*;q=0.5",
+            "Accept-Language": "en,ko;q=0.8"}
+_CHARSET = re.compile(rb"""(?i)<meta[^>]{0,200}charset\s*=\s*["']?\s*([a-z0-9_-]{2,30})""")
+_CHARSETS = re.compile(r"utf-?8|utf-16(le|be)?|us-ascii|iso-8859-\d{1,2}|(windows-|cp)\d{3,4}|euc-(kr|jp)"
+                       r"|koi8-[ru]|shift[_-]jis|gb2312|gbk|gb18030|big5")
+_KOREAN = {"euc-kr": "cp949", "ks_c_5601-1987": "cp949", "windows-949": "cp949"}
+_TEXT_URL = re.compile(r"https?://[^\s<>\"'`)\]}|\\]{4,2000}")
+_SPACES = re.compile(r"[^\S\n]+")
+
+_BLOCKS = frozenset("address article aside blockquote br dd details dialog div dl dt fieldset figcaption "
+                    "figure footer form h1 h2 h3 h4 h5 h6 header hr li main nav ol option p pre section "
+                    "summary table tr ul".split())
+_NOT_TEXT = frozenset({"script", "style", "template", "svg", "math"})
+_ASIDE = frozenset({"nav", "header", "footer", "aside"})     # shown after the main text, never left out
+
+_LOGIN_PATH = re.compile(r"(?i)/(?:log-?in|sign-?in|sign_in|authwall|checkpoint|sso)(?:[/.?]|$)"
+                         r"|^(?:https?://)?(?:accounts?|login|auth|signin|nid)\.")
+# A small page with a contact form has the script of a CAPTCHA too: alone it counts only when we are refused.
+_CAPTCHA = re.compile(r"g-recaptcha|h-captcha|hcaptcha\.com|cf-turnstile|cf-chl|challenge-platform"
+                      r"|captcha-delivery|px-captcha")
+_ARE_YOU_HUMAN = re.compile(r"(?i)^just a moment|unusual traffic|verify (?:that )?you are (?:a )?human"
+                            r"|are you a robot|complete the captcha|자동입력 ?방지|로봇이 아닙니다")
+_REFUSED = frozenset({403, 407, 429, 451, 503, 999})        # 999: LinkedIn
+
+
+@dataclass(slots=True)
+class Link:
+    n: int
+    text: str
+    url: str
+    me: bool = False            # rel="me": the owner of the page says "this is me too"
+
+
+@dataclass(slots=True)
+class Page:
+    title: str = ""
+    description: str = ""
+    text: str = ""
+    links: dict[str, Link] = field(default_factory=dict)       # by normalised address
+    emails: list[str] = field(default_factory=list)
+    password: bool = False      # it has a field for a password
+    scripts: bool = False
+    readable: bool = True
+    cut: bool = False
+
+
+def _one_line(text: str, limit: int) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+def _add_link(page: Page, base: str, href: str, text: str, me: bool) -> Link | None:
+    href = href.strip()[:4000]
+    if href.lower().startswith("mailto:"):
+        try:
+            address = normalize("email", unquote(href[7:].partition("?")[0]).strip())
+        except InvalidEntity:
+            return None
+        if address not in page.emails and len(page.emails) < MAX_EMAILS:
+            page.emails.append(address)
+        return None
+    try:
+        full = urljoin(base, href)
+        if href.startswith("#") or not full.lower().startswith(("http://", "https://")):
+            return None
+        url = normalize("url", full)
+    except (InvalidEntity, ValueError):
+        return None
+    link = page.links.get(url)
+    if link is None:
+        if len(page.links) >= MAX_LINKS:
+            page.cut = True
+            return None
+        link = page.links[url] = Link(len(page.links) + 1, "", url)
+    link.me = link.me or me
+    link.text = link.text or _one_line(text, 200)
+    return link
+
+
+class _Html(HTMLParser):
+    def __init__(self, url: str, page: Page) -> None:
+        super().__init__(convert_charrefs=True)
+        self.page, self.base = page, url
+        self.main: list[str] = []
+        self.aside: list[str] = []
+        self.size = 0
+        self.skip: list[str] = []                       # open elements whose content is no text
+        self.regions: list[str] = []                    # open elements of _ASIDE
+        self.titles: list[str] | None = None
+        self.link: Link | None = None
+        self.link_text: list[str] = []
+        self.link_title = ""
+
+    def _say(self, text: str) -> None:
+        if self.size >= MAX_TEXT:
+            self.page.cut = True
+            return
+        self.size += len(text)
+        (self.aside if self.regions else self.main).append(text)
+        if self.link:
+            self.link_text.append(text)
+
+    def _end_link(self) -> None:
+        if (link := self.link) is not None:
+            self.link = None
+            link.text = link.text or _one_line("".join(self.link_text), 200) or self.link_title
+            self._say(f" [{link.n}]")
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        a = {k: v or "" for k, v in attrs}
+        page, me = self.page, "me" in a.get("rel", "").lower().split()
+        if tag == "title" and not page.title:
+            self.titles = []
+        elif tag == "base" and a.get("href"):
+            with contextlib.suppress(ValueError):
+                self.base = urljoin(self.base, a["href"][:4000])
+        elif tag == "meta" and not page.description and (a.get("name") or a.get("property", "")).lower() in (
+                "description", "og:description"):
+            page.description = _one_line(a.get("content", ""), 1000)
+        elif tag == "link" and me:
+            _add_link(page, self.base, a.get("href", ""), "", True)
+        elif tag == "input" and a.get("type", "").lower() == "password":
+            page.password = True
+        elif tag in ("iframe", "frame") and a.get("src"):
+            _add_link(page, self.base, a["src"], "[frame] " + a.get("title", ""), False)
+        page.scripts = page.scripts or tag == "script"
+        if tag in _NOT_TEXT:
+            self.skip.append(tag)
+        if self.skip:
+            return
+        if tag in _ASIDE:
+            self.regions.append(tag)
+        if tag in _BLOCKS:
+            self._say("\n" + ("# " if tag in ("h1", "h2", "h3") else "- " if tag == "li" else ""))
+        elif tag in ("td", "th"):
+            self._say(" ")
+        elif tag == "img" and (alt := _one_line(a.get("alt", ""), 200)):
+            self._say(f"[image: {alt}]")
+        elif tag in ("a", "area") and a.get("href"):
+            self._end_link()
+            self.link_text, self.link_title = [], _one_line(a.get("title") or a.get("aria-label", ""), 200)
+            self.link = _add_link(page, self.base, a["href"], "", me)
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.handle_starttag(tag, attrs)
+        if tag in _NOT_TEXT and self.skip:              # <svg/> has no content
+            self.skip.pop()
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "title" and self.titles is not None:
+            self.page.title, self.titles = _one_line("".join(self.titles), 300), None
+        elif tag == "a":
+            self._end_link()
+        elif tag in self.skip:
+            del self.skip[self.skip.index(tag):]
+        elif not self.skip and tag in _BLOCKS:
+            self._say("\n")
+            if tag in self.regions:
+                del self.regions[self.regions.index(tag):]
+
+    def handle_data(self, data: str) -> None:
+        if self.titles is not None:
+            self.titles.append(data[:1000])
+        elif not self.skip:
+            self._say(data)
+
+
+def _clean(text: str) -> str:
+    """Identity and payment numbers go before the text is cut into pieces: half of one is not recognised."""
+    lines = (_SPACES.sub(" ", x).strip() for x in text.replace("\r", "\n").split("\n"))
+    text = "\n".join(x for x in lines if x not in ("-", "#"))
+    return mask_sensitive(re.sub(r"\n{3,}", "\n\n", text)).strip()
+
+
+def decode(content: bytes, content_type: str) -> str:
+    m = re.search(r"(?i)charset\s*=\s*[\"']?([a-z0-9_-]{2,30})", content_type)
+    meta = _CHARSET.search(content[:4096])
+    name = (m[1] if m else meta[1].decode("ascii") if meta else "utf-8").lower()
+    if content.startswith(b"\xef\xbb\xbf"):
+        name = "utf-8-sig"
+    name = _KOREAN.get(name, name if _CHARSETS.fullmatch(name) or name == "utf-8-sig" else "utf-8")
+    try:
+        return content.decode(name, errors="replace")
+    except LookupError:
+        return content.decode("utf-8", errors="replace")
+
+
+def read_page(content: bytes, content_type: str, url: str) -> Page:
+    """What a page says. Offline; the markup is hostile, whatever was read before an error counts."""
+    page, kind = Page(), content_type.partition(";")[0].strip().lower()
+    text = decode(content, content_type)
+    if "html" in kind or not kind and re.match(r"(?is)\s*(<!doctype html|<html)", text[:500]):
+        p = _Html(url, page)
+        with contextlib.suppress(AssertionError, ValueError, RecursionError):
+            p.feed(text)
+            p.close()
+        page.text = _clean("".join(p.main))
+        if aside := _clean("".join(p.aside)):
+            page.text += f"\n\n(menu, header and footer of the page)\n{aside}"
+    elif kind.startswith("text/") or kind.endswith(("json", "xml")) or not kind:
+        for m in _TEXT_URL.finditer(text[:MAX_TEXT]):
+            _add_link(page, url, m[0].rstrip(".,;:!?*_"), "", False)
+        page.text, page.cut = _clean(text[:MAX_TEXT]), page.cut or len(text) > MAX_TEXT
+    else:
+        page.readable = False
+    return page
+
+
+def access(status: int, asked: str, final: str, headers: Mapping[str, str], raw: bytes, page: Page) -> str:
+    """ok | login | captcha | blocked | not_found | error: does the site show this page to everybody?"""
+    little = len(page.text) < _SHORT
+    if headers.get("cf-mitigated", "").lower() == "challenge" \
+            or status in _REFUSED and _CAPTCHA.search(raw[:300_000].decode("latin-1")) \
+            or (little or status in _REFUSED) \
+            and _ARE_YOU_HUMAN.search(page.title + "\n" + page.text[:_SHORT]):
+        return "captcha"
+    if status in (404, 410):
+        return "not_found"
+    if status == 401 or little and page.password or (
+            _LOGIN_PATH.search(final.partition("?")[0]) and not _LOGIN_PATH.search(asked.partition("?")[0])):
+        return "login"
+    return "blocked" if status in _REFUSED else "error" if status >= 400 else "ok"
+
+
+NOTES = {
+    "login": "The site shows this page only after a login. Stop here: we never log in.",
+    "captcha": "The site asks for a CAPTCHA. Stop here: we never try to get past one.",
+    "blocked": "The site refused us. Stop here and do not try to get round it.",
+    "not_found": "There is no page at this address.",
+    "error": "The site answered with an error.",
+}
+
+
+def _host(url: str) -> str:
+    return (urlsplit(url).hostname or "").removeprefix("www.")
+
+
+def view(result: Mapping[str, Any], *, offset: int = 0, find: str = "", size: int = 12_000) -> dict[str, Any]:
+    """One answer: a piece of the text, or what is around the hits of ``find``, with links."""
+    page: Page = result["page"]
+    out = {k: result[k] for k in ("url", "status", "access", "rendered", "evidence")}
+    out |= {"title": page.title, "description": page.description, "text_length": len(page.text)}
+    if result["access"] in NOTES:
+        out["note"] = NOTES[result["access"]]
+    elif not page.readable:
+        out["note"] = f"No text page but {result['type'] or 'a file'}: saved as evidence, not read."
+    elif len(page.text) < 200 and page.scripts and not result["rendered"]:
+        out["note"] = "Almost no text: the page is probably made by JavaScript. Try render: true."
+    links = list(page.links.values())
+    if find:
+        rx, hits, at = re.compile(re.escape(find), re.IGNORECASE), [], -1
+        found = [m.start() for m in rx.finditer(page.text)]
+        for pos in found:
+            if pos > at and len(hits) < MAX_HITS:
+                at = pos + len(find) + AROUND
+                hits.append({"offset": max(0, pos - AROUND), "text": page.text[max(0, pos - AROUND):at]})
+        out |= {"find": find, "hits": len(found), "passages": hits}
+        links = [x for x in links if rx.search(x.text) or rx.search(x.url)]
+    else:
+        out |= {"text": page.text[offset:offset + size], "offset": offset}
+        if offset + size < len(page.text):
+            out["next_offset"] = offset + size
+        out["emails"] = page.emails
+        if offset:          # the links were in the first answer
+            return out
+    home = _host(result["url"])
+    same = [x for x in links if (h := _host(x.url)) == home or h.endswith("." + home)]
+    known = {x.n for x in same}
+    outside = sorted((x for x in links if x.n not in known), key=lambda x: not x.me)
+
+    def rows(some: list[Link], limit: int) -> list[dict[str, Any]]:
+        return [{"n": x.n, "text": x.text, "url": x.url, **({"rel_me": True} if x.me else {})}
+                for x in some[:limit]]
+    out["links"] = {"outside": rows(outside, SHOWN_OUTSIDE), "same_site": rows(same, SHOWN_SAME)}
+    if left := max(0, len(outside) - SHOWN_OUTSIDE) + max(0, len(same) - SHOWN_SAME):
+        out["links_left_out"] = left        # find: "word" also looks in the links
+    if page.cut:
+        out["page_cut"] = True
+    return out
+
+
+Renderer = Callable[[str, EgressPolicy], Awaitable[HttpResponse]]
+
+
+class WebPage(Module):
+    name = "web.page"
+    title = "Web page read for the AI"
+    title_ko = "AI가 읽은 웹페이지"
+    description = "Opens one public web page and saves it as evidence."
+    description_ko = "공개 웹페이지 하나를 열어 증거로 저장합니다."
+    category = "person"
+    input_types = frozenset({"url"})
+    output_types = frozenset({"url"})
+    level = "direct"
+    hosts = ("*",)
+    timeout = 90.0
+    # set by ``reader`` for one visit
+    result: ClassVar[dict[str, Any]]
+    render: ClassVar[list[Renderer]] = []
+    came_from: ClassVar[str] = ""
+
+    async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
+        if self.came_from and self.came_from != entity.id:      # a page of the case names it, open or not
+            yield Entity("url", entity.value)
+            yield Relation(self.came_from, entity.id, "links_to", attrs={"certainty": "one_way"})
+        if self.render:
+            r = await self.render[0](entity.value, ctx.http.policy)     # type: ignore[attr-defined]
+        else:
+            r = await ctx.http.get(entity.value, headers=_HEADERS, max_bytes=MAX_PAGE, timeout=30.0)
+        kind = r.headers.get("content-type", "")
+        page = await asyncio.to_thread(read_page, r.content, kind, r.url)
+        page.cut = page.cut or r.truncated
+        how = access(r.status, entity.value, r.url, r.headers, r.content, page)
+        final = Entity("url", r.url)
+        ev = await ctx.save_evidence(r.content, url=r.url, content_type=kind, entity_ids=[final.id],
+                                     note=f"{self.name}: HTTP {r.status}, {how}"
+                                          + (", after its JavaScript ran" if self.render else ""))
+        yield ev
+        self.result.update(url=final.value, status=r.status, access=how, rendered=bool(self.render),
+                           page=page, evidence=ev.sha256, type=kind.partition(";")[0])
+        if how == "ok":
+            final.attrs = {k: v for k, v in (("title", page.title), ("description", page.description),
+                                             ("evidence", ev.sha256)) if v}
+            yield final
+            if final.id != entity.id:
+                yield Relation(entity.id, final.id, "links_to", attrs={"redirect": True})
+        elif how == "not_found":
+            yield LogEvent("info", NOTES[how], "no_result")
+        else:
+            raise ModuleError(NOTES[how], code="error" if how == "error" else "blocked")
+
+
+def reader(result: dict[str, Any], *, render: Renderer | None = None, came_from: str = "") -> type[WebPage]:
+    """The module for one visit; what it read is in ``result`` afterwards (empty: it could not connect)."""
+    return type("WebPage", (WebPage,), {"result": result, "render": [render] if render else [],
+                                        "came_from": came_from})

@@ -35,6 +35,10 @@ gir1.2-vte-2.91
 zenity
 firefox-esr
 
+# ---- Clipboard and screen size with the host (UTM, virt-manager). Off until the user turns it on; the package's own
+# ways to start are removed (hook 0930, HARDENING #30). qemu-guest-agent stays out.
+spice-vdagent
+
 # ---- Hangul input (toggle: Hangul key, Shift+Space). No network add-ons; the Qt settings program,
 # the "all toolkits" metapackage and im-config are not needed (a trailing "-" means: do not install).
 fcitx5

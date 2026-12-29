@@ -37,7 +37,8 @@ gh attestation verify osint-os-<버전>-arm64.iso --repo plyegh/osint-os \
 | 디스크 | 새로 만든 빈 디스크 30GB 이상 |
 | 펌웨어 | BIOS와 UEFI 모두 됩니다. arm64는 UEFI만 됩니다. Secure Boot는 끕니다 |
 | 네트워크 | **NAT** (브리지 아님) |
-| 공유 폴더, 클립보드 공유, 끌어 놓기 | **끄기** |
+| 공유 폴더, 끌어 놓기 | **끄기** |
+| 클립보드 공유 | UTM과 virt-manager에서는 선택 ([아래](#내-컴퓨터와-복사-붙여넣기)), 나머지는 **끄기** |
 
 ### Mac의 UTM
 
@@ -45,7 +46,8 @@ gh attestation verify osint-os-<버전>-arm64.iso --repo plyegh/osint-os \
 2. **Use Apple Virtualization**은 끄고, arm64 ISO를 Boot ISO Image로 고릅니다.
 3. 메모리 4096MB 이상, CPU 4개, 저장 공간 40GB로 정합니다.
 4. 공유 폴더는 고르지 않습니다.
-5. 시작하기 전에 설정에서 Network를 **Shared Network**로, Sharing의 클립보드 공유를 끔으로 바꿉니다.
+5. 시작하기 전에 설정에서 Network를 **Shared Network**로 바꿉니다. Sharing의 디렉터리 공유는 **없음**으로 둡니다.
+6. Mac과 복사해서 붙여넣고 싶으면 Sharing의 클립보드 공유를 **켭니다** ([아래](#내-컴퓨터와-복사-붙여넣기)). 아니면 끕니다.
 
 ### VirtualBox
 
@@ -82,7 +84,20 @@ qemu-system-x86_64 -enable-kvm -m 4096 -smp 2 -drive file=osint-os.qcow2,if=virt
   -cdrom osint-os-<버전>-amd64.iso -boot d -nic user,model=virtio-net-pci -vga virtio
 ```
 
-virt-manager에서는 네트워크를 NAT로 두고, `spicevmc`와 `qemu-vdagent` 채널과 공유 폴더를 넣지 않습니다.
+virt-manager에서는 네트워크를 NAT로 두고 공유 폴더를 넣지 않습니다. 내 컴퓨터와 복사해서 붙여넣으려면 **하드웨어 추가 > 채널**에서 `com.redhat.spice.0`(종류 `spicevmc`)을 넣습니다. 이 채널이 없으면 쓸 수 없습니다.
+
+### 내 컴퓨터와 복사, 붙여넣기
+
+UTM과 virt-manager에서 쓸 수 있습니다. 두 곳에서 켜야 합니다.
+
+1. VM을 끈 상태에서 VM 설정: UTM은 **Sharing > 클립보드 공유**를 켭니다. 디렉터리 공유는 **없음**으로 둡니다.
+2. OSINT OS: 처음 로그인하면 설정 창이 물어봅니다. 나중에는 메뉴 **OSINT OS > 복사 붙여넣기 공유**에서 바꿉니다. 켤 때는 비밀번호가 필요하고 끌 때는 필요 없습니다. 바로 적용되고, 다시 시작해도 그대로입니다. 라이브로 실행하면 끌 때 잊어버립니다.
+
+Mac에서는 Cmd+C, Cmd+V, OSINT OS에서는 Ctrl+C, Ctrl+V입니다. 터미널에서는 Ctrl+Shift+C, Ctrl+Shift+V입니다. 글과 그림이 양쪽으로 가고, 파일은 가지 않습니다.
+
+켜 둔 동안에는 OSINT OS의 프로그램이 Mac에서 복사한 내용을 비밀번호까지 읽을 수 있고, Mac도 여기서 복사한 내용을 볼 수 있습니다. 믿을 수 없는 파일을 열 때처럼 이것이 문제가 되는 일을 할 때는 끄세요.
+
+1.0.1 이하에서 `spice-vdagent`를 직접 설치했다면 1.1.0으로 업데이트한 뒤에는 **꺼진 상태**가 됩니다. 메뉴에서 켜세요.
 
 ## 3. 설치하기
 

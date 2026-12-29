@@ -1,0 +1,117 @@
+#!/bin/bash
+# osint-clipboard - OSINT OS (role 3): clipboard shared with the host of the VM (SPICE: UTM, virt-manager).
+#
+#   osint-clipboard status [--json]   any user
+#   osint-clipboard on                root, with the user's password
+#   osint-clipboard off               root, without a password (sudoers.d/osint-clipboard)
+#
+# Off as shipped. "on" enables osint-clipboard.service (the daemon, root, sandboxed); "enabled" is the stored choice and
+# survives a restart on an installed system. The program in the desktop session is started by clipboard-share, never here.
+# "off" ends both at once.
+#
+# status --json: {"state": "on"|"off"|"waiting"|"broken", "enabled": bool, "port": bool, "daemon": bool, "agent": bool,
+#                 "installed": bool}
+#   waiting   turned on, but the VM has no SPICE port: clipboard sharing is off in the settings of the VM
+#   broken    turned on and there is a port, but the daemon does not run
+# A "true" for "agent" says that the program runs in a session, not that the host shares its clipboard.
+#
+# Only the exact argv forms above are accepted (this script is reachable via sudoers). No eval.
+set -euo pipefail
+umask 022
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH LC_ALL=C
+cd /
+
+readonly UNIT=osint-clipboard.service
+readonly PORT=/dev/virtio-ports/com.redhat.spice.0
+readonly DAEMON=/usr/sbin/spice-vdagentd
+readonly AGENT=/usr/bin/spice-vdagent
+readonly PROFILES=(osint-vdagent osint-vdagentd)
+readonly LOADED=/sys/kernel/security/apparmor/profiles
+
+usage() {
+	printf 'usage: osint-clipboard on | off | status [--json]\n' >&2
+	exit 1
+}
+die() { printf 'osint-clipboard: %s\n' "$*" >&2; exit 2; }
+info() { printf 'osint-clipboard: %s\n' "$*" >&2; }
+
+ACTION=""
+case "$#" in
+	1) case "$1" in on|off|status) ACTION="$1" ;; esac ;;
+	2) [ "$1 $2" != "status --json" ] || ACTION=status-json ;;
+esac
+[ -n "$ACTION" ] || usage
+
+# the name of a process is cut at 15 characters: the daemon is "spice-vdagentd", the agent "spice-vdagent"
+running() { pgrep -x "$1" >/dev/null 2>&1; }
+yes_no() { if "$@"; then printf true; else printf false; fi; }
+installed() { [ -x "$DAEMON" ] && [ -x "$AGENT" ]; }
+enabled() { systemctl is-enabled --quiet "$UNIT" 2>/dev/null; }
+port() { [ -e "$PORT" ]; }
+daemon() { systemctl is-active --quiet "$UNIT" 2>/dev/null || running spice-vdagentd; }
+
+state() {
+	if ! enabled; then printf off
+	elif ! port; then printf waiting
+	elif daemon; then printf on
+	else printf broken; fi
+}
+
+case "$ACTION" in
+	status)
+		printf 'clipboard: %s\nport: %s\nenabled: %s\ndaemon: %s\nagent: %s\n' "$(state)" "$(yes_no port)" "$(yes_no enabled)" \
+			"$(yes_no daemon)" "$(yes_no running spice-vdagent)"
+		exit 0 ;;
+	status-json)
+		printf '{"state": "%s", "enabled": %s, "port": %s, "daemon": %s, "agent": %s, "installed": %s}\n' "$(state)" "$(yes_no enabled)" \
+			"$(yes_no port)" "$(yes_no daemon)" "$(yes_no running spice-vdagent)" "$(yes_no installed)"
+		exit 0 ;;
+esac
+
+[ "$(id -u)" -eq 0 ] || die "must run as root (sudo /usr/lib/osint-os/osint-clipboard ${ACTION})"
+install -d -m 0755 -o root -g root /run/osint-os
+# only root may open it: whoever can read a file can also lock it
+umask 077; exec 9>/run/osint-os/.osint-clipboard.lock; umask 022
+chmod 0600 /run/osint-os/.osint-clipboard.lock
+flock -w 30 9 || die "another osint-clipboard is running"
+
+turn_off() {
+	local bad=0
+	systemctl disable --quiet "$UNIT" 2>/dev/null || bad=1
+	systemctl stop "$UNIT" 2>/dev/null || bad=1
+	# the loop of clipboard-share sees "disabled" and does not start it again
+	pkill -x spice-vdagent 2>/dev/null || true
+	for _ in 1 2 3 4 5 6 7 8 9 10; do
+		if ! running spice-vdagent && ! running spice-vdagentd; then break; fi
+		sleep 0.3
+	done
+	# also a daemon that somebody started by hand
+	! running spice-vdagent || pkill -KILL -x spice-vdagent || true
+	! running spice-vdagentd || pkill -KILL -x spice-vdagentd || true
+	sleep 0.2
+	if enabled || running spice-vdagent || running spice-vdagentd; then bad=1; fi
+	return "$bad"
+}
+
+case "$ACTION" in
+	off)
+		turn_off || die "could not turn everything off: see osint-clipboard status"
+		info "off" ;;
+	on)
+		installed || die "package spice-vdagent is not installed"
+		for p in "${PROFILES[@]}"; do
+			grep -qx "$p (enforce)" "$LOADED" 2>/dev/null || die "AppArmor profile $p is not loaded: not turned on"
+		done
+		systemctl enable --quiet "$UNIT" 2>/dev/null || die "cannot enable $UNIT"
+		if ! port; then
+			info "on, but this VM has no SPICE port yet: turn clipboard sharing on in the settings of the VM"
+			exit 0
+		fi
+		systemctl reset-failed "$UNIT" 2>/dev/null || true
+		if ! systemctl start "$UNIT" 2>/dev/null || ! sleep 0.7 || ! systemctl is-active --quiet "$UNIT"; then
+			turn_off || true
+			die "the daemon does not start, clipboard sharing stays off: see journalctl -u $UNIT"
+		fi
+		info "on" ;;
+esac
