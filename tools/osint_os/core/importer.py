@@ -762,8 +762,8 @@ def _rebuild(fh: IO[bytes], size: int, tmp: Path, name: str | None, root: Path |
         store.audit_append(actor, "case.import", {
             "name": name, "from_case": top, "files": len(files), "database_sha256": files["case.db"],
             "archive_sha256": archive_sha256, "missing_evidence": missing,
-            "not_taken_over": ["allow_external_llm", "ai_web", "approvals", "scope", "trust", "local paths",
-                               "reports", "report draft", "guide ticks", "watch schedule"]})
+            "not_taken_over": ["allow_external_llm", "ai_web", "ai_images", "approvals", "scope", "trust",
+                               "local paths", "reports", "report draft", "guide ticks", "watch schedule"]})
     finally:
         store.close()
     _check_usable(case_dir)

@@ -50,7 +50,7 @@ async def test_tool_listing_and_forwarding(gateway_sock: Path) -> None:
 
 async def test_forwarder_fails_closed(tmp_path: Path) -> None:
     fwd = Forwarder(GatewayClient(tmp_path / "missing.sock"))
-    text, is_err = await fwd.call_tool("detect", {"text": "x"})
+    text, is_err, _pictures = await fwd.call_tool("detect", {"text": "x"})
     assert is_err and "not running" in json.loads(text)["error"]
 
 

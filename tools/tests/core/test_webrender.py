@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import base64
 import dataclasses
 import json
 import socket
+import struct
 import threading
 from pathlib import Path
 
@@ -14,7 +16,7 @@ import pytest
 
 from osint_os.core import webkit_page, webrender
 from osint_os.core.egress import EgressPolicy
-from osint_os.core.module import EgressDenied, ModuleError
+from osint_os.core.module import BinResult, EgressDenied, ModuleError
 from osint_os.core.sandbox import SandboxLimits, build_bwrap_argv
 
 POLICY = EgressPolicy("web.page", frozenset({"*"}))
@@ -192,3 +194,67 @@ def test_helper_passes_bytes_to_the_socket(tmp_path) -> None:
         with socket.create_connection(("127.0.0.1", webkit_page.forward(path)), 5) as c:
             c.sendall(b"abc")
             assert c.recv(100) == b"ABC"
+
+
+# ------------------------------------------------------------------ scrolling and pictures (1.3.0)
+def test_steps_after_the_page_is_there() -> None:
+    w = webkit_page
+    assert w.steps(0, False) == ["html"] and w.steps(2, False) == ["end", "end", "html"]
+    assert w.steps(1, True) == ["end", "html", 1600, 2400, 0, "picture"]
+    todo = w.steps(6, True)
+    assert w.next_step(todo, 5, True) == "end" and len(todo) == 10
+    assert w.next_step(todo, 6, False) == "html"                    # it did not grow: no more scrolling
+    assert w.next_step(todo, w.LAST_PICTURE + 1, True) == 0 and todo == ["picture"]     # to the top
+    assert w.next_step(w.steps(6, False), w.LAST_SCROLL + 1, True) == "html"
+    assert w.next_step([], 0, True) is None
+    # done: a second without a request and none open, or after STEP
+    assert not w.step_over(10.5, 10, 0, 0) and w.step_over(11, 10, 0, 0)
+    assert not w.step_over(11, 10, 10.5, 0)
+    assert not w.step_over(12, 10, 10, 1) and w.step_over(10 + w.STEP, 10, 14.9, 3)
+
+
+def test_the_time_of_all_steps_fits() -> None:
+    w = webkit_page
+    steps = w.LAST_PICTURE + 3 * w.STEP         # the last position, the top, one begun before
+    assert w.LAST < w.LAST_SCROLL < w.LAST_PICTURE and steps <= webrender.TIMEOUT_LOOK
+    assert w.LAST + w.ANSWER < webrender.TIMEOUT and (w.WIDTH, w.TALLEST) == webrender.PICTURE
+
+
+def _png(width: int, height: int, more: int = 0) -> str:
+    head = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + struct.pack(">II", width, height)
+    return base64.b64encode(head + bytes(more)).decode()
+
+
+@pytest.mark.parametrize(("got", "good"), [
+    ({"picture": _png(1280, 4000)}, True), ({"picture": _png(1281, 10)}, False),
+    ({"picture": _png(10, 4001)}, False),
+    ({"picture": _png(0, 5)}, False), ({"picture": _png(5, 5, webrender.MAX_PNG)}, False),
+    ({"picture": "%%"}, False),
+    ({"picture": base64.b64encode(b"GIF89a" + bytes(40)).decode()}, False), ({}, False),
+    ({"picture": [1]}, False),
+    ({"picture_error": "x" * 999}, False)])
+def test_picture_from_the_helper_is_checked(got, good) -> None:
+    look = webrender.Look(scroll=2, picture=True)
+    page = webkit_page.result("<p>x", "https://example.org/", 200, "", 50) | {"scrolled": 99, "end": 1} | got
+    assert webrender._answer(json.dumps(page).encode(), False, "", "u", look).content == b"<p>x"
+    assert bool(look.png) is good and bool(look.error) is not good and len(look.error) <= 200
+    assert look.scrolled == 2 and look.end is False
+
+
+async def test_images_only_for_a_picture_and_without_them_after_a_crash(direct, monkeypatch) -> None:
+    runs = []
+
+    async def run(argv, **kw):
+        runs.append((argv[-2:], kw["timeout"], kw["tool"].data))
+        crash = argv[-1] == "1"
+        html = "" if crash else "<p>x"
+        out = webkit_page.result(html, "https://example.org/", 200, webkit_page.STOPPED, 50)
+        return BinResult(0, json.dumps(out).encode(), b"")
+    monkeypatch.setattr(webrender, "unavailable", lambda _c: "")
+    monkeypatch.setattr(webrender, "run_sandboxed", run)
+    look = webrender.Look(scroll=3, picture=True)
+    assert (await webrender.render(direct, "https://example.org/", POLICY, look)).content == b"<p>x"
+    assert not look.png and "memory" in look.error
+    await webrender.render(direct, "https://example.org/", POLICY)
+    assert runs == [(["3", "1"], 75.0, 2 << 30), (["3", "0"], 75.0, 3 << 30), (["0", "0"], 50.0, 3 << 30)]
+    assert "auto-load-images" in webkit_page.OFF

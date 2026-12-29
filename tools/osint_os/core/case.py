@@ -78,6 +78,10 @@ def generated_names() -> Iterator[str]:
     return (f"case-{day}-{n}" for n in range(1, 10_000))
 
 
+#: What only the investigator turns on, and what it lets an AI do.
+AI_CONSENTS = {"ai_web": "open web pages", "ai_images": "see the pictures of a case"}
+
+
 def _clean_settings(kw: Mapping[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for k, v in kw.items():
@@ -87,7 +91,7 @@ def _clean_settings(kw: Mapping[str, Any]) -> dict[str, Any]:
             out[k] = clean_title(v)
         elif k == "scope":
             out[k] = parse_scope(v.split(",") if isinstance(v, str) else list(v or []))
-        elif k in ("allow_external_llm", "ai_web"):
+        elif k in ("allow_external_llm", *AI_CONSENTS):
             if not isinstance(v, bool):
                 raise TypeError(f"{k} must be a bool")
             out[k] = v
@@ -329,6 +333,7 @@ class Case:
                 "scope": raw.get("scope", []),
                 "allow_external_llm": bool(raw.get("allow_external_llm", False)),
                 "ai_web": raw.get("ai_web") is True,    # an AI may open web pages without asking each time
+                "ai_images": raw.get("ai_images") is True,      # an AI may see the pictures of the case
                 "created": raw.get("created", 0.0),
                 ocr_langs.KEY: raw.get(ocr_langs.KEY) or list(ocr_langs.DEFAULT),
                 "imported": raw.get("imported")}    # None | {at, sha256, missing_evidence}
@@ -338,9 +343,10 @@ class Case:
         clean = _clean_settings(kw)
         if clean.get("title") == "":
             raise ValueError("a case title needs 1 to 120 visible characters")
-        if "ai_web" in clean and actor not in RESOLVER_ACTORS:
+        asked = [what for key, what in AI_CONSENTS.items() if key in clean]
+        if asked and actor not in RESOLVER_ACTORS:
             self.store.audit_append(actor, "case.update_settings", clean, "denied: actor")
-            raise PermissionError("only the investigator may let an AI open web pages")
+            raise PermissionError(f"only the investigator may let an AI {' or '.join(asked)}")
         self.store.set_settings(clean)
         self.store.audit_append(actor, "case.update_settings", clean)
 

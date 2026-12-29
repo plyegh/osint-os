@@ -69,7 +69,7 @@ def fill(c: Case) -> None:
     """A case with every kind of row."""
     s = c.store
     c.update_settings(title="사건 하나", description="d", scope=["example.com"], allow_external_llm=True,
-                      ai_web=True)
+                      ai_web=True, ai_images=True)
     added = c.path / "files" / "사진 1.txt"
     added.parent.mkdir()
     added.write_bytes(b"added file")
@@ -187,7 +187,7 @@ def test_what_is_not_taken_over(tmp_path: Path, good: Files) -> None:
     with api.import_case(pack(tmp_path / "a", good), actor="gui") as c:
         assert c.name == "src"
         assert c.settings["allow_external_llm"] is False and c.settings["scope"] == []
-        assert c.settings["ai_web"] is False
+        assert c.settings["ai_web"] is False and c.settings["ai_images"] is False
         assert c.approvals() == []                  # an old approval would open a door here
         assert {e["trust"] for e in c.entities()} == {"untrusted"}     # "analyst" lets an AI send the name out
         # a path of the other computer would make a module read a file of this one

@@ -22,7 +22,7 @@ import re
 import sys
 from typing import Any
 
-from .client import GatewayClient, GatewayError, GatewayUnavailable, check_socket, socket_path
+from .client import GatewayClient, GatewayError, GatewayUnavailable, check_socket, socket_path, split_pictures
 from .guidance import GUIDE, PROMPTS, prompt_text
 
 SERVER_NAME = "osint"
@@ -44,14 +44,16 @@ class Forwarder:
     async def list_tools(self) -> list[dict[str, Any]]:
         return await self.client.list_tools()
 
-    async def call_tool(self, name: str, arguments: dict[str, Any] | None) -> tuple[str, bool]:
-        """-> (text, is_error)."""
+    async def call_tool(self, name: str, arguments: dict[str, Any] | None) -> tuple[
+            str, bool, list[dict[str, Any]]]:
+        """-> (text, is_error, pictures)."""
         try:
             res = await self.client.call_tool(name, arguments)
         except (GatewayUnavailable, GatewayError) as e:
             text = str(e).replace(str(self.client.path), "its socket")      # no local path for an AI
-            return json.dumps({"ok": False, "error": text}), True
-        return json.dumps(res, ensure_ascii=False), not bool(res.get("ok"))
+            return json.dumps({"ok": False, "error": text}), True, []
+        res, pictures = split_pictures(res)
+        return json.dumps(res, ensure_ascii=False), not bool(res.get("ok")), pictures
 
 
 def build_server(fwd: Forwarder) -> Any:
@@ -62,9 +64,10 @@ def build_server(fwd: Forwarder) -> Any:
         return types.Tool.model_validate({"name": t["name"], "description": t.get("description", ""),
                                           "inputSchema": t["input_schema"]})
 
-    def _result(text: str, is_error: bool) -> Any:
+    def _result(text: str, is_error: bool, pictures: list[dict[str, Any]]) -> Any:
+        shown = [{"type": "image", "data": p["data"], "mimeType": p["mime"]} for p in pictures]
         return types.CallToolResult.model_validate(
-            {"content": [{"type": "text", "text": text}], "isError": is_error})
+            {"content": [{"type": "text", "text": text}, *shown], "isError": is_error})
 
     if "on_list_tools" in inspect.signature(Server.__init__).parameters:   # mcp >= 2
         async def on_list_tools(ctx: Any, params: Any) -> Any:

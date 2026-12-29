@@ -1,13 +1,19 @@
 """Runs inside the sandbox of ``webrender.py`` with the system's python3: opens a page in WebKitGTK and prints
-``{"url", "status", "html", "cut", "error"}``. Stdlib and gi only; never imports osint_os.
+``{"url", "status", "html", "cut", "error"}``. Stdlib, gi and cairo only; never imports osint_os.
 
-    python3 -I webkit_page.py <url> <product for the user agent> <max characters>
+    python3 -I webkit_page.py <url> <product for the user agent> <max characters> [<scroll> <picture: 0 or 1>]
+
+``scroll``: go to the end of the page so many times, for lists that load more; adds ``scrolled`` and ``end``
+(it did not grow any more). ``picture``: load the images of the page too and add ``picture``, a PNG of its
+top as base64, or ``picture_error``. Without it no image is loaded.
 
 There is no network here but the unix socket /work/net.sock, and no display: broadwayd (GTK's own, from
 libgtk-3-bin) stands in for one. Both of its sockets are inside the sandbox.
 """
 from __future__ import annotations
 
+import base64
+import io
 import json
 import os
 import socket
@@ -20,6 +26,11 @@ SOCK = "/work/net.sock"
 RUNTIME = "/tmp/run"            # nosec B108 - private tmpfs of the sandbox
 QUIET, SETTLE = 1.0, 8.0        # done after this long without a new request, at the latest after SETTLE
 LAST = 40.0                     # then the page as it is
+LAST_SCROLL, LAST_PICTURE = 52.0, 60.0          # no new step after so many seconds
+STEP = 5.0                      # longest wait after one step
+ANSWER = 6.0                    # a page whose script never ends does not answer
+STOPPED = "the page stopped WebKit"
+WIDTH, HEIGHT, TALLEST = 1280, 1600, 4000       # of the window; of the picture
 ENV = {"XDG_RUNTIME_DIR": RUNTIME, "GDK_BACKEND": "broadway", "BROADWAY_DISPLAY": ":5", "NO_AT_BRIDGE": "1",
        "GSETTINGS_BACKEND": "memory", "GIO_USE_VFS": "local", "GTK_USE_PORTAL": "0",
        "WEBKIT_DISABLE_COMPOSITING_MODE": "1", "WEBKIT_DISABLE_DMABUF_RENDERER": "1",
@@ -39,6 +50,48 @@ OFF = ("enable-plugins", "enable-java", "enable-webgl", "enable-webaudio", "enab
 
 def settled(now: float, finished: float | None, last_request: float) -> bool:
     return finished is not None and (now - max(finished, last_request) >= QUIET or now - finished >= SETTLE)
+
+
+def step_over(now: float, since: float, last_request: float, pending: int) -> bool:
+    """Is what a step (scrolling) started done?"""
+    return now - since >= STEP or pending <= 0 and now - max(since, last_request) >= QUIET
+
+
+def steps(scroll: int, picture: bool) -> list[str | int]:
+    """What follows when the page is loaded: "end", "html", "picture" or a position to scroll to.
+    A picture is taken from the top, after a look further down: many images load only when they come near."""
+    return ["end"] * scroll + ["html"] + ([HEIGHT, TALLEST - HEIGHT, 0, "picture"] if picture else [])
+
+
+def next_step(todo: list[str | int], elapsed: float, grows: bool) -> str | int | None:
+    """Takes it out of ``todo``, together with what there is no time for or no use in."""
+    while todo:
+        step = todo.pop(0)
+        if step == "end" and (not grows or elapsed > LAST_SCROLL) or \
+                isinstance(step, int) and step and elapsed > LAST_PICTURE:
+            continue
+        return step
+    return None
+
+
+# In a script world of its own: the page cannot change these functions. BOX is what scrolls: the page
+# itself, or in many programs of one page the largest box in it.
+BOX = """const root = document.scrollingElement || document.documentElement; let box = root;
+if (root.scrollHeight <= innerHeight + 50) { let most = 200000, n = 0;
+  for (const e of document.querySelectorAll('main,section,div,ul,ol')) { if (++n > 5000) break;
+    const size = e.clientWidth * e.clientHeight;
+    if (size > most && e.scrollHeight > e.clientHeight + 50
+        && /auto|scroll/.test(getComputedStyle(e).overflowY)) { most = size; box = e; } } }"""
+TO_END = f"(() => {{ {BOX} const h = box.scrollHeight; box.scrollTop = h; return JSON.stringify([h]); }})()"
+READ = f"""(() => {{ {BOX}
+  return JSON.stringify([location.href, document.documentElement.outerHTML, box.scrollHeight]); }})()"""
+# The picture is drawn from the whole document, so the document must not be much larger than the picture.
+CUT = f"""(() => {{ const set = (e, more) => {{ if (e) for (const [k, v] of Object.entries(more))
+    e.style.setProperty(k, v, 'important'); }};
+  const d = document.documentElement, most = {{overflow: 'hidden', 'max-width': '{WIDTH}px'}};
+  if (d.scrollHeight > {TALLEST} || d.scrollWidth > {WIDTH}) {{
+    set(d, most); set(document.body, {{...most, 'max-height': '{TALLEST}px', position: 'relative'}}); }}
+  return JSON.stringify([d.scrollWidth, d.scrollHeight]); }})()"""
 
 
 def result(html: str, url: str, status: int, error: str, limit: int) -> dict[str, object]:
@@ -98,7 +151,26 @@ def start_display() -> subprocess.Popen[bytes]:
     raise RuntimeError("no display")
 
 
-def open_page(url: str, product: str, limit: int) -> dict[str, object]:  # pragma: no cover - needs WebKitGTK
+def to_png(surface: object) -> bytes:  # pragma: no cover - needs cairo
+    """The top of what WebKit drew, on white, never larger than ``WIDTH`` x ``TALLEST``."""
+    import cairo
+    size = min(surface.get_width(), WIDTH), min(surface.get_height(), TALLEST)
+    if min(size) < 1:
+        raise ValueError("an empty picture")
+    out = cairo.ImageSurface(cairo.Format.RGB24, *size)
+    pen = cairo.Context(out)
+    pen.set_source_rgb(1, 1, 1)
+    pen.paint()
+    pen.set_source_surface(surface, 0, 0)
+    pen.paint()
+    out.flush()
+    file = io.BytesIO()
+    out.write_to_png(file)
+    return file.getvalue()
+
+
+def open_page(url: str, product: str, limit: int, scroll: int = 0,
+              picture: bool = False) -> dict[str, object]:  # pragma: no cover - needs WebKitGTK
     os.environ.update(ENV)          # before WebKit is loaded: its processes inherit it
     display, port = start_display(), forward()
     import gi
@@ -120,32 +192,73 @@ def open_page(url: str, product: str, limit: int) -> dict[str, object]:  # pragm
     settings = view.get_settings()
     for name in OFF:
         if settings.find_property(name) is not None:
-            settings.set_property(name, False)
+            settings.set_property(name, picture and name == "auto-load-images")
     settings.set_user_agent(f"{settings.get_user_agent()} {product}")       # says who we are, like the engine
     window = Gtk.Window(type=Gtk.WindowType.POPUP)
-    window.set_default_size(1280, 1600)
-    view.set_size_request(1280, 1600)
+    window.set_default_size(WIDTH, HEIGHT)
+    view.set_size_request(WIDTH, HEIGHT)
     window.add(view)
     window.show_all()
 
     seen = {"finished": None, "last": time.monotonic(), "error": "", "html": "", "url": "", "status": 0,
-            "asked": False}
+            "pending": 0, "since": None, "busy": 0.0, "height": -1, "grows": True}
+    more: dict[str, object] = {"scrolled": 0, "end": False} if scroll else {}
+    todo = steps(scroll, picture)
     begin = time.monotonic()
 
-    def got_html(v: object, res: object) -> None:
-        try:
-            seen["url"], seen["html"] = json.loads(v.evaluate_javascript_finish(res).to_string())
-        except (GLib.Error, ValueError, TypeError) as e:
-            seen["error"] = seen["error"] or str(getattr(e, "message", e))
-        Gtk.main_quit()
+    def run(script: str, then: object) -> None:
+        def got(v: object, res: object) -> None:
+            seen["busy"] = 0.0
+            seen["since"] = time.monotonic()
+            try:
+                then(json.loads(v.evaluate_javascript_finish(res).to_string()))
+            except (GLib.Error, ValueError, TypeError) as e:
+                seen["error"] = seen["error"] or str(getattr(e, "message", e))
+                if then is read:
+                    Gtk.main_quit()
+        seen["busy"] = time.monotonic()
+        view.evaluate_javascript(script, -1, "osint", None, None, got)
+
+    def at_end(got: list[int]) -> None:
+        seen["grows"], seen["height"] = got[0] > seen["height"], got[0]
+        more["scrolled"] += 1
+
+    def read(got: list[object]) -> None:
+        seen["url"], seen["html"] = got[0], got[1]
+        if scroll:
+            more["end"] = not seen["grows"] or got[2] <= seen["height"]
+        if not todo:
+            Gtk.main_quit()
+
+    def draw(got: list[int]) -> None:
+        def drawn(v: object, res: object) -> None:
+            try:
+                more["picture"] = base64.b64encode(to_png(v.get_snapshot_finish(res))).decode("ascii")
+            except Exception as e:  # noqa: BLE001 - the text of the page is there all the same
+                more["picture_error"] = f"{type(e).__name__}: {getattr(e, 'message', e)}"[:200]
+            Gtk.main_quit()
+        seen["busy"] = time.monotonic()
+        fits = got[0] <= 2 * WIDTH and got[1] <= 2 * TALLEST        # else what the window shows
+        region = WebKit2.SnapshotRegion.FULL_DOCUMENT if fits else WebKit2.SnapshotRegion.VISIBLE
+        view.get_snapshot(region, WebKit2.SnapshotOptions.NONE, None, drawn)
 
     def tick() -> bool:
         now = time.monotonic()
-        if not seen["asked"] and (settled(now, seen["finished"], seen["last"]) or now - begin > LAST):
-            seen["asked"] = True
-            view.evaluate_javascript("JSON.stringify([location.href, document.documentElement.outerHTML])",
-                                     -1, "osint", None, None, got_html)
-            GLib.timeout_add_seconds(5, Gtk.main_quit)      # a page whose script never ends
+        if seen["busy"]:
+            if now - seen["busy"] > ANSWER:
+                Gtk.main_quit()
+            return True
+        ready = settled(now, seen["finished"], seen["last"]) or now - begin > LAST if seen["since"] is None \
+            else step_over(now, seen["since"], seen["last"], seen["pending"])
+        if ready and (step := next_step(todo, now - begin, seen["grows"])) is not None:
+            if step == "html":
+                run(READ, read)
+            elif step == "picture":
+                run(CUT, draw)
+            elif step == "end":
+                run(TO_END, at_end)
+            else:
+                run(f"(() => {{ {BOX} box.scrollTop = {int(step)}; return '[]'; }})()", lambda _got: None)
         return True
 
     def changed(_v: object, event: object) -> None:
@@ -173,8 +286,13 @@ def open_page(url: str, product: str, limit: int) -> dict[str, object]:  # pragm
         decision.ignore()
         return True
 
-    def requested(_v: object, _resource: object, _request: object) -> None:
+    def requested(_v: object, resource: object, _request: object) -> None:
+        def done(*_a: object) -> None:
+            seen["pending"] -= 1
+            seen["last"] = time.monotonic()
         seen["last"] = time.monotonic()
+        seen["pending"] += 1
+        resource.connect("finished", done)          # comes after "failed", too
 
     def refuse(_v: object, request: object) -> bool:
         request.deny()
@@ -184,7 +302,7 @@ def open_page(url: str, product: str, limit: int) -> dict[str, object]:  # pragm
     view.connect("load-failed", failed)
     view.connect("load-failed-with-tls-errors",
                  lambda *_a: failed(None, None, "", "the certificate of the site was not accepted"))
-    view.connect("web-process-terminated", lambda *_a: failed(None, None, "", "the page stopped WebKit"))
+    view.connect("web-process-terminated", lambda *_a: failed(None, None, "", STOPPED))
     view.connect("resource-load-started", requested)
     view.connect("decide-policy", decide)
     view.connect("permission-request", refuse)
@@ -197,13 +315,13 @@ def open_page(url: str, product: str, limit: int) -> dict[str, object]:  # pragm
     GLib.timeout_add(250, tick)
     Gtk.main()
     display.kill()
-    return result(str(seen["html"]), str(seen["url"]), int(seen["status"]), str(seen["error"]), limit)
+    return result(str(seen["html"]), str(seen["url"]), int(seen["status"]), str(seen["error"]), limit) | more
 
 
 def main(argv: list[str]) -> int:  # pragma: no cover - needs WebKitGTK
-    url, product, limit = argv
+    url, product, limit, scroll, picture = [*argv, "0", "0"][:5]
     try:
-        out = open_page(url, product, int(limit))
+        out = open_page(url, product, int(limit), int(scroll), picture == "1")
     except Exception as e:  # noqa: BLE001 - the caller reads the reason from the answer
         out = result("", "", 0, f"{type(e).__name__}: {e}"[:300], 0)
     sys.stdout.write(json.dumps(out))

@@ -45,6 +45,7 @@ When it is on, the AI does these things without asking:
   who opted out of search there.
 - A page that is put together by JavaScript first runs in an isolated browser. This browser has no network and none of your
   files. One guarded way out leads to public addresses only, and the browser is thrown away after the page.
+- It can look at a page as you see it, with its images, and scroll down a list that loads more. The picture of the page is saved as evidence.
 - It runs tools that ask many sites for a name, such as Maigret, and checks that visit the target's site in the ordinary way.
 
 What it does not do:
@@ -57,6 +58,21 @@ What it does not do:
 
 The sites see the IP address of your connection. With **Tor**, pages are opened through Tor. To forbid it in all cases, set
 `allow_ai_web` to `false` in `/etc/osint-os/policy.toml` as administrator.
+
+### An AI that sees your pictures
+
+With **AI may see pictures** in the case settings, the AI can look at the photos and screenshots of the case: read a sign, compare a map or a landscape,
+recognize a product. It is off at first and separate from web pages. Pictures of web pages that the AI opened itself do not need it.
+
+- With an outside AI, the picture goes to that company. With Ollama it stays on this computer.
+- **Nothing in a picture can be hidden.** Identity numbers are masked in text, not in a photo. If a photo shows an identity card, a bank card or a face, the
+  AI sees it. Turn this on only when all pictures of the case may be seen.
+- The AI gets a smaller copy without the data of the camera. It does not learn from it where or when the photo was taken.
+- The AI is told not to recognize or compare people by face or body, and to name a person only from text. This is an instruction, not a lock.
+- HEIC photos of an iPhone must be saved as JPEG first. Some models cannot see pictures; the AI says so then.
+- The log names each picture that was shown.
+
+To forbid it in all cases, set `allow_ai_images` to `false` in `/etc/osint-os/policy.toml` as administrator.
 
 ### The web search of the AI program
 
@@ -91,6 +107,7 @@ Every request to a case goes through one **gateway**. It allows a fixed list of 
 |---|---|---|
 | make cases, read the list and the results | open public web pages | approve its own requests |
 | ask public sources | look up in DNS a name that you did not enter | change the settings of a case |
+| see pictures, in cases where you allowed that | | |
 | make a report with names, phone numbers and e-mail addresses hidden | visit the target's site in the ordinary way | confirm or reject a key finding |
 | write its conclusions into the case, marked as its own | | change or delete notes |
 

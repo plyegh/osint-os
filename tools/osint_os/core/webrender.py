@@ -16,13 +16,17 @@ public host, as in every browser. It knows nothing but the page: no cookies, no 
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import contextlib
 import json
 import logging
 import os
 import shutil
 import socket
+import struct
 from collections.abc import AsyncIterator
+from dataclasses import dataclass, replace
 from importlib import resources
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -36,17 +40,35 @@ from .errors import SandboxUnavailable
 from .module import EgressDenied, HttpResponse, ModuleError
 from .netguard import GuardedBackend, Resolver, system_resolve
 from .sandbox import SandboxLimits, ToolLimits, _workdir, bwrap_path, find_binary, run_sandboxed
+from .webkit_page import STOPPED
 
 log = logging.getLogger(__name__)
 PROGRAM = "webkit_page.py"
 TIMEOUT = 50.0                  # the whole page, start of WebKit included (about 3 s)
+TIMEOUT_LOOK = 75.0             # with a picture of it, or after scrolling
 MAX_HTML = 5_000_000
+MAX_PNG = 16_000_000            # 1280 x 4000 pixels of three bytes, and a little
+PICTURE = (1280, 4000)
 MAX_IN, MAX_OUT = 40_000_000, 2_000_000         # bytes from and to the internet for one page
 MAX_CONNECTIONS, AT_ONCE = 200, 24
 MAX_HEAD = 16_384
 _LIMITS = ToolLimits(data=3 << 30, file_size=64 << 20, processes=400, tmpfs=128 << 20)
+# A hostile page with images: what they take when unpacked counts here, and one page gets less than ever.
+_LIMITS_PICTURE = replace(_LIMITS, data=2 << 30)
 _TYPELIB = "girepository-1.0/WebKit2-4.1.typelib"
 _DROP = ("proxy-", "connection:", "keep-alive:", "upgrade:", "cookie:", "authorization:")
+
+
+@dataclass(slots=True)
+class Look:
+    """What to do besides reading: ``scroll`` to the end so many times, take a ``picture`` of the top of the
+    page (only then its images are loaded). The answers are in the other fields."""
+    scroll: int = 0
+    picture: bool = False
+    scrolled: int = 0
+    end: bool = False           # the page did not grow any more
+    png: bytes = b""
+    error: str = ""             # why there is no picture
 
 
 def unavailable(config: Config) -> str:
@@ -214,8 +236,10 @@ class EgressProxy:
             await writer.drain()
 
 
-async def render(config: Config, url: str, policy: EgressPolicy) -> HttpResponse:
+async def render(config: Config, url: str, policy: EgressPolicy, look: Look | None = None) -> HttpResponse:
     """Open ``url`` and return its document as it is after the scripts ran, as if a server had sent it."""
+    look = look or Look()
+    timeout = TIMEOUT_LOOK if look.scroll or look.picture else TIMEOUT
     if why := unavailable(config):
         raise ModuleError(f"render is not available here: {why}", code="not_installed")
     policy.check_url(url)
@@ -226,9 +250,11 @@ async def render(config: Config, url: str, policy: EgressPolicy) -> HttpResponse
         proxy = EgressProxy(config, policy)
         async with proxy.serve(sock):
             res = await run_sandboxed(
-                ["python3", "-I", PROGRAM, url, config.user_agent, str(MAX_HTML)], allowed_bins=("python3",),
-                network=False, timeout=TIMEOUT, workdir_files={PROGRAM: program}, tool=_LIMITS, sock=sock,
-                limits=SandboxLimits(max_stdout=8 * MAX_HTML, max_stderr=20_000,
+                ["python3", "-I", PROGRAM, url, config.user_agent, str(MAX_HTML), str(int(look.scroll)),
+                 str(int(look.picture))], allowed_bins=("python3",), network=False, timeout=timeout,
+                workdir_files={PROGRAM: program}, sock=sock,
+                tool=_LIMITS_PICTURE if look.picture else _LIMITS,
+                limits=SandboxLimits(max_stdout=8 * MAX_HTML + 2 * MAX_PNG, max_stderr=20_000,
                                      extra_ro_binds=("/etc/fonts",)))
     except SandboxUnavailable as e:
         raise ModuleError(str(e), code="not_installed") from e
@@ -237,12 +263,41 @@ async def render(config: Config, url: str, policy: EgressPolicy) -> HttpResponse
     if not res.stdout:
         log.warning("the page helper ended with %s: %s", res.returncode,
                     res.stderr[-2000:].decode("utf-8", "replace"))
-    return _answer(res.stdout, res.timed_out, proxy.refused, url)
+    try:
+        return _answer(res.stdout, res.timed_out, proxy.refused, url, look)
+    except ModuleError as e:
+        if not look.picture or STOPPED not in str(e):
+            raise
+        look.picture, look.error = False, "the images of this page need too much memory"
+        return await render(config, url, policy, look)      # the text at least, without images
 
 
-def _answer(stdout: bytes, timed_out: bool, refused: str, url: str) -> HttpResponse:
+def png_size(data: bytes) -> tuple[int, int] | None:
+    """(width, height) from the head of a PNG."""
+    if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR" or len(data) < 24:
+        return None
+    w, h = struct.unpack(">II", data[16:24])
+    return w, h
+
+
+def _picture(got: dict[str, object], look: Look) -> None:
+    """The picture comes from a program a hostile page may have taken over: only its head is read here."""
+    try:
+        png = base64.b64decode(str(got.get("picture") or ""), validate=True)
+    except (binascii.Error, ValueError):
+        png = b""
+    size = png_size(png)
+    if size and len(png) <= MAX_PNG and 0 < size[0] <= PICTURE[0] and 0 < size[1] <= PICTURE[1]:
+        look.png = png
+    else:
+        look.error = str(got.get("picture_error") or "WebKit gave none")[:200]
+
+
+def _answer(stdout: bytes, timed_out: bool, refused: str, url: str, look: Look | None = None) -> HttpResponse:
+    look = look or Look()
     if timed_out:
-        raise ModuleError(f"the page was not ready within {TIMEOUT:.0f} seconds", code="timeout")
+        limit = TIMEOUT_LOOK if look.scroll or look.picture else TIMEOUT
+        raise ModuleError(f"the page was not ready within {limit:.0f} seconds", code="timeout")
     try:
         got = json.loads(stdout)
         html, final, status, error = str(got["html"]), str(got["url"]), int(got["status"]), str(got["error"])
@@ -253,6 +308,12 @@ def _answer(stdout: bytes, timed_out: bool, refused: str, url: str) -> HttpRespo
     if not html or not final.startswith(("http://", "https://")):
         raise ModuleError(f"the page could not be rendered: {error[:300] or 'nothing was loaded'}",
                           code="offline")
+    if look.scroll:
+        done = got.get("scrolled")
+        look.scrolled = min(max(done, 0), look.scroll) if isinstance(done, int) else 0
+        look.end = got.get("end") is True
+    if look.picture:
+        _picture(got, look)
     # WebKit makes a document of everything it shows, also of plain text
     return HttpResponse(status=status, url=final, headers={"content-type": "text/html; charset=utf-8"},
                         content=html.encode("utf-8", "replace"), truncated=bool(got.get("cut")))

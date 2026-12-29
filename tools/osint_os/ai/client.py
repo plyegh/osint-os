@@ -3,6 +3,8 @@ which runs as ``osint-ai`` and has no direct access to cases)."""
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import itertools
 import json
 import os
@@ -15,7 +17,26 @@ START_CMD = "systemctl --user restart osint-gatewayd"
 NOT_RUNNING = ("the AI gateway is not running, so AI agents have no tools. "
                f"Start it as the investigator: {START_CMD}")
 MAX_RESPONSE = 4 * 1024 * 1024
+MAX_PICTURE = 700_000           # bytes, one in an answer
 _ids = itertools.count(1)
+
+
+def split_pictures(answer: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """(the answer with size and sha256 of its picture but without its bytes, the picture as the gateway gave
+    it). More than one, another format or a larger one is left out."""
+    given = answer.get("pictures")
+    if not isinstance(given, list):
+        return {k: v for k, v in answer.items() if k != "pictures"}, []
+    good = []
+    for p in given[:1]:
+        try:
+            data = p["data"]
+            if p["mime"] in ("image/jpeg", "image/png") and len(data) <= MAX_PICTURE * 4 // 3 + 4 \
+                    and base64.b64decode(data, validate=True):
+                good.append({k: p[k] for k in ("mime", "width", "height", "sha256", "data")})
+        except (KeyError, TypeError, ValueError, binascii.Error):
+            continue
+    return {**answer, "pictures": [{k: v for k, v in p.items() if k != "data"} for p in good]}, good
 
 
 class GatewayUnavailable(RuntimeError):

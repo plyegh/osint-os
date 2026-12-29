@@ -17,6 +17,9 @@ Rules enforced here:
   can forbid it) stands for all approvals of ordinary visits: ``open_page``, modules that look names up and
   modules of level ``direct``. What may be put into an address or name is limited in ``pages``.
   ``active`` is not touched by it;
+* pictures go to a model only as small new JPEGs without metadata (``pictures``), at most one in an answer and
+  beside ``data``. ``look`` needs the case setting ``ai_images`` (like ``ai_web``; ``allow_ai_images`` of the
+  policy can forbid it); pictures of public pages need ``ai_web`` only. Logs get the sha256 and the size;
 * external actors (any ``mcp:*``, ``ai:anthropic|openai|xai``) only see cases whose
   ``allow_external_llm`` is true; local ``ai:ollama`` sees all;
 * every call / denial is audited in the case (hash-chained) and in the gateway log;
@@ -45,6 +48,7 @@ from typing import Any
 
 from ..core.detect import mask_all, mask_sensitive, sensitive_kind
 from ..core.report_options import MASKS, default
+from . import pictures as Pic
 from . import tools as T
 from .local_paths import hider
 from .pages import Pages
@@ -71,6 +75,7 @@ class Policy:
     allow_active: bool = False
     direct_requires_scope: bool = True    # approved direct runs also need an in-scope target
     allow_ai_web: bool = True             # does the case setting "AI may open web pages" count
+    allow_ai_images: bool = True          # the same for "AI may see the pictures of this case"
     max_calls_per_minute: int = 60
     max_run_modules: int = 20
     max_pending_approvals: int = 5        # per actor and case (approval-fatigue guard)
@@ -92,6 +97,7 @@ _TIGHTEN: dict[str, Callable[[Any, Any], Any]] = {
     "allow_active": lambda a, b: a and b,
     "direct_requires_scope": lambda a, b: a or b,
     "allow_ai_web": lambda a, b: a and b,
+    "allow_ai_images": lambda a, b: a and b,
     "ai_created_cases_allow_external_llm": lambda a, b: a and b,
     "tools": lambda a, b: tuple(x for x in a if x in b),
     "providers": lambda a, b: tuple(x for x in a if x in b),
@@ -182,6 +188,22 @@ class WebOff(Denied):
 class WebForbidden(Denied):
     """The administrator has turned it off for every case."""
     code = "ai_web_forbidden"
+
+
+class ImagesOff(Denied):
+    """The case does not let an AI see its pictures. Front ends can offer the setting."""
+    code = "ai_images_off"
+
+
+class ImagesForbidden(Denied):
+    code = "ai_images_forbidden"
+
+
+@dataclasses.dataclass(slots=True)
+class Shown:
+    """An answer with a picture."""
+    data: dict[str, Any]
+    picture: Pic.Picture
 
 
 def is_external(actor: str) -> bool:
@@ -312,6 +334,7 @@ class PolicyGateway:
         self._open = case_opener
         self._runs = asyncio.Semaphore(max_concurrent_runs)
         self._visits = asyncio.Semaphore(3)         # pages do not wait for a long run of modules
+        self._shots = asyncio.Semaphore(1)          # pages with their images take much memory
         self.pages = Pages()
 
     # ------------------------------------------------------------------ public
@@ -336,7 +359,7 @@ class PolicyGateway:
             self.log.write(actor=actor, tool=tool, result="denied: invalid arguments")
             return self._err(tool, f"invalid arguments: {e}")
 
-        case = None
+        case, shown = None, None
         try:
             try:
                 if tool in T.CASE_TOOLS:
@@ -352,6 +375,8 @@ class PolicyGateway:
                     if is_external(actor) and not case.settings["allow_external_llm"]:
                         raise closed
                 data = await getattr(self, f"_t_{tool}")(actor, clean, case)
+                if isinstance(data, Shown):
+                    data, shown = data.data, data.picture
             except Denied as e:
                 self._audit(case, actor, tool, clean, f"denied: {e}")
                 return self._err(tool, f"denied: {e}", case, e.code)
@@ -362,14 +387,16 @@ class PolicyGateway:
                 msg = getattr(e, "strerror", None) or (str(e.args[0]) if e.args else type(e).__name__)
                 self._audit(case, actor, tool, clean, f"error: {msg}")
                 return self._err(tool, msg, case)
-            self._audit(case, actor, tool, clean, "ok")
+            self._audit(case, actor, tool, clean, "ok" if shown is None else
+                        f"ok, picture {shown.sha256} ({shown.width}x{shown.height}, {len(shown.data)} bytes)")
             data = hider(case)(data)
         finally:
             if case is not None:
                 with contextlib.suppress(Exception):
                     case.close()
         longest = max(p.max_string_chars, p.max_page_chars) if tool == "open_page" else p.max_string_chars
-        return envelope(tool, data, max_string=longest, max_items=p.max_items, max_chars=p.max_result_chars)
+        env = envelope(tool, data, max_string=longest, max_items=p.max_items, max_chars=p.max_result_chars)
+        return env if shown is None else {**env, "pictures": [shown.to_dict()]}
 
     # ------------------------------------------------------------------ plumbing
     def _err(self, tool: str, msg: str, case: Any = None, code: str = "") -> dict[str, Any]:
@@ -400,6 +427,24 @@ class PolicyGateway:
                                 f"(allow_ai_web in {SYSTEM_POLICY})")
         return WebOff(f"{what}: this case does not let an AI visit web pages. Ask the investigator to turn "
                       "on \"AI may open web pages\" in the case settings of OSINT Studio, then try again")
+
+    def _images(self, case: Any) -> bool:
+        return self.policy.allow_ai_images and case.settings["ai_images"]
+
+    def _images_off(self) -> Denied:
+        if not self.policy.allow_ai_images:
+            return ImagesForbidden("look: the administrator of this computer does not let an AI see the "
+                                   f"pictures of a case (allow_ai_images in {SYSTEM_POLICY})")
+        return ImagesOff("look: this case does not let an AI see its pictures. Ask the investigator to "
+                         "turn on \"AI may see pictures\" in the case settings of OSINT Studio, "
+                         "then try again")
+
+    def _look_hint(self, case: Any, rows: list[dict[str, Any]]) -> dict[str, Any]:
+        """Pictures among these items that the model can see."""
+        ids = [x["id"] for x in rows if str(x.get("id")).startswith("image:")][:5]
+        if not ids or "look" not in self.policy.tools or not self._images(case):
+            return {}
+        return {"look": {"why": "the tool look shows these pictures", "picture": ids}}
 
     def _check_level(self, case: Any, a: Mapping[str, Any]) -> str:
         web = self._web(case)
@@ -521,6 +566,10 @@ class PolicyGateway:
         if not in_scope(entity, scope):
             raise Denied(f"{entity.id} is outside the case scope")
 
+    async def _run(self, gen: AsyncIterator[Any], case: Any) -> dict[str, Any]:
+        got = await self._collect(gen, hider(case))
+        return got | self._look_hint(case, got["entities"])
+
     async def _collect(self, gen: AsyncIterator[Any], hide: Callable[[Any], Any],
                        turn: asyncio.Semaphore | None = None) -> dict[str, Any]:
         summary: dict[str, Any] = {"run_id": None, "status": "unknown", "stats": {}, "entities": [],
@@ -590,13 +639,13 @@ class PolicyGateway:
         for c in api.list_cases():
             try:
                 with api.open_case(c["name"]) as cc:
-                    allow, web = cc.settings["allow_external_llm"], self._web(cc)
+                    allow, web, images = cc.settings["allow_external_llm"], self._web(cc), self._images(cc)
             except (LookupError, ValueError, OSError):
                 continue
             if is_external(actor) and not allow:
                 continue
             out.append({"name": c["name"], "description": c["description"], "entities": c["entities"],
-                        "allow_external_llm": allow, "ai_web": web})
+                        "allow_external_llm": allow, "ai_web": web, "ai_images": images})
         return out
 
     async def _t_case_create(self, actor: str, a: dict[str, Any], case: Any) -> Any:
@@ -617,7 +666,7 @@ class PolicyGateway:
         modules, note = self._passive_modules(case, ent, a.get("modules"), level)
         gen = case.run(a["input"], modules=modules, level_max=level, actor=actor, type=a.get("type"),
                        vouched=self.pages.allowed(case, ent))
-        got = await self._collect(gen, hider(case))
+        got = await self._run(gen, case)
         return {**self._why_nothing(case, got, a.get("modules"), ent.type), **note}
 
     @staticmethod
@@ -641,12 +690,14 @@ class PolicyGateway:
         modules, note = self._passive_modules(case, ent, a.get("modules"), level)
         gen = case.pivot(a["entity_id"], modules=modules, level_max=level, actor=actor,
                        vouched=self.pages.allowed(case, ent))
-        got = await self._collect(gen, hider(case))
+        got = await self._run(gen, case)
         return {**self._why_nothing(case, got, a.get("modules"), ent.type), **note}
 
     async def _t_open_page(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         if bool(a.get("url")) == bool(a.get("urls")):
             raise ValueError("give either url or urls")
+        if a.get("urls") and a.get("picture"):
+            raise ValueError("picture works with url, not with urls: one page at a time")
         if a.get("url"):
             return await self._visit(actor, a, case, self.policy.max_page_chars)
         if not self._web(case):
@@ -666,7 +717,7 @@ class PolicyGateway:
                 return {"url": url, "error": str(e) or type(e).__name__}
         return {"pages": await asyncio.gather(*(one(i, u) for i, u in enumerate(urls)))}
 
-    async def _visit(self, actor: str, a: dict[str, Any], case: Any, size: int) -> dict[str, Any]:
+    async def _visit(self, actor: str, a: dict[str, Any], case: Any, size: int) -> Any:
         from ..core.backlinks import tie
         from ..core.egress import EgressPolicy
         from ..core.entities import Entity
@@ -685,24 +736,35 @@ class PolicyGateway:
                          "entered by the investigator. Open the page that links to it first, or ask the "
                          "investigator to add it to the case")
         render, more = None, {}
-        if a.get("render"):
+        look = None
+        if a.get("render") or a.get("picture") or a.get("scroll"):
             from ..core import webrender
             if why := webrender.unavailable(case.config):
                 more["render_note"] = f"render is not available here ({why}): page without JavaScript"
             else:
                 render = partial(webrender.render, case.config)
+                if a.get("picture") or a.get("scroll"):
+                    look = webrender.Look(a.get("scroll", 0), a.get("picture", False))
+                    render = partial(render, look=look)
         now, rendered = self.clock(), render is not None
         page = self.pages.recall(case, ent.value, rendered, now) if a.get("offset") or a.get("find") else None
+        if page is not None and look and (look.picture and "picture" not in page
+                                          or look.scroll > page.get("asked_scroll", 0)):
+            page = None                                     # that one was read without
         if page is None:
             page = {}
-            cls = reader(page, render=render, came_from=self.pages.came_from(case, ent.value))
+            cls = reader(page, render=render, came_from=self.pages.came_from(case, ent.value), look=look)
             runtime = Runtime(case_name=case.name, store=case.store, files=case.files, config=case.config,
                               case_settings=case.settings, registry={cls.name: cls}, transport=case.transport)
             gen = runtime.run(ent, input_text=ent.value, modules=[cls.name], level_max="direct", actor=actor,
                               seed=False)
-            done = await self._collect(gen, hider(case), self._visits)
+            shot = self._shots if look and look.picture else contextlib.nullcontext()
+            async with shot:
+                done = await self._collect(gen, hider(case), self._visits)
             if not page:
                 raise RuntimeError("; ".join(str(e["message"]) for e in done["errors"]) or "nothing was read")
+            if look:
+                page["asked_scroll"] = look.scroll
             self.pages.remember(case, ent.value, rendered, now, page)
             here = Entity("url", page["url"]).id if page["access"] == "ok" else ""
             self.pages.offer(case, [page["url"], *page["page"].links] if here else [], here)
@@ -718,8 +780,38 @@ class PolicyGateway:
                 and self._takes("person.mastodon", ent):
             more["better"] = ("run_passive with this address as input and modules [person.mastodon] "
                               "reads the profile and the posts")
-        return {"entity_id": Entity("url", page["url"]).id,
+        data = {"entity_id": Entity("url", page["url"]).id,
                 **view(page, offset=a.get("offset", 0), find=a.get("find", ""), size=size), **more}
+        if not a.get("picture") or look is None:
+            return data
+        if "picture" not in page:
+            return {**data, "picture_note": "no picture: " + (page.get("picture_error") or data.get("note") or
+                                                               "nothing was drawn")}
+        try:
+            seen = await Pic.prepare(await asyncio.to_thread(Pic.read_evidence, case,
+                                                             page["picture"]["evidence"]), most=Pic.PAGE)
+        except (ValueError, RuntimeError, OSError) as e:            # the text is there all the same
+            return {**data, "picture": page["picture"], "picture_note": f"the picture cannot be shown: {e}"}
+        return Shown({**data, "picture": page["picture"]}, seen)
+
+    async def _t_look(self, actor: str, a: dict[str, Any], case: Any) -> Any:
+        sha = "" if ":" in a["picture"] else a["picture"].lower()
+        row = case.store.get_evidence(sha) if sha else None
+        # a public page that an AI opened here, not one of which an archive says so
+        public = row is not None and row["module"] == "web.page" and not case.sent_evidence()(row)
+        if not self._images(case) and not (public and self._web(case)):
+            raise self._images_off()
+        seen = await Pic.prepare(await asyncio.to_thread(Pic.find, case, a["picture"]), part=a.get("part"))
+        out: dict[str, Any] = {"width": seen.full[0], "height": seen.full[1],
+                               "orientation": Pic.shape(seen.full),
+                               "shown": {"width": seen.width, "height": seen.height}}
+        if a.get("part"):
+            out["part"] = a["part"]
+        if row is not None:
+            out["from"] = {"evidence": row["sha256"], "url": row["url"], "module": row["module"]}
+        else:
+            out["entity_id"] = a["picture"]
+        return Shown(out, seen)
 
     @staticmethod
     def _takes(name: str, ent: Any) -> bool:
@@ -787,7 +879,8 @@ class PolicyGateway:
                 "total": case.store.count_entities(type=a.get("type"), q=a.get("q")),
                 "notes": [{"about": n["entity_id"], "by": n["actor"], "text": mask_sensitive(n["text"])[:500]}
                           for n in case.store.notes() if n["entity_id"] in ids][-MAX_NOTES * 2:],
-                "gone": [{"id": k, **v} for k, v in case.gone().items() if k in shown]}
+                "gone": [{"id": k, **v} for k, v in case.gone().items() if k in shown],
+                **self._look_hint(case, ents)}
 
     async def _t_entity_get(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         ent = case.entity(a["entity_id"])
@@ -886,4 +979,4 @@ class PolicyGateway:
         else:
             gen = case.pivot(target, modules=modules, level_max=level, actor=actor,
                        vouched=self.pages.allowed(case, ent))
-        return {"approval_id": ap["id"], **(await self._collect(gen, hider(case)))}
+        return {"approval_id": ap["id"], **(await self._run(gen, case))}

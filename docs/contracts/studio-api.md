@@ -36,7 +36,7 @@ GET  /api/system                       -> hardening/net status summary (from `os
 GET  /api/cases | POST /api/cases {title?, name?, description, scope[]}   (title without a visible character -> 422, null = none)
 GET  /api/cases/{name}                 -> settings + counts
      here and in the list `imported`: null | {at, sha256, missing_evidence}; Studio shows it, notes and verdicts older than `at` came with the file
-PATCH /api/cases/{name} {title?, description?, scope?, allow_external_llm?, ai_web?, ocr_langs?}
+PATCH /api/cases/{name} {title?, description?, scope?, allow_external_llm?, ai_web?, ai_images?, ocr_langs?}
 GET  /api/detect?q=
 GET  /api/suggest?q=&category=&limit=
 GET  /api/modules
@@ -159,3 +159,12 @@ GET /api/cases/{name}/ai-notes?limit=500   (1..2000) -> {total, items: [{id, ent
   in the graph and marked in the table, except those that the investigator entered.
 * The AI beside the case writes without a word to the page, so Studio asks for `?limit=1` every 10 s and loads again when `total` is another number.
 * Finding `contacts`: `params.someone_else` (at most 5 values, left out when empty). `count` and `values` are without these items.
+
+## 1.3.0: pictures for the AI
+* `ai_images` (bool) in `POST /api/cases`, `PATCH /api/cases/{name}`, the case and the list of cases, like `ai_web`.
+* Chat event `{"type": "ai_images_required", "case"}`, once per answer: the AI wanted to see a picture of the case. The page asks, [Allow] sends the
+  PATCH, then the investigator tells the AI to go on.
+* The question must say: pictures go to the AI company (with an outside AI); nothing in a picture can be hidden, also no identity card or number; what
+  the file says about place and time is not sent.
+* `tool_result.result.pictures`: missing or `[{mime: "image/jpeg", width, height, sha256, data}]`, `data` in base64: exactly what the model got. It was made
+  new in the sandbox, so the page may show it as `data:image/jpeg;base64,...` (allowed by the CSP). Text in it is untrusted.

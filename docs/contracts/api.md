@@ -160,3 +160,8 @@ The audit log keeps type and value of a removed item; texts, notes and evidence 
 ## 1.2.0
 * Reports: each note has `by_ai` (bool) and `said` (certainty in words, or ""). `text` of a note by an AI is without `[sure]` and the like. HTML and
   Markdown write "written by an AI, not checked by a person". Notes of an imported case say that they came with the file, not that an AI wrote them.
+
+## 1.3.0
+* `case.settings["ai_images"]` (bool, default False): an AI may see the pictures of this case (ai-gateway.md, "Pictures"). The rules are those of `ai_web`:
+  only `cli` or `gui` change it, every change and refusal is in the audit log, an import does not take it over.
+* A picture of a page is evidence of the module `web.page` with `content_type` `image/png`.

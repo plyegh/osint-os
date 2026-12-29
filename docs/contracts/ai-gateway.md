@@ -9,10 +9,10 @@
 * Single choke point: every AI-originated tool call = `gateway.call(actor, tool, args)`.
 * Policy file `/etc/osint-os/policy.toml` (+ `~/.config/osint-os/policy.toml` may only make it
   *stricter*). Defaults: `level_max = "passive"`, `allow_direct = false`,
-  `allow_active = false`, `allow_ai_web = true`, `max_calls_per_minute = 60`, `max_run_modules = 20`.
+  `allow_active = false`, `allow_ai_web = true`, `allow_ai_images = true`, `max_calls_per_minute = 60`, `max_run_modules = 20`.
 * Tools exposed: `detect`, `suggest`, `list_modules`, `case_list`, `case_create`,
-  `run_passive`, `pivot_passive`, `open_page`, `record`, `graph_query`, `entity_get`, `findings`, `changes`, `report`,
-  `request_active`, `run_approved`. `case_list`: cases this AI may read, each with `ai_web`.
+  `run_passive`, `pivot_passive`, `open_page`, `look`, `record`, `graph_query`, `entity_get`, `findings`, `changes`, `report`,
+  `request_active`, `run_approved`. `case_list`: cases this AI may read, each with `ai_web` and `ai_images` (as in force: setting and policy).
   * `list_modules {type?}` -> `[{name, input, level, does, not_available?}]`. With `type` only the modules that take it, and `does` is the
     description; without it the title.
   * `run_passive {case, input, type?, modules?, level?}`: `type` when the input could be taken for something else. `run_passive` and
@@ -84,7 +84,7 @@
   * "Do not ask again" in Claude Code is kept in the home of `osint-ai` and then counts for every case.
   * Residual: injected text can make a model put case data into a search. The query goes to the AI company, which reads the case anyway,
     and from there to whoever answers the search.
-* `open_page {case, url | urls, render?, find?, offset?}` reads public pages. Exactly one of `url` and `urls`. Answer for `url`:
+* `open_page {case, url | urls, render?, picture?, scroll?, find?, offset?}` reads public pages. Exactly one of `url` and `urls`. Answer for `url`:
   `{entity_id, url, status, access, rendered, evidence, frame?, frame_evidence?, title, description, text_length, warning?, note?, text, offset,
   next_offset?, emails, links: {outside: [{n, text, url, rel_me?}], same_site: [...]}, links_left_out?, page_cut?, render_note?, ties?, better?}`;
   with `find`: `{find, hits, passages: [{offset, text}]}` instead of the text, and only the links that match.
@@ -99,19 +99,46 @@
     this address; `frame_evidence` is its evidence. Not with `render`.
   * `better`: another tool reads this page better (now: `person.mastodon` for `https://server/@name`).
   * `warning`: the page has text that talks to AI programs. A hint for the reader, no protection: other words get past it.
+  * `scroll: 1..6` (1.3.0; runs the JavaScript, too): goes to the end of the page so many times, each time until a second passed without a request
+    (at most 5 s), and stops when the page does not grow. The text is read after that. `scrolled: {times, end_reached}`. In a page that is one
+    program the largest box that scrolls is used. Buttons ("load more") are not pressed; a list that drops its first items shows the last ones.
+  * `picture: true` (1.3.0; runs the JavaScript, too): a picture of the page from its top, 1280 pixels wide and at most 4000 high. Only then the images
+    of the page are loaded. `picture: {evidence, width, height}` is the full PNG in the evidence store; the model gets it at most 1000 pixels
+    wide, see "Pictures". Not with `urls`, and none of a page with an `access` other than `ok`. `picture_note`: why there is none. When
+    the images need too much memory, the page is read again without them.
   * `access`: `ok | login | captcha | blocked | not_found | error`. Nothing is ever tried to get past the middle three.
   * GET only through the engine's HTTP client (SSRF guard, Tor / proxy mode, 3 MB, redirects re-checked, 1 request per
     second and host); no cookies, credentials or forms. The visit is a run of the module `web.page` (not in the registry):
     evidence with SHA-256, `url` entity, `links_to` relation from the page the link was on, audit log.
-  * `offset` and `find` use the page read in the last 15 minutes, without a new visit.
+  * `offset` and `find` use the page read in the last 15 minutes, without a new visit, unless `picture` or more `scroll` is asked for than it was
+    read with.
   * `render: true` runs the page's JavaScript in WebKitGTK (`core/webrender.py`): bubblewrap without a network, home, display
     or session bus; `broadwayd` stands in for a display. The only way out is a unix socket to `EgressProxy` in the
     gateway: public addresses after our own lookup, ports 80 and 443, Tor mode respected, 40 MB in, 2 MB out, 200
-    connections, 50 seconds. Cookies, WebGL, media, downloads, popups, clipboard and pictures are off; `localStorage`
+    connections, 50 seconds (75 with `picture` or `scroll`). Cookies, WebGL, media, downloads, popups, clipboard and, without `picture`, images are off; `localStorage`
     is in memory and ends with the sandbox. Inside TLS the proxy sees nothing, so scripts of the page can send
     POST requests as in any browser; they know nothing but the page. Not available: the page without JavaScript
     and `render_note`.
-* Errors have `code` when a front end can act: `ai_web_off` (offer the case setting), `ai_web_forbidden` (administrator).
+* **Pictures (1.3.0, `ai/pictures.py`).** `look {case, picture, part?}` shows a picture of the case to the model. `picture`: id of an `image` or `file` item,
+  or the sha256 of evidence that is a picture. `part: {x, y, w, h}`, whole percents from the top left corner of the picture as a person sees it, is cut from the
+  original. Answer: `{width, height, orientation: landscape|portrait|square, shown: {width, height}, part?, entity_id | from: {evidence, url, module}}`
+  and the picture beside it, at most 1200 pixels on the long side. The place, time and camera of the file are not in it: other tools give them.
+  * Consent: `allow_external_llm` for outside clients, and the case setting `ai_images` (bool, default false; set and recorded like `ai_web`, never by an
+    import). `allow_ai_images = false` in the policy switches it off for the whole computer. Codes: `ai_images_off`, `ai_images_forbidden`. A local model
+    needs `ai_images`, too. Evidence of `web.page` that was made in this case is a public page: there `ai_web` is enough, also for `look`.
+  * Transport: `pictures: [{mime, width, height, sha256, data}]` beside `data`, at most one, JPEG of at most 700,000 bytes, `data` in base64. The gateway and
+    the clients check it. MCP: an image content after the text, whose JSON has everything but the bytes. Studio's chat: the event `tool_result` has it as it is;
+    Anthropic gets an image block in the tool result, OpenAI, xAI and Ollama a message with the picture after it. A model that is not known to
+    see pictures gets `picture_note` instead (Ollama is asked by `/api/show`). The two newest pictures of a conversation are sent again, older ones become a line of text.
+  * Text in a picture is as untrusted as `data`.
+  * Hostile pictures: the gateway reads only the head. ffmpeg decodes in the sandbox without a network, with fixed demuxer and decoder, at most 64 MB, 200
+    megapixels and 768 MB decoded, large ones one after another, 60 seconds. The new JPEG keeps no segment but those a decoder needs. No HEIC, AVIF or SVG.
+  * Only files directly in `<case>/files`, frames of videos, and evidence that the database of this case names and whose hash is still right. No links.
+  * Logs and audit: sha256, size in pixels and bytes. Never the bytes.
+  * Residual: **masking does not work on pictures.** An identity card, a payment card or a number plate in a photo is sent as it is, and so are faces. The
+    question for `ai_images` must say so. The instructions forbid identifying or comparing people by face or body; nothing can enforce that.
+  * Runs and `graph_query` have `look: {why, picture: [ids]}` (at most 5) when they show image items and `look` is allowed.
+* Errors have `code` when a front end can act: `ai_web_off` (offer the case setting), `ai_web_forbidden` (administrator), and the same for `ai_images`.
 * **Conclusions of an AI (1.2.0).** `record` takes 1 to 30 `facts`. Each becomes a note on the item it is about, under the actor of the AI:
   `[<certainty>] <text>`, then one line for each source.
   * `about`: an entity id, or the address or name itself (`type` if it could be something else). What is not in the case yet is added
@@ -220,7 +247,7 @@ session = chat.ChatSession(case_name: str, provider_id: str, actor: str = "ai:<p
 async for ev in session.stream(messages: list[dict]):   # [{"role":"user"|"assistant","content":str}]
     # ev: {"type":"delta","text"} | {"type":"tool_call","id","name","args"} |
     #     {"type":"tool_result","id","name","result"} | {"type":"approval_required","approval":{...}} |
-    #     {"type":"ai_web_required","case"} | {"type":"error","message"} | {"type":"done"}
+    #     {"type":"ai_web_required","case"} | {"type":"ai_images_required","case"} | {"type":"error","message"} | {"type":"done"}
 ```
 `ChatSession` refuses external providers when the case has `allow_external_llm=false`.
 
@@ -234,3 +261,8 @@ async for ev in session.stream(messages: list[dict]):   # [{"role":"user"|"assis
 * ⑫: show notes of an AI as such (studio-api.md, `ai-notes`).
 * ⑨ and ③: a `policy.toml` with a `tools` list of its own needs `record` in it, and `/var/lib/osint-ai/.claude/settings.json` is written when the
   image is built. Both reach an installed system only through the migration of the update.
+
+## 1.3.0: what changes for whom
+* ⑫: the setting `ai_images`, its question, the event `ai_images_required`, and pictures in `tool_result` (studio-api.md).
+* ⑨: a `policy.toml` with a `tools` list of its own needs `look` in it (the same rule as for `record`) and `allow_ai_images`.
+* ②: `python3-gi-cairo` belongs into the package list. WebKit's picture cannot be read without it; today it comes with mat2.
