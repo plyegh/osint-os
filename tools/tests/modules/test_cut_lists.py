@@ -50,9 +50,12 @@ def http(body: Any) -> Callable[[FakeContext], None]:
     return setup
 
 
-def github(url: str, params: Any, social: int = 0, profiles: int = 0, mails: int = 0) -> Any:
+def github(url: str, params: Any, social: int = 0, profiles: int = 0, mails: int = 0, repos: int = 0,
+           **repo: str) -> Any:
     if url.endswith("/social_accounts"):
         return [{"provider": "generic", "url": f"https://{h}/"} for h in names(social)]
+    if url.endswith("/repos"):
+        return [{"name": f"r{i}", **{k: v.format(i) for k, v in repo.items()}} for i in range(repos)]
     if url.endswith("/readme"):
         found = [site[2].format(f"abc{i}") for site in _SITES.values() for i in range(profiles)]
         return "\n".join(found + [f"mailto:{i}@example.co.kr" for i in range(mails)]).encode()
@@ -201,7 +204,8 @@ OVER: dict[str, list[tuple[Entity, Callable[[FakeContext], None]]]] = {
                             (Entity("email", "a@example.com"),
                              dns(TXT=[f'"v{i}"' for i in range(MAX_TXT + 1)]))],
     "person.github": [(Entity("username", "a"), http(partial(github, **kw))) for kw in (
-        {"social": 21}, {"profiles": 3}, {"mails": 11})],
+        {"social": 21}, {"profiles": 3}, {"mails": 11}, {"repos": 16}, {"repos": 6, "language": "L{}"},
+        {"repos": 101}, {"repos": 16, "homepage": "https://h{}.example.com/"})],
     "person.github_site": [(Entity("username", "a"), http(body)) for body in (
         "".join(f'<html><a rel=me href="https://{h}/">' for h in names(61)).encode(),
         "".join(f'<html><a href="mailto:{i}@example.co.kr">' for i in range(21)).encode())],

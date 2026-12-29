@@ -267,6 +267,37 @@ def _consume_approval(case: Any, approval_id: str, actor: str) -> bool:
     return True
 
 
+#: Attributes that help no reader: hashes and times of the evidence. ``entity_get`` shows everything.
+_DULL = frozenset({"evidence", "avatar_url", "github_id", "updated_at", "from_sender", "checked_here",
+                   "ai_input", "named_by_account"})
+_BRIEF = 700
+
+
+def brief_entity(row: Mapping[str, Any]) -> dict[str, Any]:
+    """An item as a model needs it to choose the next step: what it is, who found it, what is known."""
+    out: dict[str, Any] = {"id": row.get("id"), "by": row.get("sources") or []}
+    if row.get("trust") == "analyst":
+        out["entered_by_investigator"] = True
+    said, left = {}, _BRIEF
+    for k, v in (row.get("attrs") or {}).items():
+        if k in _DULL or v in (None, "", [], {}):
+            continue
+        v = v[:300] if isinstance(v, str) else v[:8] if isinstance(v, list) else v
+        size = len(json.dumps(v, ensure_ascii=False, default=str))
+        if size > left:
+            out["more"] = True          # entity_get has it
+            continue
+        left -= size
+        said[k] = v
+    return {**out, "attrs": said} if said else out
+
+
+def brief_relation(row: Mapping[str, Any]) -> dict[str, Any]:
+    attrs = row.get("attrs") or {}
+    return {"from": row.get("src"), "kind": row.get("kind"), "to": row.get("dst"),
+            **{k: attrs[k] for k in ("certainty", "role", "via") if attrs.get(k)}}
+
+
 # --------------------------------------------------------------------------- gateway
 class PolicyGateway:
     def __init__(self, policy: Policy | None = None, *, clock: Callable[[], float] = time.time,
@@ -391,7 +422,7 @@ class PolicyGateway:
                          "per run (pass an explicit 'modules' list)")
 
     @staticmethod
-    def _entity_for(case: Any, action: str, target: str) -> Any:
+    def _entity_for(case: Any, action: str, target: str, type_: str | None = None) -> Any:
         from ..core.case import LocalFileDenied, resolve_input
         from ..core.entities import Entity
         if action == "pivot":
@@ -402,7 +433,7 @@ class PolicyGateway:
         # Same resolver as Case.run, without local files: an AI client must never make the
         # engine hash / EXIF-read a file on this machine as the investigator.
         try:
-            return resolve_input(target, allow_local_files=False)
+            return resolve_input(target, allow_local_files=False, type=type_)
         except LocalFileDenied as e:
             raise Denied(str(e)) from e
 
@@ -472,17 +503,19 @@ class PolicyGateway:
     async def _collect(self, gen: AsyncIterator[Any], hide: Callable[[Any], Any],
                        turn: asyncio.Semaphore | None = None) -> dict[str, Any]:
         summary: dict[str, Any] = {"run_id": None, "status": "unknown", "stats": {}, "entities": [],
-                                   "relations": 0, "errors": [], "notes": [], "notes_left_out": 0}
+                                   "relations": [], "errors": [], "notes": [], "notes_left_out": 0}
+        found: dict[str, dict[str, Any]] = {}
+        links: dict[tuple[str, ...], dict[str, Any]] = {}
         async with turn or self._runs, asyncio.timeout(self.policy.run_timeout_seconds):
             async with contextlib.aclosing(gen):
                 async for ev in gen:
                     d = ev.to_dict() if hasattr(ev, "to_dict") else dict(ev)
                     summary["run_id"] = d.get("run_id")
                     kind, data = d.get("kind"), d.get("data") or {}
-                    if kind == "entity" and len(summary["entities"]) < self.policy.max_items:
-                        summary["entities"].append({k: data.get(k) for k in ("id", "type", "value")})
+                    if kind == "entity":
+                        found[str(data.get("id"))] = data       # the last one has what all modules gave
                     elif kind == "relation":
-                        summary["relations"] += 1
+                        links[tuple(str(data.get(k)) for k in ("src", "kind", "dst"))] = data
                     elif kind == "module_error" and len(summary["errors"]) < 50:
                         summary["errors"].append({"module": d.get("module"),
                                                   "message": hide(data.get("message"))})
@@ -498,6 +531,11 @@ class PolicyGateway:
                     elif kind == "finished":
                         summary["status"] = data.get("status")
                         summary["stats"] = {k: v for k, v in data.items() if k != "status"}
+        top = self.policy.max_items
+        summary["entities"] = [brief_entity(x) for x in list(found.values())[:top]]
+        summary["relations"] = [brief_relation(x) for x in list(links.values())[:top]]
+        if left := max(0, len(found) - top) + max(0, len(links) - top):
+            summary["left_out"] = left                          # graph_query shows them
         return summary
 
     # ------------------------------------------------------------------ tools
@@ -511,9 +549,19 @@ class PolicyGateway:
 
     async def _t_list_modules(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         from .. import api
-        keep = ("name", "title", "description", "category", "input_types", "output_types", "level",
-                "available")
-        return [{k: m.get(k) for k in keep} for m in api.list_modules()]
+        from ..config import load_config
+        want, strict = a.get("type"), load_config().tor_strict
+        out = []
+        for m in api.list_modules():
+            if want and want not in m["input_types"]:
+                continue
+            row = {"name": m["name"], "input": m["input_types"], "level": m["level"],
+                   "does": str(m["description"]) if want else str(m["title"])}
+            why = "" if m["available"] else str(m["reason"])
+            if not why and strict and m.get("resolves_target"):
+                why = 'looks names up in DNS, which "Tor only" blocks'
+            out.append({**row, "not_available": why} if why else row)
+        return out
 
     async def _t_case_list(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         from .. import api
@@ -542,11 +590,11 @@ class PolicyGateway:
 
     async def _t_run_passive(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         level = self._check_level(case, a)
-        ent = self._entity_for(case, "run", a["input"])
+        ent = self._entity_for(case, "run", a["input"], a.get("type"))
         self._check_scope(case, ent, level)
         self._check_modules(a.get("modules"), ent.type, level)
         modules, note = self._passive_modules(case, ent, a.get("modules"), level)
-        gen = case.run(a["input"], modules=modules, level_max=level, actor=actor,
+        gen = case.run(a["input"], modules=modules, level_max=level, actor=actor, type=a.get("type"),
                        vouched=self.pages.allowed(case, ent))
         return {**await self._collect(gen, hider(case)), **note}
 
@@ -561,6 +609,27 @@ class PolicyGateway:
         return {**await self._collect(gen, hider(case)), **note}
 
     async def _t_open_page(self, actor: str, a: dict[str, Any], case: Any) -> Any:
+        if bool(a.get("url")) == bool(a.get("urls")):
+            raise ValueError("give either url or urls")
+        if a.get("url"):
+            return await self._visit(actor, a, case, self.policy.max_page_chars)
+        if not self._web(case):
+            raise self._web_off("open_page")
+        urls = list(dict.fromkeys(a["urls"]))
+        size = max(1500, self.policy.max_page_chars * 2 // len(urls))
+
+        async def one(i: int, url: str) -> dict[str, Any]:
+            if i and not self.rate.hit(actor):      # every page counts as a call
+                return {"url": url, "error": f"rate limit ({self.policy.max_calls_per_minute} calls/minute)"}
+            try:
+                return await self._visit(actor, {**a, "url": url}, case, size)
+            except (Denied, LookupError, ValueError, TypeError, RuntimeError, OSError, TimeoutError,
+                    sqlite3.Error) as e:
+                return {"url": url, "error": str(e) or type(e).__name__}
+        return {"pages": await asyncio.gather(*(one(i, u) for i, u in enumerate(urls)))}
+
+    async def _visit(self, actor: str, a: dict[str, Any], case: Any, size: int) -> dict[str, Any]:
+        from ..core.backlinks import tie
         from ..core.egress import EgressPolicy
         from ..core.entities import Entity
         from ..core.runtime import Runtime
@@ -598,8 +667,55 @@ class PolicyGateway:
             self.pages.remember(case, ent.value, rendered, now, page)
             here = Entity("url", page["url"]).id if page["access"] == "ok" else ""
             self.pages.offer(case, [page["url"], *page["page"].links] if here else [], here)
-        return {**view(page, offset=a.get("offset", 0), find=a.get("find", ""),
-                       size=self.policy.max_page_chars), **more}
+            if here:
+                links = page["page"].links
+                if ties := await case.store.write(tie, case.store, page["url"], links, "web.page"):
+                    more["ties"] = ties
+        if re.fullmatch(r"https?://[^/]+/@[\w.-]+/?", page["url"]) and self._takes("person.mastodon", ent):
+            more["better"] = "run_passive with modules [person.mastodon] reads profile and posts"
+        return {"entity_id": Entity("url", page["url"]).id,
+                **view(page, offset=a.get("offset", 0), find=a.get("find", ""), size=size), **more}
+
+    @staticmethod
+    def _takes(name: str, ent: Any) -> bool:
+        from ..core.registry import default_registry
+        cls = default_registry().get(name)
+        return cls is not None and ent.type in cls.input_types
+
+    async def _t_record(self, actor: str, a: dict[str, Any], case: Any) -> Any:
+        """What an AI concluded, as notes under its own name, never as the word of the investigator."""
+        done: list[dict[str, Any]] = []
+        for f in a["facts"]:
+            try:
+                eid = self._about(case, f["about"], f.get("type"))
+            except (Denied, LookupError, ValueError, OSError) as e:
+                done.append({"about": f["about"][:200], "error": str(e)})
+                continue
+            said = f"[{f['certainty']}] {clean_text(f['text'], 2000)}"
+            if f.get("sources"):
+                said += "\n" + "\n".join(clean_text(x, 500) for x in f["sources"])
+            again = any(n["text"] == said and n["actor"] == actor for n in case.store.notes(eid))
+            if not again:
+                case.add_note(eid, said, actor)
+            done.append({"entity_id": eid, "recorded": "already there" if again else True})
+        return {"facts": done}
+
+    @staticmethod
+    def _about(case: Any, about: str, type_: str | None) -> str:
+        """The item of the case that is meant; a new one for an address, name ... that is not in it yet."""
+        from ..core.case import resolve_input
+        from ..core.registry import entity_from_id
+        if case.store.get_entity(about) is not None:
+            return about
+        ent = entity_from_id(about) if type_ is None else None
+        ent = ent or resolve_input(about, allow_local_files=False, type=type_)
+        for t in ("account", ent.type):                 # https://github.com/name is there as an account
+            if ent.type in ("url", "account") and case.store.get_entity(f"{t}:{ent.value}") is not None:
+                return f"{t}:{ent.value}"
+        if case.store.get_entity(ent.id) is None:
+            ent.trust, ent.sources = "untrusted", ["input"]     # typed in by an AI: see ai/pages.py
+            case.store.upsert_entity(ent)
+        return str(ent.id)
 
     async def _t_graph_query(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         limit = min(a.get("limit", 100), self.policy.max_items)
@@ -607,7 +723,8 @@ class PolicyGateway:
         ids = {e["id"] for e in ents}
         rels = [r for r in case.relations() if r["src"] in ids or r["dst"] in ids][: self.policy.max_items]
         shown = ids | {r["id"] for r in rels}       # "gone": no source has shown it since a check
-        return {"entities": ents, "relations": rels,
+        return {"entities": [brief_entity(e) for e in ents], "relations": [brief_relation(r) for r in rels],
+                "total": case.store.count_entities(type=a.get("type"), q=a.get("q")),
                 "gone": [{"id": k, **v} for k, v in case.gone().items() if k in shown]}
 
     async def _t_entity_get(self, actor: str, a: dict[str, Any], case: Any) -> Any:

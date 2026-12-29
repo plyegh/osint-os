@@ -195,3 +195,10 @@ def test_graph_without_reading_the_attributes(tmp_path, cfg) -> None:
         assert [e["data"].get("role") for e in roles["edges"] if e["data"]["id"] == with_role.id] == [
             ("registrant" * 30)[:200]]
         assert sum("role" in e["data"] for e in roles["edges"]) == 1
+
+
+def test_what_shows_an_account_at_one_time_is_replaced() -> None:
+    from osint_os.core.store import merge_attrs
+    old = {"repos": [{"name": "a", "stars": 1}], "urls": ["x"]}
+    assert merge_attrs(old, {"repos": [{"name": "a", "stars": 2}], "urls": ["y"]}) == {
+        "repos": [{"name": "a", "stars": 2}], "urls": ["x", "y"]}

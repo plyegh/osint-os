@@ -29,6 +29,10 @@ def _obj(props: dict[str, Any], required: list[str]) -> dict[str, Any]:
     return {"type": "object", "properties": props, "required": required, "additionalProperties": False}
 
 
+_type = {"type": "string", "pattern": r"^[a-z_]{2,32}$",
+         "description": "Entity type (username, email, domain, url, ...) if it could be taken for another."}
+
+
 TOOLS: dict[str, dict[str, Any]] = {
     "detect": {
         "description": ("Detect the entity type(s) of an input string (domain, email, ip, username, "
@@ -45,9 +49,10 @@ TOOLS: dict[str, dict[str, Any]] = {
         }, ["text"]),
     },
     "list_modules": {
-        "description": ("List the engine's collection modules (name, input types, level, availability). "
-                        "Look here once, then name the modules that fit instead of running all."),
-        "input_schema": _obj({}, []),
+        "description": ("List the engine's collection modules. With type (username, email, domain, url, "
+                        "person, organization, ip, image, geo, ...): only those that take it, with what they "
+                        "do. Then name the modules that fit instead of running all."),
+        "input_schema": _obj({"type": {"type": "string", "pattern": r"^[a-z_]{2,32}$"}}, []),
     },
     "case_list": {
         "description": "List investigations (cases) this assistant may access.",
@@ -62,12 +67,13 @@ TOOLS: dict[str, dict[str, Any]] = {
     },
     "run_passive": {
         "description": ("Run collection modules on an input (user name, e-mail address, domain, URL, "
-                        "...) and store the findings in the case. 'notes' and 'errors' say what was not "
-                        "checked. Modules that send the name to outside servers (person.maigret, "
-                        "infra.dns, ...) need the case setting ai_web, or a target in the case scope or "
-                        "entered by the investigator."),
+                        "...) and store the findings in the case. The answer has what each module found and "
+                        "how it is connected; 'certainty' both_ways: both sides name each other. 'notes' and "
+                        "'errors' say what was not checked. Modules that send the name to outside servers "
+                        "(person.maigret, infra.dns, ...) need the case setting ai_web, or a target in the "
+                        "case scope or entered by the investigator."),
         "input_schema": _obj({"case": _case, "input": {"type": "string", "minLength": 1, "maxLength": 2000},
-                              "modules": _modules, "level": _level_run}, ["case", "input"]),
+                              "type": _type, "modules": _modules, "level": _level_run}, ["case", "input"]),
     },
     "pivot_passive": {
         "description": ("Run modules on an entity that is already in the case: the usual next step after a "
@@ -76,7 +82,7 @@ TOOLS: dict[str, dict[str, Any]] = {
                               "modules": _modules, "level": _level_run}, ["case", "entity_id"]),
     },
     "open_page": {
-        "description": ("Read one public web page (GET, no login, no forms): title, main text, numbered "
+        "description": ("Read public web pages (GET, no login, no forms): title, main text, numbered "
                         "links ('[3]' in the text is link 3), mailto addresses, HTTP status. Use it for "
                         "profiles, personal sites and links found so far; the page is saved as evidence. "
                         "'access' says whether the site shows the page: ok, login, captcha, blocked, "
@@ -84,15 +90,39 @@ TOOLS: dict[str, dict[str, Any]] = {
                         "call again with offset = next_offset, or with find. Set render when the text is "
                         "almost empty because JavaScript makes the page. Needs the case setting ai_web. "
                         "Allowed addresses: links on pages you opened, addresses in the case, and short "
-                        "plain ones you know, such as https://github.com/name."),
+                        "plain ones you know, such as https://github.com/name. Give urls to read up to 8 at "
+                        "once, the texts are shorter then. 'ties': items of the case that the page links to, "
+                        "both_ways when they link here too."),
         "input_schema": _obj({
             "case": _case,
             "url": {"type": "string", "minLength": 4, "maxLength": 4000},
+            "urls": {"type": "array", "minItems": 1, "maxItems": 8,
+                     "items": {"type": "string", "minLength": 4, "maxLength": 4000},
+                     "description": "Several pages in one call, instead of url."},
             "render": {"type": "boolean", "description": "Run the JavaScript of the page first (slower)."},
             "find": {"type": "string", "minLength": 1, "maxLength": 100,
                      "description": "Only the passages and links that contain this text."},
             "offset": {"type": "integer", "minimum": 0, "maximum": 1_000_000},
-        }, ["case", "url"]),
+        }, ["case"]),
+    },
+    "record": {
+        "description": ("Write conclusions into the case, each on the item it is about, so that the "
+                        "investigator finds them there and in the report: who an account belongs to and "
+                        "why, a fact with its source, or that a hit is somebody else. They are marked as "
+                        "written by an AI."),
+        "input_schema": _obj({
+            "case": _case,
+            "facts": {"type": "array", "minItems": 1, "maxItems": 30, "items": _obj({
+                "about": {"type": "string", "minLength": 1, "maxLength": 2000,
+                          "description": "Entity id, or the address or name itself."},
+                "type": _type,
+                "text": {"type": "string", "minLength": 1, "maxLength": 2000,
+                         "description": "In the language of the investigator."},
+                "certainty": {"type": "string", "enum": ["sure", "likely", "weak", "someone_else"]},
+                "sources": {"type": "array", "maxItems": 10, "items": {"type": "string", "maxLength": 2000},
+                            "description": "Addresses where it can be read."},
+            }, ["about", "text", "certainty"])},
+        }, ["case", "facts"]),
     },
     "graph_query": {
         "description": ("Query entities (optionally by type / substring) and their relations in a case. "
@@ -212,8 +242,8 @@ def _check(value: Any, schema: dict[str, Any], where: str) -> None:
     elif t == "array":
         if not isinstance(value, list):
             raise ToolArgError(f"{where}: expected array")
-        if len(value) > schema.get("maxItems", 100):
-            raise ToolArgError(f"{where}: too many items")
+        if not schema.get("minItems", 0) <= len(value) <= schema.get("maxItems", 100):
+            raise ToolArgError(f"{where}: too many items or none")
         for i, v in enumerate(value):
             _check(v, schema["items"], f"{where}[{i}]")
     else:  # pragma: no cover - schema bug

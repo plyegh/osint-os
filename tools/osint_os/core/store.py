@@ -76,11 +76,15 @@ def _union(a: list[Any], b: list[Any]) -> list[Any]:
     return out
 
 
+_AS_READ = frozenset({"repos", "languages", "posts"})
+
+
 def merge_attrs(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
-    """Shallow merge: new keys win, lists are unioned (order preserved, de-duplicated)."""
+    """Shallow merge: new keys win, lists are unioned (order preserved, de-duplicated). Lists that show an
+    account at one time (``_AS_READ``) are replaced: a repository with a new star is no second one."""
     out = dict(old)
     for k, v in new.items():
-        if isinstance(v, list) and isinstance(out.get(k), list):
+        if k not in _AS_READ and isinstance(v, list) and isinstance(out.get(k), list):
             out[k] = _union(out[k], v)
         else:
             out[k] = v

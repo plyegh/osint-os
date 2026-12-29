@@ -16,6 +16,7 @@ from .gitxray import GitXray
 from .gravatar import Gravatar
 from .keybase import Keybase
 from .keyword import KeywordLinks
+from .mastodon import Mastodon
 from .own_page import GitHubSite, PageLinksModule
 from .pgp import OpenPgpKey
 from .phone import PhoneNumber
@@ -40,4 +41,5 @@ MODULES: list[type[Module]] = [
     Sanctions,
     Wikidata,
     Bluesky,
+    Mastodon,
 ]

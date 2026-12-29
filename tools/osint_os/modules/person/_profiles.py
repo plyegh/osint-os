@@ -144,6 +144,7 @@ def profile_of(url: str, me: bool = False) -> Profile | None:
         ok = name not in _NOT_A_HOST and path in ("", "/")
         return Profile(_HOSTED[parent], name, f"https://{host}/", hosted=True) if ok else None
     if me and (m := re.fullmatch(r"/@([A-Za-z0-9_]+(?:[.-]+[A-Za-z0-9_]+)*)/?", path[:100])):
+        host = (u.hostname or "").lower()       # m.example.org is a server of its own, no mobile version
         return Profile(host, m[1].lower(), f"https://{host}/@{m[1]}")
     return None
 

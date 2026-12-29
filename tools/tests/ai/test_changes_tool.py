@@ -63,8 +63,7 @@ async def test_reads_wrapped_limited_and_leaves_them_unseen(watched, make_gw, ma
     assert res["ok"] and res["preamble"].startswith("Collected data")
     first = res["data"]["changes"][0]
     assert first["id"] == 3 and first["ts"] == 300.0
-    assert all(set(first[k]) == {"untrusted"} for k in ("subject", "kind", "attr", "module", "old"))
-    assert set(first["new"]["_pairs"][0]["key"]) == {"untrusted"}           # hostile keys are wrapped too
+    assert isinstance(first["new"]["_pairs"][0]["key"], str)                # a hostile key is no field name
     assert "\x1b" not in json.dumps(res) and "\\u202e" not in json.dumps(res)
     watch, = unwrap(res["data"])["watches"]
     assert watch["not_checked"][0]["code"] == "offline" and set(watch) == {

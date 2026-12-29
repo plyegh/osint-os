@@ -3,14 +3,14 @@
   "permissions": {
     "defaultMode": "default",
     "allow": [
-      "mcp__osint"
+      "mcp__osint",
+      "WebSearch"
     ],
     "ask": [
       "Bash",
       "Edit",
       "Write",
-      "NotebookEdit",
-      "WebSearch"
+      "NotebookEdit"
     ],
     "deny": [
       "WebFetch",

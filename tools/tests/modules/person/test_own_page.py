@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 
 import httpx
 import pytest
@@ -14,6 +15,7 @@ from osint_os.core.egress import EgressPolicy
 from osint_os.core.entities import Entity
 from osint_os.core.module import EgressDenied, ModuleError
 from osint_os.modules.person._profiles import github, pick, profile_of, read_html, read_text
+from osint_os.modules.person._text import html_text, markdown_text
 from osint_os.modules.person.github import GitHubProfile
 from osint_os.modules.person.keybase import Keybase
 from osint_os.modules.person.own_page import GitHubSite, PageLinksModule, _open
@@ -84,6 +86,8 @@ def test_no_profile(url):
 def test_fediverse_only_with_rel_me():
     p = profile_of("https://infosec.exchange/@Foo", me=True)
     assert p and (p.site, p.name) == ("infosec.exchange", "foo")
+    p = profile_of("https://m.cmx.im/@Foo", me=True)        # no mobile version of cmx.im
+    assert p and (p.site, p.url) == ("m.cmx.im", "https://m.cmx.im/@Foo")
 
 
 def test_lists_of_people_are_left_out():
@@ -255,10 +259,11 @@ API = "https://api.github.com/users/gildong"
 README = "https://api.github.com/repos/gildong/gildong/readme"
 
 
-async def profile(social, readme, user=USER, **kw):
+async def profile(social, readme, user=USER, repos=None, **kw):
     ctx = FakeContext(GitHubProfile)
     ctx.http.add(API, resp(user, **kw))
     ctx.http.add(API + "/social_accounts", social)
+    ctx.http.add(API + "/repos", repos or resp([]), params={"sort": "pushed", "per_page": "100"})
     ctx.http.add(README, readme)
     return ctx, await run_module(GitHubProfile, ctx, ME)
 
@@ -274,7 +279,7 @@ async def test_github_social_accounts_and_readme():
     readme = "[site](https://gildong.github.io) https://solved.ac/gildong https://python.org "
     readme += "https://github.com/friend"
     ctx, r = await profile(resp(social), resp(readme))
-    assert len(ctx.http.calls) == 3 and len(r.evidence) == 3 and not r.logs
+    assert len(ctx.http.calls) == 4 and len(r.evidence) == 4 and not r.logs
     assert r.values("account") == {
         ACC, "https://x.com/gil_dong", "https://linkedin.com/in/gildong-hong", "https://mastodon.social/@Gildong",
         "https://solved.ac/profile/gildong"}
@@ -286,23 +291,100 @@ async def test_github_social_accounts_and_readme():
 
 
 async def test_github_extras_that_fail_keep_the_profile():
-    for social, readme, calls in ((resp("no", status=500), resp("", status=404), 3),
-                                  (resp({"a": 1}), resp(""), 3),
-                                  (resp([]), ModuleError("no answer", code="timeout"), 3),
+    for social, readme, calls in ((resp("no", status=500), resp("", status=404), 4),
+                                  (resp({"a": 1}), resp(""), 4),
+                                  (resp([]), ModuleError("no answer", code="timeout"), 4),
                                   (resp("no", status=429), resp(""), 2)):
         ctx, r = await profile(social, readme)
         assert ACC in r.values("account") and len(ctx.http.calls) == calls
-        assert [(x.code, x.about) for x in r.logs] == [("partial", ("mentions", "links_to"))]
+        assert [(x.code, x.about) for x in r.logs] == [
+            ("partial", ("mentions", "links_to", "repos", "languages", "readme"))]
     ctx, r = await profile(resp([]), resp(""), headers={"X-RateLimit-Remaining": "1"})
     assert len(ctx.http.calls) == 1 and [x.code for x in r.logs] == ["partial"]
 
 
 async def test_github_readme_of_an_organization_or_of_somebody_else():
     ctx, r = await profile(resp([]), resp(""), user={**USER, "type": "Organization"})
-    assert len(ctx.http.calls) == 2 and not r.logs
+    assert len(ctx.http.calls) == 3 and not r.logs
     moved = resp("https://x.com/new_owner", final_url="https://api.github.com/repositories/1/readme")
     _ctx, r = await profile(resp([]), moved)
-    assert "https://x.com/new_owner" not in r.values("account") and len(r.evidence) == 2
+    assert "https://x.com/new_owner" not in r.values("account") and len(r.evidence) == 3
+
+
+# ---------------------------------------------------------------- repositories and README text
+def repo(name, **kw):
+    return {"name": name, "fork": False, "stargazers_count": 1, "pushed_at": "2026-05-01T10:00:00Z", **kw}
+
+
+async def test_github_repositories():
+    repos = [repo("a-fork", fork=True, homepage="https://upstream.org", language="C"),
+             repo("tool", description="A " + "x" * 300, homepage="gildong.kr/tool", language="Python",
+                  stargazers_count=7),
+             repo("site", homepage="https://velog.io/@gil", language="Python"),
+             repo("go", language="Go", homepage=""),
+             repo("bad", homepage="javascript:alert(1)", stargazers_count="9", pushed_at="soon",
+                  description=["x"]),
+             repo("long", homepage="https://e.org/" + "x" * 3000, description="\ud800 half"),
+             repo("same", homepage="gildong.kr/tool"), repo("hidden", private=True),
+             "junk", {}, {"name": None}]
+    ctx, r = await profile(resp([]), resp("", status=404), repos=resp(repos))
+    got = r.get("account", ACC).attrs
+    assert [x["name"] for x in got["repos"]] == ["tool", "site", "go", "bad", "long", "same", "a-fork"]
+    assert got["repos"][0] == {"name": "tool", "description": "A " + "x" * 197 + "…",
+                               "homepage": "gildong.kr/tool", "language": "Python",
+                               "stars": 7, "pushed": "2026-05-01T10:00:00Z"}
+    assert got["repos"][3] == {"name": "bad", "homepage": "javascript:alert(1)"}
+    assert got["repos"][4]["description"] == "? half" and "homepage" not in got["repos"][4]
+    assert got["repos"][-1]["fork"] is True and got["languages"] == ["Python", "Go"]
+    assert r.values("url") == {SITE, "https://gildong.kr/tool"}
+    assert "https://velog.io/@gil/posts" in r.values("account")
+    [lead] = [x for x in r.relations if x.dst == "url:https://gildong.kr/tool"]
+    assert lead.attrs == {"via": "github-repo", "certainty": "one_way", "repo": "tool"} and not r.logs
+    assert ctx.http.calls[2][1] == API + "/repos?per_page=100&sort=pushed"
+
+
+async def test_github_repository_limits():
+    many = [repo(f"r{i}", language=f"L{i}", homepage=f"https://h{i}.org/") for i in range(100)]
+    _ctx, r = await profile(resp([]), resp(""), repos=resp(many), user={**USER, "public_repos": 250})
+    got = r.get("account", ACC).attrs
+    assert len(got["repos"]) == 15 and len(got["languages"]) == 5 and len(r.values("url")) == 16
+    assert [x.code for x in r.logs] == ["partial"] and "of 250" in r.logs[0].message
+
+
+async def test_github_limit_in_the_middle_keeps_what_was_read():
+    social = resp([{"url": "https://gildong.kr"}])
+    full = resp({}, status=403, headers={"X-RateLimit-Remaining": "0"})
+    ctx, r = await profile(social, resp("text"), repos=full)
+    assert len(ctx.http.calls) == 3 and "https://gildong.kr/" in r.values("url")
+    [said] = r.logs
+    assert said.code == "partial" and "the repositories, the README" in said.message
+    assert "rate limited" in said.message
+    for broken in (resp({"a": 1}), resp("no", status=500), resp("<html>")):
+        _ctx, r = await profile(social, resp("text"), repos=broken)
+        assert r.get("account", ACC).attrs["readme"] == "text" and [x.code for x in r.logs] == ["partial"]
+
+
+async def test_github_readme_text():
+    readme = ('<h1 align="center">Hi &amp; hello</h1>\n<!-- secret --><script>x()</script>\n## About\n\n\n\n'
+              "[![Python](https://img.shields.io/x)](https://python.org) I **build** "
+              "[tools](https://t.org/a) "
+              '<https://auto.org/b>\n<img src="x" alt="cat">\n')
+    _ctx, r = await profile(resp([]), resp(readme + "z" * 5000))
+    text = r.get("account", ACC).attrs["readme"]
+    assert text.startswith("Hi & hello\n\nAbout\n\nPython (https://python.org) I build "
+                           "tools (https://t.org/a) https://auto.org/b\ncat\nzzz")
+    assert len(text) == 1500 and text.endswith("…")
+
+
+@pytest.mark.parametrize("hostile", [
+    "<a ", "<", "<!--", "<![", "&#x", "[", "[a](", "![", "[[a](b)](", "**", "# ", "<x@", "<https://",
+    " ", "\n",
+    "<p>", "\r"])
+def test_hostile_markup_is_quick(hostile):
+    start = time.monotonic()
+    assert len(markdown_text(hostile.encode() * 100_000, 1500)) <= 1500
+    assert len(html_text(hostile * 100_000, 300)[0]) <= 300
+    assert time.monotonic() - start < 2
 
 
 # ---------------------------------------------------------------- person.keybase

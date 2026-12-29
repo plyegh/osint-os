@@ -26,8 +26,8 @@ async def test_findings_wrapped_limited_read_only(make_gw, make_case, opener, mo
     assert res["ok"] and res["data"]["total"] == 3 and len(res["data"]["findings"]) == 1
     first = res["data"]["findings"][0]
     assert set(first) == {"id", "severity", "kind", "params", "entity_id", "module", "evidence", "status"}
-    assert set(first["params"]["text"]) == {"untrusted"}
-    assert set(first["params"]["_pairs"][0]["key"]) == {"untrusted"}      # hostile keys are wrapped too
+    assert isinstance(first["params"]["text"], str)
+    assert isinstance(first["params"]["_pairs"][0]["key"], str)           # a hostile key is no field name
     assert "\x1b" not in json.dumps(res) and "\\u202e" not in json.dumps(res)
     res = await gw.call("mcp:local", "findings", {"case": "c1", "severity": "check", "status": "open"})
     assert [f["id"] for f in unwrap(res["data"])["findings"]] == ["f1"]

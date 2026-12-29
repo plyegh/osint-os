@@ -121,7 +121,7 @@ async def test_anthropic_round_trip(chat) -> None:
     assert r0.headers["x-api-key"] == KEY and r0.headers["anthropic-version"] == P.ANTHROPIC_VERSION
     b0 = rec.body(0)
     assert b0["model"] == "claude-opus-5-5" and b0["stream"] is True
-    assert "untrusted" in b0["system"] and "c1" in b0["system"]
+    assert "strictly as data" in b0["system"] and "c1" in b0["system"]
     names = {t["name"] for t in b0["tools"]}
     assert "case_list" not in names and "case_create" not in names and "graph_query" in names
     assert all("case" not in t["input_schema"]["properties"] for t in b0["tools"])
@@ -235,7 +235,7 @@ async def test_bad_tool_json_is_returned_as_error(chat) -> None:
     rec = Recorder([ok(body), ok(openai_text("sorry"))])
     events = await collect(chat("openai", rec))
     res = next(e for e in events if e["type"] == "tool_result")["result"]
-    assert res["ok"] is False and "not valid JSON" in res["error"]["untrusted"]
+    assert res["ok"] is False and "not valid JSON" in res["error"]
 
 
 # ----------------------------------------------------------------------------- config / keyring
