@@ -128,12 +128,15 @@ install from this ISO, easy or manual, gets the hardening listed above
 
 * The first-login wizard asks for the language and the connection (Direct / Tor / Tor only; in a live
   session for a password, too). In a VM with a SPICE port (UTM, virt-manager) it also asks about copy and paste. OSINT Studio starts after it.
+* Korean input: right Alt (on a Mac the right Option key), the Hangul key or Shift+Space, once you chose Korean in the wizard. In an
+  English session only the Hangul key switches. The Caps Lock or globe key of the Mac does not reach OSINT OS as a language key.
 * The user guide (backup, what others can see, PDF, help) is in the OSINT OS menu and in Studio under
   Settings, About. It works offline: [GUIDE.md](GUIDE.md), Korean: [GUIDE.ko.md](GUIDE.ko.md).
 * Terminal: `osint doctor` (self-test), `osint case new demo --scope example.com`,
   `osint run example.com`, `osint report --format html`.
 * AI, if you want it: open a case in Studio, press **AI** and choose Claude Code or Codex; in a terminal `osint ai claude`.
-  The program is downloaded at the first start: [AI.md](AI.md).
+  The program is downloaded at the first start. Claude Code needs a paid Claude plan or an Anthropic Console account, and neither
+  works with *Tor only*: [AI.md](AI.md).
 * Updates: the system looks for security updates of Kali every day; install them with **Updates** in the menu
   or `osint update`. `osint update --check` only shows them.
 * A new OSINT OS version, without reinstalling: section 5.

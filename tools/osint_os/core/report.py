@@ -223,7 +223,7 @@ WORDS: dict[str, tuple[str, str]] = {
     "notes": ("Notes", "메모"),
     "by_ai": ("written by an AI, not checked by a person", "AI가 적음, 사람이 확인하지 않음"),
     "source_ai": ("written by an AI", "AI가 적음"),
-    "ai_summary": ("Summary by an AI", "AI가 쓴 정리"),
+    "ai_summary": ("Summary by an AI", "AI가 쓴 요약"),
     "ai_summary_note": ("Written by an AI, not checked by a person. These are its conclusions, not findings "
                         "of this report.",
                         "AI가 적었고 사람이 확인하지 않았습니다. 이 보고서가 확인한 사실이 아니라 AI가 내린 "

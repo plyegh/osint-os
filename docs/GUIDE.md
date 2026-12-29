@@ -80,14 +80,16 @@ The computer's clock stays in UTC, because a browser tells the sites you visit t
 AI is off at first, and everything works without it.
 
 1. Open a case and press **AI** at the top right.
-2. Choose **Open Claude Code** or **Open Codex**. The first time, Studio asks whether an outside AI may read this case, and whether it may open web pages.
-3. The program opens on the right. The first time it is downloaded; type your login password for that. Then sign in with your own account as the program tells you. Click a link in it to open it in Firefox. Copy with Ctrl+Shift+C, paste with Ctrl+Shift+V.
-4. Write what you want to know, for example: "Which accounts belong to the owner of this site?"
+2. Choose **Open Claude Code** or **Open Codex**. The first time, Studio asks whether an outside AI may read this case, and whether it may open web pages. A real investigation needs both.
+3. The program opens on the right. The first time it is downloaded; type your login password for that, not the one of the disk. You may see nothing while you type. Then sign in with your own account as the program tells you: click the link to open it in Firefox, and if Firefox shows a code, paste it into the program. Claude Code needs a paid Claude plan or an Anthropic Console account. Copy with Ctrl+Shift+C, paste with Ctrl+Shift+V.
+4. Write what you want to know, for example: "Follow the user name `example`. Which accounts belong to the same person?"
+5. The AI writes its conclusions and a summary into the case. You find them under **Key findings**, marked as written by an AI. Look at the sources yourself.
 
 An API key or a local model (Ollama) also works: set it up under **Settings**, **AI providers**.
 
 - **What the AI reads from the case goes to its company.** You decide for each case. Do not use an outside AI for sensitive cases.
-- With **AI may open web pages** on, the AI visits public pages without asking each time. The sites see a visit from your connection. Every page is kept in the case. It also takes pictures and documents of pages into the case and reads what is in them. You can turn this off at any time in the case settings.
+- With **AI may open web pages** on, the AI visits public pages and searches the web without asking each time. The sites see a visit from your connection; the search words go to the AI company. Every page is kept in the case. It also takes pictures and documents of pages into the case and reads what is in them. You can turn this off at any time in the case settings.
+- With **AI may see pictures** on, it also looks at the photos of the case. Nothing in a picture can be hidden from it.
 - It never signs in to a site and does not get past CAPTCHAs or blocks. Scans always need your approval.
 - What it reads on a page can be wrong, or written to mislead the AI. Check its findings yourself.
 - Claude Code and Codex do not use Tor and do not work with **Tor only**.

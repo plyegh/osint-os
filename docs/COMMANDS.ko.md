@@ -107,7 +107,7 @@ osint run https://서버/@이름 -m person.mastodon --direct
 | `osint approvals list` | AI가 요청한 일을 보여 줍니다 |
 | `osint approvals approve ID` | 승인 창을 엽니다. 거절은 `deny`입니다 |
 
-AI가 무엇을 할 수 있고 없는지는 [AI가 작동하는 방식](AI.ko.md)에 있습니다.
+AI가 무엇을 할 수 있고 없는지는 [케이스에서 AI 쓰기](AI.ko.md)에 있습니다.
 
 ## `sudo`를 붙일 때
 

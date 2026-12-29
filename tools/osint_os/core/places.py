@@ -141,7 +141,7 @@ def near_value(value: str) -> dict[str, Any] | None:
 def words(found: dict[str, Any], *, ko: bool = False) -> str:
     """One line for a report or a terminal."""
     if "none_within_km" in found:
-        return (f"{found['none_within_km']} km 안에 아는 도시가 없음" if ko
+        return (f"{found['none_within_km']} km 안에 목록에 있는 도시가 없음" if ko
                 else f"no known town within {found['none_within_km']} km")
 
     def one(t: dict[str, Any]) -> str:

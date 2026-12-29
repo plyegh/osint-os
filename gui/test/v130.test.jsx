@@ -44,8 +44,8 @@ describe('pictures of an answer', () => {
 });
 
 it('the consent says that nothing can be hidden, in the agreed words', () => {
-  expect(`${STRINGS.en['case.imagesAsk']} ${STRINGS.en['case.imagesHint']}`).toBe('May the AI see the pictures of this case? With an outside AI they go to that company. Nothing in a picture can be hidden: an identity card, a card number or a face is seen as it is. Place and time stored in the file are not sent.');
-  expect(`${STRINGS.ko['case.imagesAsk']} ${STRINGS.ko['case.imagesHint']}`).toBe('AI가 이 케이스의 사진을 봐도 될까요? 외부 AI를 쓰면 사진이 그 회사로 갑니다. 사진 속 내용은 가릴 수 없어서 신분증, 카드 번호, 얼굴도 그대로 보입니다. 파일에 저장된 장소와 시각은 보내지 않습니다.');
+  expect(`${STRINGS.en['case.imagesAsk']} ${STRINGS.en['case.imagesHint']}`).toBe('May the AI see the pictures of this case? With an outside AI they go to that company. Nothing in a picture can be hidden: an identity card, a card number or a face is seen as it is. The copy for the AI has no place and time in it, but the AI can read those that are already in the case.');
+  expect(`${STRINGS.ko['case.imagesAsk']} ${STRINGS.ko['case.imagesHint']}`).toBe('AI가 이 케이스의 사진을 봐도 될까요? 외부 AI를 쓰면 사진이 그 회사로 가요. 사진 속 내용은 가릴 수 없어서 신분증, 카드 번호, 얼굴도 그대로 보여요. AI가 받는 사본에는 장소와 시각이 없지만, 케이스에 이미 있는 장소와 시각은 AI가 읽을 수 있어요.');
 });
 
 it('the ten-second look brings refusals, also when no note is new', async () => {

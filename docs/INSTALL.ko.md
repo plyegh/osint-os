@@ -44,7 +44,7 @@ gh attestation verify osint-os-<버전>-arm64.iso --repo plyegh/osint-os \
 
 1. **+**, **Virtualize**, **Linux** 순서로 고릅니다. Emulate가 아닙니다.
 2. **Use Apple Virtualization**은 끄고, arm64 ISO를 Boot ISO Image로 고릅니다.
-3. 메모리 4096MB 이상, CPU 4개, 저장 공간 40GB로 정합니다.
+3. 메모리 4096MB 이상(AI까지 쓰면 8192MB), CPU 4개, 저장 공간 40GB로 정합니다.
 4. 공유 폴더는 고르지 않습니다.
 5. 시작하기 전에 설정에서 Network를 **Shared Network**로 바꿉니다. Sharing의 디렉터리 공유는 **없음**으로 둡니다.
 6. Mac과 복사해서 붙여넣고 싶으면 Sharing의 클립보드 공유를 **켭니다** ([아래](#내-컴퓨터와-복사-붙여넣기)). 아니면 끕니다.
@@ -119,7 +119,9 @@ Mac에서는 Cmd+C, Cmd+V, OSINT OS에서는 Ctrl+C, Ctrl+V입니다. 터미널�
 
 ## 4. 처음 켰을 때
 
-처음 설정 창이 언어와 연결 방식을 묻고, 끝나면 OSINT Studio가 열립니다. UTM과 virt-manager에서는 복사 붙여넣기를 함께 쓸지도 묻습니다. 한국어를 고르면 한글 입력도 켜집니다. 사용법은 메뉴의 **사용 설명서**에 있습니다. Studio의 **설정**에서 **정보**를 눌러도 볼 수 있습니다.
+처음 설정 창이 언어와 연결 방식을 묻고, 끝나면 OSINT Studio가 열립니다. UTM과 virt-manager에서는 복사 붙여넣기를 함께 쓸지도 묻습니다. 사용법은 메뉴의 **사용 설명서**에 있습니다. Studio의 **설정**에서 **정보**를 눌러도 볼 수 있습니다.
+
+한국어를 고르면 **오른쪽 Alt**(Mac은 오른쪽 Option), 한/영 키, **Shift+Space**로 한글과 영어를 바꿉니다. Mac의 Caps Lock이나 지구본 키로는 바뀌지 않습니다.
 
 터미널에서는 이렇게 시작합니다.
 
@@ -130,7 +132,7 @@ osint run example.com                       # 공개된 출처에서 조사
 osint report --lang ko                      # 보고서 만들기
 ```
 
-AI를 쓰려면 Studio에서 케이스를 열고 **AI**를 눌러 Claude Code나 Codex를 고르세요. 터미널에서는 `osint ai claude`입니다. 처음 시작할 때 내려받습니다. 자세한 내용은 [AI가 작동하는 방식](AI.ko.md)에 있습니다.
+AI를 쓰려면 Studio에서 케이스를 열고 **AI**를 눌러 Claude Code나 Codex를 고르세요. 터미널에서는 `osint ai claude`입니다. 처음 시작할 때 내려받습니다. Claude Code는 유료 요금제나 Anthropic Console 계정이 있어야 하고, 두 프로그램 모두 **Tor 전용**에서는 쓸 수 없습니다. 자세한 내용은 [케이스에서 AI 쓰기](AI.ko.md)에 있습니다.
 
 설치한 시스템은 매일 보안 업데이트를 확인합니다. 메뉴의 **업데이트**나 `osint update`로 설치하고, `osint update --check`로 미리 볼 수 있습니다. `osint security`는 설치된 패키지의 알려진 취약점을 급한 순서로 보여 줍니다.
 

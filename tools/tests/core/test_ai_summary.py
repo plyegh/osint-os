@@ -194,7 +194,7 @@ def test_hostile_texts_take_no_time() -> None:
     "lang, title, mark",
     [
         ("en", "Summary by an AI", "Written by an AI, not checked by a person"),
-        ("ko", "AI가 쓴 정리", "AI가 적었고 사람이 확인하지 않았습니다"),
+        ("ko", "AI가 쓴 요약", "AI가 적었고 사람이 확인하지 않았습니다"),
     ],
 )
 def test_report(case: Case, lang: str, title: str, mark: str) -> None:
