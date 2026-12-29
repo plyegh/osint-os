@@ -158,11 +158,12 @@ export function AIPanel({ caseInfo, onOpenExternal, onOpenSettings, approvals, a
       onResolve={onResolve} reduceMotion={reduceMotion} tz={tz} queueRef={queueRef} />
   );
   const beside = <AssistantCard caseInfo={caseInfo} netMode={netMode} pane={pane} paneTitle={paneTitle} onCaseSaved={onCaseSaved} onOpened={onAssistantOpened} />;
-  if (perr || (providers && !usableProviders.length)) {
+  if (!perr && !providers) return <div className="ai-panel">{beside}{queue}</div>;      // nothing that moves away a moment later
+  if (perr || !usableProviders.length) {
     return (
       <div className="ai-panel">
-        {queue}
         {beside}
+        {queue}
         <div className="card ai-none">
           <strong>{t('ai.none')}</strong>
           <p className="muted small">{t('ai.noneHint')}</p>
@@ -181,7 +182,7 @@ export function AIPanel({ caseInfo, onOpenExternal, onOpenSettings, approvals, a
       {beside}
       <div className="ai-head">
         <label className="sr-only" htmlFor="ai-provider">{t('ai.provider')}</label>
-        <select id="ai-provider" className="input small" value={provider} onChange={(e) => setProvider(e.target.value)} disabled={!providers}>
+        <select id="ai-provider" className="input small" value={provider} onChange={(e) => setProvider(e.target.value)}>
           {usableProviders.map((p) => <option key={p.id} value={p.id}>{visible(p.name)}</option>)}
         </select>
         {prov && <span className="muted small mono">{visible(prov.model)}</span>}
