@@ -8,6 +8,9 @@
 # * environment rebuilt from scratch: HOME=/var/lib/osint-ai, fixed PATH, no DISPLAY, no
 #   keyring/DBus, no proxy variables, no API keys
 # * the CLI's MCP server (osint-mcp) talks to the investigator's osint-gatewayd socket
+# * the program's own web search runs without asking only when the case has "AI may open web pages" and the
+#   administrator allows it: the gateway is asked once, here. No answer means no. A change of the setting counts
+#   from the next start
 # * own PID namespace: the agent does not see the investigator's processes, whose command lines name the
 #   persons looked up. Fails closed: without the namespace it does not start
 # * the native binary is exec'd directly (npm postinstall scripts are never run)
@@ -58,6 +61,13 @@ case "$term" in
 	*[!A-Za-z0-9._-]* | '') term=xterm-256color ;;
 esac
 
+# may the program search the web by itself for this case? Whatever goes wrong here means no
+web_allowed() {
+	[ -n "$case" ] && /usr/bin/env -i HOME="$AI_HOME" PATH=/usr/bin:/bin LANG=C.UTF-8 \
+		OSINT_GATEWAY_SOCK="/run/osint-gw/$uid/gateway.sock" OSINT_MCP_CLIENT="$name" \
+		/usr/bin/timeout --foreground -k 2 15 /usr/local/bin/osint-mcp --web-allowed "$case" </dev/null >/dev/null 2>&1
+}
+
 # No quotes, backslashes or line breaks in this text: for codex it is a TOML string.
 set --
 if [ -n "$case" ]; then
@@ -66,6 +76,14 @@ if [ -n "$case" ]; then
 		set -- --append-system-prompt "$about"
 	else
 		set -- -c "developer_instructions=\"$about\""
+	fi
+	if web_allowed; then
+		# --allowedTools takes every word up to the next option: it stays in front of one
+		if [ "$name" = claude ]; then
+			set -- --allowedTools WebSearch "$@"
+		else
+			set -- -c 'web_search="cached"' "$@"
+		fi
 	fi
 fi
 

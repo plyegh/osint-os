@@ -188,6 +188,7 @@ WORDS: dict[str, tuple[str, str]] = {
     "more": ("and {n} more", "외 {n}개"),
     "notes": ("Notes", "메모"),
     "by_ai": ("written by an AI, not checked by a person", "AI가 적음, 사람이 확인하지 않음"),
+    "source_ai": ("written by an AI", "AI가 적음"),
     "no_notes": ("No notes.", "메모가 없습니다."),
     "changes": ("What changed", "달라진 것"),
     "changes_note": ("Seen by repeated checks of the same source.", "같은 출처를 다시 확인해서 알게 된 "
@@ -843,6 +844,9 @@ def render(case: Case, fmt: str, lang: str = "en", options: Mapping[str, Any] | 
         f"limits_{m}" for m in ("names", "phones") if m in mask)))
     if left := [WORDS["kind_names" if m == "names" else f"mask_{m}"][ko] for m in MASKS if m not in mask]:
         limits += " " + WORDS["not_masked"][ko].format(what=", ".join(left))
+    for items in data.get("entities_by_type", {}).values():
+        for e in items:
+            e["sources"] = [WORDS["source_ai"][ko] if s == "ai" else s for s in e["sources"]]
     tpl = template(_env(fmt, lang, zone), fmt)
     for piece in tpl.generate(
             **data, t=t, lang=lang, fill=fill, gone_text=gone_text, role_text=role_text, role_of=role_of,

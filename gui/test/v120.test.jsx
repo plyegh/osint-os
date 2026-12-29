@@ -8,6 +8,7 @@ import { aiProgram, byAi, readAiNote } from '../src/lib/ainotes.js';
 import { profileOf } from '../src/lib/attrs.js';
 import { describeFinding } from '../src/lib/findings.js';
 import { STRINGS, translate } from '../src/lib/i18n.js';
+import { moduleTitle } from '../src/lib/modules.js';
 import { noteWords } from '../src/lib/run.js';
 import { click, json, mount, tick } from './helpers.jsx';
 
@@ -52,6 +53,25 @@ const PROFILE = {
   repos: Array.from({ length: 7 }, (_, i) => ({ name: `repo${i}`, description: i ? '' : EVIL, homepage: i ? 'javascript:alert(1)' : 'https://r.example/', language: 'Rust', stars: 1200 + i, pushed: '2026-01-02T03:04:05Z' })),
   languages: ['Rust', 'Go'], posts: [{ date: '2026-03-04T05:06:07Z', text: 'p'.repeat(400), url: 'https://m.example/@gil/1' }], readme: `Hi ${EVIL}`,
 };
+
+it('an item that an AI put into the case names its source', async () => {
+  for (const [lang, name] of [['en', 'Written by an AI'], ['ko', 'AI가 적음']]) {
+    expect(moduleTitle('ai', lang, [])).toBe(name);
+    globalThis.fetch = vi.fn(async () => json({ id: ID, type: 'account', value: 'https://github.com/gil', attrs: {}, sources: ['ai', 'person.x'], relations: [], evidence: [], notes: [] }));
+    view = await mount(<Inspector caseName="c" entityId={ID} modules={[]} onSelect={none} />, lang);
+    await tick();
+    expect(view.host.textContent).toContain(`${name}, person.x`);
+    await view.done();
+  }
+  view = null;
+});
+
+it('the consent says that the AI may search the web and where the words go', () => {
+  expect(STRINGS.en['asst.web']).toContain('search the web');
+  expect(STRINGS.en['case.webHint']).toContain('search words go to their company');
+  expect(STRINGS.ko['asst.web']).toContain('웹 검색');
+  expect(STRINGS.ko['case.webHint']).toContain('검색어는 그 AI 회사로 가요');
+});
 
 it('odd attributes of an account break nothing', () => {
   const empty = { fields: [], repos: [], languages: '', posts: [], readme: '' };

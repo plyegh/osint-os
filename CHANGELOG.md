@@ -8,18 +8,19 @@ What changed in each version, newest first. [한국어](CHANGELOG.ko.md). Detail
 
 - **The AI keeps its conclusions in the case.** Each one is on the item it is about, with how sure the AI is and where you can read it. Studio shows them together under "What an AI put together". They are marked as written by an AI and not checked by a person, also in reports.
 - **Somebody else with the same name is kept apart.** When the AI judges an account to belong to another person, the graph shows it pale and the table marks it. Nothing is deleted.
-- **Links between accounts are checked by the system.** When the AI opens a page, the system compares its links with the accounts and pages of the case, and notes whether both sides link to each other or only one.
+- **Links between accounts are checked by the system.** When the AI opens a page, the system compares its links with the accounts and pages of the case, and notes whether both sides link to each other or only one. Links left by visitors do not count.
 - **More can be read.** The GitHub check now also reads the list of repositories and keeps the text of the README, and a new check reads the profile and latest posts of a Mastodon account. The AI can also read blogs at Naver. The posts of people who opted out of search at Mastodon are not read.
 
 ### Changed
 
 - **The AI needs fewer steps.** It opens up to eight pages at once and gets shorter answers. In a test with made-up people, the same question took 21 tool calls instead of 39. This was one run with each version, with Claude Sonnet; your numbers will differ.
 - When a check does not fit what was entered, the AI is told why nothing ran and what the check takes.
-- Claude Code may use its own web search without asking. [What this means](docs/AI.md#the-web-search-of-the-ai-program)
+- Claude Code and Codex may use their own web search without asking, but only in a case with "AI may open web pages". Without it, Claude Code asks each time and Codex cannot search. [What this means](docs/AI.md#the-web-search-of-the-ai-program)
 
 ### Good to know
 
-- What Claude Code searches for goes to its company and is not in the log of the case. It can be a name from the case. The setting "AI may open web pages" does not turn this off. If that must not happen, do not allow an outside AI in the case.
+- What the AI program searches for goes to its company and is not in the log of the case. It can be a name from the case. The setting is read when the program starts: after a change, close it and open it again.
+- When a Mastodon server says that it has verified a link, the case names that server. It counts as linked both ways only after the other page was read here too.
 - The AI can be wrong, also when it says "sure". Look at the pages it names.
 
 ## 1.1.0 (2026-12-29)

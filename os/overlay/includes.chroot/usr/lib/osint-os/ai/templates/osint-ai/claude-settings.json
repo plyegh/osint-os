@@ -3,8 +3,7 @@
   "permissions": {
     "defaultMode": "default",
     "allow": [
-      "mcp__osint",
-      "WebSearch"
+      "mcp__osint"
     ],
     "ask": [
       "Bash",

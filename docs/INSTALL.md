@@ -145,7 +145,9 @@ install from this ISO, easy or manual, gets the hardening listed above
 
 When a release has an update bundle (`osint-os-update-<version>.tar.gz`), an installed system goes to
 that version without a new ISO: cases, settings and API keys stay. A bundle updates
-exactly one version (1.2.0 updates 1.1.0); after skipping releases, apply the bundles one after the other.
+exactly one version, the one it was built from. For 1.2.0 that is either 1.1.0 or 1.0.1: the release page says which. Built from 1.0.1, it
+brings the steps of 1.1.0 along, and 1.1.0 is not installed in between. On any other version it stops before it changes anything
+and names the version it needs. If you are further behind, apply the bundles one after the other.
 
 1. Take a VM snapshot, if your VM program has them.
 2. Download the bundle inside the VM. Copy its SHA-256 from the release page.
@@ -189,7 +191,7 @@ What it does:
 
 Download: nothing for 0.4.0 to 0.5.0 and the versions after it, about 35 MB for 0.3.0 to 0.4.0 (23 MB package lists, 12 MB packages; 0.2.0 to 0.3.0 needed
 about 85 MB, 75 MB of it package lists). The update to 1.1.0 downloads a few small packages (clipboard sharing, the
-terminal in Studio, Korean input in the terminal) and the package lists, so it needs the network. A bundle without new packages needs no network at all.
+terminal in Studio, Korean input in the terminal) and the package lists, so it needs the network; so does 1.2.0 when it updates 1.0.1. A bundle without new packages needs no network at all.
 
 ## 6. Live session instead of installing
 

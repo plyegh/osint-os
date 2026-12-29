@@ -45,6 +45,17 @@ def test_html_escapes_everything(case: Case) -> None:
     assert "complete and unchanged" in html
 
 
+@pytest.mark.parametrize("lang, name", [("en", "written by an AI"), ("ko", "AI가 적음")])
+def test_what_an_ai_typed_in_names_its_source(case: Case, lang: str, name: str) -> None:
+    case.store.upsert_entity(Entity("domain", "from-ai.example", sources=["ai", "ai.other"]))
+    for fmt in ("html", "md"):
+        row = next(x for x in render(case, fmt, lang, ALL).decode().splitlines() if "from-ai.example" in x)
+        assert name in row and "ai.other" in row
+    data = json.loads(render(case, "json", lang, ALL))
+    assert [e["sources"] for e in data["entities_by_type"]["domain"] if e["value"] == "from-ai.example"] == [
+        ["ai", "ai.other"]]
+
+
 def _outside_code_spans(md: str) -> str:
     return re.sub(r"(`+) .*? \1", "", md)
 

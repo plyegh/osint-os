@@ -3,7 +3,8 @@
 # No build hook changed and no package comes or goes. Two things that a file copy does not do:
 #  * policy.toml: apply.sh replaces it where nobody changed it. A changed one gets the new tool "record" here
 #  * the settings of Claude Code and Codex in the home of osint-ai, which hook 0940 makes from the templates in a new
-#    image. Not even the update to 1.1.0 renewed them, so its change (WebFetch refused) comes along now
+#    image. Not even the update to 1.1.0 renewed them, so its change (WebFetch refused) comes along now. The web search
+#    of the program is no longer a rule there: ai/launch allows it for a case with "AI may open web pages"
 # These settings change in "before-removal", after the point of no return: a failed update leaves them as they were.
 set -euo pipefail
 
@@ -112,25 +113,32 @@ def claude(text, _new):
         raise Leave("it has no usable permissions")
     before = json.dumps(data)
     left = []
-    # only from "ask", where we had put them. In "allow" or "deny" it was somebody's choice
-    for name, to in (("WebFetch", "deny"), ("WebSearch", "allow")):
-        if name in rules.get("ask", []):
-            rules["ask"] = [x for x in rules["ask"] if x != name]
-            if name not in rules.setdefault(to, []):
-                rules[to].insert(0, name) if to == "deny" else rules[to].append(name)
-        elif name not in rules.get(to, []):
-            left.append(f"{name} is not in '{to}'")
+    # only from "ask", where we had put them. In "allow" or "deny" it was somebody's choice.
+    # WebSearch in no list: the program asks. ai/launch allows it for a case with "AI may open web pages", and a rule
+    # in "ask" would win over that
+    asked = [x for x in rules.get("ask", []) if x in ("WebFetch", "WebSearch")]
+    if asked:
+        rules["ask"] = [x for x in rules["ask"] if x not in asked]
+    if "WebFetch" not in rules.get("deny", []):
+        if "WebFetch" in asked:
+            rules.setdefault("deny", []).insert(0, "WebFetch")
+        else:
+            left.append("WebFetch is not in 'deny'")
+    if "WebSearch" in rules.get("allow", []):
+        left.append("WebSearch is in 'allow', so it searches the web without asking in every case")
+    elif "WebSearch" in rules.get("deny", []):
+        left.append("WebSearch is in 'deny', so it never searches the web")
     return (text if json.dumps(data) == before else json.dumps(data, indent=2, ensure_ascii=False) + "\n"), left
 
 def codex(text, new):
     data = tomllib.loads(text)
     if "web_search" in data:
-        return text, [] if data["web_search"] == "cached" else ["web_search has another value"]
+        return text, [] if data["web_search"] == "disabled" else ["web_search has another value, and it counts in every case"]
     old = [k for k in ("tools", "features") for n in (data.get(k) if isinstance(data.get(k), dict) else {})
            if n.startswith("web_search")]
     if old:
         return text, [f"web search is set in [{old[0]}]"]
-    block = re.search(r'(?m)(?:^#.*\n)*^web_search = "cached"\n', new)[0]
+    block = re.search(r'(?m)(?:^#.*\n)*^web_search = "disabled"\n', new)[0]
     first = re.search(r"(?m)^[ \t]*\[", text)
     # below a setting of ours, else before the first table, else at the end
     places = [m.end() for m in re.finditer(r"(?m)^check_for_update_on_startup[ \t]*=.*\n", text)]
@@ -138,7 +146,7 @@ def codex(text, new):
     for p in places:
         out = text[:p] + ("\n" if p and text[p - 1] != "\n" else "") + block + text[p:]
         try:
-            if tomllib.loads(out) == data | {"web_search": "cached"}:
+            if tomllib.loads(out) == data | {"web_search": "disabled"}:
                 return out, []
         except ValueError:
             continue
@@ -168,7 +176,7 @@ for name, template, merge in ((".claude/settings.json", "claude-settings.json", 
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(tmp, path)
-            print(f"note: new settings for the web search of the AI program in {path}")
+            print(f"note: new settings for the web pages and the web search of the AI program in {path}")
         for why in left:
             print(f"note: {path} stays as it is: {why}")
     except (Leave, ValueError, RecursionError, OSError) as e:

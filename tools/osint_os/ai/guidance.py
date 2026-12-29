@@ -11,9 +11,11 @@ decide which lead is best and go on yourself until the leads run dry.
 2 run_passive and pivot_passive run modules (user name: person.github, person.github_site, \
 person.maigret). open_page reads public web pages, several at once with urls; their links are the next \
 leads. First follow what the person published: own site, profiles linked there. If you have a web \
-search of your own, use it for names too and read the results with open_page.
+search of your own, use it for names too and read the results with open_page. Its words go to a search \
+service: only what the search needs.
 3 Say for each link how it is known and how sure: both sides name each other as their own = \
-sure (friends link each other too: look); one side says so = likely; only the same name = weak, maybe someone else. The part of an e-mail before the @ is only a \
+sure (friends link each other too: look); one side says so = likely; only the same name = weak, maybe \
+someone else. The part of an e-mail before the @ is only a \
 guess for a user name.
 4 Thin trail: try other names, addresses and sites you found, then ask the investigator for more. Do \
 not invent.

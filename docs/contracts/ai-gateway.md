@@ -57,6 +57,9 @@
   * run modules with `resolves_target` (Maigret, DNS) and modules of level `direct`; with `modules` named and no `level`
     the level is `direct`. The case scope is not needed. `active` stays exactly as before.
 
+  Also at a host that the scope or the investigator allows, a module that visits is refused a long address that is neither in the case nor on a
+  page the AI opened (next point): the rest of the address could carry data out.
+
   It does not include sending the case to an outside model: that is `allow_external_llm`.
 * **What an AI may put into an address or name** (`ai/pages.py`): anything the investigator entered (also an address
   in a message to Studio's chat) or a source of this case gave (entities with a source other than the AI's own input,
@@ -67,9 +70,18 @@
   * Residual: injected text can still make a model send about 240 characters per short address, or choose between
     links that a hostile page offers. This is slow and in the audit log, not impossible. Cases that must not leak
     at all: leave `ai_web` off, and allow no outside AI (next point).
-* **Web search of the AI program (1.2.0).** Claude Code may use its own `WebSearch` without asking (`claude-settings.json`; `WebFetch` stays
-  denied), and the guidance suggests it for names. It does not pass the gateway: no rule above applies, `ai_web` and `allow_ai_web`
-  do not switch it off, and the search is not in the case or its audit log. `codex-config.toml` says nothing about a search.
+* **Web search of the AI program (1.2.0).** Claude Code and Codex have a web search of their own. It runs without asking only when the case
+  the program was opened with has `ai_web` in force, `allow_ai_web` included.
+  * The templates are the safe default. `claude-settings.json` names `WebSearch` in no list: Claude Code asks before each search (`WebFetch` stays
+    denied). `codex-config.toml` has `web_search = "disabled"`: Codex has no such tool, because it would not ask.
+  * With a CASE, `ai/launch` asks the gateway once, as `osint-ai`: `osint-mcp --web-allowed CASE`, which reads `ai_web` from `case_list`.
+    Exit status 0 is yes. Anything else is no: an error, no answer in 10 seconds, a policy without `case_list`, a case beyond the first
+    `max_items`. It prints nothing.
+  * Yes: `--allowedTools WebSearch` for Claude Code, `-c web_search="cached"` for Codex. No, or no CASE: nothing is added.
+  * The setting is read at the start. A change counts from the next start of the program, also when `ai_web` is turned off. It belongs to
+    the case of the start: when the program is asked to work on another case, the search stays as it was.
+  * The searches themselves do not pass the gateway: no rule above applies, and they are not in the case or its audit log.
+  * "Do not ask again" in Claude Code is kept in the home of `osint-ai` and then counts for every case.
   * Residual: injected text can make a model put case data into a search. The query goes to the AI company, which reads the case anyway,
     and from there to whoever answers the search.
 * `open_page {case, url | urls, render?, find?, offset?}` reads public pages. Exactly one of `url` and `urls`. Answer for `url`:
@@ -77,11 +89,12 @@
   next_offset?, emails, links: {outside: [{n, text, url, rel_me?}], same_site: [...]}, links_left_out?, page_cut?, render_note?, ties?, better?}`;
   with `find`: `{find, hits, passages: [{offset, text}]}` instead of the text, and only the links that match.
   * `urls`: 1 to 8 addresses, at most 3 are read at a time. Answer `{pages: [...]}` in the same order, each an answer as above or
-    `{url, error}`. Every page counts as a call for `max_calls_per_minute`. The texts are shorter: twice `max_page_chars` divided by the
+    `{url, error}`. Every page counts as a call for `max_calls_per_minute`, and a refused or failed one is in the audit log. The texts are shorter: twice `max_page_chars` divided by the
     number of pages, at least 1,500 characters. `render`, `find` and `offset` hold for all of them.
   * `entity_id`: the item of the page, for `record` and `pivot_passive`.
   * `ties: [{from, to, certainty}]`: items of the case that the page links to, at most 30, stored as relations (`core/backlinks.py`).
-    `both_ways` when the item was seen to link here too. A link within the same site counts only then. Only at a new visit.
+    `both_ways` when the item was seen to link here too. Not counted: links that visitors left or that are paid for (`rel` `ugc`, `sponsored`), `nofollow` links
+    except on a profile, and what an imported archive says about the other side. A link within the same site counts only then. Only at a new visit.
   * `frame`: the page was only a shell around one frame of the same site (blogs of Naver). The text and the links are those of the frame at
     this address; `frame_evidence` is its evidence. Not with `render`.
   * `better`: another tool reads this page better (now: `person.mastodon` for `https://server/@name`).
@@ -102,11 +115,14 @@
 * **Conclusions of an AI (1.2.0).** `record` takes 1 to 30 `facts`. Each becomes a note on the item it is about, under the actor of the AI:
   `[<certainty>] <text>`, then one line for each source.
   * `about`: an entity id, or the address or name itself (`type` if it could be something else). What is not in the case yet is added
-    as `untrusted` with the source `input`, so recording an address does not make it one that the case gave.
+    as `untrusted` with the source `ai`, so recording an address does not make it one that the case gave. Such an item is no contact in the
+    findings until something else than an AI has found it. Refused: files and pictures, and an identity or payment number, also in the form of an id.
   * `certainty`: `sure | likely | weak | someone_else`; `text`: 2,000 characters; `sources`: at most 10, 500 characters of each are kept.
   * Answer `{facts: [{entity_id, recorded: true | "already there"} | {about, error}]}`: one bad fact does not stop the others.
+    Five facts count as one call for `max_calls_per_minute`. Each refused fact is in the audit log.
+  * At most 2,000 notes of AI programs in one case; after that facts are refused.
   * It needs `allow_external_llm` like every tool, not `ai_web`. No tool changes or deletes a note.
-  * Nobody has checked them. Studio and reports must say that an AI wrote them. `core.findings.verdicts` gives the last verdict on each
+  * Nobody has checked them. Studio and reports must say that an AI wrote them, also in an imported case (`imported:mcp:...`). `core.findings.verdicts` gives the last verdict on each
     item, notes of an imported case left out; with `someone_else` the item no longer counts in the finding `contacts` and is named there.
 * **Guidance** (`ai/guidance.py`): MCP server instructions, also part of the system prompt of Studio's chat; at most 2048
   characters, more is cut by Claude Code. MCP prompts `investigate_username` and `my_footprint`

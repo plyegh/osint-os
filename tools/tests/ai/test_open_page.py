@@ -241,6 +241,7 @@ def test_plain_addresses() -> None:
 def test_guidance_fits() -> None:
     """Claude Code cuts longer texts."""
     assert len(GUIDE) <= 2048 and all(len(t["description"]) <= 2048 for t in TOOLS.values())
+    assert "Its words go to a search service" in GUIDE
     text = prompt_text("investigate_username", {"username": "{kim}\nx"})
     assert "{kim} x" in text and "known: nothing" in text
     with pytest.raises(ValueError):

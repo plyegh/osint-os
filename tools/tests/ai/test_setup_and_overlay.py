@@ -110,6 +110,71 @@ def test_launcher_rejects_bad_argv() -> None:
     assert r.returncode in (64, 77)     # not osint-ai
 
 
+MCP = """#!/bin/sh
+{ echo "$@"; env; } >"$(dirname "$0")/asked"
+echo noise; echo noise >&2
+%s
+"""
+
+
+def _launch(tmp_path: Path, *argv: str, answer: str = "exit 1") -> tuple[list[str], str]:
+    """The real launcher, paths in a temporary directory -> (arguments of the program, what osint-mcp got)."""
+    text = (OVL / "usr/lib/osint-os/ai/launch").read_text()
+    arch = {"x86_64": ("x64", "x86_64"), "aarch64": ("arm64", "aarch64")}[os.uname().machine]
+    clis = tmp_path / "clis"
+    vendor = (clis / f"codex/node_modules/@openai/codex-linux-{arch[0]}"
+              / f"vendor/{arch[1]}-unknown-linux-musl/bin")
+    program = '#!/bin/sh\nprintf "%s\\n" "$@"\n'
+    for path, body in (
+            (clis / f"claude/node_modules/@anthropic-ai/claude-code-linux-{arch[0]}/claude", program),
+            (vendor / "codex", program), (tmp_path / "bin/id", "#!/bin/sh\necho osint-ai\n"),
+            (tmp_path / "bwrap", '#!/bin/sh\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n'),
+            (tmp_path / "osint-mcp", MCP % answer)):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body)
+        path.chmod(0o755)
+    (tmp_path / "asked").unlink(missing_ok=True)
+    for old, new in (("AI_HOME=/var/lib/osint-ai\n", f"AI_HOME={tmp_path}/home\n"),
+                     ("CLIS=/opt/osint-os/ai-clis\n", f"CLIS={clis}\n"),
+                     ("/usr/bin/bwrap ", f"{tmp_path}/bwrap "), (" -k 2 15 ", " -k 1 2 "),
+                     ("/usr/local/bin/osint-mcp ", f"{tmp_path}/osint-mcp ")):
+        assert text.count(old) == 1, old
+        text = text.replace(old, new)
+    (tmp_path / "launch").write_text(text)
+    r = subprocess.run(["sh", str(tmp_path / "launch"), *argv], capture_output=True, text=True, check=True,
+                       timeout=30,
+                       env={"PATH": f"{tmp_path}/bin:/usr/bin:/bin", "SUDO_UID": "1000", "SECRET": "x"})
+    assert "noise" not in r.stdout + r.stderr
+    asked = tmp_path / "asked"
+    return r.stdout.splitlines(), asked.read_text() if asked.exists() else ""
+
+
+def test_the_launcher_allows_the_web_search_only_after_a_yes(tmp_path) -> None:
+    out, asked = _launch(tmp_path, "claude", "kim-1", answer="exit 0")
+    # --allowedTools takes all words up to the next option
+    assert out[:3] == ["--allowedTools", "WebSearch", "--append-system-prompt"] and len(out) == 4
+    assert "open case is: kim-1." in out[3]
+    lines = asked.splitlines()
+    assert lines[0] == "--web-allowed kim-1" and "SECRET" not in asked
+    assert {"OSINT_GATEWAY_SOCK=/run/osint-gw/1000/gateway.sock", "OSINT_MCP_CLIENT=claude"} <= set(lines)
+    out, _ = _launch(tmp_path, "codex", "kim-1", answer="exit 0")
+    assert out[:3] == ["-c", 'web_search="cached"', "-c"] and out[3].startswith("developer_instructions=")
+    assert len(out) == 4
+
+
+@pytest.mark.parametrize("answer", ["exit 1", "exit 2", "kill -9 $$", "exec sleep 20"])
+def test_the_launcher_adds_nothing_after_any_other_answer(tmp_path, answer) -> None:
+    out, asked = _launch(tmp_path, "claude", "kim-1", answer=answer)
+    assert len(out) == 2 and out[0] == "--append-system-prompt" and asked
+    out, _ = _launch(tmp_path, "codex", "kim-1", answer=answer)
+    assert len(out) == 2 and "web_search" not in " ".join(out)
+
+
+def test_the_launcher_without_a_case_asks_nobody(tmp_path) -> None:
+    for name in ("claude", "codex"):
+        assert _launch(tmp_path, name, answer="exit 0") == ([""], "")
+
+
 def test_ai_cli_configs() -> None:
     import tomllib
     t = OVL / "usr/lib/osint-os/ai/templates"
@@ -118,12 +183,14 @@ def test_ai_cli_configs() -> None:
         assert cfg["approval_policy"] == "on-request" and cfg["sandbox_mode"] == "workspace-write"
         assert cfg["mcp_servers"]["osint"]["command"] == "/usr/local/bin/osint-mcp"
         assert cfg["sandbox_workspace_write"]["network_access"] is False
+        assert cfg["web_search"] == "disabled"          # ai/launch turns it on for a case
     for f in (t / "osint-ai/claude.json",):
         assert json.loads(f.read_text())["mcpServers"]["osint"]["type"] == "stdio"
     for f in (t / "osint-ai/claude-settings.json", t / "managed-settings.json"):
         perms = json.loads(f.read_text())["permissions"]
         assert "Bash(osint approvals*)" in perms["deny"] and "Bash(sudo*)" in perms["deny"]
         assert "Bash" not in perms.get("allow", [])
+        assert not any("WebSearch" in perms.get(k, []) for k in ("allow", "ask", "deny"))
     assert json.loads((t / "managed-settings.json").read_text())["permissions"][
         "disableBypassPermissionsMode"] == "disable"
     # M-5: agent CLIs must never be pre-configured for the investigator account

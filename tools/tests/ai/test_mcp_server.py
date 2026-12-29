@@ -1,6 +1,7 @@
 # ruff: noqa: E501  (long literal protocol fixtures)
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import shutil
@@ -57,6 +58,90 @@ def test_main_exits_when_socket_missing(tmp_path: Path, monkeypatch, capsys) -> 
     monkeypatch.setenv("OSINT_GATEWAY_SOCK", str(tmp_path / "missing.sock"))
     assert mcp_server.main([]) == 2
     assert "not running" in capsys.readouterr().err
+
+
+@pytest.fixture
+async def gateway(make_gw, monkeypatch):
+    """start(**policy): a gateway on the socket that osint-mcp uses."""
+    monkeypatch.setattr(mcp_server.os, "geteuid", lambda: 1000)
+    d = Path(tempfile.mkdtemp(prefix="mcp", dir="/tmp"))
+    (d / "rt").mkdir(mode=0o700)
+    monkeypatch.setenv("OSINT_GATEWAY_SOCK", str(d / "rt" / "gateway.sock"))
+    running = []
+
+    async def start(**policy) -> None:
+        for srv in running:
+            await srv.close()
+        running[:] = [GatewayServer(make_gw(**policy), d / "rt" / "gateway.sock", uids={os.getuid()}, acl=False)]
+        await running[0].start()
+    yield start
+    for srv in running:
+        await srv.close()
+    shutil.rmtree(d, ignore_errors=True)
+
+
+def _status(*args: str):
+    return asyncio.to_thread(mcp_server.main, ["--web-allowed", *args])
+
+
+async def test_web_allowed_is_what_the_gateway_says(gateway, make_case, opener, capsys) -> None:
+    make_case("off")
+    make_case("on")
+    make_case("shut", allow_external_llm=False)
+    for name in ("on", "shut"):
+        with opener(name) as c:
+            c.update_settings(actor="gui", ai_web=True)
+    await gateway()
+    # "shut": no outside AI reads this case at all, so its name is not even in the list
+    assert [await _status(n) for n in ("on", "off", "shut", "none", "o", "")] == [0, 1, 1, 1, 1, 1]
+    assert await _status() == await _status("on", "on") == 1
+    await gateway(allow_ai_web=False)               # the administrator
+    assert await _status("on") == 1
+    await gateway(tools=("detect",))                # no case_list
+    assert await _status("on") == 1
+    await gateway()
+    with opener("on") as c:
+        c.update_settings(actor="gui", ai_web=False)
+    assert await _status("on") == 1
+    assert capsys.readouterr() == ("", "")
+
+
+@pytest.mark.parametrize("answer", [
+    None, [], {}, {"ok": True}, {"ok": True, "data": {"name": "on", "ai_web": True}}, {"ok": True, "data": ["on"]},
+    {"ok": False, "data": [{"name": "on", "ai_web": True}]}, {"ok": 1, "data": [{"name": "on", "ai_web": True}]},
+    {"ok": True, "data": [{"name": "on", "ai_web": "true"}, {"name": "one", "ai_web": True}, {"ai_web": True}]},
+    OSError("x"), ValueError("x"), RecursionError()])
+def test_web_allowed_needs_a_clear_yes(monkeypatch, capsys, answer) -> None:
+    async def call_tool(self, name, arguments):
+        assert (name, arguments) == ("case_list", {})
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    monkeypatch.setattr(mcp_server.os, "geteuid", lambda: 1000)
+    monkeypatch.setattr(GatewayClient, "call_tool", call_tool)
+    assert mcp_server.main(["--web-allowed", "on"]) == 1
+    assert capsys.readouterr() == ("", "")
+
+
+def test_web_allowed_does_not_wait_for_ever_and_not_for_root(monkeypatch) -> None:
+    async def slow(self, name, arguments):
+        await asyncio.sleep(30)
+
+    async def yes(self, name, arguments):
+        return {"ok": True, "data": [{"name": "on", "ai_web": True}]}
+    monkeypatch.setattr(mcp_server.os, "geteuid", lambda: 1000)
+    monkeypatch.setattr(mcp_server, "WEB_SECONDS", 0.05)
+    monkeypatch.setattr(GatewayClient, "call_tool", slow)
+    assert mcp_server.main(["--web-allowed", "on"]) == 1
+    monkeypatch.setattr(GatewayClient, "call_tool", yes)
+    assert mcp_server.main(["--web-allowed", "on"]) == 0
+    monkeypatch.setattr(mcp_server.os, "geteuid", lambda: 0)
+    assert mcp_server.main(["--web-allowed", "on"]) == 1
+
+
+def test_other_arguments_are_refused(capsys) -> None:
+    assert mcp_server.main(["--web"]) == mcp_server.main(["on", "--web-allowed"]) == 2
+    assert "usage" in capsys.readouterr().err
 
 
 def test_mcp_server_has_no_engine_imports() -> None:

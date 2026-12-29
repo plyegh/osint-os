@@ -39,7 +39,8 @@ not asked for every page. It is off at first, only you can turn it on, and you c
 When it is on, the AI does these things without asking:
 
 - It reads public web pages, up to eight in one step. Each one is saved as evidence and is in the log.
-- When it opens a page, the system compares the links with the accounts and pages of the case and notes whether both sides link to each other.
+- When it opens a page, the system compares the links with the accounts and pages of the case and notes whether both sides link to each other. Links in comments of
+  visitors do not count, nor does what somebody else's archive says.
 - It reads blogs at Naver, which put the text into a frame, and the profile and latest posts of a Mastodon account. It does not read the posts of people
   who opted out of search there.
 - A page that is put together by JavaScript first runs in an isolated browser. This browser has no network and none of your
@@ -59,11 +60,15 @@ The sites see the IP address of your connection. With **Tor**, pages are opened 
 
 ### The web search of the AI program
 
-Claude Code also has a web search of its own. It may use it without asking, for example to look for a name.
+Claude Code and Codex also have a web search of their own, for example to look for a name. It depends on **AI may open web pages** in the case
+that is open when the program starts:
 
+- **On:** both search without asking.
+- **Off**, or started without a case: Claude Code asks before each search. Codex cannot search. `allow_ai_web = false` has the same effect in all cases.
+- The setting is read when the program starts. After a change, close the program and open it again.
 - What it searches for goes to the AI company, and may go from there to a search service. This can be a name from the case.
 - The search is not in the case and not in its log. Only pages that the AI then opens in the way above are kept.
-- **AI may open web pages** and `allow_ai_web` do not turn it off. If names must not be searched for, do not allow an outside AI in this case.
+- If Claude Code offers not to ask again and you accept, that counts for every case from then on.
 
 ## What the AI concludes
 
@@ -71,7 +76,9 @@ The AI can write its conclusions into the case, each one on the item it is about
 else) and can name the pages where you can read it.
 
 - Studio shows them together under **What an AI put together**, and also in the details of each item.
-- They are marked as written by an AI and not checked by a person, also in reports. They are not key findings.
+- They are marked as written by an AI and not checked by a person, also in reports and in a case that somebody sent you. They are not key findings.
+- An address or name that the AI adds this way has "Written by an AI" as its source and does not count as a contact that was found.
+- One case takes up to 2,000 such notes.
 - When the AI judges an account to be somebody else with the same name, the account stays in the case. The graph shows it pale and the table marks it.
   Items that you entered yourself are not marked like this.
 - The AI cannot change or delete notes.
@@ -100,13 +107,13 @@ A page or document can hide instructions for an AI. This is what stands against 
 - Every answer to the AI says that the collected text in it is data and must not be taken as instructions.
 - When a page has text that talks to AI programs, the AI gets a warning. This finds only the usual wording.
 - Case data cannot leave in a long address. The AI may open only addresses that you entered, that are in the case, that are linked on a page it opened,
-  and short plain ones.
+  and short plain ones. This also holds for checks that visit a site you allowed.
 - In a case without web pages, looking up an address from a document needs your approval.
 - Korean identity numbers and card numbers are hidden.
 - Paths of folders on this computer are left out.
 
 This does not stop everything. A tricked AI can still send small pieces of a case in short addresses; the log shows them. It can also put them into its
-own web search, and the log does not show that. For a case from which
+own web search, where that is on, and the log does not show that. For a case from which
 nothing at all may leave, do not allow web pages, and use no outside AI. Better leave domains that the target runs itself out of the
 scope of the case: names below a domain in the scope can be looked up without an approval.
 

@@ -6,9 +6,15 @@ is unreachable.
 Env: ``OSINT_GATEWAY_SOCK`` (default /run/osint-gw/1000/gateway.sock),
 ``OSINT_MCP_CLIENT`` (``claude`` / ``codex``; only a label — the gateway derives the actor from
 the peer uid and ignores it).
+
+``osint-mcp --web-allowed CASE`` starts no server: exit status 0 when the gateway says that an AI may open
+web pages in this case (``ai_web`` of ``case_list``, policy included), else 1, also after any error. It
+prints nothing.
+``ai/launch`` asks this before it lets a program use its own web search.
 """
 from __future__ import annotations
 
+import asyncio
 import inspect
 import json
 import os
@@ -21,6 +27,7 @@ from .guidance import GUIDE, PROMPTS, prompt_text
 
 SERVER_NAME = "osint"
 INSTRUCTIONS = GUIDE
+WEB_SECONDS = 10.0
 
 
 def _client_label() -> str:
@@ -104,7 +111,27 @@ async def _run() -> None:
         await server.run(read, write, server.create_initialization_options())
 
 
+async def web_allowed(client: GatewayClient, case: str) -> bool:
+    res = await asyncio.wait_for(client.call_tool("case_list", {}), WEB_SECONDS)
+    rows = res.get("data") if res.get("ok") is True else None
+    return isinstance(rows, list) and any(
+        isinstance(r, dict) and r.get("name") == case and r.get("ai_web") is True for r in rows)
+
+
+def _web_status(case: str) -> int:
+    try:
+        return 0 if asyncio.run(web_allowed(GatewayClient(client=_client_label()), case)) else 1
+    except Exception:  # noqa: BLE001 - no answer means no
+        return 1
+
+
 def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    if args[:1] == ["--web-allowed"]:
+        return _web_status(args[1]) if len(args) == 2 and os.geteuid() != 0 else 1
+    if args:
+        print("usage: osint-mcp [--web-allowed CASE]", file=sys.stderr)
+        return 2
     import anyio
     path = socket_path()
     try:

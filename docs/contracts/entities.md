@@ -14,7 +14,10 @@ Code: `tools/osint_os/core/entities.py` (authoritative).
   Every entity a module emits from fetched content SHOULD reference the evidence sha256 in
   `attrs["evidence"]` so reports can prove where each fact came from.
 * **trust**: everything from collection is `untrusted`. Only analyst-created entities are
-  `analyst`. The AI gateway wraps untrusted values so models treat them as data.
+  `analyst`. Every answer of the AI gateway says that these values are data.
+* **sources**: names of modules, `input` (typed in to start a check, by a person or an AI: `trust` tells which) or `ai` (1.2.0: put there by an AI
+  with a conclusion, trust `untrusted`). An item with only these two is no contact in the findings, and without the trust `analyst` it does not
+  count as given by the case (ai-gateway.md). Studio and reports call `ai` "written by an AI".
 * Normalisation: domains lower-case IDNA without trailing dot, IPs canonical, ASNs `AS123`,
   URLs scheme+host lower-cased without fragment, emails lower-case, usernames lower-case
   without leading `@`, geo `lat,lon` with 6 decimals.
@@ -22,15 +25,14 @@ Code: `tools/osint_os/core/entities.py` (authoritative).
 ## Merge rule (case store)
 Same id → `attrs` shallow-merged (new keys win, lists unioned), `sources`/`tags` unioned,
 `first_seen=min`, `last_seen=max`. Relations are unique on `(src, kind, dst)`.
-Exception (1.2.0): the lists `repos`, `languages` and `posts` are replaced, not unioned; see "What an account shows of itself".
+Exception (1.2.0): the lists `repos`, `languages`, `posts` and `fields` are replaced, not unioned; see "What an account shows of itself".
 
 ## Facts of one file (0.4.0)
 What only one mail says about an address (role, "forgeable") is an attribute of the relation, not of the shared entity.
 
 ## Who says that two profiles belong together (1.1.0)
 Relations `links_to` and `mentions` from links between profiles and pages carry
-* `certainty`: `both_ways` (each side links to the other, a proof at Keybase that worked at its last check, or a link that the Mastodon
-  server of the profile has verified) or `one_way` (only the
+* `certainty`: `both_ways` (each side was seen to link to the other, or a proof at Keybase that worked at its last check) or `one_way` (only the
   side that holds the link says so). Left out where nothing is known yet: `person.github` leaves it out for the owner's `github.io` site,
   which `person.github_site` reads. The same user name alone is no such relation.
   Studio and the report put the two values into words; any other value is ignored.
@@ -41,11 +43,14 @@ Relations `links_to` and `mentions` from links between profiles and pages carry
   * `mastodon-address`: from the `url` that was entered to the account at this address; no `certainty`.
   * `mastodon-profile`: a link in the fields of the profile. `mastodon-moved`: the account it has moved to. `mastodon-copy`: the account itself, when
     only the copy that another server keeps of it was read.
-* `checked_by` (1.2.0): the server that says it has verified the link, at the time in `verified_at`. We did not repeat that check. Without it,
-  `both_ways` was seen in what this program read itself, except for the proofs of Keybase.
+* `checked_by` (1.2.0): the server that says it has verified the link, at the time in `verified_at`. We did not repeat that check, and
+  anybody can run a server that says so: the relation stays `one_way` until the other page was read here and links back. So `both_ways` was always
+  seen in what this program read itself, except for the proofs of Keybase.
 
 When an AI opens a page (`web.page`), the engine compares its links with the accounts and addresses of the case and sets `links_to` with
 `certainty` (ai-gateway.md, `ties`). When both sides link, the relation that was there becomes `both_ways` too.
+Links of visitors (`rel=ugc`) and paid ones do not count, `nofollow` counts only on a profile, and a claim that came with an imported archive does not
+make `both_ways`.
 
 `named_by_account` is an attribute of the **`url` entity**, not of the relation: the address of the account that names this page as its own.
 `person.page_links` reads it to see whether the page links back to that account. `other_profiles` (`url`): how many linked profiles were
@@ -60,7 +65,7 @@ Attributes of `account`, as they were at one time. All of it is text of stranger
 | `languages` | at most 5, the most used first | `person.github` | replaced |
 | `readme` | the first 1,500 characters of the README on the profile, as plain text | `person.github` | replaced |
 | `posts` | at most 20 of `{date, text, url, media}`, 300 characters of text; `media`: number of files | `person.mastodon` | replaced |
-| `fields` | at most 20 of `{name, value, verified_at}` | `person.mastodon` | unioned: a changed field stands beside the old one |
+| `fields` | at most 20 of `{name, value, verified_at}` | `person.mastodon` | replaced |
 
 An answer without repositories or posts leaves the old list as it was. Times are UTC.
 Posts are not read when the owner opted out of being found or indexed (`opted_out_of_search`), nor of a suspended account.

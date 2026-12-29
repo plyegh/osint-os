@@ -316,7 +316,7 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
         <details><summary>{t('insp.raw')}</summary>
           <table className="attrs"><tbody>
             {Object.entries(attrs).map(([k, v]) => <tr key={k}><th scope="row" className="muted">{visible(k)}</th><td><RawValue value={v} /></td></tr>)}
-            <tr><th scope="row" className="muted">{t('insp.sources')}</th><td className="mono wrap">{(ent.sources || []).map(visible).join(', ') || '—'}</td></tr>
+            <tr><th scope="row" className="muted">{t('insp.sources')}</th><td className="mono wrap">{(ent.sources || []).map((m) => (m === 'ai' ? moduleTitle(m, lang) : visible(m))).join(', ') || '—'}</td></tr>
             <tr><th scope="row" className="muted">{t('insp.firstSeen')}</th><td>{formatTs(ent.first_seen, tz)}</td></tr>
             <tr><th scope="row" className="muted">{t('insp.lastSeen')}</th><td>{formatTs(ent.last_seen, tz)}</td></tr>
           </tbody></table></details>

@@ -27,11 +27,10 @@ SETTINGS, CONFIG = ".claude/settings.json", ".codex/config.toml"
 
 def as_shipped(claude: bool, version: str) -> str:
     if not claude:
-        return re.sub(r'(?m)^# Codex\'s own web search.*\n(?:#.*\n)*web_search = "cached"\n', "", CODEX)
-    text = CLAUDE.replace('      "mcp__osint",\n      "WebSearch"\n', '      "mcp__osint"\n')
+        return re.sub(r'(?m)^# Codex\'s own web search.*\n(?:#.*\n)*web_search = "disabled"\n', "", CODEX)
     if version == "1.1.0":
-        return text.replace('      "NotebookEdit"\n', '      "NotebookEdit",\n      "WebSearch"\n')
-    text = text.replace('      "NotebookEdit"\n', '      "NotebookEdit",\n      "WebFetch",\n      "WebSearch"\n')
+        return CLAUDE.replace('      "NotebookEdit"\n', '      "NotebookEdit",\n      "WebSearch"\n')
+    text = CLAUDE.replace('      "NotebookEdit"\n', '      "NotebookEdit",\n      "WebFetch",\n      "WebSearch"\n')
     return text.replace('    "deny": [\n      "WebFetch",\n', '    "deny": [\n')
 
 
@@ -177,13 +176,13 @@ def test_own_settings_stay(pc, version):
     assert set(got["permissions"].pop("allow")) == {*new["permissions"].pop("allow"), "Bash(ls)"}
     assert got["permissions"] == new["permissions"]
     text = (pc.home / CONFIG).read_text()
-    assert tomllib.loads(text) == tomllib.loads(config) | {"web_search": "cached"}
+    assert tomllib.loads(text) == tomllib.loads(config) | {"web_search": "disabled"}
     assert [x for x in text.splitlines() if x in config.splitlines()] == config.splitlines()
     assert {name: (pc.home / name).stat() for name in other} == before and "secret" not in said
     assert pc.run("before-removal") == ""
 
 
-@pytest.mark.parametrize(("place", "name"), [("deny", "WebSearch"), ("allow", "WebFetch"), (None, "WebSearch")])
+@pytest.mark.parametrize(("place", "name"), [("deny", "WebSearch"), ("allow", "WebSearch"), ("allow", "WebFetch"), (None, "WebFetch")])
 def test_a_choice_about_the_web_stays_and_is_said(pc, place, name):
     mine = json.loads(CLAUDE)
     for rules in ("allow", "ask", "deny"):
@@ -192,7 +191,7 @@ def test_a_choice_about_the_web_stays_and_is_said(pc, place, name):
     assert json.loads((pc.home / SETTINGS).read_text()) == mine and f"stays as it is: {name}" in said
 
 
-@pytest.mark.parametrize("own", ['web_search = "live"\n', 'web_search = "disabled"\n', "[tools]\nweb_search = false\n",
+@pytest.mark.parametrize("own", ['web_search = "live"\n', 'web_search = "cached"\n', "[tools]\nweb_search = false\n",
                                  "[features]\nweb_search_request = true\n"])
 def test_a_choice_about_the_search_of_codex_stays(pc, own):
     said = pc.ai(CLAUDE, own)
@@ -204,7 +203,7 @@ def test_a_choice_about_the_search_of_codex_stays(pc, own):
 def test_any_place_in_the_file_of_codex(pc, text):
     pc.ai(CLAUDE, text)
     got = tomllib.loads((pc.home / CONFIG).read_text())
-    assert got == tomllib.loads(text) | {"web_search": "cached"}
+    assert got == tomllib.loads(text) | {"web_search": "disabled"}
 
 
 @pytest.mark.parametrize("text", ["{", "[]", '{"permissions": 1}', '{"permissions": {"ask": null}}', "[" * 100_000])
@@ -234,9 +233,17 @@ def test_the_template_of_codex_still_asks_and_cannot_open_addresses():
     lock = json.loads((REPO / "installer/locks/ai-clis/codex/package.json").read_text())
     assert lock["dependencies"]["@openai/codex"] == "0.175.0", "check web_search again in the new version"
     config = tomllib.loads(CODEX)
-    assert config["web_search"] == "cached" and config["approval_policy"] == "on-request"
+    assert config["web_search"] == "disabled" and config["approval_policy"] == "on-request"
     rules = json.loads(CLAUDE)["permissions"]
-    assert "WebSearch" in rules["allow"] and "WebFetch" in rules["deny"]
+    assert "WebFetch" in rules["deny"] and "WebSearch" not in rules["allow"] + rules["ask"] + rules["deny"]
+
+
+def test_a_rule_that_asks_goes_and_no_rule_is_added(pc):
+    """In "ask" it would win over what ai/launch allows for a case."""
+    mine = json.loads(CLAUDE)
+    mine["permissions"]["ask"].insert(0, "WebSearch")
+    said = pc.ai(json.dumps(mine), CODEX)
+    assert json.loads((pc.home / SETTINGS).read_text()) == json.loads(CLAUDE) and "new settings" in said
 
 
 # ------------------------------------------------------------------------------ 1.0.1 -> 1.2.0
