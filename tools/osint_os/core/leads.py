@@ -8,7 +8,6 @@ what the investigator entered; ``near`` counts the steps from there along links 
 from __future__ import annotations
 
 import collections
-import json
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -30,6 +29,7 @@ PAGE = "web.page"                       # the module of ``open_page``
 TYPES = ("account", "url", "username", "email", "domain", "image", "file")     # among equals in this order
 MAX_TRY = 5
 FROM_PAGE = 20, 10                      # links of one page that count: to other sites, within the site
+MAX_ITEMS, MAX_RELATIONS = 20_000, 100_000      # of a case: a second or two
 REFUSED = ("login", "captcha", "blocked")
 # Tiers. ENTERED by the investigator; TIED: named by the subject's own pages and accounts, one step away; FAR:
 # more steps, or it only names the subject itself; NAME: the same user name; LOOSE: everything else; SENT:
@@ -47,6 +47,7 @@ _INFRA = frozenset({"subdomain_of", "resolves_to", "name_server", "mail_handled_
 
 #: what is tried first; the rest follows by name
 _FIRST = ("infra.rdap", "infra.wayback", "infra.crtsh", "infra.urlscan", "media.exif", "media.ocr")
+_READ = re.compile(r"web\.page: HTTP (?:\d+|status unknown), ok\b")       # note on the evidence of a page
 #: they make links or numbers and look nothing up
 _LOOKS_NOWHERE = re.compile(r"_links$|^media\.(?:hashes|link_info)$")
 _FILES = {"media.email_file": {".eml"}, "media.chat_export": {".txt", ".zip", ".csv"},
@@ -128,20 +129,22 @@ class _Modules:
 
 
 class _Seen:
-    """What was looked at here, by the runs and the evidence of this computer."""
+    """What was looked at here, by the runs and the evidence of this computer. ``came``: the entry of the
+    audit log after which this computer writes, ``since``: when that was."""
 
-    def __init__(self, case: Case, came: float, asks: Mapping[str, set[str]]) -> None:
+    def __init__(self, case: Case, came: int, since: float, asks: Mapping[str, set[str]]) -> None:
         store = case.store
+        self.since = since
         self.pages: set[str] = set()            # addresses in one spelling
         self.hosts: set[str] = set()
         self.items: set[str] = set()
         self.refused: dict[str, str] = {}       # address -> login | captcha | blocked
         self.failed: dict[str, str] = {}        # id -> code of the last attempt
-        theirs = set()
+        ours = {r[0] for r in store._q("SELECT json_extract(params_json, '$.run_id') FROM audit"
+                                       " WHERE action = 'run.start' AND seq > ?", (came,))} if came else ()
         for r in store.runs():
             eid = r["entity_id"] or ""
-            if r["started"] <= came:
-                theirs.add(r["id"])
+            if came and r["id"] not in ours:
                 continue
             done = [x["module"] for x in r["results"] if x.get("outcome") in ("found", "nothing")] \
                 if r["results"] else r["modules"] if r["status"] in ("ok", "partial") else []
@@ -151,21 +154,21 @@ class _Seen:
                     self._page(eid.partition(":")[2])
         sent = case.sent_evidence()
         for ev in store.evidence():
-            if ev["module"] == PAGE and ", ok" in ev["note"] and not sent(ev):
+            if ev["module"] == PAGE and _READ.match(ev["note"]) and not sent(ev):
                 self._page(ev["url"])
         how = {NOTES[k]: k for k in REFUSED}
-        for (eid, module), err in store.failed_modules().items():
-            if err.get("run_id") in theirs or eid in self.items:
+        for (eid, module), err in store.failed_modules(came).items():
+            if eid in self.items:
                 continue
             code = str(err.get("code") or "error")
             if module == PAGE and code == "blocked":
                 self.refused[_key(eid.partition(":")[2])] = how.get(str(err.get("message")), "blocked")
             else:
                 self.failed[eid] = code
-        for (params,) in store._q("SELECT params_json FROM audit WHERE action = 'ai.tool' AND ts > ?"
-                                  " AND result LIKE 'ok, picture%'"
-                                  " AND json_extract(params_json, '$.tool') = 'look'", (came,)):
-            self.items.add(str((json.loads(params).get("args") or {}).get("picture")))
+        self.items |= {str(r[0]) for r in store._q(
+            "SELECT json_extract(params_json, '$.args.picture') FROM audit WHERE action = 'ai.tool'"
+            " AND seq > ? AND result LIKE 'ok, picture%'"
+            " AND json_extract(params_json, '$.tool') = 'look'", (came,))}
 
     def _page(self, url: str) -> None:
         k = _key(url)
@@ -177,7 +180,7 @@ class _Seen:
         a = e["attrs"]
         if e["id"] in self.items or e["type"] in ("url", "account") and _key(e["value"]) in self.pages:
             return True
-        if e["type"] == "account":
+        if e["type"] == "account" and e["first_seen"] > self.since:     # an archive can say that, too
             return bool(_READ_BY & a.keys()) or "claimed_by" not in a and any(
                 f"//{_READ_AT.get(m, ' ')}/" in e["value"] for m in e["sources"])
         return e["type"] == "domain" and e["value"].removeprefix("www.") in self.hosts
@@ -249,21 +252,24 @@ def _reasons(relations: Iterable[Mapping[str, Any]], near: Mapping[str, int], st
 
 
 def leads(case: Case, *, web: bool, images: bool = False, limit: int = 30, offers: Iterable[Offer] = (),
-          visitors: int = 0) -> dict[str, Any]:
+          visitors: int = 0, more_links: int = 0) -> dict[str, Any]:
     """``web``, ``images``: may an AI open pages, and see pictures, in this case? ``offers``: links of pages
-    that were read lately. ``visitors``: how many links were not among them because visitors left them."""
+    that were read lately. ``visitors``: how many links were not among them because visitors left them,
+    ``more_links``: because their page had so many. Takes a second or two in a large case: not for the event
+    loop."""
     store = case.store
-    came = store.settings().get("imported")
-    since = float(came.get("at") or 0.0) if isinstance(came, dict) else 0.0
+    came, since = store.came_until(), float((store.settings().get("imported") or {}).get("at") or 0.0)
     registry = case.registry if case.registry is not None else default_registry()
     modules = _Modules(registry, web, case.config.tor_strict)
-    entities = {e["id"]: e for e in store.list_entities(limit=1_000_000)}
-    relations = [r for r in store.relations()
-                 if r["attrs"].get("via") != VISITOR or r["attrs"].get("certainty")]
-    ours = [r for r in relations if r["attrs"].get(CHECKED_HERE) is not False]
+    entities, relations = store.newest(MAX_ITEMS, MAX_RELATIONS)
+    relations = [r for r in relations if r["attrs"].get("via") != VISITOR or r["attrs"].get("certainty")]
+    # what an archive says proves nothing: as in backlinks.py
+    ours = [r for r in relations if r["attrs"].get(CHECKED_HERE) is not False and r["ts"] > since]
     said = verdicts(n for n in store.notes() if not n["actor"].startswith(IMPORTED))
-    left: collections.Counter[str] = collections.Counter(visitors=visitors)
-    rejected = _rejected(store.settings())
+    left: collections.Counter[str] = collections.Counter(
+        visitors=visitors, more_links_on_pages=more_links,
+        more_in_case=store.count("entities") - len(entities))
+    rejected = _rejected(case, came)
     others = {k for k, v in said.items() if v == "someone_else"}
     stop = others | rejected
     roots = {i for i, e in entities.items() if e["trust"] == "analyst"} \
@@ -271,7 +277,7 @@ def leads(case: Case, *, web: bool, images: bool = False, limit: int = 30, offer
     roots |= {k for k, v in said.items() if v in ("sure", "likely")}
     near = _near(sorted(roots), ours, stop)
     why, whose = _reasons(ours, near, stop), _reasons(relations, near, stop) if since else {}
-    seen = _Seen(case, since, modules.asks)
+    seen = _Seen(case, came, since, modules.asks)
     rows: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
     done = set(seen.pages)
 
@@ -334,7 +340,11 @@ def leads(case: Case, *, web: bool, images: bool = False, limit: int = 30, offer
             "left_out": {k: n for k, n in sorted(left.items()) if k and n}}
 
 
-def _rejected(settings: Mapping[str, Any]) -> set[str]:
-    """The items of the lists of contacts that the investigator rejected."""
+def _rejected(case: Case, came: int) -> set[str]:
+    """The items of the lists of contacts that the investigator rejected, not those of who sent the case."""
+    settings = case.store.settings()
+    here = {r[0] for r in case.store._q("SELECT json_extract(params_json, '$.id') FROM audit"
+                                        " WHERE action = 'finding.status' AND seq > ?", (came,))}
     return {eid for k, v in settings.items() if k.startswith(STATUS_KEY) and v == "rejected"
+            and (not came or k[len(STATUS_KEY):] in here)
             for eid in settings.get(SEEN_KEY + k[len(STATUS_KEY):]) or ()}

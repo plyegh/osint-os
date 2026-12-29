@@ -68,6 +68,7 @@ MAX_TOKENS = 16000
 #: The basic version: every model has it, Claude calls it itself, and no container for code is involved.
 ANTHROPIC_SEARCH = "web_search_20250305"
 MAX_SEARCHES = 8                # for one message of the investigator; the provider counts, failed ones too
+SEARCH_MARGIN = 2               # so many more, and the chat stops the answer: each one costs
 KEEP_PICTURES = 2               # of the pictures of a conversation, the newest are sent again each time
 KEEP_ANTHROPIC = 8              # its models tie their thinking to all that came before it: change that seldom
 BLIND = "This model cannot see pictures. Tell the investigator so if the picture matters."
@@ -438,13 +439,22 @@ class Adapter:
         """Does what the model reads leave this computer?"""
         return True
 
+    async def _read(self, history: list[dict[str, Any]], tools: list[dict[str, Any]]
+                    ) -> AsyncIterator[tuple[str, Any]]:
+        """``turn``; an answer in a form that no provider documents is an error of the provider."""
+        try:
+            async for x in self.turn(history, tools):
+                yield x
+        except (ValueError, TypeError, AttributeError, KeyError, OverflowError, RecursionError) as e:
+            raise ProviderError(f"{self.provider_id}: the answer cannot be read ({type(e).__name__})") from e
+
     async def answer(self, history: list[dict[str, Any]], tools: list[dict[str, Any]]
                      ) -> AsyncIterator[tuple[str, Any]]:
         """``turn``; when the provider refuses the request while there is a picture in it, once more with a
         line of text in the place of each picture, and no pictures from then on. The same without the web
         search when the first request that offers it is refused; then ``("no_search", None)`` comes first."""
         try:
-            async for x in self.turn(history, tools):
+            async for x in self._read(history, tools):
                 yield x
             return
         except ProviderError as e:
@@ -453,7 +463,7 @@ class Adapter:
         if self.web and not self._web_taken:
             self.web = False
             told = False
-            async for x in self.turn(history, tools):
+            async for x in self._read(history, tools):
                 if not told:
                     told = True
                     yield "no_search", None
@@ -464,7 +474,7 @@ class Adapter:
             block.clear()
             block.update({k: BLIND if v == GONE else v for k, v in line.items()})
         self._shown.clear()
-        async for x in self.turn(history, tools):
+        async for x in self._read(history, tools):
             yield x
 
     # interface ------------------------------------------------------------------

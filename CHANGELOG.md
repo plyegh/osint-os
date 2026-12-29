@@ -8,7 +8,7 @@ What changed in each version, newest first. [한국어](CHANGELOG.ko.md). Detail
 
 - **The AI can press buttons that show more of a page.** It opens tabs, "more" and "next", up to four in one step. It does not fill in forms, log in, agree, vote, buy or send. This belongs to "AI may open web pages". [What it presses](docs/AI.md#buttons-that-show-more)
 - **The AI can ask what is left to look at.** It gets a list of accounts, pages, names and pictures in the case that nobody has looked at yet, those closest to your subject first. This is meant to keep it from stopping too early.
-- **Claude with an API key can search the web in the chat of Studio.** It can when the case allows web pages. You see the words of each search and the pages it found. [How it works](docs/AI.md#web-search-in-the-chat-of-studio)
+- **Claude with an API key can search the web in the chat of Studio.** It can when you allow web pages in the case with this version, where the question names the cost. You see the words of each search and the pages it found. [How it works](docs/AI.md#web-search-in-the-chat-of-studio)
 - Studio says so when the AI you chose has no web search in this chat. That is so for OpenAI, xAI and Ollama. They can still open web pages.
 
 ### Fixed
@@ -17,8 +17,9 @@ What changed in each version, newest first. [한국어](CHANGELOG.ko.md). Detail
 
 ### Good to know
 
-- **Each web search costs extra.** Anthropic charges for it, and the results count as text that the AI reads. One message allows at most 8 searches. The words of a search go to Anthropic, and can hold a name from the case.
-- Where a case already allows web pages, you are not asked again. The AI may press buttons there. If the case also allows an outside AI, Claude may search from the chat. To stop both, turn "AI may open web pages" off.
+- **Each web search costs extra.** Anthropic charges for it, and the results count as text that the AI reads. Claude is told to search at most 8 times for one message. If it goes over 10, Studio stops the answer. The words of a search go to Anthropic, and can hold a name from the case.
+- Where a case already allows web pages, you are not asked again, and the AI may press buttons there. To stop that, turn "AI may open web pages" off.
+- In a case where you allowed web pages before 1.4.0, Claude does not search from the chat, because it costs. Turn "AI may open web pages" off and on again to allow it.
 - The AI tells buttons apart by their name, in English and Korean, and by how they are built. On a site with unusual names it can still press a wrong one. It is not logged in anywhere, but some sites count votes of visitors, too.
 - When a button leads to another site, that site is not opened at once. The AI can open it afterwards like any link.
 - After a restart, the list no longer has links that were seen on pages but are not in the case. They come back when the page is opened again.

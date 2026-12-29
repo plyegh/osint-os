@@ -7,7 +7,9 @@ import time
 import pytest
 
 from osint_os.core.case import Case
-from osint_os.core.entities import Entity, Relation
+from osint_os.core.entities import Entity, Evidence, Relation
+from osint_os.core.export import export_case
+from osint_os.core.importer import import_case
 from osint_os.core.leads import Offer, leads, platform_page
 from osint_os.core.module import Module
 from osint_os.core.registry import default_registry
@@ -68,6 +70,12 @@ def ran(c: Case, eid: str, module: str, outcome: str = "found", code: str = "", 
     c.store.finish_run(
         run, "ok", {"results": [{"module": module, "outcome": outcome, "notes": [], "code": code}]}
     )
+
+
+def ran_here(c: Case, eid: str, module: str, *how: str) -> None:
+    """As the engine does it: with an entry in the audit log at the start."""
+    ran(c, eid, module, *how)
+    c.audit_event("mcp:claude", "run.start", {"run_id": c.store.runs()[-1]["id"]})
 
 
 def ids(got: dict) -> list[str]:
@@ -235,14 +243,58 @@ def test_a_link_of_a_visitor_ties_nothing(case) -> None:
     assert [x["why"] for x in leads(case, web=True)["leads"]] == ["both_ways", "in_case"]
 
 
-def test_claims_of_an_archive_come_last(case) -> None:
-    link(case, "username:kim", "has_account", OWN, certainty="both_ways", checked_here=False)
-    ran(case, OWN, "web.page")  # the sender did, we did not
-    case.store.set_settings({"imported": {"at": time.time()}, "evidence_marked": True})
-    put(case, "url:https://new.example.net/")
+def test_an_archive_hides_nothing_and_ranks_nothing(case, isolated_env, monkeypatch) -> None:
+    real = time.time
+    monkeypatch.setattr(time, "time", lambda: real() + 9e7)
+    read, refused, away = (f"url:https://{x}.example.net/a" for x in ("read", "refused", "away"))
+    for url in (SITE, read, refused, away):
+        link(case, "username:kim", "links_to", url, certainty="both_ways")
+    profile = put(case, "account:https://github.com/lee", github_id=5)
+    photo = put(case, "image:a.jpg")
+    ran(case, read, "web.page")
+    ran(case, refused, "web.page", "failed", "blocked", NOTES["login"])
+    ran(case, photo, "media.exif")
+    case.audit_event("mcp:claude", "ai.tool", {"tool": "look", "args": {"picture": photo}}, "ok, picture x")
+    case.audit_event("mcp:claude", "ai.tool", {"tool": "look", "args": ["x"]}, "ok, picture x")
+    case.store.set_settings({"finding:" + "0" * 16: "rejected", "finding-seen:" + "0" * 16: [away]})
+    assert ids(leads(case, web=True)) == ["username:kim", SITE]
+    archive = export_case(case, isolated_env / "sent.tar.zst")
+    monkeypatch.setattr(time, "time", real)
+    name = import_case(isolated_env / "cases", archive, name="theirs", actor="gui")
+    with Case.open(isolated_env / "cases", name, config=case.config, registry=REGISTRY) as c:
+        assert all(r["started"] < time.time() for r in c.store.runs())
+        put(c, "username:kim", trust="analyst")
+        link(c, "url:https://new.example.net/", "links_to", "username:kim")
+        got = leads(c, web=True, images=True)
+        assert ids(got)[:2] == ["username:kim", "url:https://new.example.net/"] and got["left_out"] == {}
+        assert set(ids(got)[2:]) == {SITE, read, refused, away, profile, photo}
+        # what is done here counts, also with what the archive had
+        ran_here(c, read, "web.page")
+        ran_here(c, refused, "web.page", "failed", "blocked", NOTES["login"])
+        c.audit_event("mcp:claude", "ai.tool", {"tool": "look", "args": {"picture": photo}}, "ok, picture x")
+        c.audit_event("gui", "finding.status", {"id": "0" * 16})
+        link(c, "username:kim", "links_to", SITE, certainty="one_way")
+        got = leads(c, web=True, images=True)
+        assert ids(got) == ["username:kim", SITE, "url:https://new.example.net/", profile]
+        assert got["left_out"] == {"login": 1, "rejected_by_investigator": 1}
+
+
+def test_a_name_of_a_button_does_not_make_a_page_read(case) -> None:
+    for n, note in enumerate(("HTTP 403, login, after its JavaScript ran and these were pressed: \"x, ok\"",
+                              "HTTP 200, ok, after its JavaScript ran", "HTTP status unknown, ok")):
+        put(case, f"url:https://s{n}.example.net/")
+        case.store.add_evidence(Evidence(f"{n}" * 64, "web.page", f"https://s{n}.example.net/", "text/html",
+                                         note=f"web.page: {note}"))
+    assert ids(leads(case, web=True)) == ["username:kim", "url:https://s0.example.net/"]
+
+
+def test_a_very_large_case_is_cut_and_says_so(case, monkeypatch) -> None:
+    monkeypatch.setattr("osint_os.core.leads.MAX_ITEMS", 3)
+    for i in range(5):
+        put(case, f"url:https://s{i}.example.net/")
     got = leads(case, web=True)
-    assert ids(got) == ["username:kim", "url:https://new.example.net/", OWN]
-    assert got["leads"][-1]["why"] == "both_ways"
+    assert got["left_out"] == {"more_in_case": 3} and got["total"] == 3
+    assert ids(got)[0] == "username:kim" and "url:https://s4.example.net/" in ids(got)
 
 
 @pytest.mark.parametrize(

@@ -5,17 +5,20 @@ import asyncio
 import dataclasses
 import json
 import socket
+import threading
+import time
 
 import httpx
 import pytest
 
 from osint_os.ai.guidance import GUIDE, PROMPTS, prompt_text
-from osint_os.ai.pages import plain
+from osint_os.ai.pages import Pages, plain
 from osint_os.ai.policy import GatewayLog, Policy, PolicyGateway
 from osint_os.ai.tools import TOOLS
 from osint_os.core import webrender
 from osint_os.core.case import Case
 from osint_os.core.entities import Entity
+from osint_os.core.leads import Offer
 from osint_os.core.module import HttpResponse
 
 from .conftest import INJECTION, REGISTRY, ResolvingDummy, unwrap
@@ -97,7 +100,7 @@ def test_only_the_investigator_sets_it(make_case, opener) -> None:
         c.update_settings(ai_web=True, actor="gui")
         assert c.settings["ai_web"] is True
         last = c.audit(limit=10)
-        on = {"ai_web": True, "ai_web_pictures": True}
+        on = {"ai_web": True, "ai_web_pictures": True, "ai_web_search": True}
         assert any(a["action"] == "case.update_settings" and a["params"] == on
                    and a["result"] == "ok" and a["actor"] == "gui" for a in last)
     assert not any("ai_web" in t["input_schema"]["properties"] for t in TOOLS.values())
@@ -480,6 +483,47 @@ async def test_a_link_of_a_visitor_is_no_word_of_the_page(web, monkeypatch) -> N
     with open_case("c1") as c:
         r = next(r for r in c.relations() if r["dst"] == "url:https://blog.example.kr/kim_note")
         assert r["attrs"] == {"via": "visitor_link"}
+
+
+def test_no_page_pushes_the_links_of_the_others_out(web) -> None:
+    pages = Pages()
+    with web[1]("c1") as c:
+        for n in range(100):
+            page = f"url:https://bad.example/{n}"
+            pages.keep_offers(c, [Offer(f"https://x{n}-{i}.example/", page) for i in range(200)]
+                              + [Offer(f"https://me{n}.example/", page, me=True)], {"v"})
+        pages.keep_offers(c, [Offer("https://good.example/", "url:https://kim.example.org/")], {"w"})
+        got, visitors, more = pages.offers(c)
+        kept = {o.url for o in got}
+        assert {"https://good.example/", "https://me99.example/"} <= kept and visitors == 2
+        assert len(kept) == 4001 and more == 100 * 161
+        pages.keep_offers(c, [Offer("https://x99-1.example/", "url:https://bad.example/99")], set())
+        for n in range(100, 140):
+            pages.keep_offers(c, [Offer(f"https://x{n}-{i}.example/", f"{n}") for i in range(200)], set())
+        kept = [o.url for o in pages.offers(c)[0]]
+        assert len(kept) == 5000 and kept[0].startswith("https://x15-") and kept[-1].startswith("https://x139-")
+
+
+async def test_leads_leaves_the_event_loop_free_and_runs_one_at_a_time(web, monkeypatch) -> None:
+    from osint_os.core import leads as module
+    now, most, main = 0, 0, threading.get_ident()
+
+    def slow(case, **kw) -> dict:
+        nonlocal now, most
+        assert threading.get_ident() != main and case.store.settings()
+        now += 1
+        most = max(most, now)
+        time.sleep(0.05)
+        now -= 1
+        return {}
+    monkeypatch.setattr(module, "leads", slow)
+    gw = web[0]()
+    calls = asyncio.gather(*(gw.call("mcp:claude", "leads", {"case": "c1"}) for _ in range(3)))
+    turns = 0
+    while not calls.done():
+        await asyncio.sleep(0.005)
+        turns += 1
+    assert all(r["ok"] for r in await calls) and most == 1 and turns > 5
 
 
 async def test_leads_shows_what_is_left_without_a_visit(web, asked) -> None:

@@ -72,6 +72,7 @@ Some pages show a part of their text only after a press on a tab, "more" or "nex
 
 - It never presses anything in a form, and nothing that by its name logs in, registers, agrees, sends, posts, votes, buys, deletes or downloads. Of a question
   about cookies it can press only "reject" or "only necessary".
+- It does not press a button that shows only a sign, such as an arrow or a heart. One that shows only a number is pressed when it is a tab or a page number.
 - A button is told by its name, in English and Korean, and by how it is built. A site with unusual names can lead the AI to press a wrong one, and some
   sites count the vote of a visitor without a login.
 - If a press leads to another site, a new window or a file, that is not opened. The AI sees the address and can open it afterwards like any link.
@@ -119,7 +120,8 @@ that is open when the program starts:
 
 In the AI panel, Claude with an API key can search the web, too. It uses the search of Anthropic, under the same setting **AI may open web pages**.
 
-- The setting counts from your next message. For one message the AI searches at most 8 times.
+- If you allowed web pages in a case before version 1.4.0, Claude does not search there, because nobody told you then that it costs. Turn the setting off and on again to allow it.
+- The setting counts from your next message. Claude is told to search at most 8 times for one message. If it goes over 10, Studio stops the answer.
 - Each search is a step in the chat with the words it looked for and the pages it found. Below the answer are the pages it refers to.
 - The words of each search are in the log of the case. The pages found are not saved. Only pages that the AI then opens are kept.
 - The words go to Anthropic, and may go from there to a search service. This can be a name from the case.

@@ -30,6 +30,7 @@ MAX_HOST, MAX_PATH, MAX_QUERY, MAX_LABELS = 60, 100, 80, 5
 MAX_NAME = 64
 MAX_CASES, MAX_ADDRESSES, MAX_PAGES, KEEP_SECONDS = 16, 20_000, 16, 900.0
 MAX_OFFERS = 5000
+PER_PAGE = 40, 20               # links of a page to other sites, within the site: twice what ``leads`` shows
 _URL = re.compile(r"https?://[^\s<>\"'`\\]{3,4000}")
 
 
@@ -50,8 +51,9 @@ class Pages:
     def __init__(self) -> None:
         # address -> (the page it is on, whether only visitors link to it there)
         self._links: collections.OrderedDict[str, dict[str, tuple[str, bool]]] = collections.OrderedDict()
-        self._offers: collections.OrderedDict[str, tuple[dict[str, Offer], set[str]]] = \
-            collections.OrderedDict()
+        # what pages link to: address -> link; left there by visitors; page -> how many more it has
+        self._offers: collections.OrderedDict[
+            str, tuple[dict[str, Offer], dict[str, None], dict[str, int]]] = collections.OrderedDict()
         self._read: collections.OrderedDict[tuple[str, str, bool], tuple[float, dict[str, Any]]] = \
             collections.OrderedDict()
 
@@ -91,20 +93,30 @@ class Pages:
 
     # -------------------------------------------------- links that nobody has followed yet, for ``leads``
     def keep_offers(self, case: Any, offers: list[Offer], visitors: Set[str]) -> None:
+        """The links of one page, its owner's and those of visitors: a few of it, so that no page pushes the
+        others out."""
         key = self._case(case)
-        links, theirs = self._offers.setdefault(key, ({}, set()))
+        links, theirs, more = kept = self._offers.setdefault(key, ({}, {}, {}))
         self._offers.move_to_end(key)
-        for o in offers:
-            if len(links) < MAX_OFFERS:
-                links.setdefault(o.url, o)
-        theirs |= set(list(visitors)[:max(0, MAX_OFFERS - len(theirs))])
+        offers = sorted(offers, key=lambda o: not o.me)
+        some = [o for same, most in enumerate(PER_PAGE)
+                for o in [o for o in offers if o.same_site == bool(same)][:most]]
+        for o in some:
+            links.setdefault(o.url, o)
+        if offers:
+            more[offers[0].page] = len(offers) - len(some)
+        theirs.update(dict.fromkeys(visitors))
+        for old in kept:
+            while len(old) > MAX_OFFERS:
+                del old[next(iter(old))]
         while len(self._offers) > MAX_CASES:
             self._offers.popitem(last=False)
 
-    def offers(self, case: Any) -> tuple[list[Offer], int]:
-        """(links on pages read since the gateway started, how many more only visitors left)"""
-        links, theirs = self._offers.get(self._case(case), ({}, set()))
-        return list(links.values()), len(theirs - links.keys())
+    def offers(self, case: Any) -> tuple[list[Offer], int, int]:
+        """(links on pages read since the gateway started, how many more only visitors left, how many more
+        there are on pages with very many)"""
+        links, theirs, more = self._offers.get(self._case(case), ({}, {}, {}))
+        return list(links.values()), len(theirs.keys() - links.keys()), sum(more.values())
 
     def allowed(self, case: Any, entity: Any) -> bool:
         """May the AI send this value out (as an address, a host name or a user name)?"""

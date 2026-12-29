@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from osint_os.ai import policy as pol
-from osint_os.ai.policy import Policy, load_policy
+from osint_os.ai.policy import Policy, PolicyGateway, load_policy
 from osint_os.ai.untrusted import PREAMBLE
 from osint_os.core.entities import Entity
 
@@ -249,6 +249,26 @@ def test_is_external() -> None:
     assert pol.is_external("mcp:claude") and pol.is_external("ai:anthropic") and pol.is_external("ai:xai")
     assert not pol.is_external("ai:ollama")
     assert pol.is_external("mcp:ollama")       # MCP clients are always treated as external
+
+
+async def test_a_mistake_of_ours_is_an_answer_and_logged_without_its_words(make_gw, make_case, opener, monkeypatch) -> None:
+    make_case("c1")
+    gw = make_gw()
+
+    async def broken(*_a):
+        return {}["900101 secret"].x
+    monkeypatch.setattr(PolicyGateway, "_t_graph_query", broken)            # LookupError: known, said
+
+    async def worse(*_a):
+        raise AttributeError("'list' object has no attribute 'secret'")
+    monkeypatch.setattr(PolicyGateway, "_t_leads", worse)
+    assert not (await gw.call("mcp:claude", "graph_query", {"case": "c1"}))["ok"]
+    res = await gw.call("mcp:claude", "leads", {"case": "c1"})
+    assert not res["ok"] and "unexpected error" in res["error"] and "secret" not in json.dumps(res)
+    row = json.loads(gw.log.path.read_text().splitlines()[-1])
+    assert row["tool"] == "leads" and row["result"] == "error: AttributeError"
+    with opener("c1") as c:
+        assert c.audit()[-1]["result"] == "error: AttributeError"
 
 
 async def test_gateway_log_written(make_gw, tmp_path: Path) -> None:

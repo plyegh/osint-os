@@ -134,6 +134,7 @@ Runs on a removed item stay in the history with `entity_id: null` and an empty i
 
 ## 1.1.0: the AI beside the case
 * `ai_web` (bool) in `POST /api/cases`, `PATCH /api/cases/{name}`, the case and the list of cases: ai-gateway.md, "Visits by an AI".
+  1.4.0: the case and the list have `ai_web_search` (read-only), false where `ai_web` was turned on before 1.4.0: no paid web search in the chat.
 * Chat event `{"type": "ai_web_required", "case"}`, once per answer: the AI wanted to visit a page and the case does not allow it. Studio
   shows the question; [Allow] sends the PATCH, then the investigator tells the AI to go on. Nothing is repeated by itself.
 * **The pane** is a terminal of the shell (VTE), not part of the page and not of the REST interface.

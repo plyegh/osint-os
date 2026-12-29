@@ -33,6 +33,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from ..core.entities import InvalidEntity, normalize
 from . import providers as P
 from . import tools as T
 from .client import split_pictures
@@ -92,6 +93,17 @@ def pages_of(rows: list[dict[str, Any]]) -> list[dict[str, str]]:
         if len(out) == MAX_FOUND:
             break
     return list(out.values())
+
+
+def addresses_of(rows: list[dict[str, Any]]) -> list[str]:
+    """The same addresses unchanged, in the spelling of the case."""
+    out = []
+    for r in rows[:5 * MAX_FOUND]:
+        url = r.get("url")
+        if isinstance(url, str) and len(url) <= MAX_ADDRESS and pages_of([r]):
+            with contextlib.suppress(InvalidEntity):
+                out.append(normalize("url", url))
+    return out[:MAX_FOUND]
 
 
 _shared: PolicyGateway | None = None
@@ -166,9 +178,9 @@ class ChatSession:
         return False
 
     def _web_allowed(self) -> bool:
-        """What ``case_list`` says as ``ai_web``: the launcher of Claude Code and Codex goes by it, too."""
+        """``ai_web`` in force, and allowed when the question said that a search costs (1.4.0)."""
         with contextlib.suppress(LookupError, ValueError, OSError), contextlib.closing(self._case()) as case:
-            return self.gateway._web(case) is True
+            return self.gateway.web_search(case) is True
         return False
 
     def _log_search(self, query: str, result: str) -> None:
@@ -185,8 +197,9 @@ class ChatSession:
         self._log_search(query, f"error: {code}" if code else f"ok, {len(found.results)} found")
         pages = [] if code else pages_of(found.results)
         with contextlib.suppress(LookupError, ValueError, OSError), contextlib.closing(self._case()) as case:
-            # the search engine knew these addresses, so nothing of the case can be in them
-            self.gateway.pages.offer(case, [p["url"] for p in pages])
+            # the search engine knew these addresses, so nothing of the case can be in them. As the model has
+            # them: what is shown can have stars in it
+            self.gateway.pages.offer(case, [] if code else addresses_of(found.results))
         env = envelope(WEB_SEARCH, code, ok=False) | {"code": code} if code else \
             envelope(WEB_SEARCH, {"results": pages})
         return {"type": "tool_result", "id": found.id, "name": WEB_SEARCH, "result": env}
@@ -215,7 +228,8 @@ class ChatSession:
                     self.gateway.pages.offer_text(case, m["content"])
         told: set[str] = set()
         adapter.web = adapter.searches and self._web_allowed()
-        waiting: dict[str, str] = {}        # searches without an answer yet: id -> words
+        waiting: list[tuple[str, str]] = []         # searches without an answer yet: id, words
+        searches = 0
         try:
             if P.PROVIDERS[self.provider_id]["local"]:
                 outside = await adapter.runs_outside()          # before anything of the case is sent
@@ -232,12 +246,17 @@ class ChatSession:
                     if kind == "delta":
                         yield {"type": "delta", "text": val}
                     elif kind == "search":
-                        waiting[val.id] = val.query
+                        waiting.append((val.id, val.query))
+                        searches += 1
                         yield {"type": "tool_call", "id": val.id, "name": WEB_SEARCH,
                                "args": {"query": clean_text(val.query, 300)}}
+                        if searches > P.MAX_SEARCHES + P.SEARCH_MARGIN:
+                            raise P.ProviderError(f"stopped after {searches} web searches for one message: "
+                                                  "each of them costs. Send another message to go on")
                     elif kind == "found":
-                        if val.id in waiting:
-                            yield self._found(val, waiting.pop(val.id))
+                        if first := next((w for w in waiting if w[0] == val.id), None):
+                            waiting.remove(first)
+                            yield self._found(val, first[1])
                     elif kind == "no_search":
                         yield {"type": "web_search_refused"}
                     else:
@@ -276,10 +295,10 @@ class ChatSession:
         except httpx.HTTPError as e:
             yield {"type": "error", "message": f"{self.provider_id}: network error ({type(e).__name__})"}
         finally:
-            for query in waiting.values():      # also when the investigator pressed Stop: the words are out
+            for _, query in waiting:      # also when the investigator pressed Stop: the words are out
                 self._log_search(query, "error: no answer")
             await adapter.aclose()
-        for sid in waiting:
+        for sid, _ in waiting:
             yield {"type": "tool_result", "id": sid, "name": WEB_SEARCH,
                    "result": envelope(WEB_SEARCH, "no answer", ok=False) | {"code": "unavailable"}}
         yield {"type": "done"}

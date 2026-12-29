@@ -335,6 +335,8 @@ class Case:
                 "ai_web": raw.get("ai_web") is True,    # an AI may open web pages without asking each time
                 # 1.3.0: was it said, when that was allowed, that the AI also sees pictures of these pages?
                 "ai_web_pictures": raw.get("ai_web") is True and raw.get("ai_web_pictures") is True,
+                # 1.4.0: was it said that Claude searches in Studio's chat, and that each search costs?
+                "ai_web_search": raw.get("ai_web") is True and raw.get("ai_web_search") is True,
                 "ai_images": raw.get("ai_images") is True,      # an AI may see the pictures of the case
                 "created": raw.get("created", 0.0),
                 ocr_langs.KEY: raw.get(ocr_langs.KEY) or list(ocr_langs.DEFAULT),
@@ -349,8 +351,8 @@ class Case:
         if asked and actor not in RESOLVER_ACTORS:
             self.store.audit_append(actor, "case.update_settings", clean, "denied: actor")
             raise PermissionError(f"only the investigator may let an AI {' or '.join(asked)}")
-        if "ai_web" in clean:       # who is asked now is told of the pictures, too
-            clean["ai_web_pictures"] = clean["ai_web"]
+        if "ai_web" in clean:       # who is asked now is told of the pictures and of paid searches, too
+            clean["ai_web_pictures"] = clean["ai_web_search"] = clean["ai_web"]
         self.store.set_settings(clean)
         self.store.audit_append(actor, "case.update_settings", clean)
 

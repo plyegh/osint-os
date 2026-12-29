@@ -366,39 +366,66 @@ Post|Reply|Like|\u2665 12|Follow|Report|Delete|Download|Buy now|Add to cart
 Pay|Donate|Share|Vote|Close and report|Save|로그인|회원가입|동의|모두 동의
 네, 동의합니다|확인|예|보내기|결제하기|구매하기|좋아요 12|공감 5|추천 3
 팔로우|구독|신고|삭제|다운로드|댓글 쓰기|댓글 달기|글쓰기|공유하기|문의하기
-등록|투표하기|저장|비밀번호 찾기""".replace("\n", "|").split("|"))
+등록|투표하기|저장|비밀번호 찾기
+Helpful|Helpful (12)|Was this helpful?|Rate 5 stars|5 stars|Star|Star 1.2k|Clap|\U0001f44f
+도움돼요|도움이 됐어요|좋아|비추 3|찜 12|슬퍼요|화나요|Order now|Book now|Hire
+Start free trial|Upgrade|Sign me up|Request a quote|Add friend|Friend request|Close account|Deactivate
+Cancel subscription|Mark as spam|Contact seller|Resend code|Write a review|Enable notifications|신고 글
+Yes|Love 3|Like 5 more|View and post""".replace("\n", "|").split("|"))
 def test_what_acts_on_others_is_never_pressed(name) -> None:
     w = webkit_page
     assert w.forbidden([name])
     # each of its names counts, and so does what a button with only a number is called in the code
-    assert w.forbidden(["Show more", name]) and w.buttons([[["Show more", name], "", False]]) == []
-    assert w.button([[[name], "", False]], name)[2] == "a button of this kind is never pressed"
+    assert w.forbidden(["Show more", name]) and w.buttons([[["Show more", name], "", False, ""]]) == []
+    assert w.button([[[name], "", False, ""]], name)[2] == "a button of this kind is never pressed"
 
 
-@pytest.mark.parametrize("name", """더 보기|더보기|Show more|2|Next post|Posts|Replies|View all 12 comments
+@pytest.mark.parametrize("name", """더 보기|더보기|Show more|Next post|Posts|Replies|View all 12 comments
 Followers|Show post|More like this|댓글 더보기|댓글 12|추천순|추천 게시물
 저장소|구독자 보기|주문 내역|About|Page 2|동의어|사진 (12)|Reject all
 Decline|Reject all cookies|Only necessary cookies|Necessary cookies only
 Continue without accepting|모두 거부|거부|필수만 허용|필수 쿠키만
-동의하지 않음""".replace("\n", "|").split("|"))
+동의하지 않음|도움말|추천 글|신고 내역|Most helpful|Contact information
+Stars and planets""".replace("\n", "|").split("|"))
 def test_what_only_shows_more_is_pressed(name) -> None:
-    assert not webkit_page.forbidden([name]) and webkit_page.buttons([[[name], "btn", False]]) == [name]
+    assert not webkit_page.forbidden([name]) and webkit_page.buttons([[[name], "btn", False, "x"]]) == [name]
 
 
-@pytest.mark.parametrize(("code", "good"), [
-    ("btn like-button", False), ("icon Heart", False), ("fnDelete(3)", False), ("log-in", False),
-    ("javascript:fn_download('a')", False), ("page-link", True), ("goPage(2)", True), ("alike blogin", True)])
-def test_a_number_alone_says_nothing_but_the_code_does(code, good) -> None:
-    assert webkit_page.forbidden(["12", "", "", "", ""], code) is not good
+@pytest.mark.parametrize("code", """btn like-button|icon Heart|fnDelete(3)|log-in|c-helpful-button|kudos clap
+javascript:fn_download('a')|u_likeit_list_btn|btnLikes|voting-up|reaction-button|LIKE_BTN|btn_recomm
+likebtn""".replace("\n", "|").split("|"))
+def test_what_the_code_says_counts(code) -> None:
+    assert webkit_page.forbidden(["12"], f"page {code}") and webkit_page.forbidden(["Show more"], code)
+
+
+def test_a_number_is_pressed_only_as_a_page_or_a_tab() -> None:
+    w = webkit_page
+    for code, around in (("page-link", ""), ("goPage(2)", ""), ("x tab", ""), ("", "nav pagination"),
+                         ("btn", "li  tablist")):
+        assert not w.forbidden(["12", "", ""], code, around) and w.forbidden(["+1"], code, around)
+    assert w.forbidden(["12"]) and w.forbidden(["12"], "btn", "page-body") and w.forbidden([""])
+    assert w.forbidden(["12"], "", "pagination vote-box")
+    for name in ("\u25b2", "\u25b2 12", "+1", "\U0001f525 3", "\u2606", "\u2715", "..."):
+        assert w.forbidden([name]) and w.forbidden([name], "page tab"), name
+
+
+def test_what_it_stands_in_counts_unless_it_only_shows_more() -> None:
+    w = webkit_page
+    for name in ("더 보기", "리뷰 더보기", "Show more", "Next", "Show all 12 reviews", "View more comments"):
+        assert not w.forbidden([name], "btn", "vote-list reactions"), name
+    assert w.forbidden(["Up a bit"], "btn", "x vote-widget") and w.forbidden(["Nice"], "", "helpful")
+    assert not w.forbidden(["Nice"], "", "review-list download-page share-row")
+    assert not w.forbidden(["Nice"], "role tab", "vote-list")
 
 
 def test_names_to_choose_from() -> None:
     w = webkit_page
     long = "가" * 100
-    found = [[["더 보기", "", "", "", ""], "", False], [["더 보기"], "", False],
-             [["\u2715", "Close menu"], "", False], [["\ue001", "", "", "Next"], "", False],
-             [["To the notes"], "", True], [["", ""], "", False], [["\u202eab\u200b\nc"], "", False],
-             [[long], "", False], [["x" * 300], "", False], *([[f"n{i}"], "", False] for i in range(50))]
+    found = [[["더 보기", "", "", "", ""], "", False, ""], [["더 보기"], "", False, ""],
+             [["\u2715", "Close menu"], "", False, ""], [["\ue001", "", "", "Next"], "", False, ""],
+             [["To the notes"], "", True, ""], [["", ""], "", False, ""],
+             [["\u202eab\u200b\nc"], "", False, ""], [[long], "", False, ""], [["x" * 300], "", False, ""],
+             *([[f"n{i}"], "", False, ""] for i in range(50))]
     got = w.buttons(found)
     assert got[:5] == ["더 보기", "Close menu", "Next", "ab c", "가" * 57 + "..."]
     assert len(got) == 30
@@ -407,7 +434,7 @@ def test_names_to_choose_from() -> None:
                         ("to the notes", 4)):
         assert w.button(found, name)[0] == place
     assert w.button(found, "nothing")[2] == "no visible button has this name" and w.button("x", "a")[0] == -1
-    assert w.button([[["12"], "like", False], [["12"], "page", False]], "12")[0] == 1
+    assert w.button([[["12"], "like", False, ""], [["12"], "page", False, ""]], "12")[0] == 1
 
 
 def test_a_press_stays_on_the_host() -> None:
@@ -430,8 +457,14 @@ def test_presses_come_first_and_end_in_time() -> None:
 
 def test_the_script_checks_again_when_it_presses() -> None:
     w = webkit_page
-    script = w.PRESS % (w.FOUND, 3, '[["Next", ""], "", false]')
-    assert "found[3]" in script and script.index("if (!same())") < script.index("e.click()")
+    script = w.press_script(3, "https://example.org/a", [["Next", "%s"], "", False, ""])
+    assert "found[3]" in script and "rows[3]" in script and '[["Next", "%s"], "", false, ""]' in script
+    # the address, the place and the names before anything, then again before each event and the click
+    moved, changed, loop, again, click = (script.index(x) for x in (
+        'location.href !== "https://example.org/a"', "rows[3]", "for (const [kind", "now() !== was",
+        "e.click()"))
+    assert moved < changed < loop < again < click and script.count("e.click()") == 1
+    assert "Element.prototype.checkVisibility.call" in script and "to.checkVisibility" not in script
     for what in ("form", "[type=submit i]", "[contenteditable]", "[form]", "input", "label", "[download]"):
         assert what in w.FOUND
 

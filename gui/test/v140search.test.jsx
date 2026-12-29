@@ -68,6 +68,15 @@ describe.each(['en', 'ko'])('web search in the chat (%s)', (lang) => {
     await view.done();
     await ask(lang, `s6${lang}`, []);
     expect(view.host.textContent).not.toContain(s['ai.noSearch']);
+    expect(view.host.textContent).not.toContain(s['ai.searchOld']);
+  });
+
+  it('says why Claude does not search in a case that was allowed before searches were named', async () => {
+    await ask(lang, `s7${lang}`, [], { web_search: true, info: { ai_web: true, ai_web_search: false } });
+    expect(view.host.textContent).toContain(s['ai.searchOld']);
+    await view.done();
+    await ask(lang, `s8${lang}`, [], { web_search: true, info: { ai_web: true, ai_web_search: true } });
+    expect(view.host.textContent).not.toContain(s['ai.searchOld']);
   });
 });
 

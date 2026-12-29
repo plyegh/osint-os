@@ -370,7 +370,7 @@ def _text(v: Any, limit: int = 4096, *, empty: bool = True) -> str:
 def _time(v: Any) -> float:
     if not isinstance(v, int | float) or not 0 <= v < _END_OF_TIME:
         raise _Bad("an impossible time")
-    return float(v)
+    return min(float(v), time.time())       # nothing of the sender is newer than the import
 
 
 def _count(v: Any) -> int:

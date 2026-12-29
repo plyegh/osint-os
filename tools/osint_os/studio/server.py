@@ -762,6 +762,7 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
             runs = case.store.runs()
             return {**c, "title": s.get("title") or c["name"], "scope": s["scope"],
                     "allow_external_llm": s["allow_external_llm"], "ai_web": s["ai_web"],
+                    "ai_web_search": s["ai_web_search"],
                     "ai_images": s["ai_images"], "runs": len(runs),
                     "imported": s.get("imported"),
                     "updated": max([c["created"]] + [r["started"] for r in runs]),

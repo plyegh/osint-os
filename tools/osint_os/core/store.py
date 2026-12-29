@@ -381,6 +381,13 @@ class Store:
             f"SELECT * FROM entities{where} ORDER BY type, value, id LIMIT ? OFFSET ?",  # nosec B608
             (*args, *(max(0, min(int(n), 1_000_000)) for n in (limit, offset)))))]
 
+    def newest(self, items: int, relations: int) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
+        """At most so many (entities by id, relations): what the investigator entered, then the newest."""
+        found = self._q("SELECT * FROM entities ORDER BY trust = 'analyst' DESC, last_seen DESC, id LIMIT ?",
+                        (items,))
+        links = self._q("SELECT * FROM relations ORDER BY ts DESC, id LIMIT ?", (relations,))
+        return {r["id"]: _entity_row(r) for r in _each(found)}, [_relation_row(r) for r in _each(links)]
+
     def count_entities(self, q: str | None = None, type: str | None = None) -> int:
         """How many ``list_entities`` would give without a limit."""
         where, args = self._entity_filter(q, type)
@@ -560,12 +567,20 @@ class Store:
             "SELECT params_json FROM audit WHERE action = 'run.start'"))
         return [n for n in nets if n in ("direct", "tor", "proxy")]
 
-    def failed_modules(self) -> dict[tuple[str, str], dict[str, Any]]:
-        """(entity id, module) -> the error of its last run, unless a later run succeeded."""
+    def came_until(self) -> int:
+        """The entry of the audit log with which this case was imported, 0 when it was made here. What comes
+        after it happened on this computer, whatever the times in the archive say."""
+        if not self.settings().get("imported"):
+            return 0
+        return int(self._q("SELECT COALESCE(MAX(seq), 0) FROM audit WHERE action = 'case.import'")[0][0])
+
+    def failed_modules(self, after: int = 0) -> dict[tuple[str, str], dict[str, Any]]:
+        """(entity id, module) -> the error of its last run, unless a later run succeeded. ``after``: only
+        what the audit log says behind this entry."""
         entity = {r["id"]: r["entity_id"] for r in self._q("SELECT id, entity_id FROM runs")}
         out: dict[tuple[str, str], dict[str, Any]] = {}
         for r in self._q("SELECT action, params_json FROM audit WHERE action IN"
-                         " ('module.error', 'module.finish') ORDER BY seq"):
+                         " ('module.error', 'module.finish') AND seq > ? ORDER BY seq", (after,)):
             p = json.loads(r["params_json"])
             key = (entity.get(p.get("run_id")) or "", str(p.get("module", "")))
             out.pop(key, None)

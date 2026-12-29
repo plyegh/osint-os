@@ -270,3 +270,61 @@ async def test_an_address_that_was_found_may_be_opened(chat, opener) -> None:
     with opener("c1") as c:
         assert pages.allowed(c, Entity("url", long["url"]))
         assert not pages.allowed(c, Entity("url", long["url"] + "y"))
+
+
+# ------------------------------------------------------------------ after the review of 1.4.0
+async def test_an_older_consent_does_not_pay_for_searches(chat, opener) -> None:
+    rec = Recorder([ok(anthropic_text("a")), ok(anthropic_text("b"))])
+    session = chat(rec)
+    with opener("c1") as c:
+        c.store.set_settings({"ai_web_search": False})            # as in a case of 1.3.0
+        assert c.settings["ai_web"] is True and c.settings["ai_web_search"] is False
+        with pytest.raises(KeyError):
+            c.update_settings(actor="gui", ai_web_search=True)
+    await collect(session)
+    assert not offered(rec.body(0)) and any(t["name"] == "open_page" for t in rec.body(0)["tools"])
+    with opener("c1") as c:
+        c.update_settings(actor="gui", ai_web=False)
+        c.update_settings(actor="gui", ai_web=True)
+    await collect(session)
+    assert offered(rec.body(1))
+
+
+async def test_an_address_is_offered_as_the_model_has_it(chat, opener) -> None:
+    long = "HTTPS://Shop.example.org/p?card=4111111111111111&q=" + "x" * 200 + "#top"
+    rows = [{**RESULT, "url": u} for u in (long, 5, "https://u:p@h.example/" + "x" * 200, "javascript:x")]
+    session = chat(Recorder([ok(sse([*search(0, "q"), *found(1, rows), *ends("end_turn")]))]))
+    events = await collect(session)
+    [page] = events[1]["result"]["data"]["results"]
+    assert "4111111111111111" not in json.dumps(events) and "x" * 200 in page["url"]
+    with opener("c1") as c:
+        links = session.gateway.pages._links[session.gateway.pages._case(c)]
+        assert list(links) == ["https://shop.example.org/p?card=4111111111111111&q=" + "x" * 200]
+
+
+async def test_two_searches_with_one_id_are_both_logged(chat) -> None:
+    session = chat(Recorder([ok(sse([*search(0, "one"), *search(1, "two"), *found(2, []), *ends("end_turn")]))]))
+    events = await collect(session)
+    assert [(r["args"]["query"], r["result"]) for r in logged(session)] == [
+        ("one", "ok, 0 found"), ("two", "error: no answer")]
+    assert [e["type"] for e in events].count("tool_result") == 2
+
+
+async def test_too_many_searches_end_the_answer(chat) -> None:
+    turns = [[x for i in range(n) for x in (*search(2 * i, f"q{i}", f"s{i}"), *found(2 * i + 1, [], f"s{i}"))]
+             for n in (6, 50)]
+    session = chat(Recorder([ok(sse([*turns[0], *ends("pause_turn")])), ok(sse([*turns[1], *ends("end_turn")]))]))
+    events = await collect(session)
+    assert events[-1] == {"type": "done"} and any("stopped after 11 web searches" in str(e.get("message")) for e in events)
+    assert len(logged(session)) == 11 == P.MAX_SEARCHES + P.SEARCH_MARGIN + 1
+
+
+@pytest.mark.parametrize("event", [
+    {"type": "content_block_start", "index": "x", "content_block": {}},
+    {"type": "content_block_start", "index": 0, "content_block": ["a"]},
+    {"type": "content_block_delta", "index": None, "delta": {}}, {"type": "content_block_delta", "index": 0, "delta": 5},
+    {"type": "content_block_stop", "index": 1e999}, ["a list"]])
+async def test_a_stream_in_a_strange_form_is_an_error_of_the_provider(chat, event) -> None:
+    session = chat(Recorder([ok(sse([("x", event)]))]))
+    events = await collect(session)
+    assert events[0]["type"] == "error" and "cannot be read" in events[0]["message"] and events[-1]["type"] == "done"

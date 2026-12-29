@@ -102,25 +102,31 @@ def next_step(todo: list[Step], elapsed: float, grows: bool, seconds: float) -> 
 # itself, or in many programs of one page the largest box in it.
 BOX = """const root = document.scrollingElement || document.documentElement; let box = root;
 if (root.scrollHeight <= innerHeight + 50) { let most = 200000, n = 0;
-  for (const e of document.querySelectorAll('main,section,div,ul,ol')) { if (++n > 5000) break;
+  for (const e of Document.prototype.querySelectorAll.call(document, 'main,section,div,ul,ol')) {
+    if (++n > 5000) break;
     const size = e.clientWidth * e.clientHeight;
     if (size > most && e.scrollHeight > e.clientHeight + 50
         && /auto|scroll/.test(getComputedStyle(e).overflowY)) { most = size; box = e; } } }"""
 TO_END = f"(() => {{ {BOX} const h = box.scrollHeight; box.scrollTop = h; return JSON.stringify([h]); }})()"
 READ = f"""(() => {{ {BOX}
   return JSON.stringify([location.href, document.documentElement.outerHTML, box.scrollHeight,
-    [...document.getElementsByTagName('iframe')].slice(0, 200).map(f => f.src)]); }})()"""
-# What can be pressed: [names, code, only a jump within the page] of each. In a function of its own, and once
-# more in the same breath as the press: the page may have changed since. ``matches`` and ``closest`` are asked
-# of elements that are no form, whose fields could stand in for them.
+    [...Document.prototype.getElementsByTagName.call(document, 'iframe')].slice(0, 200).map(f => f.src)]);
+  }})()"""
+# What can be pressed: [names, code, only a jump within the page, code of what it stands in] of each. In a
+# function of its own, and once more in the same breath as the press: the page may have changed since.
+# Fields of a form, and images of a document, can stand in for its functions: those are taken from the
+# prototypes, or asked of elements that are no form. An element that makes trouble is left out, and it ends
+# after a second: what is not in the list by then is not pressed.
 FOUND = r"""const NOT = 'form,label,select,[contenteditable],[inert]';
 const NEVER = 'input,textarea,select,option,iframe,object,embed,video,audio,[form],[formaction],[download],'
   + '[type=submit i],[type=reset i],[type=image i],[type=file i],[disabled],[aria-disabled=true i]';
 const HOLDS = 'form,input,select,textarea,iframe,object,embed,video,audio,[contenteditable]';
 const ROLE = '[role=button i],[role=tab i],[role=menuitem i]';
+const get = i => Document.prototype.getElementById.call(document, i);
+const seen = (e, more) => Element.prototype.checkVisibility.call(e, more);
 const may = e => {
   if (!(e instanceof HTMLElement) || e instanceof HTMLFormElement || e.matches(NEVER) || e.closest(NOT)
-      || e.form || e.isContentEditable || e.querySelector(HOLDS)) return false;
+      || e.form || e.isContentEditable || e.textContent.length > 5000 || e.querySelector(HOLDS)) return false;
   const a = e.closest('a[href]');
   if (a && !(a instanceof HTMLAnchorElement && !a.hasAttribute('download')
       && (/^\s*#/.test(a.getAttribute('href')) || a.protocol === 'javascript:'))) return false;
@@ -130,7 +136,7 @@ const may = e => {
     return false;
   return box.width >= 5 && box.height >= 5 && box.right + scrollX > 0 && box.bottom + scrollY > 0
     && style.visibility === 'visible' && style.pointerEvents !== 'none'
-    && e.checkVisibility({opacityProperty: true, visibilityProperty: true}); };
+    && seen(e, {opacityProperty: true, visibilityProperty: true}); };
 const cut = t => (t || '').slice(0, 300);
 const names = e => {
   const by = (e.getAttribute('aria-labelledby') || '').split(/\s+/).slice(0, 5), more = [];
@@ -138,62 +144,93 @@ const names = e => {
     if (more.push(x.getAttribute('aria-label') || x.getAttribute('title') || x.getAttribute('alt')
         || x.textContent) > 9) break;
   return [e.innerText, e.getAttribute('aria-label'),
-    by.map(i => i && document.getElementById(i)?.innerText || '').join(' '),
-    e.getAttribute('title'), more.join(' ')].map(cut); };
-const code = e => ['id', 'class', 'name', 'data-action', 'data-testid', 'onclick'].map(k => e.getAttribute(k))
+    by.map(i => i && get(i)?.innerText || '').join(' '), e.getAttribute('title'), more.join(' ')].map(cut); };
+const CODE = ['id', 'name', 'role', 'data-action', 'data-testid', 'onclick'];
+const code = (e, keys) => keys.map(k => e.getAttribute(k))
   .concat((e.closest('a[href]') || e).getAttribute('href')).map(x => (x || '').slice(0, 2000)).join(' ');
 const jump = e => {
   const h = (e.getAttribute('href') || '').trim();
-  const to = h.length > 1 && h[0] === '#' && !e.matches(ROLE + ',[onclick]')
-    && document.getElementById(h.slice(1));
-  return Boolean(to && to.checkVisibility()); };
-const found = [];
+  const to = h.length > 1 && h[0] === '#' && !e.matches(ROLE + ',[onclick]') && get(h.slice(1));
+  return Boolean(to && seen(to)); };
+const around = e => {
+  const out = [];
+  for (let p = e.parentElement; p && !(p instanceof HTMLBodyElement) && out.length < 3; p = p.parentElement)
+    out.push(['id', 'class', 'role'].map(k => (p.getAttribute(k) || '').slice(0, 1000)).join(' '));
+  return out.join(' '); };
+const row = e => [names(e), code(e, [...CODE, 'class']), jump(e), around(e)];
+const found = [], rows = [], end = performance.now() + 1000;
 let n = 0;
-for (const e of document.querySelectorAll('button,summary,a,' + ROLE)) {
-  if (++n > 5000 || found.length >= 400) break;
-  if (may(e)) found.push(e); }
-const row = e => [names(e), code(e), jump(e)];"""
-FIND = f"(() => {{ {FOUND} return JSON.stringify(found.map(row)); }})()"
-# Some widgets listen to the pointer, not to the click. The page's own functions run at each of these.
-PRESS = """(() => { %s const e = found[%d], was = %s;
-  const same = () => e && e.isConnected && may(e) && JSON.stringify(row(e)) === JSON.stringify(was);
-  if (!same()) return '[false]';
+for (const e of Document.prototype.querySelectorAll.call(document, 'button,summary,a,' + ROLE)) {
+  if (++n > 5000 || found.length >= 400 || performance.now() > end) break;
+  try { if (may(e)) { rows.push(row(e)); found.push(e); } } catch { } }"""
+FIND = f"(() => {{ {FOUND} return JSON.stringify([location.href, rows]); }})()"
+# Some widgets listen to the pointer, not to the click. The page's own functions run at each of these: before
+# the next one the names and the kind have to be the same still; only its class may change ("active"). When it
+# is gone after one of them, it has done what it does.
+PRESS = """(() => { %s const e = found[%d];
+  if (location.href !== %s) return '["moved"]';
+  if (!e || JSON.stringify(rows[%d]) !== JSON.stringify(%s)) return '["changed"]';
+  const now = () => JSON.stringify([names(e), code(e, CODE)]), was = now();
   e.scrollIntoView({block: 'center'});
   for (const [kind, Kind] of [['pointerdown', PointerEvent], ['mousedown', MouseEvent],
-      ['pointerup', PointerEvent], ['mouseup', MouseEvent]])
-    if (same()) e.dispatchEvent(new Kind(kind, {bubbles: true, cancelable: true, composed: true,
-      view: window, button: 0, isPrimary: true, pointerType: 'mouse'}));
-  if (e.isConnected && !may(e)) return '[false]';
-  if (e.isConnected) e.click();
-  return '[true]'; })()"""
+      ['pointerup', PointerEvent], ['mouseup', MouseEvent], ['click']]) {
+    if (!e.isConnected) break;
+    if (!may(e) || now() !== was) return '["changed"]';
+    if (kind === 'click') e.click();
+    else e.dispatchEvent(new Kind(kind, {bubbles: true, cancelable: true, composed: true,
+      view: window, button: 0, isPrimary: true, pointerType: 'mouse'})); }
+  return '[""]'; })()"""
+MOVED = "the page had gone to another site or address before it was pressed"
+WHY_NOT = {"moved": MOVED, "changed": "it changed when it was to be pressed"}
+
+
+def press_script(place: int, url: str, row: list[object]) -> str:
+    """Presses what ``FIND`` saw at ``place`` of the page ``url``, if all of it is as it was."""
+    return PRESS % (FOUND, place, json.dumps(url), place, json.dumps(row))
+
 
 # ---- names of buttons. The rules are for honest pages: a hostile one can call its buttons what it likes, and
 # its scripts do not need a press for anything.
 MAX_BUTTONS, NAME = 30, 60
 # Never, wherever it stands in the name.
 _NEVER = re.compile(
-    r"\b(?:log ?-?(?:in|on|out|off)|sign ?-?(?:in|up|on|out|off)|register|registration|join|password"
+    r"\b(?:log ?-?(?:in|on|out|off)|sign ?-?(?:me )?(?:in|up|on|out|off)|register|registration|join|password"
     r"|create (?:an? |your )?(?:new )?account|(?:un)?subscribe|agree|accept|allow|consent|i understand"
-    r"|got it|confirm|approve|authori[sz]e|continue (?:with|as|to)|i am|i'm|send|submit|publish|apply|upload"
-    r"|invite|buy|pay|purchase|check ?out|donate|add to|place (?:an? )?order|bid|(?:un)?follow"
-    r"|(?:up|down)?vote|react"
-    r"|connect|delete|remove|erase|block (?:user|this|@)|chat|save|download|call)\b"
-    r"|[\U0001f44d\U0001f44e\u2764\u2665\u2661]"
+    r"|got it|confirm|approve|authori[sz]e|continue (?:with|as|to)|i am|i'm|(?:re)?send|submit|publish|apply"
+    r"|upload|invite|buy|pay|purchase|check ?out|donate|add (?:to|as|an?|your|my|new|friend|comment|review)"
+    r"|place (?:an? )?order|bid|(?:un)?follow|(?:up|down)?vote|react|claps?|kudos|applaud|endorse|\d stars?"
+    r"|connect|delete|remove|erase|block (?:user|this|@)|chat|save|download|call|hire|upgrade|renew|redeem"
+    r"|claim|verify|(?:order|book|shop|enroll?|start|try|get|reserve) (?:it )?(?:now|free|started|today)"
+    r"|(?:free|your|my) trial|request (?:an?|your|to|access|info|demo|quote)|(?:un|add )friend"
+    r"|friend request|(?:de|re)?activate|enable|disable|turn (?:on|off)|notify me"
+    r"|(?:close|cancel|leave) (?:my |your |this |the )?(?:account|subscription|membership|group|order|booking"
+    r"|plan|reservation)|leave an?|mark (?:as|all)|spam|contact (?!info|details|person|data|list)\w+"
+    r"|write (?:an?|your|to|us|the)|ask (?:an?|the|for|your)|(?:make|schedule) an?|get (?:an?|the|my) \w+)\b"
+    r"|^rate\b|[\U0001f44d\U0001f44e\U0001f44f\u2764\u2665\u2661]"
     r"|로그 ?(?:인|아웃)|비밀 ?번호|가입|회원 ?등록|동의(?!어)|수락|허용|승인|보내기|전송|제출|발송|결제|구매"
-    r"|구입|주문하|후원|기부|장바구니|신청하|예약하|좋아요|싫어요|공감하|추천하|비추천|팔로우|구독하|투표|찜하|신고하"
-    r"|차단|삭제|탈퇴|다운로드|내려 ?받기|다운 ?받기|저장(?!소)|업로드|올리기|쓰기|작성하|등록하|남기기|달기"
-    r"|공유하|문의하|채팅|초대|친구 ?(?:추가|신청|맺기)")
-# Only when it is the whole name.
+    r"|구입|주문하|후원|기부|장바구니|신청하|예약하|좋아요|싫어요|공감하|추천하|비추천|팔로우|구독하|투표|찜하"
+    r"|신고(?! ?(?:내역|현황|목록))|차단|삭제|탈퇴|다운로드|내려 ?받기|다운 ?받기|저장(?!소)|업로드|올리기"
+    r"|쓰기|작성하|등록하|남기기|달기|공유하|문의하|채팅|초대|친구 ?(?:추가|신청|맺기|요청|끊기)"
+    r"|도움(?:이|은)? ?(?:안 ?)?(?:돼|되|됐|됨)|(?:응원|축하|추천|공감)해요|응원하|업그레이드|무료 ?체험|해지"
+    r"|활성화|알림 ?(?:받기|켜기|끄기|신청)|스팸|다시 ?보내|재발송|견적|상담 ?(?:받기|하기)|연락하|참여하"
+    r"|응모|입찰|별점 ?(?:주기|매기기)|인증(?:하기|받기| ?번호)")
+# Only when it is the whole name, also with a number behind it.
 _NEVER_ALONE = re.compile(
-    r"(?:ok(?:ay)?|yes|enter|continue|proceed|done|book|order|(?:네|예|확인|계속|완료|등록)"
-    r"(?:하기|합니다)?)[.! ]*|(?:yes|네|예)[, ].*|확인했.*")
+    r"(?:(?:ok(?:ay)?|yes|no|enter|continue|proceed|done|finish|start|go|begin|request|write|activate|book|order"
+    r"|rate|stars?|helpful|love|haha|wow|sad|angry|care|cool|funny|thanks?|thank you|going|interested|attend"
+    r"|(?:un)?pin|up|down|contact"
+    r"|(?:네|예|아니[요오]|확인|계속|완료|등록|시작|참여)(?:하기|합니다)?"
+    r"|좋아|비추|찜|별점|도움|슬퍼요|화나요|훈훈해요|놀라워요|웃겨요|기뻐요|감동이에요|최고[예에]요"
+    r"|후속 ?강추|쏠쏠해요|흥미진진해요|분석탁월|후속기사 ?원해요)[.!? ]*(?:\(?[\d,.]+[km만천]?\)?)?)[.! ]*"
+    r"|(?:yes|네|예)[, ].*|확인했.*")
 # Things to do that are also things to read: "Post", but "Show post" and "추천순".
 _DOES = re.compile(
     r"\b(?:(?:un|dis)?like|post|reply|comment|tweet|repost|retweet|share|message|report|flag|reserve|rent|edit"
-    r"|block|mute)\b|추천|공감|구독|신고|공유|문의|신청|예약|주문|작성|등록|수정")
+    r"|block|mute|(?:un)?helpful|favou?rite|bookmark|wish ?list)\b"
+    r"|추천|공감|구독|공유|문의|신청|예약|주문|작성|등록|수정")
 _READS = re.compile(
     r"^(?:show|view|see|load|read|open|expand|collapse|hide|close|next|previous|prev|more|all|older|newer"
-    r"|latest|sort|filter|back)\b"
+    r"|latest|sort|filter|back|most)\b"
     r"|(?:보기|더 ?보기|펼치기|접기|닫기|열기|목록|내역|현황|순|전체|이전|다음|글|게시물)"
     r"(?: ?\(?[\d,]+\)?)?$")
 _AND = re.compile(r"\band\b|[&+/,]")
@@ -205,11 +242,22 @@ _REJECT = re.compile(
     r"|(?:모두|전체|모든|선택)? ?(?:쿠키)? ?(?:거부|거절)(?:하기|합니다)?"
     r"|(?:필수|필요한) ?(?:쿠키|항목)?만(?: ?(?:허용|동의|사용|수락)(?:하기)?)?"
     r"|동의(?:하지 ?않음|하지 ?않습니다|하지 ?않고 계속| ?안 ?함)")
+# Known to do nothing but show more: these may stand anywhere, "더 보기" also in a list of votes.
+_EASY = re.compile(
+    r"(?:(?:show|view|see|load|read|expand|open|hide|collapse) )?(?:all|more|less|next|prev(?:ious)?|older"
+    r"|newer)(?: [\d,]+)?(?: (?:comments|replies|posts|reviews|results|photos|answers|items|pages?))?"
+    r"|(?:[가-힣]+ )?(?:(?:더|전체|모두) ?보기|펼치기|접기|다음|이전)(?: ?\(?[\d,]+\)?)?")
 # In the code of a button that shows only an icon or a number: <button class="like-btn">12</button>
+_OPINION = (r"(?:btn|button|fn|on|do|is)?(?:(?:un|dis)?like(?:it)?|(?:up|down)?vot(?:e|ing)|(?:un)?helpful"
+            r"|kudos|clap|reaction|react|rating|thumbs?(?:up|down)?|heart)(?:s|d|r|btn|button|count|cnt)?")
 _CODE = re.compile(
-    r"(?:un|dis)?like|(?:up|down)?vote|recommend|(?:un)?follow|(?:un)?subscribe|login|logout|signin|signup"
-    r"|signout|register|delete|remove|report|donate|pay|payment|checkout|purchase|buy|download|heart|favou?rite"
-    r"|bookmark")
+    _OPINION + r"|recom(?:m|mend)?|(?:un)?follow|(?:un)?subscribe|login|logout|signin|signup|signout|register"
+    r"|delete|remove|report|donate|pay|payment|checkout|purchase|buy|download|favou?rite|bookmark|share|stars?"
+    r"|rate|empathy|sympathy|zzim|jjim|wish|wishlist|cart|spam|abuse")
+# In the code of what it stands in only this: a "review-list" or "download-page" says nothing about a button.
+_AROUND = re.compile(_OPINION + r"|poll|survey|feedback|login|signin|signup|payment|checkout")
+_PAGES = re.compile(r"pages|pagination|paginator|paginate|pager|paging|tabs|tablist")
+_NUMBER = re.compile(r"[\d\s.,/()-]*\d[\d\s.,/()-]*")
 _WORD = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])")
 
 
@@ -227,31 +275,43 @@ def shown_name(names: list[str]) -> str:
     return name if len(name) <= NAME else name[:NAME - 3] + "..."
 
 
-def forbidden(names: list[str], code: str = "") -> bool:
-    """Would it log in, agree, send, pay, vote, delete ...? Every name of it counts, not only the shown
-    one. A name of 300 characters was cut: nobody knows what else it says."""
-    if any(len(x) >= 300 for x in names):
+def _acts(name: str) -> bool:
+    """Does the name say that it logs in, agrees, sends, pays, votes, deletes ...?"""
+    name = clean_name(name).casefold()
+    if not name or _REJECT.fullmatch(name):
+        return False
+    return bool(_NEVER.search(name) or _NEVER_ALONE.fullmatch(name)
+                or _DOES.search(name) and (not _READS.search(name) or _AND.search(name)))
+
+
+def forbidden(names: list[str], code: str = "", around: str = "") -> bool:
+    """Is it never pressed? Every name of it counts, not only the shown one, then what it is called in the
+    ``code``. A name of 300 characters was cut: nobody knows what else it says. One without a letter says
+    nothing: a number is pressed when it is a page or a tab, a sign (an arrow, a heart) never. ``around``: the
+    code of what it stands in."""
+    if any(len(x) >= 300 or _acts(x) for x in names):
         return True
-    for name in (clean_name(x).casefold() for x in names):
-        if not name or _REJECT.fullmatch(name):
-            continue
-        if _NEVER.search(name) or _NEVER_ALONE.fullmatch(name) or \
-                _DOES.search(name) and (not _READS.search(name) or _AND.search(name)):
-            return True
-    words = [w.lower() for w in _WORD.findall(code)]
-    return any(_CODE.fullmatch(w) for w in words) or any(
-        a + b in ("login", "logout", "signin", "signup", "signout", "upvote", "downvote")
-        for a, b in zip(words, words[1:], strict=False))
+    words, outer = ([w.lower() for w in _WORD.findall(x)] for x in (code, around))
+    if any(_CODE.fullmatch(w) for w in words) or any(
+            a + b in ("login", "logout", "signin", "signup", "signout", "upvote", "downvote")
+            for a, b in zip(words, words[1:], strict=False)):
+        return True
+    said = [x for x in map(clean_name, names) if x]
+    tab, voted = "tab" in words, any(map(_AROUND.fullmatch, outer))
+    if not any(c.isalpha() for x in said for c in x):
+        paged = tab or "page" in words or any(map(_PAGES.fullmatch, words + outer))
+        return voted or not (said and paged and _NUMBER.fullmatch(said[0]))
+    return voted and not tab and not _EASY.fullmatch(shown_name(names).casefold())
 
 
 def button(found: object, name: str) -> tuple[int, list[object], str]:
     """(place, what ``FIND`` said about it, why it is not pressed) of the first button with this name."""
     want, why = _key(name), "no visible button has this name"
-    if forbidden([name]):
+    if _acts(name):
         return -1, [], "a button of this kind is never pressed"
     for i, row in enumerate(_rows(found)):
         if want in {_key(shown_name(row[0])), *map(_key, row[0])} - {""}:
-            if not forbidden(row[0], row[1]):
+            if not forbidden(row[0], row[1], row[3]):
                 return i, row, ""
             why = "a button of this kind is never pressed"
     return -1, [], why
@@ -262,12 +322,13 @@ def _key(name: str) -> str:
 
 
 def _rows(found: object) -> list[list[object]]:
-    return [x for x in found if len(x) == 3] if isinstance(found, list) else []
+    return [x for x in found if len(x) == 4] if isinstance(found, list) else []
 
 
 def buttons(found: object) -> list[str]:
     """The names to choose from, in the order of the page."""
-    names = (shown_name(row[0]) for row in _rows(found) if not row[2] and not forbidden(row[0], row[1]))
+    names = (shown_name(names) for names, code, jump, around in _rows(found)
+             if not jump and not forbidden(names, code, around))
     return list(dict.fromkeys(x for x in names if x))[:MAX_BUTTONS]
 
 
@@ -412,7 +473,7 @@ def open_page(url: str, product: str, seconds: float, scroll: int, picture: bool
     window.show_all()
 
     seen = {"finished": None, "last": time.monotonic(), "pending": 0, "since": None, "busy": 0.0,
-            "height": -1, "grows": True, "home": "",         # the page on which something was pressed
+            "height": -1, "grows": True, "home": "",         # the page that was read before the first press
             "stopped": []}      # what a press started and was not opened: (which press, address, why)
     known |= {"scrolled": 0, "end": False} if scroll else {}
     known |= {"pressed": []} if press else {}
@@ -449,8 +510,8 @@ def open_page(url: str, product: str, seconds: float, scroll: int, picture: bool
         if "html" not in todo:
             run(FIND, name_them)
 
-    def name_them(got: object) -> None:
-        known["buttons"] = buttons(got)
+    def name_them(got: list[object]) -> None:
+        known["buttons"] = buttons(got[1])
         if not todo:
             Gtk.main_quit()
 
@@ -463,18 +524,21 @@ def open_page(url: str, product: str, seconds: float, scroll: int, picture: bool
         late()
         tried = {"name": shown_name([name]), "ok": False, "why": "the page stopped answering"}
         known["pressed"].append(tried)
+        # from here on it cannot go to another site; what was under way before is seen in the address
+        seen["home"] = seen["home"] or known["url"]
 
-        def done(got: list[bool]) -> None:
-            tried.update(ok=got[0], why="" if got[0] else "it changed when it was to be pressed")
+        def done(got: list[str]) -> None:
+            tried.update(ok=not got[0], why=WHY_NOT.get(got[0], ""))
             tell()
 
-        def choose(got: object) -> None:
-            place, row, why = button(got, name)
+        def choose(got: list[object]) -> None:
+            url, found = got
+            place, row, why = button(found, name)
+            why = MOVED if leaves(url, seen["home"]) else why
             if why:
                 tried["why"] = why
                 return
-            seen["home"] = seen["home"] or known["url"]
-            run(PRESS % (FOUND, place, json.dumps(row)), done)
+            run(press_script(place, url, row), done)
         run(FIND, choose)
 
     def stay(uri: str, why: str) -> None:

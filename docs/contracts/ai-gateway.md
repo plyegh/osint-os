@@ -87,9 +87,11 @@
   * Residual: injected text can make a model put case data into a search. The query goes to the AI company, which reads the case anyway,
     and from there to whoever answers the search.
 * **Web search in Studio's chat (1.4.0).** Anthropic runs a web search of its own beside our tools (`web_search_20250305`). The chat offers it
-  when `ai_web` is in force in the case (`allow_ai_web` included) and `allow_external_llm` is on. This is decided when a message is sent; a
+  when `ai_web` is in force in the case (`allow_ai_web` included), `ai_web_search` is true and `allow_external_llm` is on. This is decided when a message is sent; a
   change counts from the next message, *Stop* ends it at once.
-  * At most 8 searches for one message of the investigator, counted by the provider, failed ones too.
+  * Each search costs the investigator money, so the question for `ai_web` must name that. `ai_web_search` (read-only in `case.settings`) is true when `ai_web`
+    was turned on since 1.4.0, where the question says so. Without it the search is not offered; turn `ai_web` off and on again.
+  * `max_uses` is 8: the provider counts, failed ones too. The chat counts, too, over all steps for one message of the investigator: with the 11th search it stops the answer with an error.
   * Events: `tool_call` and `tool_result` with the name `web_search`; `args: {query}`; result `{results: [{title, url}]}` (at most 20, cleaned,
     http(s) without credentials) or `ok: false` with `code` (`max_uses_exceeded`, `too_many_requests`, `unavailable` ...).
     `sources {items: [{title, url}]}`: the pages that the text before it cites.
@@ -97,7 +99,7 @@
     count for `max_calls_per_minute`. The gateway cannot refuse a single search: it learns of it when the provider runs it.
   * The model gets the results from the provider, not through the gateway: no preamble, no masking. The system prompt calls them untrusted.
     The provider's blocks go back unchanged within the turn; the next message starts without them.
-  * An address that was found may be opened with `open_page`, also a long one: the search engine knew it, so nothing of the case is in it.
+  * An address that was found may be opened with `open_page` as the model got it, also a long one (what Studio shows is masked): the search engine knew it, so nothing of the case is in it.
   * `pause_turn`: the answer is sent back unchanged and counts as a step of `chat_max_steps`.
   * If the first request that offers the search is refused with 400, it is sent once more without it, and `web_search_refused` tells the
     front end.
@@ -135,10 +137,13 @@
       `contenteditable`, `download`, disabled ones. Buttons inside a shadow root or a frame are not seen.
     * By name, in English and Korean, never: log in, register, agree, send, post, buy, pay, vote, like, follow, share, report, delete, save, download and the
       like (`forbidden` in `core/webkit_page.py`). Every name counts: text, `aria-label`, `aria-labelledby`, `title`, names of pictures in it; and words in its `id`,
-      `class`, `onclick` and `data-action`, for a button that shows only a number. "Reject all" and "only necessary cookies" may be pressed, "accept" not.
+      `class`, `onclick` and `data-action`, for a button that shows only a number. A name without a letter or digit is refused, and one with only a number unless it is a
+      tab or the code says that it is a page. Words such as `vote`, `like` or `helpful` in the `id` or `class` of the three elements around it count as well, except for a
+      name that is known to show more ("more", "next", "더 보기") and for a tab. "Reject all" and "only necessary cookies" may be pressed, "accept" not.
     * The check and the press are one script in a world of its own, which the functions of the page cannot change; when the name or kind of the button changed
-      since it was chosen, it is not pressed. The page gets pointer and mouse events and a click at the element itself, so nothing that lies over it gets them.
-    * After the first press, until the end: no page or frame at another host (also by a redirect), none without TLS where there was TLS, no form that is sent, no new
+      since it was chosen, also through one of the events of the press itself, it is not pressed (`why`; its class may change). The page gets pointer and mouse events and a click at the element itself, so nothing that lies over it gets them.
+    * A page that has gone to another host since it was read, or to another address since the button was chosen, gets no press (`why`).
+    * From the moment before the first button is looked for, until the end: no page or frame at another host (also by a redirect), none without TLS where there was TLS, no form that is sent, no new
       window, no file. The page stays as it is then, and `why` says it. Within the host, also by script (`pushState`), it may move on; `url` is the final
       address. WebKitGTK does not tell a frame from the page itself, so frames of other hosts, such as a map, do not load after a press either.
     * The name that the AI gives is compared outside the page; the page learns at most which of its own buttons was pressed.
@@ -195,6 +200,9 @@
   * Runs and `graph_query` have `look: {why, picture: [ids]}` (at most 5) when they show image items and `look` is allowed.
 * **Leads (1.4.0, `core/leads.py`).** Computed from the case, without a network and without a language model. It says what is there; the AI judges what is worth
   following for the request.
+  * In a case that was imported, "here" is what the audit log has after its entry `case.import`, whatever times the archive says (times later than the import are
+    set to it). What the archive says it ran, showed or rejected hides nothing, and its relations count only in the last group, as in `ties`.
+  * It is computed in a thread, one at a time, from at most 20,000 items and 100,000 relations: those entered by the investigator, then the newest.
   * Items: `account`, `url`, `username`, `email`, `domain`, `image`, `file`. Looked at is an address where `open_page` read a page, an item with which a module that
     asks somebody ended with `found` or `nothing` on this computer, a picture that `look` showed, and a profile that a module read by its interface. Modules that
     only make links or hashes do not count.
@@ -203,11 +211,12 @@
   * Order: entered by the investigator (`entered`); named by the subject's own pages and accounts (`linked_from`, `both_ways`, `named_on_page`, `email_of`,
     `account_of`, `name_of`, ...); further away, or it only names the subject itself (`links_to`, `names`); `same_name`; the rest (`in_case`, `page_of`, `subdomain_of`, ...); what
     only an imported archive says. The subject is what the investigator entered, and what an AI recorded as `sure` or `likely`. `failed_before`: code of the last attempt; after its equals.
-  * `not_in_case: true`: a link on a page read since the gateway started (at most 20 to other sites and 10 within the site of each page); `text` is that of the link.
+  * `not_in_case: true`: a link on a page read since the gateway started (at most 20 to other sites and 10 within the site of each page; twice as many are kept, `rel="me"` first, 5,000 for a case, the oldest go); `text` is that of the link.
     After a restart these are missing until the page is opened again.
   * `left_out` counts: `login`, `captcha`, `blocked` (refused earlier), `someone_else` (last note of an AI), `rejected_by_investigator` (rejected finding of contacts),
-    `platform_pages` (pages of big sites about themselves, mail providers), `visitors` (links with `rel` `ugc` or `sponsored`), `more_links_on_pages`, `needs_ai_web`, `nothing_fits`.
+    `platform_pages` (pages of big sites about themselves, mail providers), `visitors` (links with `rel` `ugc` or `sponsored`), `more_links_on_pages`, `more_in_case` (too many items), `needs_ai_web`, `nothing_fits`.
   * An AI that opens a link that visitors left gets the relation `links_to` with `via: "visitor_link"` and no `certainty`: it ties nothing.
+* An error in the gateway itself is an answer, too: `unexpected error in this tool`, its kind only in the logs.
 * Errors have `code` when a front end can act: `ai_web_off` (offer the case setting), `ai_web_forbidden` (administrator), and the same for `ai_images`.
   The audit entry `ai.tool` and the gateway log of a refused call carry the same `code` (1.3.0).
 * **Conclusions of an AI (1.2.0).** `record` takes 1 to 30 `facts`. Each becomes a note on the item it is about, under the actor of the AI:

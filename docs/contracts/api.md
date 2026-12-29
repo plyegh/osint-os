@@ -166,4 +166,5 @@ The audit log keeps type and value of a removed item; texts, notes and evidence 
   only `cli` or `gui` change it, every change and refusal is in the audit log, an import does not take it over.
 * `case.settings["ai_web_pictures"]` (bool, read-only): set by the engine together with `ai_web`. False in a case where `ai_web` was turned on before 1.3.0:
   the question did not name pictures of pages then (ai-gateway.md, "Pictures").
+* (1.4.0) `case.settings["ai_web_search"]` (bool, read-only): the same for the paid web search in Studio's chat, false where `ai_web` was turned on before 1.4.0.
 * A picture of a page is evidence of the module `web.page` with `content_type` `image/png`.

@@ -246,6 +246,7 @@ export function AIPanel({ caseInfo, hasPictures, onOpenExternal, onOpenSettings,
         <p className="banner info small">{t('ai.extNotice', { provider: PROVIDER_NAMES[prov.id] || visible(prov.name) })}</p>
       )}
       {!blocked && caseInfo.ai_web && prov.web_search === false && <p className="muted small">{t('ai.noSearch')}</p>}
+      {!blocked && caseInfo.ai_web && prov.web_search && caseInfo.ai_web_search === false && <p className="muted small">{t('ai.searchOld')}</p>}
       {external && caseInfo && !caseInfo.allow_external_llm && <p className="banner warn small">{t('ai.extOff')}</p>}
       {queue}
       <div className="messages" ref={listRef} aria-live="off">

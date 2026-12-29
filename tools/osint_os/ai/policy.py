@@ -361,6 +361,7 @@ class PolicyGateway:
         self._visits = asyncio.Semaphore(3)         # pages do not wait for a long run of modules
         self._shots = asyncio.Semaphore(1)          # pages with their images take much memory
         self._looks = asyncio.Semaphore(2)
+        self._counts = asyncio.Semaphore(1)         # ``leads``: a thread that only computes
         self.pages = Pages()
 
     # ------------------------------------------------------------------ public
@@ -386,6 +387,7 @@ class PolicyGateway:
             return self._err(tool, f"invalid arguments: {e}")
 
         case, shown = None, None
+        longest = max(p.max_string_chars, p.max_page_chars) if tool == "open_page" else p.max_string_chars
         try:
             try:
                 if tool in T.CASE_TOOLS:
@@ -415,13 +417,15 @@ class PolicyGateway:
                 return self._err(tool, msg, case)
             self._audit(case, actor, tool, clean, "ok" if shown is None else
                         f"ok, picture {shown.sha256} ({shown.width}x{shown.height}, {len(shown.data)} bytes)")
-            data = hider(case)(data)
+            env = envelope(tool, hider(case)(data), max_string=longest, max_items=p.max_items,
+                           max_chars=p.max_result_chars)
+        except Exception as e:  # noqa: BLE001 - a mistake of ours: said, but not what it was about
+            self._audit(case, actor, tool, clean, f"error: {type(e).__name__}")
+            return self._err(tool, "unexpected error in this tool; its kind is in the log")
         finally:
             if case is not None:
                 with contextlib.suppress(Exception):
                     case.close()
-        longest = max(p.max_string_chars, p.max_page_chars) if tool == "open_page" else p.max_string_chars
-        env = envelope(tool, data, max_string=longest, max_items=p.max_items, max_chars=p.max_result_chars)
         return env if shown is None else {**env, "pictures": [shown.to_dict()]}
 
     # ------------------------------------------------------------------ plumbing
@@ -448,6 +452,10 @@ class PolicyGateway:
 
     def _web(self, case: Any) -> bool:
         return self.policy.allow_ai_web and case.settings["ai_web"]
+
+    def web_search(self, case: Any) -> bool:
+        """The search in Studio's chat costs the investigator money: only where that was said."""
+        return self._web(case) and case.settings["ai_web_search"]
 
     def _web_off(self, what: str) -> Denied:
         if not self.policy.allow_ai_web:
@@ -934,9 +942,12 @@ class PolicyGateway:
         """What is left to look at. Facts for a choice: nothing is run."""
         from ..core.leads import leads
         web, tools = self._web(case), self.policy.tools
-        offers, visitors = self.pages.offers(case)
-        return leads(case, web=web and "open_page" in tools, images=self._images(case) and "look" in tools,
-                     limit=min(a.get("limit", 30), self.policy.max_items), offers=offers, visitors=visitors)
+        offers, visitors, more = self.pages.offers(case)
+        async with self._counts:
+            return await asyncio.to_thread(partial(
+                leads, case, web=web and "open_page" in tools, images=self._images(case) and "look" in tools,
+                limit=min(a.get("limit", 30), self.policy.max_items), offers=offers, visitors=visitors,
+                more_links=more))
 
     async def _t_entity_get(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         ent = case.entity(a["entity_id"])
