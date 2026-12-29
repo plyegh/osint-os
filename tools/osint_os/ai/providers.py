@@ -463,9 +463,14 @@ class Adapter:
                 yield x
             return
         except ProviderError as e:
+            again = self._without_items(history, e)
             first = self.web and not self._web_taken
-            if not (first and e.status in self.no_search or self._shown and e.status == 400):
+            if not (again or first and e.status in self.no_search or self._shown and e.status == 400):
                 raise
+        if again:
+            async for x in self._read(history, tools):
+                yield x
+            return
         if first:
             self.web = False
             told = False
@@ -482,6 +487,10 @@ class Adapter:
         self._shown.clear()
         async for x in self._read(history, tools):
             yield x
+
+    def _without_items(self, history: list[dict[str, Any]], e: ProviderError) -> bool:
+        """Was the request refused for an item of an earlier answer, and can it go without?"""
+        return False
 
     # interface ------------------------------------------------------------------
     def start(self, system: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -695,6 +704,27 @@ def _words(action: Any) -> str:
     return " | ".join(str(x) for x in (got if isinstance(got, list) else [got]) if x)
 
 
+#: the refusal of a request names an item of an earlier answer: "Item with id 'ws_...' not found"
+_ITEM = re.compile(r"(?i)\b(?:ws|rs|msg|fc)_[\w-]{3}|\bitem with id\b|\bweb_search_call\b")
+
+
+def _only_text(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Items of answers without what OpenAI would look up by an id: no searches, no thinking, which belongs to
+    them; what was said and the calls of our tools stay."""
+    out: list[dict[str, Any]] = []
+    for x in items:
+        kind = x.get("type")
+        if kind == "message":
+            said = "\n\n".join(str(p.get("text") or p.get("refusal") or "") for p in x.get("content") or [])
+            if said.strip():
+                out.append({"role": "assistant", "content": said})
+        elif kind == "function_call":
+            out.append({k: v for k, v in x.items() if k != "id"})
+        elif kind not in ("web_search_call", "reasoning"):
+            out.append(x)
+    return out
+
+
 class OpenAIAdapter(OpenAICompatAdapter):
     """OpenAI. Chat Completions; with the web search the Responses API, the only one that has it beside our
     tools. OpenAI keeps no answers there (``store: false``): what an answer gave goes back unchanged, its
@@ -707,6 +737,15 @@ class OpenAIAdapter(OpenAICompatAdapter):
     seeing = re.compile(r"(?!.*-(?:audio|transcribe|tts|realtime|search))"
                         r"(?:gpt-(?:4o|4\.1|4-turbo|4\.5|[5-9])|chatgpt-[\w.-]+-latest$|o1(?!-mini|-preview)|o3(?!-mini)|o4)")
     _searched = 0                       # steps of the web search for this message
+    _by_text = False                    # items of answers were refused: only their text goes back
+
+    def _without_items(self, history: list[dict[str, Any]], e: ProviderError) -> bool:
+        if self._by_text or not self._web_taken or e.status not in (400, 404) or not _ITEM.search(str(e)) \
+                or not any(x.get("type") == "web_search_call" for x in history):
+            return False
+        self._by_text = True
+        history[:] = _only_text(history)
+        return True
 
     async def turn(self, history: list[dict[str, Any]], tools: list[dict[str, Any]]
                    ) -> AsyncIterator[tuple[str, Any]]:
@@ -800,7 +839,7 @@ class OpenAIAdapter(OpenAICompatAdapter):
         if not self.web:
             super().add_tool_results(history, turn, results)
             return
-        history += turn.native["output"]
+        history += _only_text(turn.native["output"]) if self._by_text else turn.native["output"]
         history += [{"type": "function_call_output", "call_id": c.id, "output": text}
                     for c, text, _err, _pictures in results]
         content = [part for c, _text, _err, pictures in results for p in pictures for part in (

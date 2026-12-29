@@ -51,6 +51,7 @@ from .store import (
     FILE_FACTS,
     FROM_SENDER,
     IMPORTED,
+    LAST_NOTE,
     OTHERS,
     PARTS,
     Store,
@@ -611,6 +612,8 @@ class _Rows:
             elif key == ai_summary.KEY:             # marked as the sender's, like the notes
                 if (theirs := ai_summary.imported(v, time.time())) is not None:
                     keep[key] = theirs
+            elif key == LAST_NOTE:
+                keep[key] = _count(v)
             elif key in ("report", "guides"):       # the sender's text and author, the sender's work steps
                 continue
             elif kind + ":" in (STATUS_KEY, SEEN_KEY):

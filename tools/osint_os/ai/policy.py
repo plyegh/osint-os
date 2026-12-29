@@ -53,7 +53,7 @@ from . import files as F
 from . import pictures as Pic
 from . import tools as T
 from .local_paths import hider
-from .pages import Pages, from_elsewhere
+from .pages import Pages, from_elsewhere, only_address
 from .untrusted import clean_text, envelope
 
 log = logging.getLogger(__name__)
@@ -332,7 +332,8 @@ def _plain_to_see(row: Mapping[str, Any], shown: Mapping[str, dict[str, Any]]) -
         return False                                    # it says more: who claims it, how sure
     kind, a, b = row["kind"], row["from"].partition(":")[2], row["to"].partition(":")[2]
     if kind == "issued_for":
-        return b in shown[row["from"]].get("attrs", {}).get("names", ())
+        names = shown[row["from"]].get("attrs", {}).get("names")
+        return isinstance(names, list) and b in names           # an imported case can have anything there
     if kind == "archived_as":
         return (snapshot_of(b) or ("",))[0] == a
     if kind == "hosted_on":
@@ -515,9 +516,11 @@ class PolicyGateway:
     def _web(self, case: Any) -> bool:
         return self.policy.allow_ai_web and case.settings["ai_web"]
 
-    def web_search(self, case: Any) -> bool:
-        """The search in Studio's chat costs the investigator money: only where that was said."""
-        return self._web(case) and case.settings["ai_web_search"]
+    def web_search(self, case: Any, provider_id: str) -> bool:
+        """The search in Studio's chat costs the investigator money: only where that was said of this
+        company."""
+        agreed = {"anthropic": "ai_web_search", "openai": "ai_web_search_openai"}.get(provider_id)
+        return agreed is not None and self._web(case) and case.settings[agreed]
 
     def _web_off(self, what: str) -> Denied:
         if not self.policy.allow_ai_web:
@@ -911,8 +914,7 @@ class PolicyGateway:
             if look:
                 page |= {"asked_scroll": look.scroll, "asked_press": look.press}
             if page.get("file"):
-                async with batch.lock:
-                    await self._take_file(actor, case, page, ent.value, batch)
+                await self._take_file(actor, case, page, ent.value, batch)
             else:                           # also when an error page came with the bytes of an item
                 await case.store.write(F.settle, case, page["evidence"])
             self.pages.remember(case, ent.value, rendered, now, page)
@@ -983,13 +985,16 @@ class PolicyGateway:
         shown_on = list(dict.fromkeys(x for u in (asked, page["url"]) for x in self.pages.shown_on(case, u)))
         if not shown_on and not self.pages.by_visitor(case, asked):
             shown_on = [x for x in (self.pages.came_from(case, asked),) if x]
+        # before the wait for the files in front of it: a call that is cancelled there leaves an item, which
+        # the investigator can remove, not bytes that belong to nothing
         ent, new = await case.store.write(F.enter, case, page, shown_on)
-        size = await asyncio.to_thread(F.size_of, case, ent.id) if ent.type == "image" else None
-        missing = await F.run(case, ent, page, actor, partial(self._collect, hide=hider(case)),
-                              self._runs, batch)
-        text = F.text_of(case, ent)
-        page["taken"] = await asyncio.to_thread(partial(F.answer, case, ent, page, new=new, size=size,
-                                                        missing=missing))
+        async with batch.lock:
+            size = await asyncio.to_thread(F.size_of, case, ent.id) if ent.type == "image" else None
+            missing = await F.run(case, ent, page, actor, partial(self._collect, hide=hider(case)),
+                                  self._runs, batch)
+            text = F.text_of(case, ent)
+            page["taken"] = await asyncio.to_thread(partial(F.answer, case, ent, page, new=new, size=size,
+                                                            missing=missing))
         # made here, of the address of the picture only
         self.pages.offer(case, list(page["taken"].get("search_elsewhere", {}).values()))
         if ent.type == "file" and text:             # its addresses are links, as those of a page of text
@@ -1063,7 +1068,10 @@ class PolicyGateway:
             raise ValueError("give facts, or withdraw")
         done: list[dict[str, Any]] = []
         room = MAX_AI_NOTES - sum(n["actor"].startswith(("ai:", "mcp:")) for n in case.store.notes())
-        named = [x for f in facts for x in f.get("sources", ())]
+        texts = [clean_text(f["text"], 2000).split("\n") for f in facts]
+        # a line of the text that is nothing but an address is read as a source, so it is judged as one
+        named = [x for f in facts for x in f.get("sources", ())] + [
+            x.strip() for lines in texts for x in lines if only_address(x)]
         unseen = set(await asyncio.to_thread(self.pages.unseen, case, named)) if named else set()
 
         def counted(i: int) -> None:                        # five of them count as a call
@@ -1080,8 +1088,14 @@ class PolicyGateway:
                 self._audit(case, actor, "record", {"about": f["about"]}, f"denied: {e}")
                 done.append({"about": clean_text(f["about"], 200), "error": str(e)})
                 continue
+            first, *rest = texts[i]
             sources = {" ".join(clean_text(x, 500).split()): x in unseen for x in f.get("sources", ())}
-            said = "\n".join([f"[{f['certainty']}] {clean_text(f['text'], 2000)}",
+            if only_address(first):             # the first line has no place for the mark
+                sources = {first.strip(): first.strip() in unseen} | sources
+            inside = {x.strip(): x.strip() in unseen for x in rest if only_address(x)}
+            said = "\n".join([f"[{f['certainty']}] {first}",
+                              *(x.strip() + N.NOT_SEEN * inside[x.strip()] if x.strip() in inside else x
+                                for x in rest),
                               *(x + N.NOT_SEEN * new for x, new in sources.items())])
             there = next((n for n in case.store.notes(eid) if n["actor"] == actor
                           and N.without_marks(n["text"]) == N.without_marks(said)), None)
@@ -1105,7 +1119,7 @@ class PolicyGateway:
                             f"denied: {e}")
                 done.append({"about": clean_text(f["about"], 200), "error": f"{e}. Nothing was recorded"})
                 continue
-            missing = [x for x, new in sources.items() if new]
+            missing = [x for x, new in (inside | sources).items() if new]
             done.append({"entity_id": eid, "note": note, "recorded": how,
                          **({"source_not_seen": missing} if missing else {})})
         back: list[dict[str, Any]] = []
@@ -1168,9 +1182,11 @@ class PolicyGateway:
         ents = case.entities(type=a.get("type"), q=a.get("q"), limit=limit)
         ids = {e["id"] for e in ents}
         rels = [r for r in case.relations() if r["src"] in ids or r["dst"] in ids]
+        left = max(0, len(rels) - 20 * self.policy.max_items)
         rels = rels[:20 * self.policy.max_items]
         said = brief(ents, rels, self.policy.max_items)
-        said.pop("left_out", None)
+        if left := left + said.pop("left_out", 0):      # items are not cut here: ``total`` counts them
+            said["relations_left_out"] = left
         shown = ids | {r["id"] for r in rels}       # "gone": no source has shown it since a check
         return {**said, "total": case.store.count_entities(type=a.get("type"), q=a.get("q")),
                 "notes": [{"id": n["id"], "about": n["entity_id"], "by": n["actor"],

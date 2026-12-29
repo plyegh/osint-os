@@ -663,11 +663,12 @@ class WebPage(Module):
         if file is not None and how == "ok" and self.files and not r.truncated and (
                 why := self.files[0](content)):
             raise ModuleError(why, code="error")
-        # a file that becomes an item belongs to that alone, and goes with it (ai/files.py, removal.py)
+        # a file that becomes an item belongs to that alone, and goes with it (ai/files.py, removal.py); until
+        # ``files.enter`` has made the item, to its address: when the call is cancelled, it can be removed
         taken = file is not None and how == "ok" and bool(self.files) and not r.truncated \
             and all(room() for room in self.room)
         ev = await ctx.save_evidence(content, url=r.url, content_type=file.mime if file else kind,
-                                     entity_ids=[] if taken else [final.id],
+                                     entity_ids=[final.id],
                                      note=f"{self.name}: HTTP {r.status or 'status unknown'}, {how}"
                                           f"{ran if self.render else ''}{about}")
         yield ev

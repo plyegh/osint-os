@@ -164,7 +164,7 @@ SAID: dict[str, tuple[str, str]] = {
     "someone_else": ("somebody else", "다른 사람")}
 
 
-_NOT_SEEN = ("(this address was not opened or seen in this case)", "(이 사건에서 열거나 본 적이 없는 주소)")
+_NOT_SEEN = ("(this address was not opened or seen in this case)", "(이 케이스에서 열거나 본 적이 없는 주소)")
 
 
 def said_by_ai(note: dict[str, Any], ko: bool) -> dict[str, Any]:

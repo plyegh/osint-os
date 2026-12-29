@@ -6,6 +6,8 @@ What it said before is in the audit log.
 """
 from __future__ import annotations
 
+import hashlib
+import re
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -19,6 +21,8 @@ if TYPE_CHECKING:
 #: at the end of the line of a source: nobody had opened or seen this address in the case when it was named
 NOT_SEEN = " [source_not_seen]"
 _WAS = 300                      # characters of the old text in the audit log
+_LINE, _LINES = 520, 20         # and of its sources: 500 characters each, and the mark
+_ADDRESS = re.compile(r"(?i)https?://|^(?://)?[\w-]+(?:\.[\w-]+)+(?:[:/?#]\S*)?(?: \[source_not_seen\])?$")
 
 
 class NotYours(LookupError):
@@ -41,8 +45,13 @@ def _own(c: sqlite3.Connection, note_id: int, actor: str) -> dict[str, Any]:
 
 
 def _said(old: dict[str, Any]) -> dict[str, Any]:
-    return {"id": old["id"], "entity_id": mask_sensitive(old["entity_id"]),
-            "was": mask_sensitive(old["text"])[:_WAS]}
+    """What the audit log keeps of a text: its beginning, the lines below it that name an address, its length
+    and its SHA-256, all with identity and payment numbers starred out (a hash of a number can be guessed)."""
+    text = mask_sensitive(old["text"])
+    named = [x[:_LINE] for x in text.split("\n")[1:] if _ADDRESS.search(x)]
+    return {"id": old["id"], "entity_id": mask_sensitive(old["entity_id"]), "was": text[:_WAS],
+            "was_chars": len(text), "was_sha256": hashlib.sha256(text.encode("utf-8", "replace")).hexdigest(),
+            **({"was_sources": named[:_LINES]} if named else {})}
 
 
 def add(store: Store, entity_id: str, text: str, actor: str) -> int:
@@ -65,6 +74,7 @@ def withdraw(store: Store, note_id: int, actor: str) -> str:
     """The id of the item that it was about."""
     with store.tx() as c:
         old = _own(c, note_id, actor)
+        store.keep_note_numbers()
         c.execute("DELETE FROM notes WHERE id = ?", (note_id,))
         store.audit_append(actor, "note.withdraw", _said(old))
     return str(old["entity_id"])

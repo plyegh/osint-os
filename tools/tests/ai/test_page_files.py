@@ -143,6 +143,7 @@ async def test_a_picture_becomes_an_item_and_is_examined(site) -> None:
     res = await _open(gw, f"{A}/img/cup.png")
     d, f = res["data"], res["data"]["file"]
     assert f["entity_id"] == "image:cup.png" and f["new_in_case"] and (f["width"], f["height"]) == (400, 100)
+    assert set(f["near"]) == {"name", "region", "km"} and f["near"]["name"] == "Jeonju"
     assert f["camera"] == "Samsung S24" and f["taken"] == "2026:10:02 14:05:09" and "home" in f["place_note"]
     assert f["place"] == "geo:35.824200,127.148000" and f["signature"] == {"result": "none"}
     assert d["text"] == "WORKSHOP" and "previous instructions" in d["warning"]

@@ -29,7 +29,7 @@ import json
 import re
 from collections.abc import AsyncIterator, Callable
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote_plus, urlsplit
 
 import httpx
 
@@ -38,6 +38,7 @@ from . import providers as P
 from . import tools as T
 from .client import split_pictures
 from .guidance import GUIDE
+from .pages import MAX_NAME
 from .policy import ImagesOff, Policy, PolicyGateway, WebOff, is_external, load_policy
 from .untrusted import PREAMBLE, clean_text, dumps, envelope
 
@@ -106,6 +107,17 @@ def addresses_of(rows: list[dict[str, Any]]) -> list[str]:
     return out[:MAX_FOUND]
 
 
+def in_words(url: str, asked: list[str]) -> bool:
+    """Does this address stand in these search words, or a long piece of them in it? Then a search engine that
+    only gives it back does not show that anybody else knew it."""
+    def bare(s: str) -> str:
+        return re.sub(r"https?://|\bwww\.", "", unquote_plus(s).casefold())
+    words, own = "".join(bare(" ".join(asked)).split()), "".join(bare(url).split()).rstrip("/")
+    n = MAX_NAME + 1
+    pieces = {words[i:i + n] for i in range(len(words) - n + 1)}
+    return own in words or any(own[i:i + n] in pieces for i in range(len(own) - n + 1))
+
+
 _shared: PolicyGateway | None = None
 
 
@@ -130,6 +142,7 @@ class ChatSession:
         self.transport = transport
         self.key_lookup = key_lookup or P.lookup_key
         self._open = case_opener
+        self._asked: list[str] = []         # the search words of the model for this message
 
     def _case(self) -> Any:
         if self._open is not None:
@@ -178,9 +191,9 @@ class ChatSession:
         return False
 
     def _web_allowed(self) -> bool:
-        """``ai_web`` in force, and allowed when the question said that a search costs (1.4.0)."""
+        """``ai_web`` in force, and allowed when the question said that this company charges for a search."""
         with contextlib.suppress(LookupError, ValueError, OSError), contextlib.closing(self._case()) as case:
-            return self.gateway.web_search(case) is True
+            return self.gateway.web_search(case, self.provider_id) is True
         return False
 
     def _log_search(self, query: str, result: str) -> None:
@@ -197,9 +210,10 @@ class ChatSession:
         self._log_search(query, f"error: {code}" if code else f"ok, {len(found.results)} found")
         pages = [] if code else pages_of(found.results)
         with contextlib.suppress(LookupError, ValueError, OSError), contextlib.closing(self._case()) as case:
-            # the search engine knew these addresses, so nothing of the case can be in them. As the model has
-            # them: what is shown can have stars in it
-            self.gateway.pages.offer(case, [] if code else addresses_of(found.results))
+            # the search engine knew these addresses, so nothing of the case can be in them, unless the model
+            # had put them into its search words. As the model has them: what is shown can have stars in it
+            self.gateway.pages.offer(case, [] if code or not query else [
+                x for x in addresses_of(found.results) if not in_words(x, self._asked)])
         env = envelope(WEB_SEARCH, code, ok=False) | {"code": code} if code else \
             envelope(WEB_SEARCH, {"results": pages})
         return {"type": "tool_result", "id": found.id, "name": WEB_SEARCH, "result": env}
@@ -247,6 +261,7 @@ class ChatSession:
                         yield {"type": "delta", "text": val}
                     elif kind == "search":
                         waiting.append((val.id, val.query))
+                        self._asked.append(val.query)
                         searches += 1
                         yield {"type": "tool_call", "id": val.id, "name": WEB_SEARCH,
                                "args": {"query": clean_text(val.query, 300)}}

@@ -139,7 +139,7 @@ def main() -> None:
     data = b"OPL1" + len(head).to_bytes(4, "big") + head + b"".join(blocks)
     OUT.write_bytes(data)
     print(f"{sum(map(len, bands))} places, {len(regions)} regions, {len(data)} bytes, "
-          f"sha256 {hashlib.sha256(data).hexdigest()}")
+          f"sha256 {hashlib.sha256(data).hexdigest()} (goes into core/places.py and deps.lock.md)")
 
 
 if __name__ == "__main__":

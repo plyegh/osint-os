@@ -36,7 +36,7 @@ Opening it again in the new case ends that conversation. If Studio cannot show t
 
 Studio offers up to three questions that fit the chosen item or the case: is this shop or site real, where and when was this picture taken, is this claim or article
 true, follow a user name, and what is public about me. In the chat a click puts the question into the field, where you can change it before you send it. For Claude Code
-and Codex a click copies it, and you paste it. Each one asks the AI to leave a summary in the case. The AI is told to leave out private data of others; nothing enforces that.
+and Codex a click copies it and shows what was copied, and you paste it. Each one asks the AI to leave a summary in the case. The AI is told to leave out private data of others; nothing enforces that.
 
 Claude Code also has them as commands: `/mcp__osint__check_site`, `/mcp__osint__check_picture`, `/mcp__osint__check_claim`, `/mcp__osint__investigate_username`
 and `/mcp__osint__my_footprint`.
@@ -70,6 +70,7 @@ What it does not do:
 - At a CAPTCHA or a block it stops and says so. It does not look for a way round.
 - This setting does not allow scans.
 - Of a very long page it reads only a part, and says so.
+- If a page cannot be run in the isolated browser, the AI reads it as plain text and is told why. It then sees no picture of it and nothing that JavaScript adds.
 - If you allowed web pages in a case before version 1.3.0, the AI gets no pictures of pages there. Turn the setting off and on again to allow them.
 
 The sites see the IP address of your connection. With **Tor**, pages are opened through Tor. To forbid it in all cases, set
@@ -108,19 +109,33 @@ You can ask the AI, for example: "What is known about example.com? When was the 
 
 ### Pictures and documents of a page
 
-The AI can list up to twelve pictures of a page and open the address of one. It can also open a PDF, a Word, Excel, PowerPoint, OpenDocument, RTF or HWP file.
+The AI can list up to twelve pictures of a page and open up to six pictures or documents in one step. It can open a PDF, a Word, Excel, PowerPoint, OpenDocument, RTF or HWP file.
 
 - The file goes into the case with its address and the page that shows it. It is examined in the same step, without a network and without asking anybody.
 - In a picture it looks for place, time and camera in the file, printed text, QR codes and barcodes, and the signature of a camera or an AI program. Of a PDF it reads the text, too.
 - If the same picture is in the case from another site, the AI is told where. Smaller copies count, too. Studio has a key finding for it. It means that one site has the picture from the other or
   both from a third, not that one person runs both.
+- If a page loads its pictures from the server of another site that is in the case, the AI is told that, too. A fake shop often does this with the real one, but so does one owner with two sites.
 - **The place in a photo can be somebody's home.** The AI is told not to follow or report it for a private person, unless your request is about that place. This is an instruction, not a
   lock. The place stays in the case and can be in the report. Hiding names there does not hide it.
 - Nobody is identified by the face. No tool here compares faces, and the AI is told not to do it.
 - Place, time and camera are what the file says. Anybody can change them, and many sites remove them.
+- Coordinates come with the [nearest town](#the-nearest-town).
 - The text of office and HWP files is not read, only properties such as author and date. Of HEIC and AVIF pictures, too, only what the camera wrote into the file is read.
-- One file in a step, up to 10 MB, and up to 500 MB in one case. Of a larger file only the beginning is kept as evidence. Archives, programs and SVG pictures are not taken into the case.
+- Each file may have up to 10 MB, all files of a case together about 500 MB. Of a larger file only the beginning is kept as evidence. Archives, programs and SVG pictures are not taken into the case.
 - The file is kept as it came. It could be harmful, so be careful when you open it in another program.
+
+### The nearest town
+
+Coordinates are hard to read, so OSINT OS names the nearest town, with the distance and direction from its centre. You see it on the card of the item, in
+the list of all values in a report, and in the terminal with `osint show` and `osint detect`. The AI gets it, too.
+
+- The list of towns is part of the system. Nothing is sent anywhere for this.
+- It has only the centres of towns, no borders. So it says "near", never "in", and it is no address. In a large city the name can be that of a district.
+- Close to a border the country is not certain, and the card says so. Farther than 50 km from every town no name is given.
+- Towns in South Korea have their Korean names, as of 2026. All others are in English and as of 2015.
+- The list comes from [GeoNames](https://www.geonames.org/) (CC BY 4.0) and was changed for OSINT OS.
+- For a photo of a private person the town counts like the coordinates: the AI is told not to follow or report it.
 
 ### An AI that sees your pictures
 
@@ -154,12 +169,13 @@ that is open when the program starts:
 
 In the AI panel, Claude and OpenAI with an API key can search the web, too. They use the search of their company, under the same setting **AI may open web pages**.
 
-- If you allowed web pages in a case before version 1.4.0, the AI does not search there, because nobody told you then that it costs. Turn the setting off and on again to allow it.
+- You agree to each company, because each one charges. If you allowed web pages in a case before version 1.7.0, OpenAI does not search there, because only Anthropic was named then. If that was
+  before 1.4.0, Claude does not search there, either. The chat says so. Turn the setting off and on again to allow both.
 - The setting counts from your next message. The AI is told to search at most 8 times for one message. If it goes over 10, Studio stops the answer.
 - Each search is a step in the chat with the words it looked for and the pages it found. Below the answer are the pages it refers to.
 - The words of each search are in the log of the case. The pages found are not saved. Only pages that the AI then opens are kept.
 - The words go to Anthropic or OpenAI, and may go from there to a search service. This can be a name from the case.
-- **It costs extra.** Anthropic and OpenAI charge for each search, and the results count as text that the AI reads.
+- **It costs extra.** Anthropic and OpenAI charge your API key for each search, and the results count as text that the AI reads. OpenAI's price list of 29 December 2026 has about $10 for 1,000 searches.
 - Studio tells OpenAI not to store the conversation. OpenAI says that it still keeps logs against abuse for 30 days.
 - If the company does not accept the search for your model or account, the chat says so and goes on without it.
 - xAI and Ollama have no web search in this chat. They can still open web pages.
@@ -175,7 +191,10 @@ else) and can name the pages where you can read it.
 - One case takes up to 2,000 such notes.
 - When the AI judges an account to be somebody else with the same name, the account stays in the case. The graph shows it pale and the table marks it.
   Items that you entered yourself are not marked like this.
-- The AI cannot change or delete notes.
+- The AI can correct or withdraw its own notes. You then see only the corrected one. The log of the case keeps the beginning of the old text and the addresses it named. Claude Code and Codex count as one here and can change
+  each other's notes. Your notes and those of an imported case stay closed to them.
+- When the AI names a web address as a source that was never opened or seen in this case, the source is marked **Source not opened in this case**. Pages that Claude Code or Codex saw only
+  in their own web search are marked, too. The mark does not mean that the note is wrong, and without it nobody has checked that the page really says so.
 
 ### The summary of an investigation
 
@@ -198,7 +217,7 @@ Every request to a case goes through one **gateway**. It allows a fixed list of 
 | ask public sources | look up in DNS a name that you did not enter | change the settings of a case |
 | see pictures, in cases where you allowed that | | |
 | make a report with names, phone numbers and e-mail addresses hidden | visit the target's site in the ordinary way | confirm or reject a key finding |
-| write its conclusions and a summary into the case, marked as its own | | change or delete notes, remove the summary |
+| write its conclusions and a summary into the case, marked as its own, and correct them | | change or delete notes of others, remove the summary |
 
 In a case without web pages, each such DNS lookup needs your approval, and the AI cannot even ask to contact or scan a target.
 To let it ask, change `allow_direct` or `allow_active` in `/etc/osint-os/policy.toml` as administrator. After that each request still needs your

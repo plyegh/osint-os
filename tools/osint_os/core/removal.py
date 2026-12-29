@@ -188,6 +188,8 @@ def remove_entity(case: Case, entity_id: str, actor: str) -> dict[str, Any]:
         before = {f["id"] for f in findings(case)} if judged else set()
         relations, notes = store.relations(entity_id), store.notes(entity_id)
         copy = _own_copy(case, ent["attrs"])
+        if notes:
+            store.keep_note_numbers()
         # its relations, notes and watches go with it
         c.execute("DELETE FROM entities WHERE id = ?", (entity_id,))
         if (

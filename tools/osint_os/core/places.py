@@ -6,6 +6,7 @@ describes its form. A town here is a point, not an area, so the answer is "near"
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
@@ -16,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 FILE = Path(__file__).resolve().parents[1] / "data" / "places.bin"
+SHA256 = "45f75b5d10ed3970e7bdb23e4fc475efe58ff3324e1645ad41dc64f74f8bafd8"      # of FILE, as recorded
 WITHIN_KM = 50                  # a town farther away says nothing about a place
 MAX_FILE, MAX_HEAD, MAX_BLOCK = 4_000_000, 1_000_000, 2_000_000        # bytes, the last two unpacked
 _KM = 6371.0088 * math.pi / 180           # one degree of latitude
@@ -41,11 +43,13 @@ def _unpack(data: bytes, limit: int) -> str:
 def _head(path: Path) -> tuple[list[list[str]], list[tuple[int, int]]]:
     """The regions [country, name, Korean name], and where the block of each degree of latitude is."""
     with path.open("rb") as fh:
-        start = fh.read(8)
-        size = int.from_bytes(start[4:], "big")
-        if start[:4] != b"OPL1" or size > MAX_HEAD or path.stat().st_size > MAX_FILE:
-            raise ValueError("not a list of places")
-        head = json.loads(_unpack(fh.read(size), MAX_HEAD))
+        data = fh.read(MAX_FILE + 1)
+    if len(data) > MAX_FILE or hashlib.sha256(data).hexdigest() != SHA256:
+        raise ValueError("this is not the list that belongs to this version")
+    size = int.from_bytes(data[4:8], "big")
+    if data[:4] != b"OPL1" or size > MAX_HEAD:
+        raise ValueError("not a list of places")
+    head = json.loads(_unpack(data[8:8 + size], MAX_HEAD))
     sizes = head["bands"]
     if len(sizes) != 180:
         raise ValueError("not a list of places")
@@ -110,7 +114,8 @@ def near(lat: Any, lon: Any) -> dict[str, Any] | None:
                           **({"region_ko": admin_ko} if admin_ko else {}), "country": country,
                           "km": round(km, 1) if km < 9.95 else round(km),
                           **({"direction": _DIRS[round(bearing / 45) % 8]} if km >= 0.95 else {})})
-    except (OSError, ValueError, KeyError, IndexError, TypeError, zlib.error) as e:
+    except (OSError, ValueError, KeyError, IndexError, TypeError, OverflowError, RecursionError,
+            zlib.error) as e:
         log.warning("the list of places cannot be read: %s", e)
         return None
     first = found[0]

@@ -166,6 +166,7 @@ export function AIPanel({ caseInfo, hasPictures, onOpenExternal, onOpenSettings,
   const usableProviders = (providers || []).filter((p) => p.enabled && (p.configured || p.local));
   const prov = (providers || []).find((p) => p.id === provider);
   const external = prov && !prov.local;
+  const maySearch = caseInfo?.[prov?.id === 'openai' ? 'ai_web_search_openai' : 'ai_web_search'];       // each company charges: agreed one by one
   const blocked = !caseInfo || !prov || (external && !caseInfo.allow_external_llm);
   const caseApprovals = approvals.filter((a) => !caseInfo || a.case === caseInfo.name);
 
@@ -252,8 +253,8 @@ export function AIPanel({ caseInfo, hasPictures, onOpenExternal, onOpenSettings,
         <p className="banner info small">{t('ai.extNotice', { provider: PROVIDER_NAMES[prov.id] || visible(prov.name) })}</p>
       )}
       {!blocked && caseInfo.ai_web && prov.web_search === false && <p className="muted small">{t('ai.noSearch')}</p>}
-      {!blocked && prov.id === 'openai' && prov.web_search && caseInfo.ai_web && caseInfo.ai_web_search !== false && <p className="muted small">{t('ai.searchOpenai')}</p>}
-      {!blocked && caseInfo.ai_web && prov.web_search && caseInfo.ai_web_search === false && <p className="muted small">{t('ai.searchOld')}</p>}
+      {!blocked && prov.id === 'openai' && prov.web_search && caseInfo.ai_web && maySearch !== false && <p className="muted small">{t('ai.searchOpenai')}</p>}
+      {!blocked && caseInfo.ai_web && prov.web_search && maySearch === false && <p className="muted small">{t('ai.searchOld')}</p>}
       {external && caseInfo && !caseInfo.allow_external_llm && <p className="banner warn small">{t('ai.extOff')}</p>}
       {queue}
       <div className="messages" ref={listRef} aria-live="off">

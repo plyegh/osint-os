@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..core.entities import Entity, Evidence, Relation, entity_id
 from ..core.hosts import live_address, site_of
+from ..core.places import near_value
 from ..core.store import IMPORTED, from_sender
 from ..core.webfile import name_for
 from ..core.webrender import host_of
@@ -231,7 +232,8 @@ def _same(case: Case, ent: Entity, url: str, new: bool, size: tuple[int, int] | 
     if not new and (here.get("at") or "path" in ent.attrs) or len(sites) > 1:
         out.append({"entity_id": ent.id, "same_file": True, **here,
                     **({"added_by_investigator": True} if "path" in ent.attrs else {})})
-    near = sorted((r["attrs"].get("distance", 0), r["dst"] if r["src"] == ent.id else r["src"],
+    near = sorted((far if type(far := r["attrs"].get("distance")) is int else 0,    # an archive says anything
+                   r["dst"] if r["src"] == ent.id else r["src"],
                    r["attrs"].get("checked_here") is False)
                   for r in case.store.relations(ent.id) if r["attrs"].get("role") == "looks_alike")
     for distance, other, says_archive in near[:MAX_SAME]:
@@ -259,13 +261,16 @@ def answer(case: Case, ent: Entity, page: Mapping[str, Any], *, new: bool, size:
     if place := next((r["dst"] for r in case.store.relations(ent.id) if r["kind"] == "located_at"
                       and r["source"] == "media.exif" and r["attrs"].get("checked_here") is not False), ""):
         out |= {"place": place, "place_note": PLACE}
+        town = near_value(place.partition(":")[2]) or {}
+        if "name" in town:
+            out["near"] = {k: town[k] for k in ("name", "region", "km")}
     c2pa = a.get("c2pa") if isinstance(a.get("c2pa"), dict) else {}
     if c2pa:
         out["signature"] = {k: c2pa[k] for k in ("result", "reason", "signer", "tool", "time") if c2pa.get(k)}
     for name in ("ai_generated", "pages", "dates"):
         if a.get(name):
             out[name] = a[name][:20] if isinstance(a[name], list) else a[name]
-    if a.get("codes"):
+    if isinstance(a.get("codes"), list) and a["codes"]:
         out["codes"] = a["codes"][:20]
     if same := _same(case, ent, page["url"], new, size):
         out |= {"same_picture" if ent.type == "image" else "same_file": same, "same_note": SAME}
@@ -327,6 +332,6 @@ def in_short(case: Case, rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 def said(file: Mapping[str, Any], text: str) -> str:
     """Everything in the answer that the file itself says: for the hint about text for AI programs."""
-    ours = ("place_note", "same_note", "not_checked", "search_elsewhere")
+    ours = ("place_note", "near", "same_note", "not_checked", "search_elsewhere")
     own = {k: v for k, v in file.items() if k not in ours}
     return f"{text[:100_000]}\n{json.dumps(own, ensure_ascii=False, default=str)[:50_000]}"

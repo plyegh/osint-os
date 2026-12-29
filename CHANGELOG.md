@@ -2,6 +2,39 @@
 
 What changed in each version, newest first. [한국어](CHANGELOG.ko.md). Details and decisions are in [docs/releases](docs/releases).
 
+## 1.7.0 (2026-12-31)
+
+This version makes the work with an AI easier to check, and gives places a name.
+
+### New
+
+- **Coordinates come with the nearest town.** You see its name, the distance and the direction: in the item, in the list of all values in a report, and in the terminal. The AI gets it, too. The list is part of the system, so no position is sent anywhere. [More about it](docs/AI.md#the-nearest-town)
+- **Prepared questions in Studio.** Is this shop or site real? Where and when was this picture taken? Is this claim or article true? The two known ones are there, too: follow a user name, and what is public about me. Studio offers up to three that fit. In the chat a click fills the field. For Claude Code and Codex it copies the text. [More about it](docs/AI.md#prepared-questions)
+- **OpenAI can search the web in Studio's chat.** Until now only Claude could. It needs your own API key, and OpenAI charges extra for each search, about $10 for 1,000 by its price list of 29 December 2026. A case that allowed web pages before this version does not allow it yet: turn that setting off and on again. [More about it](docs/AI.md#web-search-in-the-chat-of-studio)
+- **Several files in one step.** The AI can take up to six pictures or documents into the case at once.
+- **Pictures from the server of another site are noticed.** When a page loads its pictures from a site that is in the case, the AI is told. A fake shop often does this with the real one.
+- **The AI can correct its own notes.** It can replace or withdraw them. The log of the case keeps the beginning of the old text.
+- **Sources that nobody opened are marked.** When the AI names a web address that was never opened or seen in the case, Studio and the report say so.
+
+### Changed
+
+- When a page cannot be run in the isolated browser, the AI now reads it as plain text instead of giving up.
+- Answers to the AI are shorter. Checks that failed are listed apart from the key findings, and relations that can be seen from the items themselves are only counted. In Studio and in the report nothing is left out.
+
+### Fixed
+
+- **A removed picture is now gone from the disk.** If the same picture had also come with a "page not found" answer, its file stayed there after you removed it.
+
+### Good to know
+
+- The town is near, not the place itself. The list has only the centres of towns, and close to a border the country can be wrong. Towns in South Korea have Korean names as of 2026, all others are in English as of 2015.
+- **The town of a photo can tell where somebody lives.** The AI is told not to follow or report it for a private person, unless your request is about that place. This is an instruction, not a lock.
+- A page that loads pictures from another site proves nothing. One owner can have both sites.
+- A marked source is not wrong, and one without a mark is not checked. Pages that Claude Code or Codex saw only in their own web search are marked, too.
+- Claude Code and Codex count as one and can correct each other's notes. They cannot change yours.
+- xAI has no web search in the chat. Its documentation does not say how the search words can be shown to you.
+- The list of towns comes from GeoNames (CC BY 4.0) and takes 1.3 MB. No new program was added.
+
 ## 1.6.0 (2026-12-31)
 
 This version is about what stays after an investigation, and about the pictures and documents on web pages.

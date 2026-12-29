@@ -8,11 +8,12 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import secrets
 import sqlite3
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +45,10 @@ PARTS = ("c2pa", "codes")
 FILE_FACTS = frozenset({"path", "sha256", "size", "source_url"})        # known without any check
 #: Before the note of evidence, and the author of a note, that came with an archive. Nothing here writes it.
 IMPORTED = "imported:"
+#: setting: the highest number that a note had when notes were deleted
+LAST_NOTE = "last_note"
+#: note on the evidence of ``web.page`` (core/webpage.py) for an answer that was no page: not found, blocked
+_NOT_READ = re.compile(r"web\.page: HTTP [^,]{0,40}, (?!ok\b|frame\b)")
 
 
 def from_sender(attrs: dict[str, Any]) -> frozenset[str]:
@@ -697,15 +702,35 @@ class Store:
 
     def add_note(self, entity_id: str, text: str, actor: str) -> int:
         with self.tx() as c:
-            cur = c.execute("INSERT INTO notes(entity_id, ts, actor, text) VALUES (?,?,?,?)",
-                            (entity_id, time.time(), actor, text))
-            return int(cur.lastrowid or 0)
+            last = max(c.execute("SELECT COALESCE(MAX(id), 0) FROM notes").fetchone()[0], self._last_note(c))
+            c.execute("INSERT INTO notes(id, entity_id, ts, actor, text) VALUES (?,?,?,?,?)",
+                      (last + 1, entity_id, time.time(), actor, text))
+            return int(last + 1)
 
-    def has_address(self, urls: list[str]) -> bool:
-        """Was one of these addresses read, or does an attribute of something that was found hold it?"""
-        marks = ",".join("?" * len(urls))
-        if self._q(f"SELECT 1 FROM evidence WHERE url IN ({marks}) LIMIT 1", tuple(urls)):  # nosec B608
+    @staticmethod
+    def _last_note(c: sqlite3.Connection) -> int:
+        row = c.execute("SELECT value_json FROM settings WHERE key = ?", (LAST_NOTE,)).fetchone()
+        return int(row[0]) if row else 0
+
+    def keep_note_numbers(self) -> None:
+        """Before notes are deleted: their numbers are not given to others, for an AI and the audit log name
+        notes by them. A setting, so that older versions can read the case."""
+        with self.tx() as c:
+            last = c.execute("SELECT COALESCE(MAX(id), 0) FROM notes").fetchone()[0]
+            if last > self._last_note(c):
+                self.set_settings({LAST_NOTE: last})
+
+    def has_address(self, urls: Sequence[str], *, below: bool = False) -> bool:
+        """Was one of these addresses read, or does an attribute of something that was found hold it? A page
+        that did not answer as one (not found, blocked) was not read. ``below``: only whether a page was read
+        whose address begins with one of them."""
+        marks = " OR ".join(["substr(url, 1, length(?)) = ?" if below else "url = ?"] * len(urls))
+        args = [x for u in urls for x in ([u, u] if below else [u])]
+        if any(not _NOT_READ.match(r[0].removeprefix(IMPORTED)) for r in
+               self._q(f"SELECT note FROM evidence WHERE {marks}", tuple(args))):  # nosec B608
             return True
+        if below:
+            return False
         some = " OR ".join(["instr(attrs_json, ?)"] * len(urls))
         return bool(self._q(  # what an AI typed itself is no find
             f"SELECT 1 FROM entities WHERE ({some}) AND instr(attrs_json, ?) = 0 LIMIT 1",  # nosec B608

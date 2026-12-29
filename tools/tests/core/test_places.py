@@ -55,9 +55,16 @@ def _list(path: Path, towns: list[tuple[float, float, str, str]], **head) -> Pat
     return path
 
 
+def _use(monkeypatch: pytest.MonkeyPatch, path: Path) -> None:
+    """``path`` as the list that belongs to this version."""
+    monkeypatch.setattr(places, "FILE", path)
+    if path.is_file():
+        monkeypatch.setattr(places, "SHA256", hashlib.sha256(path.read_bytes()).hexdigest())
+
+
 def test_the_file_is_the_recorded_one() -> None:
     data = places.FILE.read_bytes()
-    assert len(data) < 2_000_000
+    assert len(data) < 2_000_000 and places.SHA256 == hashlib.sha256(data).hexdigest()
     for file, text in (("docs/security/deps.lock.md", hashlib.sha256(data).hexdigest()),
                        ("installer/licences/third-party-data.txt", "geonames.org"),
                        ("tools/pyproject.toml", '"data/*.bin"')):
@@ -127,7 +134,7 @@ def test_a_text_that_is_no_position_gives_nothing(bad: str) -> None:
 
 
 def test_date_line_poles_and_directions(tmp_path, monkeypatch, fresh) -> None:
-    monkeypatch.setattr(places, "FILE", _list(tmp_path / "p", [
+    _use(monkeypatch, _list(tmp_path / "p", [
         (10.0, 179.95, "AA", "West"), (-89.9, 0.0, "CC", "Southern"), (89.95, 170.0, "DD", "Top"),
         (50.0, 20.0, "BB", "Middle")]))
     n = near(10.0, -179.95)
@@ -169,7 +176,7 @@ def test_one_question_is_quick_and_the_list_is_not_read_before(fresh) -> None:
 
 
 @pytest.mark.parametrize("damage", ["missing", "empty", "magic", "cut", "bomb", "head", "bands", "block",
-                                    "region"])
+                                    "region", "deep", "far", "number"])
 def test_a_damaged_list_gives_no_town_and_no_error(tmp_path, monkeypatch, fresh, damage: str) -> None:
     f = tmp_path / "p"
     towns = [(35.82, 127.15, "KR", "Jeonju")]
@@ -188,10 +195,28 @@ def test_a_damaged_list_gives_no_town_and_no_error(tmp_path, monkeypatch, fresh,
         _list(f, towns, bands=[1, 2])
     elif damage == "block":
         monkeypatch.setattr(places, "MAX_BLOCK", 5)
+    elif damage == "deep":
+        head = zlib.compress(b"[" * 200_000)
+        f.write_bytes(b"OPL1" + len(head).to_bytes(4, "big") + head)
+    elif damage in ("far", "number"):
+        long = "9" * (400 if damage == "far" else 5000)
+        block = zlib.compress("\f".join(["35820", long, "0", "Jeonju"]).encode())
+        bands = [len(block) if n == 125 else 0 for n in range(180)]
+        head = zlib.compress(json.dumps({"regions": [["KR", "x", ""]], "bands": bands}).encode())
+        f.write_bytes(b"OPL1" + len(head).to_bytes(4, "big") + head + block)
     else:
         _list(f, towns, regions=[])
+    _use(monkeypatch, f)
+    assert near(35.82, 127.15) is None
+
+
+def test_a_list_with_another_hash_is_not_used(tmp_path, monkeypatch, fresh) -> None:
+    f = _list(tmp_path / "p", [(35.82, 127.15, "KR", "Jeonju")])
     monkeypatch.setattr(places, "FILE", f)
     assert near(35.82, 127.15) is None
+    fresh()
+    _use(monkeypatch, f)
+    assert near(35.82, 127.15)["name"] == "Jeonju"
 
 
 def test_an_item_has_it_when_read_and_never_in_the_case(tmp_path, cfg, monkeypatch) -> None:

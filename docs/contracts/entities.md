@@ -100,6 +100,7 @@ CC BY 4.0): no position is sent anywhere for this, and nothing may ask a service
 * `{name, name_ko?, region, region_ko?, country, km, direction?, also?, country_unclear?, note}`. `country`: ISO code as GeoNames gives it, also where that is
   disputed. `km`: to the centre of the town. `direction` (`n ne e se s sw w nw`, left out below 1 km): where the place lies as seen from the town.
   `also`: at most two more towns that are about as near, `{name, region, country, km, direction?, ...}`. `country_unclear`: one of them is in another country.
+* The file is compared with the SHA-256 in `core/places.py` when it is loaded; another file is not used.
 * Farther than 50 km from every town: `{none_within_km: 50, note}`. No `near` at all: the value is no position, or the list cannot be read.
 * The list has centres and no borders, the world as of 2015 and South Korea as of 2026. So say "near", never "in", and do not take it for an address.
   In a large city the nearest name can be that of a quarter or of a suburb. Korean names only for South Korea.

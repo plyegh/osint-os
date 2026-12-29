@@ -21,6 +21,7 @@ from collections.abc import Mapping, Set
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote_plus, urlsplit
 
+from ..core.detect import file_extension, known_tld
 from ..core.runtime import known_without_ai
 
 if TYPE_CHECKING:
@@ -32,8 +33,11 @@ MAX_CASES, MAX_ADDRESSES, MAX_PAGES, KEEP_SECONDS = 16, 20_000, 16, 900.0
 MAX_OFFERS = 5000
 MAX_SHOWN_ON = 20
 PER_PAGE = 40, 20               # links of a page to other sites, within the site: twice what ``leads`` shows
-_NO_SCHEME = re.compile(r"(?i)(?:[a-z0-9-]{1,63}\.){1,8}[a-z]{2,24}/\S{0,2000}")      # github.com/name
-_URL = re.compile(r"https?://[^\s<>\"'`\\]{3,4000}")
+#: github.com/name, //shop.example/x, shop.example, shop.example:8443: the host, and what follows it
+_NO_SCHEME = re.compile(r"(?i)(?://)?((?:[^\W_][\w-]{0,62}\.){1,8}(?:xn--[a-z0-9-]{2,59}|[^\W\d_]{2,24}))"
+                        r"(?::\d{1,5})?([/?#]\S{0,2000})?")
+_URL = re.compile(r"(?i)https?://[^\s<>\"'`\\]{3,4000}")
+_MODULE = re.compile(r"(?:infra|person|media|web)\.[a-z0-9_]+")         # media.codes: no host
 
 
 def from_elsewhere(case: Any, page: Mapping[str, Any]) -> tuple[dict[str, str], list[dict[str, Any]]]:
@@ -63,6 +67,23 @@ def _alike(url: str) -> list[str]:
     query = f"?{u.query}" if u.query else ""
     return [f"{scheme}://{www}{host}{path}{slash}{query}" for scheme in ("https", "http")
             for www in ("", "www.") for slash in ("", "/")]
+
+
+def _addresses(said: str) -> list[str]:
+    """The addresses that a source names, with their scheme; [] for other words."""
+    if found := [m[0].rstrip(".,;:!?)]}*_") for m in _URL.finditer(said)]:
+        return found[:5]
+    said = said.strip()
+    m = _NO_SCHEME.fullmatch(said)
+    if m is None or not m[2] and (_MODULE.fullmatch(said) or file_extension(said) or not known_tld(m[1])):
+        return []
+    return [f"https://{said.removeprefix('//')}"]
+
+
+def only_address(line: str) -> bool:
+    """Is this line of a text nothing but an address?"""
+    line = line.strip()
+    return bool(_URL.fullmatch(line) or not _URL.search(line) and _addresses(line))
 
 
 def plain_host(host: str) -> bool:
@@ -182,25 +203,37 @@ class Pages:
         return len(entity.value) <= MAX_NAME
 
     def unseen(self, case: Any, sources: list[str]) -> list[str]:
-        """Those of ``sources`` that are an address which nobody opened here, and which stands neither in the
-        case nor on a page read since the gateway started. Other words ("RDAP", an id) are not judged."""
+        """Those of ``sources`` that are an address which nobody opened here (or which did not answer as a
+        page), and which stands neither in the case nor on a page read since the gateway started. For the bare
+        name of a host any page there will do. Other words ("RDAP", an id) are not judged."""
         from ..core.entities import InvalidEntity, normalize
         links, out = self._links.get(self._case(case), {}), []
         for said in dict.fromkeys(sources):
-            found = [m[0].rstrip(".,;:!?)]}*_") for m in _URL.finditer(said)]
-            if not found and _NO_SCHEME.fullmatch(said.strip()):
-                found = [f"https://{said.strip()}"]
-            for address in found[:5]:
+            for address in _addresses(said):
                 try:
                     some = _alike(normalize("url", address))
                 except (InvalidEntity, ValueError):
                     continue
                 if not any(x in links for x in some) and not case.store.has_address(some) and not any(
                         (row := case.store.get_entity(f"{t}:{x}")) and known_without_ai(row)
-                        for t in ("url", "account") for x in some):
+                        for t in ("url", "account") for x in some) and not (
+                            "://" not in said and self._host_seen(case, list(links), some[0])):
                     out.append(said)
                     break
         return out
+
+    @staticmethod
+    def _host_seen(case: Any, links: list[str], address: str) -> bool:
+        """For a source without a path: is this host in the case, or was a page of it opened or linked to?"""
+        u = urlsplit(address)
+        if u.path not in ("", "/") or u.query:
+            return False
+        host = (u.hostname or "").removeprefix("www.")
+        if any((row := case.store.get_entity(f"domain:{x}")) and known_without_ai(row)
+               for x in (host, f"www.{host}")):
+            return True
+        starts = tuple(x for x in _alike(address) if x.endswith("/"))
+        return any(x.startswith(starts) for x in links) or bool(case.store.has_address(starts, below=True))
 
     # -------------------------------------------------- pages read lately, for ``offset`` and ``find``
     def recall(self, case: Any, url: str, render: bool, now: float) -> dict[str, Any] | None:

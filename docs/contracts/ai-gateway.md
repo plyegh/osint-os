@@ -26,6 +26,7 @@
     say them: a certificate and one of its `names` (`issued_for`), an address and its host (`hosted_on`), a copy at web.archive.org whose address has the
     original in it (`archived_as`), a name below a domain (`subdomain_of`). Never one that says more (`certainty`, `role`, `via`), nor when one of the two items or the
     name is not shown. The case and `entity_get` have all of them.
+  * `relations_left_out: n` (1.7.0, `graph_query`): so many relations of the items shown are not in the answer, because it takes no more.
   * `leads {case, limit?}` (1.4.0, read-only) -> `{total, leads: [{entity_id, why, from?, try, older_copy?, older_copy_read?, failed_before?, text?, not_in_case?}], left_out}`:
     what nobody has looked at yet, best first; see "Leads".
   * `record {case, facts?: [{about, type?, text, certainty, sources?, replaces?}], withdraw?}` writes conclusions into the case; see "Conclusions of an AI".
@@ -96,11 +97,12 @@
   * Residual: injected text can make a model put case data into a search. The query goes to the AI company, which reads the case anyway,
     and from there to whoever answers the search.
 * **Web search in Studio's chat (1.4.0; OpenAI 1.7.0).** Anthropic (`web_search_20250305`) and OpenAI (`web_search`) run a web search of their own beside our tools. The chat offers it
-  when `ai_web` is in force in the case (`allow_ai_web` included), `ai_web_search` is true and `allow_external_llm` is on. This is decided when a message is sent; a
+  when `ai_web` is in force in the case (`allow_ai_web` included), the consent for this company is there and `allow_external_llm` is on. This is decided when a message is sent; a
   change counts from the next message, *Stop* ends it at once.
-  * Each search costs the investigator money, so the question for `ai_web` must name that. `ai_web_search` (read-only in `case.settings`) is true when `ai_web`
-    was turned on since 1.4.0, where the question says so. Without it the search is not offered; turn `ai_web` off and on again.
-    Until 1.6.0 the question named only Anthropic. With OpenAI the panel says that each search costs, before the first message.
+  * Each search costs the investigator money, so the question for `ai_web` must name that and each company. One consent for each, both read-only in `case.settings`, set together
+    with `ai_web`, never by an import: `ai_web_search` (Anthropic) is true when `ai_web` was turned on since 1.4.0, `ai_web_search_openai` when that was since 1.7.0, for until
+    then the question named only Anthropic. Without it the search is not offered with this company; turn `ai_web` off and on again (`ai.searchOld` in the panel says so).
+    With OpenAI the panel also says that each search costs, before the first message.
   * `max_uses` is 8: the provider counts, failed ones too. The chat counts, too, over all steps for one message of the investigator: with the 11th search it stops the answer with an error.
   * Events: `tool_call` and `tool_result` with the name `web_search`; `args: {query}`; result `{results: [{title, url}]}` (at most 20, cleaned,
     http(s) without credentials) or `ok: false` with `code` (`max_uses_exceeded`, `too_many_requests`, `unavailable` ...).
@@ -110,6 +112,8 @@
   * The model gets the results from the provider, not through the gateway: no preamble, no masking. The system prompt calls them untrusted.
     The provider's blocks go back unchanged within the turn; the next message starts without them.
   * An address that was found may be opened with `open_page` as the model got it, also a long one (what Studio shows is masked): the search engine knew it, so nothing of the case is in it.
+    Not one that stands in the model's own search words of this message (or shares more than 64 characters in a row with them), nor what a search without known words gives: that
+    can be an echo of what the model put there. For it the usual rule holds: short and plain, or known to the case.
   * `pause_turn`: the answer is sent back unchanged and counts as a step of `chat_max_steps`.
   * If the first request that offers the search is refused with 400, it is sent once more without it, and `web_search_refused` tells the
     front end.
@@ -120,6 +124,8 @@
       `tool_call` then has its address in `args.query`.
     * The sources of a search have addresses, no titles, and may be opened like above. The address of a page that the search opened may not: the model can have made it up.
     * OpenAI can name the words only when the search has ended. When the investigator stops before that, the log has a search without words.
+    * If a later request of the same message is refused with 400 or 404 and the error names an item (`Item with id 'ws_...' not found`), it is sent once more, and from then on,
+      without the items of searches and thinking and without ids: what was said, the calls of our tools and their answers stay. The model may then search again.
     * If the first request is refused with 400 or 404, the chat goes on in Chat Completions without the search (`web_search_refused`).
   * xAI has a search in its Responses API, too, but does not document in what form an answer names the search words (looked up 2026-12-29). They could not be shown
     and logged reliably, so it is not offered. Ollama's is a service in its cloud with a key of its own. `list_providers` says who can search: `web_search: bool`.
@@ -224,7 +230,7 @@
   * The content decides what it is (first bytes, marks of the container), never the header or the address. SVG, archives, programs and everything else are not
     taken: as before, evidence and a note. Of a web page called `x.jpg` it is the page that is read.
   * One file with `url`, up to 6 with `urls` (1.7.0; until 1.6.0 they were only named). More than that: `not_taken: true` and a `note`, its bytes are evidence of its address, and another
-    call takes it. The files of one call are examined one after another and share the 150 seconds, as well as those of waiting for other runs; whichever had no time is in the case
+    call takes it. Each becomes an item before it waits for its turn, so a call that is cancelled leaves nothing that cannot be removed. The files of one call are examined one after another and share the 150 seconds, as well as those of waiting for other runs; whichever had no time is in the case
     with `not_checked`. Each visit checks the room by itself, so up to 3 files that arrive at once can go over the 500 MB together.
   * The answers for files are short with `urls`: `{url, evidence, file, text?, next_offset?, text_length?, emails?, links?, ties?, warning?}`, only what is there. Beside `pages`, once for all:
     `same_note`, `place_note`, `look` (with all pictures), `not_checked_in_any_file: [{module, why}]` and `search_elsewhere` (a sentence: the links come with `url`). `same_picture` counts
@@ -240,7 +246,7 @@
   * Modules, a fixed list, each checked to ask nobody: `media.exif`, `media.hashes`, `media.signature`; for a picture also `media.ocr`, `media.codes`,
     `media.reverse_image_links`; for a document `media.document_text`. They run in the sandbox without a network, as for a file of the investigator, 150 seconds
     together from the moment when it is their turn; `not started` in `not_checked` when other runs did not end within 150 seconds. Addresses and contacts that they read become items, as there. Nothing in the file is opened, followed or executed.
-  * `file: {entity_id, kind, bytes, new_in_case, width?, height?, camera?, taken?, time_zone?, place?, place_note?, software?, author?, title?, ..., signature?,
+  * `file: {entity_id, kind, bytes, new_in_case, width?, height?, camera?, taken?, time_zone?, place?, near?: {name, region, km}, place_note?, software?, author?, title?, ..., signature?,
     ai_generated?, codes?, dates?, pages?, same_picture? | same_file?, same_note?, search_elsewhere?, not_checked?: [{module, why}]}`. What is not there was not
     in the file, unless `not_checked` names the module, also one whose program is not installed (`all`: every one). What only the sender of an imported case says
     about the file is left out. Not with `offset` or `find`, which read the text without a new visit. Text of office documents is not
@@ -341,11 +347,13 @@
     `recorded: "replaced"`), also about another item. `withdraw: [<note>]`, with or without `facts`, deletes notes: `withdrawn: [{note, withdrawn, was_about} | {note, error}]`.
     * Only notes of the same actor. Those of the investigator, of another program and of an imported case are refused, with the same words as a number that does not exist.
       Programs that reach the gateway by the socket under one user (Claude Code and Codex as `osint-ai`) are one actor and can correct each other.
-    * The investigator sees the corrected note only. The audit log of the case has `note.replace {id, entity_id, was, now_about?, chars}` and `note.withdraw {id, entity_id, was}`;
-      `was` is the beginning of the old text (300 characters, identity and payment numbers starred out).
-  * **A source that nobody saw (1.7.0).** `source_not_seen: [...]` in the answer, with `source_note`: http(s) addresses among `sources` (or `host/path`) that were not opened in this
-    case, are not in it other than by the word of an AI, are no attribute of an item, and are not on a page read since the gateway started. With and without TLS, `www.` and a slash
-    at the end count as one. Other words ("RDAP") are not judged. The note is kept; the line of this source ends with ` [source_not_seen]`, so an import and older versions keep it, and
+    * The investigator sees the corrected note only. The audit log of the case has `note.replace {id, entity_id, was, was_chars, was_sha256, was_sources?, now_about?, chars}` and
+      `note.withdraw` with the same `was...`: the beginning of the old text (300 characters), its length, its SHA-256 and the lines below the first that name an address (at most 20).
+      All of them are of the text with identity and payment numbers starred out.
+    * A number is not given to another note after its note is gone (setting `last_note`; versions before 1.7.0 read the case and ignore it).
+  * **A source that nobody saw (1.7.0).** `source_not_seen: [...]` in the answer, with `source_note`: addresses among `sources` (http(s) in any spelling, `host/path`, `//host/path`, a
+    bare host with or without a port) and lines of `text` that are nothing but an address, that did not answer as a page in this case (`access` other than `ok` does not count), are not in it other than by the word of an AI, are no attribute of an item, and are not on a page read since the gateway started. With and without TLS, `www.` and a slash
+    at the end count as one. For a bare host its domain in the case, or any page there, is enough. Other words ("RDAP") are not judged. The note is kept; the line of this source ends with ` [source_not_seen]`, so an import and older versions keep it, and
     `Store.notes()` gives `source_not_seen: [...]` beside `text`. Reports put it into words. Recording the fact again after opening the address takes the mark away.
     A mark says nothing about whether the fact is true, and no mark does not say that the page holds it. Pages that only the AI's own web search showed are marked.
   * Nobody has checked them. Studio and reports must say that an AI wrote them, also in an imported case (`imported:mcp:...`). `core.findings.verdicts` gives the last verdict on each

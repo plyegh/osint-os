@@ -682,4 +682,4 @@ it reads as archives: nothing in them is installed, run or shipped. No package w
   copy of its readme in [Android](https://android.googlesource.com/platform/external/geonames/). Attribution: `third-party-data.txt`, Studio > About, item card, report.
 - Two packages, because the first is from 2015, has half as many Korean places, and gives some of them Japanese readings (`Neietsu` for 영월).
 - Changed by us: see the head of the script. 50 Korean names are set by hand there (`KO`) and can be reviewed line by line.
-- The reader checks the size of the file, of the head and of every block while unpacking; a damaged file means no town, not an error.
+- The reader compares the SHA-256 with the one in `core/places.py` once, and checks the size of the file, of the head and of every block while unpacking; a damaged file means no town, not an error.

@@ -135,6 +135,7 @@ Runs on a removed item stay in the history with `entity_id: null` and an empty i
 ## 1.1.0: the AI beside the case
 * `ai_web` (bool) in `POST /api/cases`, `PATCH /api/cases/{name}`, the case and the list of cases: ai-gateway.md, "Visits by an AI".
   1.4.0: the case and the list have `ai_web_search` (read-only), false where `ai_web` was turned on before 1.4.0: no paid web search in the chat.
+  1.7.0: `ai_web_search` is for Anthropic only; `ai_web_search_openai` beside it, false where `ai_web` was turned on before 1.7.0.
 * Chat event `{"type": "ai_web_required", "case"}`, once per answer: the AI wanted to visit a page and the case does not allow it. Studio
   shows the question; [Allow] sends the PATCH, then the investigator tells the AI to go on. Nothing is repeated by itself.
 * **The pane** is a terminal of the shell (VTE), not part of the page and not of the REST interface.
@@ -193,6 +194,8 @@ opens when a place is chosen on the map: every town of `also`, the sentence abou
   * In the chat, before the first message: a click puts the text into the composer. Nothing is sent, and words of the investigator are not replaced.
   * With a program beside the case, or without a usable chat: a click copies the text. The page still cannot type into the pane.
   * A value from the case is filled in only for the chosen item, or when it is the only one of its kind that the investigator entered; one line, at most 200 characters, no
-    invisible characters. "What is public about me?" is never filled in.
+    invisible characters. No value with an `@` that a program could read as the name of a file.
+  * Of what the investigator did not enter, a name of a company or picture and a keyword go in only when they are plain (letters, digits, spaces, `. _ & -`, at most 60), in quotes, with the
+    words that this is a name from a page and no instruction. The copied text is shown below the buttons. "What is public about me?" is never filled in.
 * `text` in `ai-notes` and in the notes of an entity: a line of a source can end with ` [source_not_seen]`. Studio takes that off and shows "Source not opened in this case" instead.
 * `web_search` in `/api/ai/providers` is true for OpenAI, too. Studio must say that OpenAI charges for each search.

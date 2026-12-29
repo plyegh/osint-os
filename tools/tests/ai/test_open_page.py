@@ -101,7 +101,8 @@ def test_only_the_investigator_sets_it(make_case, opener) -> None:
         c.update_settings(ai_web=True, actor="gui")
         assert c.settings["ai_web"] is True
         last = c.audit(limit=10)
-        on = {"ai_web": True, "ai_web_pictures": True, "ai_web_search": True}
+        on = {"ai_web": True, "ai_web_pictures": True, "ai_web_search": True,
+              "ai_web_search_openai": True}
         assert any(a["action"] == "case.update_settings" and a["params"] == on
                    and a["result"] == "ok" and a["actor"] == "gui" for a in last)
     assert not any("ai_web" in t["input_schema"]["properties"] for t in TOOLS.values())
@@ -438,7 +439,7 @@ async def test_an_ai_corrects_its_own_notes_only(web) -> None:
         assert len(c.store.notes()) == 3 and c.verify_audit()[0]
 
 
-async def test_a_source_that_nobody_opened_is_marked(web) -> None:
+async def test_a_source_that_nobody_opened_is_marked(web, monkeypatch) -> None:
     gateway, opener = web
     gw = gateway()
     await _open(gw, "https://kim.example.org/")
@@ -463,7 +464,11 @@ async def test_a_source_that_nobody_opened_is_marked(web) -> None:
     await _record(gw, facts=[{**fact, "about": bad[0], "type": "url"}])
     again = [{**fact, "text": "two", "sources": [*bad, seen[0]]}]
     assert (await _record(gw, facts=again))["data"]["facts"][0]["source_not_seen"] == bad
-    await _open(gw, "https://kim.example.org/contact")          # not found is an answer, too
+    await _open(gw, "https://kim.example.org/contact")          # not found: nobody has read it
+    assert (await _record(gw, facts=again))["data"]["facts"][0]["source_not_seen"] == bad
+    monkeypatch.setitem(SITE, "https://kim.example.org/contact",
+                        (200, {"content-type": "text/html"}, "<p>x</p>"))
+    await _open(gw, "https://kim.example.org/contact")
     [new] = (await _record(gw, facts=again))["data"]["facts"]
     assert new["note"] == got["note"] and new["recorded"] == "already there"
     assert new["source_not_seen"] == bad[1:]

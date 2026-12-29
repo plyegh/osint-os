@@ -138,15 +138,15 @@ AI를 쓰려면 Studio에서 케이스를 열고 **AI**를 눌러 Claude Code나
 
 ## 5. 새 버전으로 업데이트하기
 
-케이스, 설정, API 키는 그대로 남습니다. 업데이트 파일은 만들 때 기준으로 삼은 버전 하나에서만 쓸 수 있습니다. 1.6.0 파일의 기준은 1.5.0, 1.4.0, 1.3.0, 1.2.0, 1.1.0, 1.0.1 중 하나이고, 릴리스 페이지에 적혀 있습니다. 기준이 더 오래된 버전이면 그 사이 버전에서 바뀐 내용도 들어 있어서 하나씩 설치하지 않습니다. 다른 버전에서 실행하면 아무것도 바꾸지 않고 멈추면서 어떤 버전이 필요한지 알려 줍니다. 더 오래된 버전이라면 파일을 차례로 설치합니다.
+케이스, 설정, API 키는 그대로 남습니다. 업데이트 파일은 만들 때 기준으로 삼은 버전 하나에서만 쓸 수 있습니다. 1.7.0 파일의 기준은 1.6.0, 1.5.0, 1.4.0, 1.3.0, 1.2.0, 1.1.0, 1.0.1 중 하나이고, 릴리스 페이지에 적혀 있습니다. 기준이 더 오래된 버전이면 그 사이 버전에서 바뀐 내용도 들어 있어서 하나씩 설치하지 않습니다. 다른 버전에서 실행하면 아무것도 바꾸지 않고 멈추면서 어떤 버전이 필요한지 알려 줍니다. 더 오래된 버전이라면 파일을 차례로 설치합니다.
 
 1. 가능하면 가상 머신의 스냅샷을 만듭니다.
-2. 가상 머신 안에서 릴리스 페이지의 `osint-os-update-1.6.0.tar.gz`를 받고, 그 페이지에 적힌 SHA-256을 복사합니다.
+2. 가상 머신 안에서 릴리스 페이지의 `osint-os-update-1.7.0.tar.gz`를 받고, 그 페이지에 적힌 SHA-256을 복사합니다.
 3. OSINT Studio를 닫습니다. 0.3.0에서 올릴 때는 연결 방식이 **직접 연결**이어야 합니다.
 4. 터미널에서 아래 명령 전체를 한 번에 실행합니다. 맨 끝은 복사한 SHA-256으로 바꿉니다.
 
    ```sh
-   sudo bash -c 'set -eu; d=$(mktemp -d /root/osint-update.XXXXXX); trap "rm -rf $d" EXIT; cp -- "$1" "$d/b.tgz"; echo "$2  $d/b.tgz" | sha256sum -c --quiet -; tar -C "$d" --no-same-owner -xzf "$d/b.tgz"; bash "$d"/osint-os-update-*/apply.sh ${3:-}' update ~/Downloads/osint-os-update-1.6.0.tar.gz PUT-THE-PUBLISHED-SHA256-HERE
+   sudo bash -c 'set -eu; d=$(mktemp -d /root/osint-update.XXXXXX); trap "rm -rf $d" EXIT; cp -- "$1" "$d/b.tgz"; echo "$2  $d/b.tgz" | sha256sum -c --quiet -; tar -C "$d" --no-same-owner -xzf "$d/b.tgz"; bash "$d"/osint-os-update-*/apply.sh ${3:-}' update ~/Downloads/osint-os-update-1.7.0.tar.gz PUT-THE-PUBLISHED-SHA256-HERE
    ```
 
    맨 끝에 ` --check`를 붙이면 바뀔 내용만 보여 주고 아무것도 바꾸지 않습니다.

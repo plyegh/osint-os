@@ -338,6 +338,8 @@ class Case:
                 "ai_web_pictures": raw.get("ai_web") is True and raw.get("ai_web_pictures") is True,
                 # 1.4.0: was it said that Claude searches in Studio's chat, and that each search costs?
                 "ai_web_search": raw.get("ai_web") is True and raw.get("ai_web_search") is True,
+                # 1.7.0: the same for OpenAI, which the question did not name before
+                "ai_web_search_openai": raw.get("ai_web") is True and raw.get("ai_web_search_openai") is True,
                 "ai_images": raw.get("ai_images") is True,      # an AI may see the pictures of the case
                 "created": raw.get("created", 0.0),
                 ocr_langs.KEY: raw.get(ocr_langs.KEY) or list(ocr_langs.DEFAULT),
@@ -353,7 +355,8 @@ class Case:
             self.store.audit_append(actor, "case.update_settings", clean, "denied: actor")
             raise PermissionError(f"only the investigator may let an AI {' or '.join(asked)}")
         if "ai_web" in clean:       # who is asked now is told of the pictures and of paid searches, too
-            clean["ai_web_pictures"] = clean["ai_web_search"] = clean["ai_web"]
+            clean |= dict.fromkeys(("ai_web_pictures", "ai_web_search", "ai_web_search_openai"),
+                                   clean["ai_web"])
         self.store.set_settings(clean)
         self.store.audit_append(actor, "case.update_settings", clean)
 
