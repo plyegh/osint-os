@@ -28,7 +28,7 @@ export function AssistantCard({ caseInfo, hasPictures, netMode, pane, paneTitle,
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [images, setImages] = useState(false);
-  const [askImages, setAskImages] = useState(false);
+  const [askKind, setAskKind] = useState('');
   if (!caseInfo) return null;
   const [, name, company] = PROGRAMS.find(([id]) => id === asking) || [];
   const strict = netMode === 'tor-strict';
@@ -88,14 +88,14 @@ export function AssistantCard({ caseInfo, hasPictures, netMode, pane, paneTitle,
             {pane.open && <button type="button" className="btn ghost small" onClick={() => shell().postMessage({ close: true })}>{t('asst.close')}</button>}
           </div>
           {pane.open && !here && <p className="warn-text small">{t('asst.other', { title: visible(paneTitle) })}</p>}
-          {caseInfo.allow_external_llm && <Switch checked={!!caseInfo.ai_web} disabled={busy} onChange={(v) => change({ ai_web: v })} label={t('case.web')} />}
+          {caseInfo.allow_external_llm && <Switch checked={!!caseInfo.ai_web} disabled={busy} onChange={(v) => (v ? setAskKind('ai_web') : change({ ai_web: false }))} label={t('case.web')} />}
           {caseInfo.allow_external_llm && (hasPictures || caseInfo.ai_images) && <Switch checked={!!caseInfo.ai_images} disabled={busy}
-            onChange={(v) => (v ? setAskImages(true) : change({ ai_images: false }))} label={t('case.images')} />}
+            onChange={(v) => (v ? setAskKind('ai_images') : change({ ai_images: false }))} label={t('case.images')} />}
           {netMode === 'tor' && <p className="muted small">{t('asst.tor')}</p>}
         </>
       )}
       {error && <p className="inline-error small" role="alert">{visible(error)}</p>}
-      {askImages && <ConsentDialog kind="ai_images" caseInfo={caseInfo} onCaseSaved={onCaseSaved} onClose={() => setAskImages(false)} onAllowed={() => setAskImages(false)} />}
+      {askKind && <ConsentDialog kind={askKind} caseInfo={caseInfo} onCaseSaved={onCaseSaved} onClose={() => setAskKind('')} onAllowed={() => setAskKind('')} />}
     </section>
   );
 }

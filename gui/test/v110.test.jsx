@@ -73,6 +73,9 @@ for (const lang of ['en', 'ko']) {
       globalThis.fetch = vi.fn(async () => json({ ...CASE, ai_web: true }));
       view = await mount(card({ caseInfo: { ...CASE, allow_external_llm: true } }), lang);
       await click(view.host.querySelector('[role="switch"]'));
+      expect(globalThis.fetch).not.toHaveBeenCalled();                    // first what it means
+      expect(document.body.textContent).toContain(s['case.webHint']);
+      await click([...document.querySelectorAll('[role="dialog"] button, dialog button')].find((b) => b.textContent === s['case.webAllow']));
       expect(JSON.parse(globalThis.fetch.mock.calls[0][1].body)).toEqual({ ai_web: true });
       expect(sent).toEqual([]);
     });
