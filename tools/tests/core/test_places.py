@@ -1,6 +1,7 @@
 """The nearest town: from the list in this system, never "in", honest where it is far or near a border."""
 from __future__ import annotations
 
+import gc
 import hashlib
 import json
 import math
@@ -169,9 +170,13 @@ def test_one_question_is_quick_and_the_list_is_not_read_before(fresh) -> None:
     took = []
     for lat, lon in ((35.8242, 127.1480), (48.9, 2.3), (45.4, 9.2), (90, 0)):
         fresh()
-        start = time.process_time()
-        near(lat, lon)
-        took.append(time.process_time() - start)
+        gc.disable()        # late in a long test run one collection of everything takes longer than the limit
+        try:
+            start = time.process_time()
+            near(lat, lon)
+            took.append(time.process_time() - start)
+        finally:
+            gc.enable()
     assert max(took) < 0.15, took
 
 
