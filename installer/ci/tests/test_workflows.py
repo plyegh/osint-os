@@ -252,12 +252,17 @@ def test_nothing_is_published_before_ci_the_images_the_bundle_and_the_sources_ar
 RELEASES = r"""#!/bin/bash
 set -e
 echo "$*" >> "$H/log"
+# late NAME: true for as many calls as the file late-NAME has lines
+late() { [ ! -s "$H/late-$1" ] || { sed -i 1d "$H/late-$1"; return 0; }; return 1; }
 case "$1 $2" in
 "api --paginate")
 	case "$3" in
-	*/assets*) cd "$H/assets"; [ -z "$(ls)" ] || sha256sum -- * | sed 's/^/sha256:/' ;;
+	*/assets*)
+		cd "$H/assets"
+		if late assets; then set -- $(ls | tail -n +2); else set -- $(ls); fi
+		[ "$#" = 0 ] || sha256sum -- "$@" | sed 's/^/sha256:/' ;;
 	*)
-		[ ! -e "$H/release" ] || printf 'v1.0.1\t7\t%s\n' "$(cat "$H/release")"
+		[ ! -e "$H/release" ] || late list || printf 'v1.0.1\t7\t%s\n' "$(cat "$H/release")"
 		printf 'v1.0.0\t3\ttrue\tx\n' ;;
 	esac ;;
 "release create") printf 'true\t%s' "INCOMPLETE, do not publish: OSINT OS v1.0.1" > "$H/release" ;;
@@ -279,6 +284,8 @@ class Draft:
             (self.home / d).mkdir(parents=True)
         (self.home / "bin/gh").write_text(RELEASES)
         (self.home / "bin/gh").chmod(0o755)
+        (self.home / "bin/sleep").write_text('#!/bin/sh\necho "sleep $1" >> "$H/log"\n')
+        (self.home / "bin/sleep").chmod(0o755)
         (self.work / "final").mkdir(parents=True)
         (self.work / "out").mkdir()
         self.files = ["a.iso", "b.tsv", "osint-os-1.0.1-sources-01.tar", "osint-os-1.0.1-sources-02.tar"]
@@ -314,6 +321,29 @@ def test_a_draft_gets_its_title_when_all_files_are_there(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert d.title() == "OSINT OS v1.0.1" and (d.home / "notes").read_text() == "the text"
     assert d.there() == sorted([*d.files, "SHA256SUMS", "SHA512SUMS"])
+
+
+def test_a_list_that_comes_late_does_not_stop_the_draft(tmp_path):
+    d = Draft(tmp_path)
+    (d.home / "late-list").write_text("x\nx\n")
+    r = d.run()
+    assert r.returncode == 0 and d.title() == "OSINT OS v1.0.1", r.stdout + r.stderr
+    assert (d.home / "log").read_text().count("sleep 5") == 2
+
+
+def test_a_file_that_is_listed_late_does_not_stop_the_draft(tmp_path):
+    d = Draft(tmp_path)
+    (d.home / "late-assets").write_text("x\n" * 3)  # the first look at the empty draft, then two at the end
+    r = d.run()
+    assert r.returncode == 0 and d.title() == "OSINT OS v1.0.1", r.stdout + r.stderr
+    assert (d.home / "log").read_text().count("sleep 5") == 2
+
+
+def test_a_draft_that_never_shows_up_is_an_error(tmp_path):
+    d = Draft(tmp_path)
+    (d.home / "late-list").write_text("x\n" * 99)
+    r = d.run()
+    assert r.returncode != 0 and "another release" in r.stdout and not d.there()
 
 
 def test_a_draft_without_all_sources_says_so_and_can_be_continued(tmp_path):

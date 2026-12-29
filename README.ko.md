@@ -10,7 +10,7 @@
 [설치 설명서](docs/INSTALL.ko.md) ·
 [사용 설명서](docs/GUIDE.ko.md) ·
 [변경 내용](CHANGELOG.ko.md) ·
-[보안](SECURITY.md) ·
+[보안](SECURITY.ko.md) ·
 [English](README.md)
 
 </div>
@@ -25,9 +25,9 @@ OSINT OS는 Kali Linux를 바탕으로 만들었습니다. 링크나 이름, 주
 | | |
 |---|---|
 | **OSINT Studio** | 케이스, 핵심 발견, 관계도, 지도, 단계별 가이드, 보고서를 한곳에서 쓰는 앱입니다. 한국어와 영어를 지원합니다. |
-| **`osint` 명령** | 같은 기능을 터미널에서 씁니다. 예: `osint run --case demo example.com` ([명령 목록](docs/contracts/cli.md), 영어) |
+| **`osint` 명령** | 같은 기능을 터미널에서 씁니다. 예: `osint run --case demo example.com` ([명령 목록](docs/COMMANDS.ko.md)) |
 | **도구** | Maigret, theHarvester, ExifTool 등을 검사한 버전으로 고정해 넣었습니다. 도구 약 1,960개를 찾아볼 수 있는 목록도 있습니다. |
-| **AI (선택)** | Claude Code, Codex나 직접 고른 AI가 조사를 도울 수 있습니다. 대상에 접속하는 일은 사용자가 승인해야 합니다. ([작동 방식](docs/contracts/ai-gateway.md), 영어) |
+| **AI (선택)** | Claude Code, Codex나 직접 고른 AI가 조사를 도울 수 있습니다. 대상에 접속하는 일은 사용자가 승인해야 합니다. ([작동 방식](docs/AI.ko.md)) |
 
 ![케이스의 관계도: 도메인과 주소가 어떻게 이어지는지 보여 줍니다](docs/design/screenshots/graph-ko.png)
 
@@ -47,14 +47,14 @@ OSINT OS는 Kali Linux를 바탕으로 만들었습니다. 링크나 이름, 주
    sha256sum -c SHA256SUMS --ignore-missing       # Linux
    ```
 
-   파일이 온전하다는 뜻입니다. [누가 만들었는지 확인하는 방법](SECURITY.md#verifying-a-release) (영어)
+   파일이 온전하다는 뜻입니다. [누가 만들었는지 확인하는 방법](SECURITY.ko.md#받은-파일-확인하기)
 
 3. **가상 머신을 만듭니다**. Debian 64비트, CPU 2개, 메모리 4GB, 디스크 30GB, 네트워크는 **NAT**로 정합니다.
 4. **ISO로 켜고** 하나를 고릅니다.
    - **Install OSINT OS (easy)**: 질문 세 개에 답하면 암호화된 디스크에 설치됩니다.
    - **Live system**: 설치하지 않고 써 봅니다. 사용자와 비밀번호는 `osint`이고, 끄면 모두 사라집니다.
 
-UTM과 VirtualBox에서 하는 방법, 새 ISO 없이 업데이트하는 방법은 [설치 설명서](docs/INSTALL.ko.md)에 있습니다.
+UTM, VirtualBox, VMware, QEMU에서 하는 방법과 새 ISO 없이 업데이트하는 방법은 [설치 설명서](docs/INSTALL.ko.md)에 있습니다.
 
 ## 기본값이 안전합니다
 
@@ -68,7 +68,7 @@ UTM과 VirtualBox에서 하는 방법, 새 ISO 없이 업데이트하는 방법�
 > 연결 방식이 **Tor**이면 Studio와 `osint` 명령만 Tor를 거칩니다. Firefox는 내 IP 주소를 그대로 보여 줍니다.
 > Firefox까지 막으려면 **Tor 전용**을 고르세요. ([상대가 무엇을 볼 수 있나](docs/GUIDE.ko.md#3-상대가-무엇을-볼-수-있나))
 
-자세히: [보호 기능과 점검 방법](os/overlay/HARDENING.md) (영어) · [취약점 신고](SECURITY.md#reporting-a-vulnerability) (영어)
+자세히: [보호 기능](docs/PROTECTION.ko.md) · [취약점 신고](SECURITY.ko.md#취약점-신고하기)
 
 ## 책임 있게 쓰세요
 
@@ -78,7 +78,22 @@ UTM과 VirtualBox에서 하는 방법, 새 ISO 없이 업데이트하는 방법�
 
 ## 개발자용
 
-[빌드와 테스트](docs/BUILD.md) (영어) · [프로젝트 지침](docs/guidelines.md) · [설계 계약](docs/contracts) (영어) · [버전별 설계](docs/releases) (영어)
+ISO는 Kali나 Kali 컨테이너에서 만듭니다.
+
+```sh
+sudo apt install live-build debootstrap git gnupg xorriso squashfs-tools python3 python3-venv
+sudo ./os/build.sh                         # ISO 만들기
+./verify/boot-test.sh out/osint-os-*.iso   # QEMU로 켜서 점검하기
+```
+
+앱만 고칠 때는 이렇게 준비합니다. 테스트는 네트워크가 없어도 됩니다.
+
+```sh
+cd tools && python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
+.venv/bin/pytest -q tests
+```
+
+더 보기: [빌드와 테스트](docs/BUILD.ko.md) · [프로젝트 지침](docs/guidelines.md) · [설계 계약](docs/contracts) (영어) · [버전별 설계](docs/releases) (영어)
 
 ## 만든 바탕과 라이선스
 

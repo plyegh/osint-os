@@ -445,7 +445,11 @@ jobs:
           if [ -z "$found" ]; then
             gh release create "$TAG" --repo "$REPO" --draft --verify-tag --title "$open" \
               --notes "Files are still missing. The build gives this draft its title and text when all are here."
-            found="$(drafts)"
+            for _ in {1..12}; do   # GitHub lists a new draft some seconds later (v1.0.1: the first look came too early)
+              found="$(drafts)"
+              [ -z "$found" ] || break
+              sleep 5
+            done
           fi
           # the unfinished draft of an earlier attempt is filled up; anything else is not touched
           id="${found%%|*}"
@@ -478,6 +482,11 @@ jobs:
             [ "$(stat -c %s "$dir/$name")" -lt $((2 * 1024 * 1024 * 1024)) ] || die "$name is >= 2 GiB"
             gh release upload "$TAG" "$dir/$name" --repo "$REPO" --clobber
           done
-          assets > uploaded
-          sort all | diff - uploaded || die "the draft does not have exactly the files of SHA256SUMS"
+          sort all > wanted
+          for _ in {1..12}; do
+            assets > uploaded
+            ! cmp -s wanted uploaded || break
+            sleep 5
+          done
+          diff wanted uploaded || die "the draft does not have exactly the files of SHA256SUMS"
           gh release edit "$TAG" --repo "$REPO" --draft --title "OSINT OS $TAG" --notes-file final/notes.md

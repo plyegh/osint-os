@@ -1,5 +1,7 @@
 # Security policy
 
+Korean: [SECURITY.ko.md](SECURITY.ko.md)
+
 OSINT OS is a security-first distribution: when in doubt we choose the safer default. Thank you
 for helping keep it and its users safe.
 

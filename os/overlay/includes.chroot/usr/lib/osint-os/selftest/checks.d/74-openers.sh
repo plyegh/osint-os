@@ -354,14 +354,19 @@ done
 if [ -z "$pid" ]; then
 	fail openers.open.guide "did not start"
 else
-	sleep 25
+	# a page is shown by a process of its own; on a slow computer it comes a minute after the browser (v1.0.1: 52 s)
+	for _ in $(seq 1 60); do
+		if [ -n "$(pgrep -P "$pid" -f contentproc)" ] || [ ! -d "/proc/$pid" ]; then break; fi
+		sleep 2
+	done
+	sleep 15
 	label="$(tr -d '\0' <"/proc/$pid/attr/apparmor/current" 2>/dev/null)"
 	bad=()
 	[ -d "/proc/$pid" ] || bad+=("ended by itself")
 	[ "$label" = "osint-firefox (enforce)" ] || bad+=("runs as ${label:-?}")
 	for d in cases Downloads .ssh; do [ ! -e "/proc/$pid/root$home/$d" ] || bad+=("sees ~/$d"); done
 	[ "$(readlink "/proc/$pid/ns/net")" != "$(readlink /proc/1/ns/net)" ] || bad+=("has the network of the system")
-	# a page is shown by a process of its own, and the browser keeps its profile in the namespace
+	# the browser keeps its profile in the namespace
 	[ -n "$(pgrep -P "$pid" -f contentproc)" ] || bad+=("shows no page")
 	[ -n "$(ls -A "/proc/$pid/root$home/.mozilla/guide" 2>/dev/null)" ] || bad+=("no browser profile of its own")
 	if [ "${#bad[@]}" -eq 0 ]; then
