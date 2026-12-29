@@ -138,7 +138,7 @@ export function addPages(had, more) {
 const NONE = new Map();
 
 export function AIPanel({ caseInfo, hasPictures, onOpenExternal, onOpenSettings, approvals, approvalsError, receipts, netMode,
-  onResolve, reduceMotion, tz, queueRef, onApprovalHint, composerRef, active, pane, paneTitle, onCaseSaved, onAssistantOpened, nodes = NONE, chosen = null }) {
+  onResolve, reduceMotion, tz, queueRef, onApprovalHint, composerRef, active, pane, paneTitle, onCaseSaved, onAssistantOpened, onCases, nodes = NONE, chosen = null }) {
   const { t } = useT();
   const [providers, setProviders] = useState(null);
   const [perr, setPerr] = useState(null);
@@ -219,7 +219,7 @@ export function AIPanel({ caseInfo, hasPictures, onOpenExternal, onOpenSettings,
   );
   const chatUsable = !perr && usableProviders.length > 0 && !blocked;
   const here = !!pane?.open && pane.case === caseInfo?.name;
-  const beside = <AssistantCard nodes={nodes} chosen={chosen} offer={here || (!!providers && !chatUsable)} caseInfo={caseInfo} hasPictures={hasPictures} netMode={netMode} pane={pane} paneTitle={paneTitle} onCaseSaved={onCaseSaved} onOpened={onAssistantOpened} />;
+  const beside = <AssistantCard nodes={nodes} chosen={chosen} offer={here || (!!providers && !chatUsable)} caseInfo={caseInfo} hasPictures={hasPictures} netMode={netMode} pane={pane} paneTitle={paneTitle} onCaseSaved={onCaseSaved} onOpened={onAssistantOpened} onCases={onCases} />;
   if (!perr && !providers) return <div className="ai-panel">{beside}{queue}</div>;      // nothing that moves away a moment later
   if (perr || !usableProviders.length) {
     return (

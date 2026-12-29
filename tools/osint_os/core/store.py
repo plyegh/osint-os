@@ -48,6 +48,7 @@ IMPORTED = "imported:"
 #: setting: the highest number that a note had when notes were deleted
 LAST_NOTE = "last_note"
 #: note on the evidence of ``web.page`` (core/webpage.py) for an answer that was no page: not found, blocked
+_MISSING = re.compile(r"web\.page: (?:There is no page at this address\. )?HTTP (404|410)(?:, not_found|$)")
 _NOT_READ = re.compile(r"web\.page: HTTP [^,]{0,40}, (?!ok\b|frame\b)")
 
 
@@ -735,6 +736,19 @@ class Store:
         return bool(self._q(  # what an AI typed itself is no find
             f"SELECT 1 FROM entities WHERE ({some}) AND instr(attrs_json, ?) = 0 LIMIT 1",  # nosec B608
             (*(json.dumps(x, ensure_ascii=False) for x in urls), f'"{AI_INPUT}"')))
+
+    def missing_page(self, urls: Sequence[str]) -> int:
+        """404 or 410 when one of these addresses was opened and that was the answer, else 0. The runs know
+        the address that was asked, the evidence the one that answered (one row for equal pages)."""
+        marks = ", ".join("?" * len(urls))
+        said = [r[0] for r in self._q(
+            f"SELECT note FROM evidence WHERE url IN ({marks})", tuple(urls))]  # nosec B608
+        for r in self._q(f"SELECT stats_json FROM runs WHERE entity_id IN ({marks})",  # nosec B608
+                         tuple(f"url:{x}" for x in urls)):
+            said += [f"web.page: {n.get('message')}" for x in json.loads(r[0]).get("results") or ()
+                     if x.get("module") == "web.page" and x.get("outcome") == "nothing"
+                     for n in x.get("notes") or ()]
+        return next((int(m[1]) for x in said if (m := _MISSING.match(x.removeprefix(IMPORTED)))), 0)
 
     def notes(self, entity_id: str | None = None) -> list[dict[str, Any]]:
         """``source_not_seen`` (1.7.0): the sources that an AI named without having opened or seen them."""

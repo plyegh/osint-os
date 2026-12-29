@@ -23,14 +23,22 @@ export function useAssistant() {
 }
 
 /** `hasPictures`: only then the question about pictures is worth reading. `offer`: show the prepared questions here, not in the chat. */
-export function AssistantCard({ nodes, chosen, offer = false, caseInfo, hasPictures, netMode, pane, paneTitle, onCaseSaved, onOpened }) {
+export function AssistantCard({ nodes, chosen, offer = false, caseInfo, hasPictures, netMode, pane, paneTitle, onCaseSaved, onOpened, onCases }) {
   const { t } = useT();
   const [asking, setAsking] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [images, setImages] = useState(false);
   const [askKind, setAskKind] = useState('');
-  if (!caseInfo) return null;
+  if (!caseInfo) {
+    return (
+      <section className="card assistant-card" aria-label={t('asst.title')}>
+        <p>{t('asst.noCase')}</p>
+        {netMode === 'tor-strict' && <p className="banner warn small">{t('asst.strict')}</p>}
+        <div className="row"><button type="button" className="btn primary small" onClick={onCases}>{t('asst.toCases')}</button></div>
+      </section>
+    );
+  }
   const [, name, company] = PROGRAMS.find(([id]) => id === asking) || [];
   const strict = netMode === 'tor-strict';
   const here = pane.open && pane.case === caseInfo.name;
@@ -64,9 +72,13 @@ export function AssistantCard({ nodes, chosen, offer = false, caseInfo, hasPictu
           {PROGRAMS.map(([id]) => <CommandLine key={id} command={`osint ai ${id} --case ${caseInfo.name}`} />)}</>
       ) : asking ? (
         <div className="assistant-ask" role="group" aria-label={t('asst.ask', { name })}>
-          <p>{t('asst.sends', { name, company })}</p>
-          <p>{t('asst.web')}</p>
-          <p className="muted small">{t('case.webHint')}</p>
+          <strong>{t('asst.ask', { name })}</strong>
+          <ul className="assistant-points">
+            <li>{t('asst.sends', { name, company })}</li>
+            <li>{t('asst.web')}</li>
+            <li>{t('asst.kept')}</li>
+          </ul>
+          <details className="small"><summary>{t('asst.more')}</summary><p>{t('case.webHint')}</p></details>
           {hasPictures && <>
             <label className="check"><input type="checkbox" checked={images} disabled={busy} aria-describedby="asst-images-hint" onChange={(e) => setImages(e.target.checked)} /> {t('case.images')}</label>
             <p id="asst-images-hint" className="muted small">{t('case.imagesHint')}</p>
@@ -99,6 +111,21 @@ export function AssistantCard({ nodes, chosen, offer = false, caseInfo, hasPictu
       {error && <p className="inline-error small" role="alert">{visible(error)}</p>}
       {askKind && <ConsentDialog kind={askKind} caseInfo={caseInfo} onCaseSaved={onCaseSaved} onClose={() => setAskKind('')} onAllowed={() => setAskKind('')} />}
     </section>
+  );
+}
+
+/** Beside the program there is no room for the panel with the prepared questions: where they are. */
+export function QuestionsHint({ onShow }) {
+  const { t } = useT();
+  const [hidden, setHidden] = useState(false);
+  if (hidden) return null;
+  return (
+    <div className="banner run-notice info small">
+      <span>{t('asst.questions')}</span>
+      <span className="spacer" />
+      <button type="button" className="btn secondary small" onClick={onShow}>{t('asst.showQuestions')}</button>
+      <button type="button" className="btn ghost icon-btn" aria-label={t('common.close')} onClick={() => setHidden(true)}>×</button>
+    </div>
   );
 }
 

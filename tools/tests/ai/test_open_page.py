@@ -464,8 +464,9 @@ async def test_a_source_that_nobody_opened_is_marked(web, monkeypatch) -> None:
     await _record(gw, facts=[{**fact, "about": bad[0], "type": "url"}])
     again = [{**fact, "text": "two", "sources": [*bad, seen[0]]}]
     assert (await _record(gw, facts=again))["data"]["facts"][0]["source_not_seen"] == bad
-    await _open(gw, "https://kim.example.org/contact")          # not found: nobody has read it
-    assert (await _record(gw, facts=again))["data"]["facts"][0]["source_not_seen"] == bad
+    await _open(gw, "https://kim.example.org/contact")          # not found: opened, but no page
+    [gone] = (await _record(gw, facts=again))["data"]["facts"]
+    assert gone["source_not_seen"] == bad[1:] and gone["source_missing"] == bad[:1]
     monkeypatch.setitem(SITE, "https://kim.example.org/contact",
                         (200, {"content-type": "text/html"}, "<p>x</p>"))
     await _open(gw, "https://kim.example.org/contact")

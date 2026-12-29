@@ -13,12 +13,19 @@
 * Tools exposed: `detect`, `suggest`, `list_modules`, `case_list`, `case_create`,
   `run_passive`, `pivot_passive`, `open_page`, `look`, `record`, `write_summary`, `graph_query`, `leads`, `entity_get`, `findings`, `changes`, `report`,
   `request_active`, `run_approved`. `case_list`: cases this AI may read, each with `ai_web` and `ai_images` (as in force: setting and policy).
-  * `list_modules {type?}` -> `[{name, input, level, does, not_available?}]`. With `type` only the modules that take it, and `does` is the
-    description; without it the title.
+  * `list_modules {type?}` -> `[{name, input, level, does, asks?, not_available?}]`. With `type` only the modules that take it, and `does` is the
+    description; without it the title. `asks` (2.0.0, with `type`): who gets the input, from what the module declares: its `hosts` (the first 4, then `"n more"`),
+    `DNS servers of the name` (`resolves_target`), `the site itself` (level above passive), `the sites that <program> asks`, `public DNS`, or `nobody` (works on this computer).
   * `run_passive {case, input, type?, modules?, level?}`: `type` when the input could be taken for something else. `run_passive` and
     `pivot_passive` answer in short: `entities: [{id, by, entered_by_investigator?, attrs?, more?}]` (`by`: the sources; `more`: `entity_get`
     has the rest) and `relations: [{from, kind, to, certainty?, role?, via?}]`, 200 of each, `left_out` counts what is missing.
     When no module ran (`status: "nothing_to_run"`): `why`, and `modules_take: [{module, input: [types]}]` for the modules named.
+  * `nothing_found: [module]` (2.0.0; runs, only when there are some): these asked, and the source has no entry (`outcome` `nothing`, module-api.md). `not_checked: [{module, why}]`:
+    these were not run or did not ask; `why` is the code (`needs_key`, `not_installed`, `private_not_sent`, `not_a_name_there`, ...). `errors` has those that failed, `not_run` those that
+    need the investigator. So a module that ran and is in none of these found something.
+  * `same_address: [ids]` (2.0.0; at an item of a run, `graph_query` and `entity_get`, and in the answer of `open_page`): other accounts and pages of the case at the same address
+    (scheme, `www.` and a slash at the end do not count, nor capitals where one is an account), at most 5. An account that was found by name and the page read there are two items. It
+    is worked out when it is read; nothing is merged or stored. `leads` offers neither once the page was opened, also when it answered 404.
   * `graph_query` has the same short form, and `notes: [{about, by, text}]` on the items shown: of the investigator and of AIs, the
     newest 60, 500 characters each. `entity_get` has everything about one item.
     Since 1.7.0 with `id`, the number of the note (for `record`).
@@ -160,7 +167,9 @@
       the shop it copies: the same number does not say that one company runs both.
   * `frame`: the page was only a shell around one frame of the same site (blogs of Naver). The text and the links are those of the frame at
     this address; `frame_evidence` is its evidence. Not with `render`.
-  * `better`: another tool reads this page better (now: `person.mastodon` for `https://server/@name`).
+  * `better: {tool, args, why}` (a sentence until 1.7.0): another tool reads this page better. `args` can be passed as they are, `case` included (now: `run_passive` with
+    `person.mastodon` for `https://server/@name`; the module takes the address with `type: "url"`, never a user name). Not when the page is not there.
+  * `note` names `render: true` as the next step when there is almost no text and the page has a script or asks for JavaScript in words, and it was not used.
   * `warning`: the page has text that talks to AI programs. A hint for the reader, no protection: other words get past it. It covers the text
     only: words in a picture of the page are not looked at.
   * `scroll: 1..6` (1.3.0; runs the JavaScript, too): goes to the end of the page so many times, each time until a second passed without a request
@@ -303,7 +312,7 @@
     that send the name to its DNS servers only with `ai_web` or for what the investigator entered. An item with nothing to try is no lead.
   * Order: entered by the investigator (`entered`); named by the subject's own pages and accounts (`linked_from`, `both_ways`, `named_on_page`, `email_of`,
     `account_of`, `name_of`, ...); further away, or it only names the subject itself (`links_to`, `names`); `same_name`; the rest (`in_case`, `page_of`, `subdomain_of`, ...); name
-    servers, mail servers, hosts of the network (1.5.0); what only an imported archive says. The subject is what the investigator entered, and what an AI recorded as `sure` or `likely`. `failed_before`: code of the last attempt; after its equals.
+    servers, mail servers, hosts of the network (1.5.0); what only an imported archive says. The subject is what the investigator entered, and what an AI recorded as `sure` or `likely`. `failed_before`: code of the last attempt, for an account also that of the page at its address (2.0.0); after its equals.
   * Since 1.5.0, `certificate_of` and `address_of`: the certificate and the IP addresses of a domain, placed like the domain. One certificate for each registered domain, the
     newest, and none once one of them was looked at; not the addresses of large CDNs (`core/hosts.py`; by the name of their network, too); one hash for each file, not that
     of a site icon. At most 10 certificates, 10 addresses, 10 organizations and 5 hashes in one answer.
@@ -352,10 +361,14 @@
       All of them are of the text with identity and payment numbers starred out.
     * A number is not given to another note after its note is gone (setting `last_note`; versions before 1.7.0 read the case and ignore it).
   * **A source that nobody saw (1.7.0).** `source_not_seen: [...]` in the answer, with `source_note`: addresses among `sources` (http(s) in any spelling, `host/path`, `//host/path`, a
-    bare host with or without a port) and lines of `text` that are nothing but an address, that did not answer as a page in this case (`access` other than `ok` does not count), are not in it other than by the word of an AI, are no attribute of an item, and are not on a page read since the gateway started. With and without TLS, `www.` and a slash
+    bare host with or without a port) and lines of `text` that are nothing but an address, that did not answer as a page in this case (`access` other than `ok` does not count; 404 and 410: next point), are not in it other than by the word of an AI, are no attribute of an item, and are not on a page read since the gateway started. With and without TLS, `www.` and a slash
     at the end count as one. For a bare host its domain in the case, or any page there, is enough. Other words ("RDAP") are not judged. The note is kept; the line of this source ends with ` [source_not_seen]`, so an import and older versions keep it, and
     `Store.notes()` gives `source_not_seen: [...]` beside `text`. Reports put it into words. Recording the fact again after opening the address takes the mark away.
     A mark says nothing about whether the fact is true, and no mark does not say that the page holds it. Pages that only the AI's own web search showed are marked.
+  * **A source that answered 404 or 410 (2.0.0).** It was opened, so it is not `source_not_seen`: `source_missing: [...]` in the answer, with `missing_note`. It can only support that
+    nothing is there. The line of this source ends with ` (HTTP 404)` or ` (HTTP 410)`: plain words, which every version of Studio and the reports show as they are. Recording the fact again when
+    the page is there takes them away. `source_not_seen` is left for what was never opened, or opened and not shown (login, block, error). `Store.missing_page` looks in the runs of
+    `web.page` (the address that was asked) and its evidence (the one that answered). Not known then: the target of a redirect whose 404 page has the same bytes as another one.
   * Nobody has checked them. Studio and reports must say that an AI wrote them, also in an imported case (`imported:mcp:...`). `core.findings.verdicts` gives the last verdict on each
     item, notes of an imported case left out; with `someone_else` the item no longer counts in the finding `contacts` and is named there.
 * **Summary of an AI (1.6.0, `core/ai_summary.py`).** One current text for a case: conclusion, evidence for each point, what is uncertain, next steps. A new one

@@ -160,6 +160,7 @@ class _Seen:
         self.items: set[str] = set()
         self.refused: dict[str, str] = {}       # address -> login | captcha | blocked
         self.failed: dict[str, str] = {}        # id -> code of the last attempt
+        self.failed_at: dict[str, str] = {}     # address -> the same, for a page: also of its account
         ours = {r[0] for r in store._q("SELECT json_extract(params_json, '$.run_id') FROM audit"
                                        " WHERE action = 'run.start' AND seq > ?", (came,))} if came else ()
         for r in store.runs():
@@ -185,6 +186,8 @@ class _Seen:
                 self.refused[_key(eid.partition(":")[2])] = how.get(str(err.get("message")), "blocked")
             else:
                 self.failed[eid] = code
+                if module == PAGE:
+                    self.failed_at[_key(eid.partition(":")[2])] = code
         self.items |= {str(r[0]) for r in store._q(
             "SELECT json_extract(params_json, '$.args.picture') FROM audit WHERE action = 'ai.tool'"
             " AND seq > ? AND result LIKE 'ok, picture%'"
@@ -466,9 +469,9 @@ def leads(case: Case, *, web: bool, images: bool = False, limit: int = 30, offer
         row = {"entity_id": eid, "why": reason, **({"from": other} if other else {}), "try": attempts}
         if kind in ("url", "account") and not copy:
             row |= behind.copy_of(url)
-        if eid in seen.failed:
-            row["failed_before"] = seen.failed[eid]
-        rows.append(((tier, eid in seen.failed, steps, TYPES.index(kind), e["first_seen"], eid), row))
+        if failed := seen.failed.get(eid) or kind == "account" and seen.failed_at.get(_key(url)):
+            row["failed_before"] = failed
+        rows.append(((tier, bool(failed), steps, TYPES.index(kind), e["first_seen"], eid), row))
 
     offered: set[str] = set()           # with its older copy: that one is no lead of its own then
     of_page: collections.Counter[tuple[str, bool]] = collections.Counter()

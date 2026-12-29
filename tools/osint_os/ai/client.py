@@ -39,6 +39,12 @@ def split_pictures(answer: dict[str, Any]) -> tuple[dict[str, Any], list[dict[st
     return {**answer, "pictures": [{k: v for k, v in p.items() if k != "data"} for p in good]}, good
 
 
+def say(en: str, ko: str) -> str:
+    """For sentences that a first start depends on: the one in the language of the system."""
+    lang = os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or ""
+    return ko if lang.startswith("ko") else en
+
+
 class GatewayUnavailable(RuntimeError):
     pass
 
@@ -111,11 +117,13 @@ class GatewayClient:
 
 
 def gateway_problem(path: Path | None = None) -> str | None:
-    """None if the gateway answers, else one sentence for the user (setup, launch, Studio)."""
+    """None if the gateway answers, else what the user can do, ending in the command (setup, launch)."""
     try:
         asyncio.run(GatewayClient(path, timeout=5.0).request("ping"))
-    except GatewayUnavailable as e:
-        return str(e)
-    except (GatewayError, ValueError) as e:
-        return f"the AI gateway does not answer ({e}). Restart it: {START_CMD}"
+    except (GatewayUnavailable, GatewayError, ValueError) as e:
+        why = "" if str(e) == NOT_RUNNING else f" ({e})"
+        return say(f"the AI gateway is not running{why}. It connects the AI to your cases. "
+                   f"Start it in a terminal: {START_CMD}",
+                   f"AI와 케이스를 이어 주는 프로그램(게이트웨이)이 꺼져 있습니다{why}. "
+                   f"터미널에서 이렇게 켜세요: {START_CMD}")
     return None

@@ -1,7 +1,7 @@
 // 1.1.0: Claude Code and Codex beside the case.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
-import { AssistantCard, useAssistant, WebConsent } from '../src/components/Assistant.jsx';
+import { AssistantCard, QuestionsHint, useAssistant, WebConsent } from '../src/components/Assistant.jsx';
 import { STRINGS } from '../src/lib/i18n.js';
 import { click, json, mount, tick } from './helpers.jsx';
 
@@ -17,13 +17,40 @@ const button = (text) => [...view.host.querySelectorAll('button')].find((b) => b
 for (const lang of ['en', 'ko']) {
   const s = STRINGS[lang];
   describe(`assistant (${lang})`, () => {
-    it('the question says once that pictures and documents of pages go into the case', async () => {
+    it('the question is three points; the whole text is behind "more", nothing that matters only there', async () => {
       shell();
       view = await mount(card(), lang);
       await click(button('Claude Code'));
-      const said = view.host.querySelector('.assistant-ask').textContent;
-      expect(said).toContain(s['asst.web']);
-      expect(said.split(lang === 'ko' ? '사진과 문서도 케이스로 가져와서' : 'pictures and documents of pages into the case')).toHaveLength(2);
+      const points = [...view.host.querySelectorAll('.assistant-ask li')].map((x) => x.textContent);
+      expect(points).toHaveLength(3);
+      expect(points[0]).toContain('Anthropic');
+      for (const word of lang === 'ko' ? ['매번 묻지 않고', 'Maigret', 'IP 주소', '요금'] : ['without asking', 'Maigret', 'address of this computer', 'costs extra']) expect(points[1]).toContain(word);
+      for (const word of lang === 'ko' ? ['사진, 문서', '얼굴'] : ['pictures and documents', 'faces']) expect(points[2]).toContain(word);
+      const more = view.host.querySelector('.assistant-ask details');
+      expect(more.open).toBe(false);
+      expect(more.textContent).toContain(s['case.webHint']);
+    });
+    it('without a case it says to open one, with the way there', async () => {
+      shell();
+      const onCases = vi.fn();
+      view = await mount(card({ caseInfo: null, onCases }), lang);
+      expect(view.host.textContent).toContain(s['asst.noCase']);
+      expect(button('Codex')).toBe(undefined);
+      await click(button(s['asst.toCases']));
+      expect(onCases).toHaveBeenCalled();
+    });
+    it('says before the download which account is needed', async () => {
+      shell();
+      view = await mount(card(), lang);
+      for (const word of ['Pro, Max, Team, Enterprise', 'Console', 'ChatGPT', '100']) expect(view.host.textContent).toContain(word);
+    });
+    it('the line about the prepared questions opens them and can be closed', async () => {
+      const onShow = vi.fn();
+      view = await mount(<QuestionsHint onShow={onShow} />, lang);
+      await click(button(s['asst.showQuestions']));
+      expect(onShow).toHaveBeenCalled();
+      await click(button('×'));
+      expect(view.host.textContent).toBe('');
     });
 
     it('asks before a case that does not allow external AI is opened, and only then changes the case', async () => {

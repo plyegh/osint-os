@@ -139,7 +139,7 @@ async def test_a_page_that_was_not_there_is_not_seen(known) -> None:
     for url in (gone, wall):
         assert (await _open(gw, url))["data"]["access"] != "ok"
     [f] = (await _record(gw, facts=[_fact("x", sources=[gone, wall])]))["facts"]
-    assert f["source_not_seen"] == [gone, wall]
+    assert f["source_not_seen"] == [wall] and f["source_missing"] == [gone]
     pages[gone] = _html("<p>here now")
     await _open(gw, gone)
     [f] = (await _record(gw, facts=[_fact("x", sources=[gone, wall])]))["facts"]

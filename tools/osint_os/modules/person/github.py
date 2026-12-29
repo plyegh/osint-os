@@ -74,6 +74,7 @@ class GitHubProfile(Module):
             headers["Authorization"] = f"Bearer {token}"
         f = await fetch_json(ctx, API + user, what="github", headers=headers, max_bytes=500_000)
         if f is None:
+            yield info(f"github: there is no public account with the name {user} (HTTP 404)", "no_result")
             return
         yield f.evidence
         ev = f.evidence.sha256

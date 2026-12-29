@@ -3,7 +3,7 @@ import { addAll, AddFilesButton } from './components/AddFiles.jsx';
 import { AiNotesPanel, useAiNotes } from './components/AiNotes.jsx';
 import { AiSummary } from './components/AiSummary.jsx';
 import { AIPanel } from './components/AIPanel.jsx';
-import { AiRefused, useAssistant } from './components/Assistant.jsx';
+import { AiRefused, QuestionsHint, useAssistant } from './components/Assistant.jsx';
 import { caseLabel, CasesPage, NewCaseDialog } from './components/Cases.jsx';
 import { DeleteCaseDialog, RemoveItemDialog } from './components/Remove.jsx';
 import { Dialog, ExternalLinkDialog, ImportedNote, LiveNote, LoadError, openInShell, Toasts } from './components/common.jsx';
@@ -666,6 +666,7 @@ export default function App() {
           {notice.files && <LeftNotice danger text={t('files.notAnalysed', { names: someNames(notice.files.names, t) })} action={t('common.retry')} onClose={() => note(caseName, { files: undefined })}
             onAction={() => { note(caseName, { files: undefined }); addFiles(notice.files.files); }} />}
           <AiRefused key={`refused ${caseName || ''}`} refused={aiNotes.refused} caseInfo={caseInfo} onCaseSaved={caseSaved} />
+          {pane.open && pane.case === caseName && !(dockOpen && dock.tab === 'ai') && <QuestionsHint key={`questions ${caseName}`} onShow={() => setDock({ open: true, tab: 'ai' })} />}
           {guide && route !== 'guides' && (
             <div className="guide-line"><span className="guide-line-title">{t('guide.following', { title: guide.title })}</span>
               <button type="button" className="btn secondary small" onClick={() => go('guides', guide.id)}>{t('guide.back')}</button>
@@ -764,7 +765,8 @@ export default function App() {
                 onResolve={resolveApproval} reduceMotion={prefs.reduceMotion} tz={tz} queueRef={queueRef}
                 onApprovalHint={loadApprovals} composerRef={composerRef} active={dock.tab === 'ai'}
                 pane={pane} paneTitle={pane.case ? caseTitleOf(pane.case) : ''} onCaseSaved={caseSaved}
-                onAssistantOpened={() => setDock((d) => ({ ...d, open: false }))} />
+                onAssistantOpened={() => setDock((d) => ({ ...d, open: false }))}
+                onCases={() => { if (!roomForDetails()) setDock((d) => ({ ...d, open: false })); go('cases'); }} />
             </div>
           </aside>
         )}

@@ -680,20 +680,39 @@ class PolicyGateway:
 
     async def _run(self, gen: AsyncIterator[Any], case: Any) -> dict[str, Any]:
         got = await self._collect(gen, hider(case))
+        self._twins(case, got["entities"])
         return got | self._look_hint(case, got["entities"])
+
+    @staticmethod
+    def _twins(case: Any, rows: list[dict[str, Any]]) -> None:
+        """An account found by name and the page read at its address stay two items: each says so."""
+        from ..core.backlinks import same_address
+        same = same_address(case.store, [x["id"] for x in rows])
+        for x in rows:
+            if x["id"] in same:
+                x["same_address"] = same[x["id"]]
 
     async def _collect(self, gen: AsyncIterator[Any], hide: Callable[[Any], Any],
                        turn: contextlib.AbstractAsyncContextManager[Any] | None = None) -> dict[str, Any]:
+        from ..core.runtime import NOT_CHECKED_CODES
         summary: dict[str, Any] = {"run_id": None, "status": "unknown", "stats": {}, "entities": [],
                                    "relations": [], "errors": [], "notes": [], "notes_left_out": 0}
         found: dict[str, dict[str, Any]] = {}
         links: dict[tuple[str, ...], dict[str, Any]] = {}
+        nothing, not_checked = list[str](), dict[str, str]()
         async with turn or self._runs, asyncio.timeout(self.policy.run_timeout_seconds):
             async with contextlib.aclosing(gen):
                 async for ev in gen:
                     d = ev.to_dict() if hasattr(ev, "to_dict") else dict(ev)
                     summary["run_id"] = d.get("run_id")
                     kind, data = d.get("kind"), d.get("data") or {}
+                    if kind == "log" and data.get("skipped"):
+                        not_checked[str(d.get("module"))] = str(data.get("code") or "")
+                    elif kind == "module_finished" and data.get("outcome") == "nothing":
+                        nothing.append(str(d.get("module")))
+                    elif kind == "module_finished" and data.get("outcome") == "not_checked":
+                        not_checked[str(d.get("module"))] = next(
+                            (n["code"] for n in data.get("notes", ()) if n["code"] in NOT_CHECKED_CODES), "")
                     if kind == "entity":
                         found[str(data.get("id"))] = data       # the last one has what all modules gave
                     elif kind == "relation":
@@ -713,6 +732,10 @@ class PolicyGateway:
                     elif kind == "finished":
                         summary["status"] = data.get("status")
                         summary["stats"] = {k: v for k, v in data.items() if k != "status"}
+        if nothing:                 # they asked, and the source has no entry
+            summary["nothing_found"] = nothing
+        if not_checked:
+            summary["not_checked"] = [{"module": m, "why": code} for m, code in not_checked.items()]
         return summary | brief(list(found.values()), list(links.values()), self.policy.max_items)
 
     # ------------------------------------------------------------------ tools
@@ -737,8 +760,27 @@ class PolicyGateway:
             why = "" if m["available"] else str(m["reason"])
             if not why and strict and m.get("resolves_target"):
                 why = 'looks names up in DNS, which "Tor only" blocks'
+            if want:
+                row["asks"] = self._asks(m)
             out.append({**row, "not_available": why} if why else row)
         return out
+
+    @staticmethod
+    def _asks(m: Mapping[str, Any]) -> list[str]:
+        """Who gets the input of this module, from what it declares."""
+        from .. import api
+        from ..core.registry import local_only
+        if local_only(api.default_registry()[m["name"]]):
+            return ["nobody"]
+        hosts, programs = m["hosts"], m["requires_bins"]
+        out = [*hosts[:4], *([f"{len(hosts) - 4} more"] if len(hosts) > 4 else [])]
+        if m["resolves_target"]:
+            out.append("DNS servers of the name")
+        if m["level"] != "passive":
+            out.append("the site itself")
+        elif programs and not hosts:
+            out.append(f"the sites that {', '.join(programs)} asks")
+        return out or ["public DNS"]
 
     async def _t_case_list(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         from .. import api
@@ -838,7 +880,7 @@ class PolicyGateway:
 
     async def _visit(self, actor: str, a: dict[str, Any], case: Any, size: int,
                      batch: F.Batch | None = None) -> Any:
-        from ..core.backlinks import tie
+        from ..core.backlinks import same_address, tie
         from ..core.egress import EgressPolicy
         from ..core.entities import Entity
         from ..core.hosts import copy_like
@@ -947,12 +989,18 @@ class PolicyGateway:
         if page.get("file_note"):
             more["not_taken"] = True
         if re.fullmatch(r"https?://[^/]+/@[\w.-]+/?", page["url"]) and not on_platform(page["url"]) \
-                and self._takes("person.mastodon", ent):
-            more["better"] = ("run_passive with this address as input and modules [person.mastodon] "
-                              "reads the profile and the posts")
+                and page["access"] != "not_found" and self._takes("person.mastodon", ent) \
+                and "run_passive" in self.policy.tools:
+            more["better"] = {
+                "tool": "run_passive", "args": {"case": case.name, "input": page["url"], "type": "url",
+                                                "modules": ["person.mastodon"]},
+                "why": "If this is a Mastodon server, it gives the profile, its links and the posts. The "
+                       "module takes this address, not a user name."}
         data = {"entity_id": Entity("url", page["url"]).id,
                 **view(page, offset=a.get("offset", 0), find=a.get("find", ""), size=size,
                        images=a.get("images", False)), **more}
+        if same := same_address(case.store, [data["entity_id"]]):
+            data["same_address"] = same[data["entity_id"]]
         self._in_case(case, data.get("images", ()))
         if page["page"].images and page["access"] == "ok" and not a.get("offset"):
             away, known = from_elsewhere(case, page)
@@ -1072,7 +1120,11 @@ class PolicyGateway:
         # a line of the text that is nothing but an address is read as a source, so it is judged as one
         named = [x for f in facts for x in f.get("sources", ())] + [
             x.strip() for lines in texts for x in lines if only_address(x)]
-        unseen = set(await asyncio.to_thread(self.pages.unseen, case, named)) if named else set()
+        # what to put behind a source that proves nothing: nobody saw it, or there was no page
+        marks: dict[str, str] = {}
+        if named:
+            unseen = await asyncio.to_thread(self.pages.unseen, case, named)
+            marks = {x: N.missing(status) if status else N.NOT_SEEN for x, status in unseen.items()}
 
         def counted(i: int) -> None:                        # five of them count as a call
             if i and i % 5 == 0 and not self.rate.hit(actor):
@@ -1089,14 +1141,14 @@ class PolicyGateway:
                 done.append({"about": clean_text(f["about"], 200), "error": str(e)})
                 continue
             first, *rest = texts[i]
-            sources = {" ".join(clean_text(x, 500).split()): x in unseen for x in f.get("sources", ())}
+            sources = {" ".join(clean_text(x, 500).split()): marks.get(x, "") for x in f.get("sources", ())}
             if only_address(first):             # the first line has no place for the mark
-                sources = {first.strip(): first.strip() in unseen} | sources
-            inside = {x.strip(): x.strip() in unseen for x in rest if only_address(x)}
+                sources = {first.strip(): marks.get(first.strip(), "")} | sources
+            inside = {x.strip(): marks.get(x.strip(), "") for x in rest if only_address(x)}
             said = "\n".join([f"[{f['certainty']}] {first}",
-                              *(x.strip() + N.NOT_SEEN * inside[x.strip()] if x.strip() in inside else x
+                              *(x.strip() + inside[x.strip()] if x.strip() in inside else x
                                 for x in rest),
-                              *(x + N.NOT_SEEN * new for x, new in sources.items())])
+                              *(x + mark for x, mark in sources.items())])
             there = next((n for n in case.store.notes(eid) if n["actor"] == actor
                           and N.without_marks(n["text"]) == N.without_marks(said)), None)
             how: Any = True
@@ -1119,9 +1171,12 @@ class PolicyGateway:
                             f"denied: {e}")
                 done.append({"about": clean_text(f["about"], 200), "error": f"{e}. Nothing was recorded"})
                 continue
-            missing = [x for x, new in (inside | sources).items() if new]
+            named_here = inside | sources
+            unread = [x for x, mark in named_here.items() if mark == N.NOT_SEEN]
+            missing = [x for x, mark in named_here.items() if mark not in ("", N.NOT_SEEN)]
             done.append({"entity_id": eid, "note": note, "recorded": how,
-                         **({"source_not_seen": missing} if missing else {})})
+                         **({"source_not_seen": unread} if unread else {}),
+                         **({"source_missing": missing} if missing else {})})
         back: list[dict[str, Any]] = []
         for i, note in enumerate(gone, len(facts)):
             try:
@@ -1131,10 +1186,15 @@ class PolicyGateway:
             except (Denied, N.NotYours) as e:
                 self._audit(case, actor, "record", {"withdraw": note}, f"denied: {e}")
                 back.append({"note": note, "error": str(e)})
-        hint = ("Nobody opened or saw these addresses in this case. The fact is kept and marked: open the "
-                "address and record it again, or correct it with replaces")
+        hint = ("Nobody has seen a page at the addresses under source_not_seen in this case: never opened, "
+                "or the site did not show it. The fact is kept and marked: open the address and record it "
+                "again, or correct it with replaces")
+        gone_hint = ("The addresses under source_missing were opened and answered that there is no page (404 "
+                     "or 410); the note says so. That can only support that nothing is there: every other "
+                     "fact needs another source")
         return {"facts": done, **({"withdrawn": back} if back else {}),
-                **({"source_note": hint} if any("source_not_seen" in x for x in done) else {})}
+                **({"source_note": hint} if any("source_not_seen" in x for x in done) else {}),
+                **({"missing_note": gone_hint} if any("source_missing" in x for x in done) else {})}
 
     @staticmethod
     def _about(case: Any, about: str, type_: str | None) -> str:
@@ -1185,6 +1245,7 @@ class PolicyGateway:
         left = max(0, len(rels) - 20 * self.policy.max_items)
         rels = rels[:20 * self.policy.max_items]
         said = brief(ents, rels, self.policy.max_items)
+        self._twins(case, said["entities"])
         if left := left + said.pop("left_out", 0):      # items are not cut here: ``total`` counts them
             said["relations_left_out"] = left
         shown = ids | {r["id"] for r in rels}       # "gone": no source has shown it since a check
@@ -1210,6 +1271,7 @@ class PolicyGateway:
         ent = case.entity(a["entity_id"])
         if ent is None:
             raise LookupError(f"no entity {a['entity_id']!r} in case")
+        self._twins(case, [ent])
         shown = {ent["id"], *(r["id"] for r in ent["relations"])}
         return {**ent, "gone": [{"id": k, **v} for k, v in case.gone().items() if k in shown]}
 

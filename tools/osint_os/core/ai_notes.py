@@ -20,9 +20,12 @@ if TYPE_CHECKING:
 
 #: at the end of the line of a source: nobody had opened or seen this address in the case when it was named
 NOT_SEEN = " [source_not_seen]"
+#: the same for one that was opened and answered that there is no page: plain words for every version
+_MISSING = re.compile(r" \(HTTP (?:404|410)\)$")
 _WAS = 300                      # characters of the old text in the audit log
 _LINE, _LINES = 520, 20         # and of its sources: 500 characters each, and the mark
-_ADDRESS = re.compile(r"(?i)https?://|^(?://)?[\w-]+(?:\.[\w-]+)+(?:[:/?#]\S*)?(?: \[source_not_seen\])?$")
+_ADDRESS = re.compile(r"(?i)https?://|^(?://)?[\w-]+(?:\.[\w-]+)+(?:[:/?#]\S*)?(?: \[source_not_seen\]"
+                      r"| \(HTTP 4\d\d\))?$")
 
 
 class NotYours(LookupError):
@@ -33,8 +36,12 @@ def not_seen(text: str) -> list[str]:
     return [line.removesuffix(NOT_SEEN) for line in text.split("\n")[1:] if line.endswith(NOT_SEEN)]
 
 
+def missing(status: int) -> str:
+    return f" (HTTP {status})"
+
+
 def without_marks(text: str) -> str:
-    return "\n".join(line.removesuffix(NOT_SEEN) for line in text.split("\n"))
+    return "\n".join(_MISSING.sub("", line.removesuffix(NOT_SEEN)) for line in text.split("\n"))
 
 
 def _own(c: sqlite3.Connection, note_id: int, actor: str) -> dict[str, Any]:

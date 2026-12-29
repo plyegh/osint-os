@@ -36,6 +36,7 @@ MAX_IMAGES, SHOWN_IMAGES = 100, 12      # content pictures: kept of a page, in o
 MAX_HITS, AROUND = 20, 200
 READ_SECONDS, _MEMORY = 20.0, 1 << 30
 _FOR_AI_TEXT = 100_000
+_WANTS_SCRIPT = re.compile(r"(?i)javascript|자바스크립트")
 _SHORT = 600                    # a page with less text than this and a password field is a login page
 
 _HEADERS = {"Accept": "text/html,application/xhtml+xml;q=0.9,text/plain;q=0.8,*/*;q=0.5",
@@ -542,8 +543,10 @@ def view(result: Mapping[str, Any], *, offset: int = 0, find: str = "", size: in
     elif not page.readable:
         out["note"] = result.get("file_note") or (
             f"No text page but {result['type'] or 'a file'}: saved as evidence, not read.")
-    elif len(page.text) < 200 and page.scripts and not result["rendered"] and "not_rendered" not in result:
-        out["note"] = "Almost no text: the page is probably made by JavaScript. Try render: true."
+    elif len(page.text) < 200 and not result["rendered"] and "not_rendered" not in result and (
+            page.scripts or _WANTS_SCRIPT.search(page.text)):
+        out["note"] = ("Almost no text: the page is probably made by JavaScript. Next step: open_page with "
+                       "the same url and render: true.")
     elif len(page.text) < 200 and result["rendered"] and "picture" not in result:
         out["note"] = "Almost no text, also after its JavaScript ran. Try picture: true to see the page."
     links = list(page.links.values())
@@ -712,7 +715,7 @@ class WebPage(Module):
             async for x in self._own(final, page, ev.sha256):
                 yield x
         elif how == "not_found":
-            yield LogEvent("info", NOTES[how], "no_result")
+            yield LogEvent("info", f"{NOTES[how]} HTTP {r.status}", "no_result")
         else:
             raise ModuleError(NOTES[how], code="error" if how == "error" else "blocked")
 

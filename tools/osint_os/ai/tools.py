@@ -55,7 +55,8 @@ TOOLS: dict[str, dict[str, Any]] = {
     "list_modules": {
         "description": ("List the engine's collection modules. With type (username, email, domain, url, "
                         "person, organization, ip, image, geo, ...): only those that take it, with what they "
-                        "do. Then name the modules that fit instead of running all."),
+                        "do and who gets the input ('asks'). Then name the modules that fit instead of "
+                        "running all."),
         "input_schema": _obj({"type": {"type": "string", "pattern": r"^[a-z_]{2,32}$"}}, []),
     },
     "case_list": {
@@ -74,10 +75,11 @@ TOOLS: dict[str, dict[str, Any]] = {
                         "...) and store the findings in the case. The answer has what each module found and "
                         "how it is connected; 'certainty' both_ways: both sides name each other. "
                         "'relations_plain' counts connections that the items show themselves: names on a "
-                        "certificate, host of an address, archived copies. 'notes' and "
-                        "'errors' say what was not checked. Modules that send the name to outside servers "
-                        "(person.maigret, infra.dns, ...) need the case setting ai_web, or a target in the "
-                        "case scope or entered by the investigator."),
+                        "certificate, host of an address, archived copies. 'nothing_found': modules that "
+                        "asked and got no entry. 'not_checked', 'notes' and 'errors': what was not checked "
+                        "and why. Modules that send the name to outside servers (person.maigret, infra.dns, "
+                        "...) need the case setting ai_web, or a target in the case scope or entered by the "
+                        "investigator."),
         "input_schema": _obj({"case": _case, "input": {"type": "string", "minLength": 1, "maxLength": 2000},
                               "type": _type, "modules": _modules, "level": _level_run}, ["case", "input"]),
     },
@@ -91,6 +93,8 @@ TOOLS: dict[str, dict[str, Any]] = {
         "description": ("Read public web pages (GET, no login, no forms): title, main text, numbered "
                         "links ('[3]' in the text is link 3), mail addresses, HTTP status. Use it for "
                         "profiles, personal sites and links found so far; the page is saved as evidence. "
+                        "'same_address': the item of the case with this same address, no other page. "
+                        "'better': a tool call that reads this page better. "
                         "'access' says whether the site shows the page: ok, login, captcha, blocked, "
                         "not_found, error. At login, captcha or blocked stop and report it. Long pages: "
                         "call again with offset = next_offset, or with find. Set render when the text is "
@@ -151,7 +155,8 @@ TOOLS: dict[str, dict[str, Any]] = {
                         "investigator finds them there and in the report: who an account belongs to and "
                         "why, a fact with its source, or that a hit is somebody else. They are marked as "
                         "written by an AI. source_not_seen: nobody opened or saw that address in this case; "
-                        "open it, or correct the fact. Your own notes can be corrected (replaces) or taken "
+                        "open it, or correct the fact. source_missing: opened, no page there (404): it only "
+                        "supports that nothing is there. Your own notes can be corrected (replaces) or taken "
                         "back (withdraw), by the number in 'note' of this answer or 'id' in graph_query."),
         "input_schema": _obj({
             "case": _case,
@@ -188,7 +193,8 @@ TOOLS: dict[str, dict[str, Any]] = {
     },
     "graph_query": {
         "description": ("Query entities (optionally by type / substring) and their relations in a case. "
-                        "Start here to see what is known. 'gone' lists those that no source has shown "
+                        "Start here to see what is known. 'same_address': an account and the page read at "
+                        "its address, no need to open it again. 'gone' lists those that no source has shown "
                         "since a check."),
         "input_schema": _obj({
             "case": _case,

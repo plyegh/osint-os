@@ -6,6 +6,7 @@ link each other too. Links that visitors left (``rel=ugc``) say nothing about th
 """
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Iterable, Mapping
 from typing import Any
 from urllib.parse import urlsplit
@@ -37,6 +38,28 @@ class _Nodes:
         except ValueError:
             return None
         return self.accounts.get(k.lower()) or self.urls.get(k)
+
+
+def same_address(store: Store, ids: Iterable[str]) -> dict[str, list[str]]:
+    """For each of ``ids`` the other accounts and pages of the case at the same address, in any spelling.
+    Capitals count between two pages, not where one of the two is an account."""
+    want: dict[str, str] = {}
+    for eid in ids:
+        if eid.startswith(("account:", "url:")) and "://" in eid:
+            with contextlib.suppress(ValueError):
+                want[eid] = key(eid.partition(":")[2])
+    if not want:
+        return {}
+    groups: dict[str, list[tuple[str, str]]] = {k.lower(): [] for k in want.values()}
+    for (eid,) in store._q("SELECT id FROM entities WHERE type IN ('account', 'url')"
+                           " ORDER BY first_seen, id"):
+        with contextlib.suppress(ValueError):
+            k = key(eid.partition(":")[2])
+            if k.lower() in groups:
+                groups[k.lower()].append((eid, k))
+    out = {eid: [other for other, there in groups[k.lower()] if other != eid and (
+        there == k or "account:" in (eid[:8], other[:8]))] for eid, k in want.items()}
+    return {eid: some[:5] for eid, some in out.items() if some}
 
 
 def _same(eid: str) -> set[str]:

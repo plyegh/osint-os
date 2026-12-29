@@ -202,12 +202,13 @@ class Pages:
             return plain_host(entity.value.rpartition("@")[2]) and len(entity.value) <= 2 * MAX_NAME
         return len(entity.value) <= MAX_NAME
 
-    def unseen(self, case: Any, sources: list[str]) -> list[str]:
+    def unseen(self, case: Any, sources: list[str]) -> dict[str, int]:
         """Those of ``sources`` that are an address which nobody opened here (or which did not answer as a
         page), and which stands neither in the case nor on a page read since the gateway started. For the bare
-        name of a host any page there will do. Other words ("RDAP", an id) are not judged."""
+        name of a host any page there will do. Other words ("RDAP", an id) are not judged. The value is 0, or
+        the status when the address was opened and answered that there is no page (404, 410)."""
         from ..core.entities import InvalidEntity, normalize
-        links, out = self._links.get(self._case(case), {}), []
+        links, out = self._links.get(self._case(case), {}), dict[str, int]()
         for said in dict.fromkeys(sources):
             for address in _addresses(said):
                 try:
@@ -218,8 +219,9 @@ class Pages:
                         (row := case.store.get_entity(f"{t}:{x}")) and known_without_ai(row)
                         for t in ("url", "account") for x in some) and not (
                             "://" not in said and self._host_seen(case, list(links), some[0])):
-                    out.append(said)
-                    break
+                    out[said] = case.store.missing_page(some)
+                    if not out[said]:
+                        break
         return out
 
     @staticmethod

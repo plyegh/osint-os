@@ -11,6 +11,8 @@
 # * the program's own web search runs without asking only when the case has "AI may open web pages" and the
 #   administrator allows it: the gateway is asked once, here. No answer means no. A change of the setting counts
 #   from the next start
+# * without a sign-in the program is preceded by three lines that say how it goes, and waits for Enter (the program
+#   may clear the screen). Only the names of files are looked at, nothing in them
 # * own PID namespace: the agent does not see the investigator's processes, whose command lines name the
 #   persons looked up. Fails closed: without the namespace it does not start
 # * the native binary is exec'd directly (npm postinstall scripts are never run)
@@ -85,6 +87,23 @@ if [ -n "$case" ]; then
 			set -- -c 'web_search="cached"' "$@"
 		fi
 	fi
+fi
+
+# a Console account may leave no credentials file: then it counts that the program was used before
+signed_in() {
+	case "$name" in
+		claude) [ -e "$AI_HOME/.claude/.credentials.json" ] || [ -d "$AI_HOME/.claude/projects" ] ;;
+		*) [ -e "$AI_HOME/.codex/auth.json" ] ;;
+	esac
+}
+if [ -t 0 ] && ! signed_in; then
+	case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in
+		ko*) printf '\n%s\n%s\n\n%s' "처음에는 로그인해야 합니다. 프로그램에 나오는 링크를 누르고 브라우저에서 내 계정으로 로그인하세요." \
+			"브라우저에 코드가 나오면 복사해서 여기에 Ctrl+Shift+V로 붙여 넣으세요." "시작하려면 Enter를 누르세요. " ;;
+		*) printf '\n%s\n%s\n\n%s' "You need to sign in first. Click the link that the program shows and sign in with your own account in the browser." \
+			"If the browser shows a code, copy it and paste it here with Ctrl+Shift+V." "Press Enter to start. " ;;
+	esac
+	read -r _ || :
 fi
 
 umask 077

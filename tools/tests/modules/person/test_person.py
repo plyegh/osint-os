@@ -61,7 +61,8 @@ async def test_github_profile():
 async def test_github_not_found_invalid_and_mismatch():
     ctx = FakeContext(GitHubProfile)
     ctx.http.add("https://api.github.com/users/nobody-here", resp({"message": "Not Found"}, status=404))
-    assert not (await run_module(GitHubProfile, ctx, Entity("username", "nobody-here"))).findings
+    r = await run_module(GitHubProfile, ctx, Entity("username", "nobody-here"))
+    assert [x.code for x in r.findings] == ["no_result"] and "no public account" in r.logs[0].message
     ctx = FakeContext(GitHubProfile)
     r = await run_module(GitHubProfile, ctx, Entity("username", "not.valid"))
     assert not r.entities and [x.code for x in r.logs] == ["not_a_name_there"]
@@ -190,7 +191,7 @@ async def test_pgp_module():
     ctx.http.add(
         "https://keys.openpgp.org/vks/v1/by-email/alice@example.org", resp("No key found", status=404)
     )
-    assert not (await run_module(OpenPgpKey, ctx, email)).findings
+    assert [x.code for x in (await run_module(OpenPgpKey, ctx, email)).findings] == ["no_result"]
 
 
 # ------------------------------------------------------------------ maigret

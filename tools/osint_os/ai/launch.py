@@ -40,7 +40,7 @@ def main(argv: list[str] | None = None, case: str = "") -> int:
         return 1
     problem = gateway_problem(default_socket_path())
     if problem:
-        print(f"osint: {problem}", file=sys.stderr)
+        print(problem, file=sys.stderr)
         return 1
     # first start: download it now
     if not (setup.CLI_ROOT / args[0]).is_dir() and not setup.install_cli(args[0]):
