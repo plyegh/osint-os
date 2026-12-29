@@ -46,11 +46,12 @@ for (const lang of ['en', 'ko']) {
     });
     it('the line about the prepared questions opens them and can be closed', async () => {
       const onShow = vi.fn();
-      view = await mount(<QuestionsHint onShow={onShow} />, lang);
+      const onHide = vi.fn();
+      view = await mount(<QuestionsHint onShow={onShow} onHide={onHide} />, lang);
       await click(button(s['asst.showQuestions']));
       expect(onShow).toHaveBeenCalled();
       await click(button('×'));
-      expect(view.host.textContent).toBe('');
+      expect(onHide).toHaveBeenCalled();
     });
 
     it('asks before a case that does not allow external AI is opened, and only then changes the case', async () => {

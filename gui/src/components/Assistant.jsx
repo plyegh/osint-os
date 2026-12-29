@@ -116,16 +116,14 @@ export function AssistantCard({ nodes, chosen, offer = false, caseInfo, hasPictu
 }
 
 /** Beside the program there is no room for the panel with the prepared questions: where they are. */
-export function QuestionsHint({ onShow }) {
+export function QuestionsHint({ onShow, onHide }) {
   const { t } = useT();
-  const [hidden, setHidden] = useState(false);
-  if (hidden) return null;
   return (
     <div className="banner run-notice info small">
       <span>{t('asst.questions')}</span>
       <span className="spacer" />
       <button type="button" className="btn secondary small" onClick={onShow}>{t('asst.showQuestions')}</button>
-      <button type="button" className="btn ghost icon-btn" aria-label={t('common.close')} onClick={() => setHidden(true)}>×</button>
+      <button type="button" className="btn ghost icon-btn" aria-label={t('common.close')} onClick={onHide}>×</button>
     </div>
   );
 }

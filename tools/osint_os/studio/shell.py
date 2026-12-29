@@ -30,6 +30,7 @@ from pathlib import Path
 
 APP_ID = "org.osintos.Studio"
 TITLE = "OSINT Studio"
+PAPER = "#0B0F14"      # the dark ground of the page and of the pane
 VENV_PYTHON = "/opt/osint-os/venv/bin/python"
 ICON = "/usr/share/osint-os/branding/icon-studio.svg"
 NET_MODE = Path("/run/osint-os/net-mode")     # written by osint-net: direct | tor | tor-strict
@@ -545,6 +546,10 @@ def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + Web
                   enable_xss_auditor=True, auto_load_images=True, media_playback_requires_user_gesture=True,
                   user_agent=f"OSINT-Studio/1 (WebKitGTK) {view.get_settings().get_user_agent()}")
 
+        dark = Gdk.RGBA()
+        dark.parse(PAPER)
+        view.set_background_color(dark)                # not white until the page has loaded
+
         win = Gtk.ApplicationWindow(application=app, title=TITLE)
         display = Gdk.Display.get_default()
         area = (display.get_primary_monitor() or display.get_monitor(0)).get_workarea()
@@ -745,7 +750,7 @@ def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + Web
             term.set_mouse_autohide(True)
             ink, paper = Gdk.RGBA(), Gdk.RGBA()
             ink.parse("#E6EDF3")
-            paper.parse("#0B0F14")
+            paper.parse(PAPER)
             term.set_colors(ink, paper, None)
             # an address in the text (sign-in first of all): the same question as for a link of the page
             links = term.match_add_regex(Vte.Regex.new_for_match(_LINK, -1, 0x400), 0)     # PCRE2_MULTILINE

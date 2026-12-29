@@ -77,6 +77,7 @@ export default function App() {
   const [selected, setSelected] = useState(null);
   const [view, setView] = useState('findings');
   const [dock, setDock] = useState({ open: false, tab: 'inspector' });
+  const [hintGone, setHintGone] = useState('');        // the case whose line about the prepared questions was used or closed
   const [run, setRun] = useState(null);
   const [queue, setQueue] = useState(null);          // {i, n, waiting} while something runs (lib/queue.js)
   const [notices, setNotices] = useState({});        // case -> {end: {kind, n, message, jobs, input}, left: {jobs, names}, files: {files, names}}
@@ -666,7 +667,8 @@ export default function App() {
           {notice.files && <LeftNotice danger text={t('files.notAnalysed', { names: someNames(notice.files.names, t) })} action={t('common.retry')} onClose={() => note(caseName, { files: undefined })}
             onAction={() => { note(caseName, { files: undefined }); addFiles(notice.files.files); }} />}
           <AiRefused key={`refused ${caseName || ''}`} refused={aiNotes.refused} caseInfo={caseInfo} onCaseSaved={caseSaved} />
-          {pane.open && pane.case === caseName && !(dockOpen && dock.tab === 'ai') && <QuestionsHint key={`questions ${caseName}`} onShow={() => setDock({ open: true, tab: 'ai' })} />}
+          {pane.open && pane.case === caseName && !(dockOpen && dock.tab === 'ai') && hintGone !== caseName
+            && <QuestionsHint onHide={() => setHintGone(caseName)} onShow={() => { setHintGone(caseName); setDock({ open: true, tab: 'ai' }); }} />}
           {guide && route !== 'guides' && (
             <div className="guide-line"><span className="guide-line-title">{t('guide.following', { title: guide.title })}</span>
               <button type="button" className="btn secondary small" onClick={() => go('guides', guide.id)}>{t('guide.back')}</button>
