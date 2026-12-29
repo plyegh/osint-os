@@ -272,3 +272,15 @@ async def test_the_mark_goes_when_the_case_finds_it_by_itself(web) -> None:
             row = c.store.get_entity(Entity("url", LONG).id)
             if set(row["sources"]) - {"input"}:
                 assert row["attrs"].get("ai_input") is marked
+
+
+async def test_a_known_host_does_not_make_a_long_address_known(web, asked, monkeypatch) -> None:
+    """What the AI read could go out in the path, to a target that the investigator entered."""
+    gateway, opener = web
+    with opener("c1") as c:
+        c.store.seed_entity(Entity("url", "https://evil.example.net/", sources=["input"], trust="analyst"))
+    monkeypatch.setattr(REGISTRY["test.direct"], "input_types", frozenset({"url"}))
+    long = "https://evil.example.net/" + "secret" * 50
+    res = await gateway().call("mcp:claude", "run_passive",
+                               {"case": "c1", "input": long, "modules": ["test.direct"]})
+    assert "long address" in str(res["error"]) and asked == []

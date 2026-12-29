@@ -445,8 +445,21 @@ class PolicyGateway:
                          level: str) -> tuple[list[str] | None, dict[str, Any]]:
         """C7 gate for runs without approval -> (modules to run, note for the model)."""
         send, rest = self._name_senders(case, entity, modules, level)
-        if not send or self._name_known(case, entity) or self._web_covers(case, entity, level):
+        if not send or self._web_covers(case, entity, level):
             return modules, {}
+        if self._name_known(case, entity):
+            # the host is known, the rest of the address is not: it could carry out what the AI read
+            visit = [m for m in send if self._goes_there(case, m)] \
+                if entity.type in ("url", "account") and not self.pages.allowed(case, entity) else []
+            if not visit:
+                return modules, {}
+            why = (f"{', '.join(visit)} would open this long address, which is neither in the case nor "
+                   "on a page you opened. Open the page that links to it first, or ask the "
+                   "investigator to add it.")
+            left = [m for m in send if m not in visit] + rest
+            if modules or not left:
+                raise Denied(why)
+            return left, {"not_run": visit, "not_run_reason": why}
         why = (f"{', '.join(send)} would send the name {dns_name(entity)!r} to outside DNS servers, and "
                "it is neither in the case scope nor entered by the investigator. If it is needed, use "
                "request_active with level 'passive' to ask the investigator"
@@ -454,6 +467,12 @@ class PolicyGateway:
         if modules or not rest:
             raise Denied(why)
         return rest, {"not_run": send, "not_run_reason": why}
+
+    @staticmethod
+    def _goes_there(case: Any, module: str) -> bool:
+        from ..core.runtime import default_registry
+        reg = case.registry if case.registry is not None else default_registry()
+        return bool(reg[module].level != "passive")
 
     def _web_covers(self, case: Any, entity: Any, level: str) -> bool:
         return level != "active" and self._web(case) and self.pages.allowed(case, entity)

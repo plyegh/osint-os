@@ -318,8 +318,9 @@ with open(sys.argv[1], "rb") as f:
 	# "su" is a quiet deny rule of the agent's profile, so the attempt leaves no line in the log.
 	if grep -qx "osint-vdagent (enforce)" "$pf" && grep -qx "osint-vdagentd (enforce)" "$pf"; then
 		r1="$(rc_of osint-vdagent /usr/bin/spice-vdagent -h)" r2="$(rc_of osint-vdagentd /usr/sbin/spice-vdagentd -h)"
-		r3="$(rc_of osint-vdagent /usr/bin/su --version)" r4=0
-		/usr/bin/su --version >/dev/null 2>&1 || r4=$?
+		# env gets in from outside, by aa-exec; what counts is that it cannot start su from in there
+		r3="$(rc_of osint-vdagent /usr/bin/env /usr/bin/su --version)" r4=0
+		/usr/bin/env /usr/bin/su --version >/dev/null 2>&1 || r4=$?
 		if [ "$r1 $r2 $r4" = "0 0 0" ] && [ "$r3" != 0 ]; then
 			pass apparmor.probe.osint-vdagent "agent and daemon start, no other program does"
 		else
