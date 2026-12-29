@@ -164,3 +164,32 @@ page:   /auth (static, own JS file): read fragment, history.replaceState('/auth'
 * The dialog before a link opens in Firefox says that Firefox does not use Tor. In `tor-strict` it offers no opening,
   also in the native dialog of the shell. In the shell only the native dialog asks, unless the address mixes scripts. When the network mode is not known, the text for a direct connection is used.
 * The time zone is a name checked against a pattern and `zoneinfo`; the browser's own zone is never used or sent.
+
+## The AI beside the case (1.1.0)
+
+Claude Code or Codex, unmodified, in a terminal (VTE) that the shell puts beside the page. It is no part of the page.
+
+* **What the page can do**: send one message, `{open: claude|codex, case}` or `{close: true}`, through the WebKit message handler `assistant`.
+  `assistant_request` accepts exactly these keys, two fixed program names and a case name by pattern, 1024 characters at most, and drops the rest. The
+  page gets back only which program is open and for which case (event `osint-assistant`). It cannot type into the terminal, read it, or choose an argument.
+* **What is started**: a fixed argument list, `/usr/bin/env -i … /usr/local/bin/osint ai <name> --case <case>`, no shell. The environment has home,
+  user, language, `XDG_RUNTIME_DIR`, `PATH` and `TERM`, but no display, no session bus and nothing else of Studio. `osint ai` goes through `sudo` to the user
+  `osint-ai` (ai-gateway.md, "Privilege separation"), whose launcher checks both names again and builds its own environment.
+* **What the program may read** is decided by the gateway for each call, not by the pane. The case name is information for the model, not a right:
+  without `allow_external_llm` the gateway shows it nothing of the case.
+* **Consent**: the page asks for `allow_external_llm` and `ai_web` in one question, before the first start in a case. Both are ordinary case settings: changed as
+  actor `gui`, in the audit log, never by an AI. The question about web pages in the chat (`ai_web_required`) changes the same setting.
+* **Text in the terminal is untrusted.** Links hidden behind other text (OSC 8) are off. Only a visible http(s) address can be clicked; it is put
+  together over broken lines, checked by `external_ok`, and opens after the native question like every other link; with `tor-strict` it is not opened.
+  Copy and paste happen only on Ctrl+Shift+C and Ctrl+Shift+V.
+* **The password** for the first download is typed into `sudo` in the terminal. The page does not see it.
+* Closing the pane or the window ends the program.
+* No new listener and no new REST endpoint.
+
+Residual:
+
+* A fully compromised page could turn the two case settings on and open the program, which it can do through the API anyway. It still cannot give the
+  program a task.
+* VTE parses what the program prints, in the process of the shell. The program shows collected text, so an error in VTE would be reached by it.
+* Text on a page can still mislead the model. The limits for that are in ai-gateway.md ("What an AI may put into an address or name").
+* On a system without `gir1.2-vte-2.91` the handler does not exist, and the page shows the command for a terminal.

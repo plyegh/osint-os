@@ -98,3 +98,10 @@ Name what is missing when you can, and the rest is still compared: `warn(msg, "p
 An answer without anything in it is believed only the second time in a row (`empty_answer`); a check that failed in between does not count.
 So never add a fact of your own ("no DMARC") to an answer in which no source said anything. Tell "asked, nothing known" (`no_result`)
 from "could not ask" (`ModuleError`) all the same.
+
+## 1.1.0
+* `web.page` (`core/webpage.py`) is the one module with `hosts = ("*",)`, any public host. It is not in `REGISTRY`: only the gateway starts it, for one
+  address at a time (`open_page`, ai-gateway.md). A module of the registry must not use `"*"`.
+* `person.page_links` (`direct`) and `person.github_site` (`passive`, `*.github.io`) do not follow a redirect to another host: the address is reported
+  as a `url` entity and the note says that it was not visited. Modules that follow links between profiles set `certainty` (entities.md).
+* A program that reserves far more memory than it uses can be started with `ToolLimits(data=...)` (`RLIMIT_DATA`) instead of `memory`.

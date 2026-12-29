@@ -1,5 +1,5 @@
 #!/bin/bash
-# Desktop: Hangul input available and offline, thumbnailers that parse hostile files off, menu.
+# Desktop: Hangul input available and offline, libraries of Studio's terminal and the page renderer, thumbnailers that parse hostile files off, menu.
 # shellcheck source=SCRIPTDIR/../lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
@@ -11,6 +11,9 @@ bad=()
 [ -n "$so" ] && [ -r /usr/share/fcitx5/inputmethod/hangul.conf ] || bad+=("Hangul engine missing")
 [ -z "$so" ] || ! ldd "$so" 2>/dev/null | grep -q 'not found' || bad+=("Hangul engine: library missing")
 [ -n "$gtk" ] || bad+=("GTK 3 input module missing (Studio, Firefox)")
+qt="$(find /usr/lib -path '*/qt6/plugins/platforminputcontexts/libfcitx5platforminputcontextplugin.so' 2>/dev/null | head -n1)"
+[ -n "$qt" ] || bad+=("Qt 6 input module missing (terminal, KeePassXC)")
+[ -z "$qt" ] || ! ldd "$qt" 2>/dev/null | grep -q 'not found' || bad+=("Qt 6 input module: library missing")
 grep -qsx 'Name=hangul' /etc/xdg/fcitx5/profile || bad+=("profile without Hangul")
 grep -qsx '0=Hangul' /etc/xdg/fcitx5/config && grep -qsx '1=Shift+space' /etc/xdg/fcitx5/config || bad+=("toggle keys changed")
 grep -qs 'GTK_IM_MODULE=fcitx' /etc/X11/Xsession.d/41osint-session || bad+=("session does not use fcitx5")
@@ -53,6 +56,37 @@ if [ -z "$extra" ] && [ -d /usr/share/fcitx5/addon ] && grep -qsx '0=clipboard' 
 	pass desktop.hangul_offline "no network add-ons, clipboard recorder off"
 else
 	fail desktop.hangul_offline "unexpected input add-ons: ${extra:-clipboard recorder on}"
+fi
+
+# ---- parts of Studio and of the page renderer that come from Kali's packages ----------------------
+# The terminal beside a case: the library itself, not only its description. No display is needed for that.
+said="$(timeout 60 /usr/bin/python3 -I -c 'import gi
+gi.require_version("Vte", "2.91")
+from gi.repository import Vte
+print("vte", Vte.get_major_version(), Vte.get_minor_version())' 2>&1 | tail -n1)"
+case "$said" in
+	"vte 0 "*) pass desktop.terminal "libvte ${said#vte } loads (terminal in OSINT Studio)" ;;
+	*) fail desktop.terminal "libvte does not load: $(printf '%s' "$said" | tr -cd '[:print:]' | cut -c1-200)" ;;
+esac
+b=/usr/bin/broadwayd
+if [ ! -x "$b" ]; then
+	fail desktop.page_renderer "$b missing (package libgtk-3-bin): pages that need JavaScript cannot be read"
+elif ldd "$b" 2>/dev/null | grep -q 'not found'; then
+	fail desktop.page_renderer "$b: library missing"
+else
+	pass desktop.page_renderer "$b is there"
+fi
+
+# ---- standard folders: no question about new names after a change of the language ------------------
+bad=()
+[ ! -e /etc/xdg/autostart/user-dirs-update-gtk.desktop ] || bad+=("xdg-user-dirs-gtk starts by itself and asks")
+grep -qsx 'path-exclude=/etc/xdg/autostart/user-dirs-update-gtk.desktop' /etc/dpkg/dpkg.cfg.d/osint-os || bad+=("a package upgrade would bring it back")
+grep -qsx 'Exec=/usr/lib/osint-os/folder-bookmarks' /etc/xdg/autostart/osint-folders.desktop && [ -x /usr/lib/osint-os/folder-bookmarks ] \
+	|| bad+=("our own entry missing")
+if [ "${#bad[@]}" -eq 0 ]; then
+	pass desktop.folders "the standard folders keep their names, without a question at login"
+else
+	warn desktop.folders "$(IFS=';'; echo "${bad[*]}")"
 fi
 
 # ---- thumbnails: opening a folder must not run video / PDF / font parsers ------------------

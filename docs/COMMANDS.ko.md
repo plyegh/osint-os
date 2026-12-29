@@ -38,6 +38,13 @@ osint report --lang ko                      # 한국어 보고서를 만듭니�
 | `osint modules` | 조사에 쓰는 모듈을 보여 줍니다 |
 | `osint catalog search 단어` | 도구 목록에서 찾습니다 |
 
+사람이 자기 페이지에 걸어 둔 프로필을 찾으려면 이렇게 합니다. 두 번째 명령은 그 사이트에 직접 접속합니다.
+
+```sh
+osint run 이름 --type username -m person.github,person.github_site,person.keybase
+osint run https://example.com/ -m person.page_links --direct
+```
+
 기본값은 공개된 출처에만 묻는 것입니다. `--direct`는 대상에 직접 접속하고, `--active`는 대상을 능동적으로 점검합니다. `--active`는
 대상이 케이스의 범위(`--scope`)에 있고 터미널에서 직접 확인해야 실행됩니다. 점검해도 되는 시스템에만 쓰세요.
 
@@ -92,11 +99,18 @@ osint report --lang ko                      # 한국어 보고서를 만듭니�
 |---|---|
 | `osint keys list` | API 키를 넣을 수 있는 출처와 상태를 보여 줍니다 |
 | `osint keys set 이름` | 키를 저장합니다. 입력한 키는 화면에 나오지 않고 암호 저장소에 들어갑니다 |
-| `osint ai setup claude` | AI를 설정합니다. `codex`, `grok`, `ollama`도 있습니다 |
+| `osint ai claude` | Claude Code를 시작합니다. 처음에는 비밀번호를 묻고 내려받습니다. `osint ai codex`도 같습니다 |
+| `osint ai claude --case 이름` | 어느 케이스를 볼지 알려 주고 시작합니다 |
+| `osint ai setup claude` | 프로그램을 설치하고, 원하면 Studio에서 쓸 API 키를 저장합니다. `codex`, `grok`, `ollama`도 있습니다 |
 | `osint approvals list` | AI가 요청한 일을 보여 줍니다 |
 | `osint approvals approve ID` | 승인 창을 엽니다. 거절은 `deny`입니다 |
 
 AI가 무엇을 할 수 있고 없는지는 [AI가 작동하는 방식](AI.ko.md)에 있습니다.
+
+## `sudo`를 붙일 때
+
+`osint`는 보통 `sudo` 없이 씁니다. 관리자 권한이 필요하면 명령이 알아서 비밀번호를 묻습니다. `sudo osint case list`처럼 쓰면 내
+케이스가 아니라 root의 케이스를 봅니다. 그럴 때는 안내가 나옵니다.
 
 ## 종료 코드
 

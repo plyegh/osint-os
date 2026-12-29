@@ -208,6 +208,7 @@ export function facts(ent, t, lang) {
   add('title', a.title);
   add('archived', /^\d{8}/.test(text(a.archived_first)) ? text(a.archived_first).replace(/^(\d{4})(\d{2})(\d{2}).*/, '$1-$2-$3') : '');
   add('foundIn', a.found_in);
+  add('namedBy', ent.type === 'url' ? a.named_by_account : '');
   const seen = new Set();
   return out.filter((f) => { const k = `${f.key || f.label}`; if (seen.has(k)) return false; seen.add(k); return true; });
 }

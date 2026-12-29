@@ -150,3 +150,9 @@ The audit log keeps type and value of a removed item; texts, notes and evidence 
 * `Case.entities(..., limit, offset, q)`, `Case.count_entities(q=None, type=None)`, `Case.verify_database()`.
 * `Case.report` option `tz` (default `UTC`). It is kept apart from the draft, so that 0.9.0 can read the case. JSON has `evidence[].state`: `ok|missing|changed`.
 * A run that ends through an error has status `error` and the reason in `stats.reason`.
+
+## 1.1.0
+* `case.settings["ai_web"]` (bool, default False): an AI may open public web pages in this case without asking each time
+  (ai-gateway.md). `case.update_settings(ai_web=...)` only by `cli` or `gui`: every other actor gets `PermissionError`, and the audit log
+  records it. Not a bool: `TypeError`. An import does not take it over (`not_taken_over`). `create_case` has no such argument.
+* A page read by `open_page` is a run of the module `web.page`. It is in runs, history, evidence and reports, but not in `list_modules()`.

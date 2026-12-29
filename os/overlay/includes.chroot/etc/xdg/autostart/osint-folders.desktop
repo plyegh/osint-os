@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Standard folders in the file manager
+Name[ko]=파일 관리자의 기본 폴더
+Comment=Puts Documents, Downloads and so on into the side pane once
+Exec=/usr/lib/osint-os/folder-bookmarks
+TryExec=/usr/bin/xdg-user-dirs-gtk-update
+Icon=folder
+Terminal=false
+NoDisplay=true

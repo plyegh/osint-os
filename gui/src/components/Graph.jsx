@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { api as server, path } from '../lib/api.js';
 import { useT } from '../lib/i18n.js';
 import { startLayout } from '../lib/layout.js';
 import { moduleTitle } from '../lib/modules.js';
@@ -7,7 +8,7 @@ import { missing, searchItems } from '../lib/items.js';
 import { problem } from '../lib/errors.js';
 import { cameAlong, count, formatTs, middle, visible } from '../lib/safe.js';
 import { cssVar, ENTITY_TYPES, entityColorVar, entityIconUri, MONO_TYPES, typeLabel } from '../lib/visual.js';
-import { EmptyState, EntityIcon, TrustBadge } from './common.jsx';
+import { Certainty, CertaintyNotes, EmptyState, EntityChip, EntityIcon, TrustBadge } from './common.jsx';
 import { GoneMark } from './Watch.jsx';
 
 let cytoscape = null;       // half of the program: loaded after the start
@@ -51,7 +52,7 @@ function graphStyle() {
     // far away nobody sees an arrow head, and lines without one are drawn sooner
     { selector: 'edge.plain', style: { 'curve-style': 'haystack', 'haystack-radius': 0, 'target-arrow-shape': 'none' } },
     { selector: 'edge[role = "looks_alike"]', style: { 'line-style': 'dotted', 'target-arrow-shape': 'none' } },          // it says nothing about a direction
-    { selector: 'edge:selected, edge.hover, edge.nbr', style: { label: 'data(human)', 'line-color': cssVar('--color-graph-edge-hover'),
+    { selector: 'edge.shown, edge.hover, edge.nbr', style: { label: 'data(human)', 'line-color': cssVar('--color-graph-edge-hover'),
       'target-arrow-color': cssVar('--color-graph-edge-hover'), 'text-background-color': cssVar('--color-graph-canvas'),
       'text-background-opacity': 0.8 } },
     { selector: 'node:selected', style: { 'outline-width': 3, 'outline-color': cssVar('--color-graph-node-selected-ring'),
@@ -122,7 +123,7 @@ function toElements(graph, t) {
   const pair = (e) => (e.src < e.dst ? `${e.src}\n${e.dst}` : `${e.dst}\n${e.src}`);
   for (const e of graph.edges.values()) pairs.set(pair(e), (pairs.get(pair(e)) || 0) + 1);
   const edges = [...graph.edges.values()].filter((e) => graph.nodes.has(e.src) && graph.nodes.has(e.dst)).map((e) => ({
-    group: 'edges', data: { id: e.id, source: e.src, target: e.dst, kind: e.kind, role: e.role || '', beside: pairs.get(pair(e)) > 1, human: relationLabel(e.kind, t, e.role) },
+    group: 'edges', selectable: false, data: { id: e.id, source: e.src, target: e.dst, kind: e.kind, role: e.role || '', beside: pairs.get(pair(e)) > 1, human: relationLabel(e.kind, t, e.role) },
   }));
   return { nodes, edges };
 }
@@ -144,7 +145,7 @@ export function GraphView(props) {       // not lazy(): React shows its placehol
 }
 
 /** `whole`: all loaded items, `graph`: those that are drawn. */
-function GraphCanvas({ caseName, graph, whole, selected, onSelect, onOpenInspector, onPivot, reduceMotion, apiRef, positions, gone }) {
+function GraphCanvas({ caseName, graph, whole, selected, onSelect, onOpenInspector, onPivot, reduceMotion, apiRef, positions, gone, modules, imported }) {
   const { t, lang } = useT();
   const host = useRef(null);
   const frame = useRef(null);           // says that it is busy: cytoscape draws again after any change of an attribute of its own box
@@ -165,6 +166,8 @@ function GraphCanvas({ caseName, graph, whole, selected, onSelect, onOpenInspect
   const [hiddenCount, setHiddenCount] = useState(0);
   const [find, setFind] = useState('');
   const [hit, setHit] = useState(null); // {q, i, n}: which find is shown
+  const [wide] = useState(() => window.innerWidth >= 800);       // in a small window the legend would lie on the picture: closed at first
+  const [line, setLine] = useState(null);       // id of the connection that is explained
   const counts = useMemo(() => {
     const c = {};
     for (const n of whole.nodes.values()) c[n.type] = (c[n.type] || 0) + 1;
@@ -180,6 +183,7 @@ function GraphCanvas({ caseName, graph, whole, selected, onSelect, onOpenInspect
       hideEdgesOnViewport: graph.edges.size > MANY_EDGES,
     });
     cyRef.current = cy;
+    cy.on('tap', (e) => setLine(e.target !== cy && e.target.isEdge() ? e.target.id() : null));
     cy.on('tap', 'node', (e) => { picked.current = e.target.id(); onSelect(e.target.id()); });
     cy.on('dbltap', 'node', (e) => onOpenInspector(e.target.id()));
     cy.on('cxttap', 'node', (e) => { picked.current = e.target.id(); onSelect(e.target.id()); onPivot(e.target.id()); });
@@ -409,6 +413,11 @@ function GraphCanvas({ caseName, graph, whole, selected, onSelect, onOpenInspect
   }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(highlight, [selected, graph]);
+  useEffect(() => {
+    const cy = cyRef.current;
+    cy?.edges('.shown').removeClass('shown');
+    if (line) cy?.getElementById(line).addClass('shown').removeClass('plain');
+  }, [line, graph]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (selected && picked.current !== selected && placed.current.size) reveal(selected); }, [selected]);
   useEffect(() => {
@@ -529,7 +538,7 @@ function GraphCanvas({ caseName, graph, whole, selected, onSelect, onOpenInspect
         onKeyDown={onKeyDown} />
       {empty && !graph.loading && !graph.failed && <div className="graph-empty"><EmptyState title={t('graph.empty')} /></div>}
       {!empty && (
-        <details className="legend" open>
+        <details className="legend" open={wide}>
           <summary>{t('graph.legend')}</summary>
           <ul>
             {Object.entries(counts).sort().map(([ty, n]) => {
@@ -545,11 +554,43 @@ function GraphCanvas({ caseName, graph, whole, selected, onSelect, onOpenInspect
               );
             })}
           </ul>
+          {graph.edges.size > 0 && <p className="legend-hint muted">{t('line.hint')}</p>}
           {Object.keys(gone || {}).length > 0 && <p className="legend-gone">{t('gone.legend')}</p>}
         </details>
       )}
+      {graph.edges.has(line) && <LineCard key={line} caseName={caseName} edge={graph.edges.get(line)} modules={modules} imported={imported}
+        onSelect={(id) => { setLine(null); onSelect(id); }} onClose={() => { setLine(null); host.current?.focus(); }} />}
     </div>
     </div>
+  );
+}
+
+/** What the clicked line says. The graph is loaded without the details of its lines, so they are asked for here. */
+function LineCard({ caseName, edge, modules, imported, onSelect, onClose }) {
+  const { t, lang } = useT();
+  const [st, setSt] = useState({});
+  useEffect(() => {
+    const ctl = new AbortController();
+    server.get(path.entity(caseName, edge.src), { signal: ctl.signal })
+      .then((d) => setSt({ r: (d.relations || []).find((x) => x.id === edge.id) || {} }))
+      .catch((e) => { if (e.name !== 'AbortError') setSt({ error: problem(e, t) }); });
+    return () => ctl.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [caseName, edge]);
+  const end = (id) => <EntityChip type={id.split(':')[0]} value={id.slice(id.indexOf(':') + 1)} max={30} onClick={() => onSelect(id)} />;
+  return (
+    <section className="line-card" aria-label={t('line.title')} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}>
+      <div className="line-head"><strong>{t('line.title')}</strong>
+        <button type="button" className="btn ghost icon-btn" aria-label={t('common.close')} onClick={onClose}>×</button></div>
+      <div>{end(edge.src)}</div>
+      <p className="line-kind"><span aria-hidden="true">↓</span> {relationLabel(edge.kind, t, edge.role)} {st.r && <Certainty r={st.r} />}</p>
+      <div>{end(edge.dst)}</div>
+      <div role="status">
+        {st.r && <CertaintyNotes rels={[st.r]} imported={imported} />}
+        {st.r?.source && <p className="muted small">{t('line.foundBy', { source: visible(moduleTitle(st.r.source, lang, modules)) })}</p>}
+        {st.error && <p className="inline-error small">{st.error}</p>}
+      </div>
+    </section>
   );
 }
 

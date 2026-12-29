@@ -142,6 +142,34 @@ def test_json_marks(case: Case) -> None:
     assert len(data["gone"]) == 2 and data["imported"]["missing_evidence"] == 3
 
 
+@pytest.mark.parametrize("lang, both, one, person, sender", [
+    ("en", "linked both ways", "linked from one side only", "strong evidence", "not checked here"),
+    ("ko", "서로 연결됨", "한쪽에서만 연결함", "강한 근거", "여기서 확인하지 않음")])
+def test_how_sure_a_link_is(case: Case, lang: str, both: str, one: str, person: str, sender: str) -> None:
+    """Said in words in every format; only the two known values have any."""
+    s, me = case.store, "domain:example.com"
+    said = {"a.example": "both_ways", "b.example": "one_way", "c.example": "<i>sure</i>",
+            "d.example": ["both_ways"], "e.example": {"x": 1}, "f.example": None}
+    for n, (host, value) in enumerate(said.items(), 1):
+        s.upsert_entity(Entity("domain", host))
+        s.upsert_relation(Relation(me, f"domain:{host}", "links_to", "m", {"certainty": value}, float(n)))
+
+    def made(fmt: str, name: str) -> str:
+        return case.report(fmt, lang=lang, out=case.path / name, options=ALL).read_text()
+    for fmt in ("html", "md"):
+        text = made(fmt, f"a.{fmt}")
+        rows = [x for x in text.splitlines() if re.search("links[_ ]to", x) and "example" in x]
+        assert [both in x for x in rows] == [True] + 5 * [False]
+        assert [one in x for x in rows] == [False, True] + 4 * [False]
+        assert text.count(person) == 1 and "sure</i>" not in text and sender not in text
+    words = {r["dst"]: r.get("certainty_text") for r in json.loads(made("json", "a.json"))["relations"]}
+    assert [words[f"domain:{h}"] for h in said] == [both, one, None, None, None, None]
+    s.set_settings({"imported": {"at": 86400.0, "sha256": "a" * 64, "missing_evidence": 0}})
+    theirs = json.loads(made("json", "b.json"))["relations"]
+    assert sum(sender in r.get("certainty_text", "") for r in theirs) == 2
+    assert sender in made("html", "b.html") and sender in made("md", "b.md")
+
+
 # ------------------------------------------------------------------ options, draft, order
 def test_draft_and_options(case: Case) -> None:
     from osint_os.core.report_options import SECTIONS

@@ -201,3 +201,7 @@ apparmor.probe.osint-vdagent
 auth.perms.osint-clipboard
 service.sandbox.osint-clipboard
 service.sandbox.probe.osint-clipboard
+# 1.1.0: terminal in Studio, pages with JavaScript, no question about the names of folders
+desktop.terminal
+desktop.page_renderer
+desktop.folders

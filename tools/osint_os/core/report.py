@@ -269,7 +269,16 @@ WORDS: dict[str, tuple[str, str]] = {
     "role_video_frame": ("picture from the video", "동영상 속 장면"),
     "role_registrar": ("registrar", "등록 기관"), "role_registrant": ("registrant", "등록자"),
     "role_abuse": ("abuse contact", "신고 연락처"),
+    "sure_both_ways": ("linked both ways", "서로 연결됨"),
+    "sure_both_ways_note": ("Linked both ways: each side names the other. This is strong evidence that both "
+                            "belong to the same person.",
+                            "서로 연결됨: 양쪽이 서로를 가리킵니다. 같은 사람이라는 강한 근거입니다."),
+    "sure_one_way": ("linked from one side only", "한쪽에서만 연결함"),
+    "sure_one_way_note": ("Linked from one side only: the other side does not confirm it. It may be somebody "
+                          "else.",
+                          "한쪽에서만 연결함: 다른 쪽에서는 확인되지 않습니다. 다른 사람일 수 있습니다."),
 }
+CERTAINTY = ("both_ways", "one_way")        # of a relation; anything else in a case has no words
 LANGS = ("en", "ko")
 TYPES: dict[str, tuple[str, str]] = {
     "domain": ("domain", "도메인"), "ip": ("IP address", "IP 주소"), "netblock": ("network", "네트워크 대역"),
@@ -461,6 +470,20 @@ def _env(fmt: str, lang: str, tz: str = "UTC") -> jinja2.Environment:
 def _status_words(f: dict[str, Any], lang: str) -> str:
     own = SUBJECT_VERDICTS.get(f["status"]) if f["kind"] == "sanctions_candidate" else None
     return (own or WORDS[f["status"]])[lang == "ko"]
+
+
+def _certainty(r: dict[str, Any]) -> str:
+    """How sure a relation between two profiles is, or "" (the value comes from the case)."""
+    value = r["attrs"].get("certainty")
+    return value if isinstance(value, str) and value in CERTAINTY else ""
+
+
+def _certainty_text(r: dict[str, Any], imported: Any, ko: bool) -> str:
+    """In words; of an imported case also that nobody has checked it here since."""
+    if not (value := _certainty(r)):
+        return ""
+    theirs = bool(imported) and not r["ts"] > imported["at"]
+    return WORDS[f"sure_{value}"][ko] + (f" ({WORDS['sent'][ko]})" if theirs else "")
 
 
 # --------------------------------------------------------------------------- data
@@ -681,6 +704,9 @@ def report_data(case: Case, lang: str = "en", options: Mapping[str, Any] | None 
     if opts["mask"]:
         data = _hide(case, data, opts["mask"], lang)
     data["report"]["tz"] = opts["tz"]       # our words stay
+    for r in data.get("relations", ()):
+        if words := _certainty_text(r, data["imported"], lang == "ko"):
+            r["certainty_text"] = words
     for e, state in zip(data.get("evidence", ()), states, strict=False):
         e["state"] = state
     for f in (*data["findings"], *data.get("left_out", ())):    # after the hiding: our words stay
@@ -821,6 +847,9 @@ def render(case: Case, fmt: str, lang: str = "en", options: Mapping[str, Any] | 
             **data, t=t, lang=lang, fill=fill, gone_text=gone_text, role_text=role_text, role_of=role_of,
             why=why, title=title, confirmed=confirmed, opened=opened, gaps=gaps, max_inputs=MAX_INPUTS,
             cited=lambda shas: ours(e_numbers(shas, numbers)), facts=shown_facts, max_items=MAX_ITEMS,
+            sure=lambda r: ours(r.get("certainty_text", "")),
+            sure_notes=[t[f"sure_{c}_note"] for c in CERTAINTY
+                        if any(_certainty(r) == c for r in data.get("relations", ()))],
             type_name=lambda x: ours(TYPES[x][ko]) if x in TYPES else x,
             about=lambda ids: [i for i in ids if i.startswith(("file:", "image:"))] or ids,
             bad_files=sum(e.get("state", "ok") != "ok" for e in data.get("evidence", ())), zone=ours(zone),

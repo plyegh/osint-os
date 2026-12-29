@@ -53,6 +53,10 @@ profile osint-vdagent /usr/bin/spice-vdagent flags=(attach_disconnected) {
   deny /etc/{asound.conf,alsa/**} r,
   deny /usr/share/alsa/{,**} r,
   deny /dev/{udmabuf,dma_heap/**} rw,
+  # it draws no text (character maps, fonts of the administrator) and needs no names of users: HOME is set by clipboard-share
+  deny /usr/share/poppler/{,**} r,
+  deny /usr/local/share/fonts/{,**} r,
+  deny /etc/{nsswitch.conf,passwd} r,
   deny @{run}/user/*/bus rw,
   deny @{run}/dbus/system_bus_socket rw,
   deny dbus,

@@ -28,3 +28,6 @@ path-exclude=/usr/lib/udev/rules.d/70-spice-vdagentd.rules
 path-exclude=/usr/lib/systemd/system/spice-vdagent*
 path-exclude=/usr/lib/systemd/user/spice-vdagent.service
 path-exclude=/usr/lib/systemd/user/graphical-session.target.wants/spice-vdagent.service
+# "Update standard folders to current language?" at the login after a change of the language: osint-folders.desktop
+# starts the program without this question (hook 0915).
+path-exclude=/etc/xdg/autostart/user-dirs-update-gtk.desktop

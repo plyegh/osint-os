@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { certainties, certaintyOf } from '../lib/certainty.js';
 import { useT } from '../lib/i18n.js';
-import { externalUrl, formatDay, middle, shortHash, visible } from '../lib/safe.js';
+import { cameAlong, externalUrl, formatDay, middle, shortHash, visible } from '../lib/safe.js';
 import { entityColorVar, entityIconUri, levelIconUri, MONO_TYPES, typeLabel } from '../lib/visual.js';
 
 /** Icon from an SVG data URI, tinted via CSS mask (style set through CSSOM — CSP-safe). */
@@ -9,6 +10,23 @@ export function MaskIcon({ uri, size = 16, className = '' }) {
     <span aria-hidden="true" className={`mask-icon ${className}`}
       style={{ width: size, height: size, maskImage: `url("${uri}")`, WebkitMaskImage: `url("${uri}")` }} />
   );
+}
+
+/** Whether both ends of a connection name each other; nothing for one that does not say. */
+export function Certainty({ r }) {
+  const { t } = useT();
+  const c = certaintyOf(r);
+  return c ? <span className={`sure sure-${c}`}><span aria-hidden="true">{c === 'both_ways' ? '↔' : '→'}</span> {t(`sure.${c}`)}</span> : null;
+}
+
+/** What that means, once for each kind among `rels`. An imported case can say anything: then it is named as the sender's. */
+export function CertaintyNotes({ rels, imported }) {
+  const { t } = useT();
+  const theirs = rels.some((r) => certaintyOf(r) && cameAlong({ first_seen: r.ts }, imported));
+  return <>
+    {certainties(rels).map((c) => <p key={c} className="muted small sure-note">{t(`sure.${c}.hint`)}</p>)}
+    {theirs && <p className="warn-text small sure-note">{t('media.fromSender')}</p>}
+  </>;
 }
 
 /** `full` also shows the technical word of the CLI, logs and policies (approval cards). */

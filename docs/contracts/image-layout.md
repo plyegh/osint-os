@@ -20,8 +20,14 @@
 | `/usr/lib/osint-os/selftest/` | boot/runtime self-tests (`osint doctor`) | ③ ⑬ |
 | `/etc/nftables.conf`, `/etc/sysctl.d/90-osint-hardening.conf`, `/etc/modprobe.d/osint-blacklist.conf` | hardening | ③ |
 | `/etc/firefox-esr/policies/policies.json` (Debian reads this first; `/usr/lib/firefox-esr/distribution/policies.json` links to it) | browser hardening policy | ③ |
-| `/etc/skel/.claude.json`, `/etc/skel/.codex/config.toml` | MCP pre-config | ⑪ |
+| `/usr/lib/osint-os/ai/{launch,install-cli,templates/}` | start Claude Code / Codex as `osint-ai`, download the pinned program, their MCP configuration (copied to `/var/lib/osint-ai`; none in `/etc/skel`) | ⑪ |
+| `/usr/share/osint-os/ai-clis/<name>/` | lockfiles of the two programs: address, version, sha512 | ⑨ |
+| `/opt/osint-os/ai-clis/<name>/` | the program itself; not in the image, made by `install-cli` at the first start | ⑪ |
+| `/usr/lib/osint-os/osint-clipboard` | `on\|off\|status [--json]`: clipboard shared with the host (SPICE). Root for on and off; `on` asks for the password | ③ |
+| `/usr/lib/osint-os/{clipboard-share,clipboard-lib.sh}` | its window (menu "Clipboard sharing") and the program of the session | ③ |
+| `/etc/systemd/system/osint-clipboard.service` | the daemon; disabled as shipped, enabled = the user's choice. The package's own units and autostarts are removed and masked | ③ |
 | `/etc/xdg/autostart/osint-studio.desktop`, `osint-firstboot.desktop` | session autostart | ③ ⑫ |
+| `/etc/xdg/autostart/osint-folders.desktop`, `/usr/lib/osint-os/folder-bookmarks` | standard folders in the file manager without the question about renaming (1.1.0) | ③ |
 | `~/cases/` | investigations (0700) | ⑤ |
 | `~/.config/osint-os/` | user config, current case | ⑤ |
 

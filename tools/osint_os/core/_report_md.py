@@ -1,6 +1,6 @@
 # ruff: noqa
 # Made by osint_os.core.report_made. Do not edit.
-MADE_FROM = '0766191d4820269f139b6c0ac468d0b9b5d36f33584d3b0cc8a4ee414f3dcda0 jinja2 3.1.6'
+MADE_FROM = '6e5fb9ec154f03a4db384797c6548f329cb31b7ce852d0ce568c0871933a2883 jinja2 3.1.6'
 from jinja2.runtime import LoopContext, Macro, Markup, Namespace, TemplateNotFound, TemplateReference, TemplateRuntimeError, Undefined, escape, identity, internalcode, markup_join, missing, str_join
 name = 'report.md.j2'
 
@@ -558,6 +558,7 @@ def root(context, missing=missing, environment=environment):
     for l_1_part in environment.getattr((undefined(name='report') if l_0_report is missing else l_0_report), 'appendix'):
         l_1_entities_by_type = resolve('entities_by_type')
         l_1_relations = resolve('relations')
+        l_1_sure_notes = resolve('sure_notes')
         l_1_timeline = resolve('timeline')
         _loop_vars = {}
         pass
@@ -631,6 +632,12 @@ def root(context, missing=missing, environment=environment):
             yield '\n\n'
             if (undefined(name='relations') if l_1_relations is missing else l_1_relations):
                 pass
+                for l_2_note in (undefined(name='sure_notes') if l_1_sure_notes is missing else l_1_sure_notes):
+                    _loop_vars = {}
+                    pass
+                    yield str(environment.finalize(l_2_note))
+                    yield '\n\n'
+                l_2_note = missing
                 yield '| '
                 yield str(environment.finalize(environment.getattr((undefined(name='t') if l_0_t is missing else l_0_t), 'from')))
                 yield ' | '
@@ -643,6 +650,7 @@ def root(context, missing=missing, environment=environment):
                 for l_2_r in (undefined(name='relations') if l_1_relations is missing else l_1_relations):
                     l_2_role_of = resolve('role_of')
                     l_2_role_text = resolve('role_text')
+                    l_2_sure = resolve('sure')
                     l_2_gone = resolve('gone')
                     l_2_gone_text = resolve('gone_text')
                     _loop_vars = {}
@@ -656,6 +664,10 @@ def root(context, missing=missing, environment=environment):
                         yield ' ('
                         yield str(environment.finalize(context.call((undefined(name='role_text') if l_2_role_text is missing else l_2_role_text), context.call((undefined(name='role_of') if l_2_role_of is missing else l_2_role_of), environment.getattr(l_2_r, 'attrs'), _loop_vars=_loop_vars), _loop_vars=_loop_vars)))
                         yield ')'
+                    if context.call((undefined(name='sure') if l_2_sure is missing else l_2_sure), l_2_r, _loop_vars=_loop_vars):
+                        pass
+                        yield ', '
+                        yield str(environment.finalize(context.call((undefined(name='sure') if l_2_sure is missing else l_2_sure), l_2_r, _loop_vars=_loop_vars)))
                     yield ' | '
                     yield str(environment.finalize(t_10(environment.getattr(l_2_r, 'dst'))))
                     if (environment.getattr(l_2_r, 'id') in (undefined(name='gone') if l_2_gone is missing else l_2_gone)):
@@ -666,7 +678,7 @@ def root(context, missing=missing, environment=environment):
                     yield ' | '
                     yield str(environment.finalize(environment.getattr(l_2_r, 'source')))
                     yield ' |\n'
-                l_2_r = l_2_role_of = l_2_role_text = l_2_gone = l_2_gone_text = missing
+                l_2_r = l_2_role_of = l_2_role_text = l_2_sure = l_2_gone = l_2_gone_text = missing
                 yield '\n'
             else:
                 pass
@@ -699,7 +711,7 @@ def root(context, missing=missing, environment=environment):
                 pass
                 yield str(environment.finalize(environment.getattr((undefined(name='t') if l_0_t is missing else l_0_t), 'no_timeline')))
                 yield '\n\n'
-    l_1_part = l_1_entities_by_type = l_1_relations = l_1_timeline = missing
+    l_1_part = l_1_entities_by_type = l_1_relations = l_1_sure_notes = l_1_timeline = missing
 
 blocks = {}
-debug_info = '3=85&4=103&5=112&7=119&8=125&11=145&13=147&14=150&16=155&17=159&19=163&20=166&23=171&25=175&26=178&30=187&31=206&33=210&34=212&36=214&37=217&39=219&42=221&43=223&44=226&46=228&47=230&48=232&51=234&52=237&54=239&56=241&58=243&59=245&62=247&63=249&64=251&66=253&67=257&69=265&72=268&73=271&75=277&76=283&81=302&84=304&85=307&86=312&89=322&92=328&95=330&96=332&97=334&100=340&102=348&103=354&107=386&110=388&111=390&112=392&114=394&115=397&118=400&120=410&121=417&125=446&128=448&129=451&131=453&133=459&134=463&138=473&139=476&140=480&141=483&142=489&145=502&146=506&147=510&148=514&151=526&152=529&154=535&155=540&159=552&164=555&165=562&167=564&168=567&169=572&171=576&173=586&174=593&178=624&181=627&183=629&184=632&186=640&187=648&191=670&195=674&196=677&198=683&199=687&203=697'
+debug_info = '3=85&4=103&5=112&7=119&8=125&11=145&13=147&14=150&16=155&17=159&19=163&20=166&23=171&25=175&26=178&30=187&31=206&33=210&34=212&36=214&37=217&39=219&42=221&43=223&44=226&46=228&47=230&48=232&51=234&52=237&54=239&56=241&58=243&59=245&62=247&63=249&64=251&66=253&67=257&69=265&72=268&73=271&75=277&76=283&81=302&84=304&85=307&86=312&89=322&92=328&95=330&96=332&97=334&100=340&102=348&103=354&107=386&110=388&111=390&112=392&114=394&115=397&118=400&120=410&121=417&125=446&128=448&129=451&131=453&133=459&134=463&138=473&139=476&140=480&141=483&142=489&145=502&146=506&147=510&148=514&151=526&152=529&154=535&155=540&159=552&164=555&165=563&167=565&168=568&169=573&171=577&173=587&174=594&178=625&181=628&183=630&184=632&185=635&188=639&190=647&191=656&195=682&199=686&200=689&202=695&203=699&207=709'

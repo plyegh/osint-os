@@ -595,8 +595,10 @@ bring this Firefox; `osint security` shows it there when Kali has it.
 
 ## 1.1.0: packages (checked 2026-12-29)
 
-Two new entries in the package list, at the owner's request. Both come from Kali, signed; Debian's tracker and OSV have nothing open for these versions,
-and none of the CVEs is in CISA KEV (catalogue 2026.12.28). EPSS was not asked.
+Four new entries in the package list. `spice-vdagent` and `gir1.2-vte-2.91`: at the owner's request. `fcitx5-frontend-qt6`: without it no Hangul can be
+typed in the terminal (QTerminal, Qt 6). `libgtk-3-bin` was in the image already, as a dependency; the page renderer needs its `broadwayd`, so it is named now.
+All come from Kali, signed: versions and hashes are from its index of 2026-12-29, whose SHA-256 is the one in `InRelease`. No Critical or High with a fix
+is open for any of them, and none of their CVEs is in CISA KEV (catalogue 2026.12.28).
 
 | Package | Version | SHA-256 of the amd64 `.deb` | Why |
 |---|---|---|---|
@@ -604,6 +606,12 @@ and none of the CVEs is in CISA KEV (catalogue 2026.12.28). EPSS was not asked.
 | gir1.2-vte-2.91 | 0.84.1-1+b1 | `e0e8978c540a8aa2b2644fefcddf01b4ef73122cf39cb675d7cad345b7edfea6` | terminal in Studio |
 | libvte-2.91-0 | 0.84.1-1+b1 | `88c13557d0045e157e6e7e8e4b9dee96f2a6a924f529fa27bae4b483e59464db` | needed by it |
 | libvte-2.91-common | 0.84.1-1+b1 | `dd4c8284fc8f51c10e2d289fce935688d3e2548abe97ad19c80c9f21d90e617d` | needed by it |
+| libsimdutf35 | 9.3.0+really9.1.2-1 | `bdd29648959ed9e9e231c2f0d52a27f5118a6966149d5d40f02c06ac6891d8ed` | needed by libvte: checks and converts UTF-8 |
+| fcitx5-frontend-qt6 | 5.1.17-1 | `34e374c9aa7d4e094cbca1184cc0605f2d8c19a2f1239a2627280aae00d021bc` | Hangul in Qt 6 programs: terminal, KeePassXC |
+| libfcitx5-qt6-1 | 5.1.17-1 | `ef37f04964a409adbc5b8f7dbfee2cb26c8c6d871caa6d425443b3a8f5925f6e` | needed by it |
+| libfcitx5-qt-data | 5.1.17-1 | `7ac900169342d5c74003d85d13da144f06874baebc22329a895ebe394c864204` (all architectures) | needed by it |
+| libqt6waylandclient6 | 6.11.2+dfsg-5 | `d8a6af4e5f374c5c2b641bf5b643d787cf040406a66960a66ccd0be18bda3c52` | needed by it; in the image since before 1.0.1 |
+| libgtk-3-bin | 3.24.52-3 | `662fd05cac29935b0df66ab78815763d90d6941abeec53e814a9318c517f28a6` | `broadwayd` for pages with JavaScript; in the image before |
 
 Kali is a rolling archive: the hash is of the file that was read, a later build takes the version of its day.
 
@@ -612,6 +620,23 @@ Kali is a rolling archive: the hash is of the file that was read, a later build 
 | spice-vdagent | CVE-2026-57965 (integer and heap overflow, data from the host), CVE-2026-57966 (path of a transferred file) and CVE-2026-57964 (Debian gives no text) | 0.23.0-3 |
 | spice-vdagent | CVE-2020-25650, -25651, -25652, -25653 | 0.20.0-2 |
 | spice-vdagent | CVE-2017-15108 | 0.18.0-1 |
-| vte2.91 | CVE-2024-37535 | 0.76.3-6 |
+| vte2.91 | CVE-2024-37535 (OSV lists it for our version too; Debian's tracker, which OSV takes it from, says fixed) | 0.76.3-6 |
+| gtk+3.0 | CVE-2024-6655 | 3.24.43-1 |
+| gtk+3.0 | CVE-2013-7447, CVE-2014-1949 | 3.11.8-1 |
+| fcitx5-qt, simdutf | none known, neither in the tracker nor in OSV | - |
 
-`osint security` watches both. Known fault without a security effect: the agent crashes when its daemon ends.
+Still to come from Kali: `qt6-base` 6.11.2+dfsg-10. All Qt 6 programs of the image have used 6.11.2+dfsg-5 since before 1.0.1; `libqt6waylandclient6` is one
+library of the same source and is only used under Wayland (the desktop is X11). Debian has fixed eight CVEs since, none of them High. Kali's pool has the
+packages on 2026-12-29, its index does not name them yet: a build takes them as soon as it does.
+
+| CVE | CVSS 4.0 base | EPSS | Fixed in | What |
+|---|---|---|---|---|
+| CVE-2026-105923 | 6.7 Medium | 0.002 | -8 | an SVG picture stops a QML program |
+| CVE-2026-105924 | 6.8 Medium | not asked | -8 | CBOR to JSON, crash |
+| CVE-2026-15037 | 6.3 Medium | not asked | -6 | text written into XML without escaping |
+| CVE-2026-95620, -96432 | 5.9 Medium | 0.003 | -8 | an HTTP/2 server stops the program |
+| CVE-2026-131915 | 5.8 Medium | 0.003 | -10 | XML reader keeps old state |
+| CVE-2026-82292 | 5.7 Medium | 0.002 | -9 | XML document, crash |
+| CVE-2026-116337 | 2.3 Low | 0.004 | -9 | HTTP answer uses much memory |
+
+`osint security` watches all of them. Known fault without a security effect: the agent crashes when its daemon ends.

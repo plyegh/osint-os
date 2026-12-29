@@ -9,7 +9,7 @@ import { codesOf, distanceOf, framesOf, fromSender, listed, ocrLangsOf, signatur
 import { moduleTitle } from '../lib/modules.js';
 import { cameAlong, formatTs, hasInvisible, idnInfo, jsonText, visible } from '../lib/safe.js';
 import { MONO_TYPES, typeLabel } from '../lib/visual.js';
-import { ActorBadge, CopyButton, EntityChip, EntityIcon, HashText, StateIcon, TrustBadge } from './common.jsx';
+import { ActorBadge, Certainty, CertaintyNotes, CopyButton, EntityChip, EntityIcon, HashText, StateIcon, TrustBadge } from './common.jsx';
 import { incomingLabel, relationLabel } from './Graph.jsx';
 import { CountrySelect } from './Omni.jsx';
 import { GoneMark, WatchBox } from './Watch.jsx';
@@ -289,10 +289,10 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
                   {rels.slice(0, 100).map((r) => {
                     const other = r.src === ent.id ? r.dst : r.src;
                     const [ty, ...rest] = other.split(':');
-                    return <li key={r.id}><EntityChip type={ty} value={rest.join(':')} onClick={() => onSelect(other)} />{distanceOf(r) !== null && <span className="muted small"> {t('alike.distance', { n: distanceOf(r) })}</span>}{r.attrs?.messages > 0 && <span className="muted small"> {t('rel.messages', { n: r.attrs.messages })}</span>} <GoneMark gone={gone[r.id]} link modules={modules} tz={tz} /></li>;
+                    return <li key={r.id}><EntityChip type={ty} value={rest.join(':')} onClick={() => onSelect(other)} />{distanceOf(r) !== null && <span className="muted small"> {t('alike.distance', { n: distanceOf(r) })}</span>}{r.attrs?.messages > 0 && <span className="muted small"> {t('rel.messages', { n: r.attrs.messages })}</span>} <Certainty r={r} /> <GoneMark gone={gone[r.id]} link modules={modules} tz={tz} /></li>;
                   })}
                 </ul>{rels.some((r) => r.attrs?.role === 'looks_alike') && <p className="muted small">{t('alike.note')}</p>}</div>
-            ))}</details>
+            ))}<CertaintyNotes rels={Object.values(relGroups).flatMap((rels) => rels.slice(0, 100))} imported={imported} /></details>
         )}
         <details ref={notesRef} open={notes.length > 0 || !!note}><summary>{t('insp.notes', { n: notes.length })}</summary>
           <ul className="plain">

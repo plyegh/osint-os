@@ -57,7 +57,7 @@ code { background: var(--color-bg-inset); padding: 0 var(--space-1); border-radi
 .nav-glyph { font-size: var(--font-size-md); }
 .nav-label { max-width: 60px; text-align: center; line-height: 1.2; }
 .main { grid-area: main; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; position: relative; outline: none; }
-.main-scroll { flex: 1; min-height: 0; overflow: auto; }
+.main-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; }
 .run-strip { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-1) var(--space-3); min-height: 40px; background: var(--color-bg-surface-2); border-bottom: 1px solid var(--color-border-subtle); font-size: var(--font-size-sm); }
 .run-strip > * { flex: none; }
 .run-strip .run-input, .run-strip .muted { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -626,6 +626,17 @@ h2.first { margin-top: 0; }
 .report-view .page-head h1 { flex: 1; min-width: 0; }
 .report-frame { flex: 1; min-height: 240px; width: 100%; border: 1px solid var(--color-border-default); border-radius: var(--radius-md); background: Canvas; }
 
+/* ---------- how sure a connection is ---------- */
+.sure { display: inline-block; font-size: var(--font-size-sm); }
+.sure-both_ways { color: var(--color-status-success); }
+.sure-one_way { color: var(--color-status-warning); }
+.sure-note { margin: var(--space-1) 0 0; }
+.legend-hint { margin: var(--space-1) 0 0; max-width: 24ch; }
+.line-card { position: absolute; right: var(--space-3); bottom: var(--space-3); z-index: calc(var(--z-graph-overlay) + 1); width: min(320px, calc(100% - 2 * var(--space-3))); max-height: calc(100% - 2 * var(--space-3)); overflow: auto;
+  background: var(--color-bg-surface-2); border: 1px solid var(--color-border-default); border-radius: var(--radius-lg); box-shadow: var(--elevation-2); padding: var(--space-2) var(--space-3) var(--space-3); }
+.line-head { display: flex; align-items: center; justify-content: space-between; }
+.line-kind { margin: var(--space-1) 0; }
+
 /* ---------- small window: 1280x800 at 200 % is 640x400 (ux.md: reflow) ---------- */
 @media (max-width: 799px) {
   .app, .app.dock-open { grid-template-columns: var(--layout-nav-rail) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
@@ -635,6 +646,7 @@ h2.first { margin-top: 0; }
   .suggestion-panel { width: 100%; max-width: 100%; max-height: calc(100vh - 130px); padding: var(--space-2); }
   .module-row { grid-template-columns: 20px minmax(0, 1fr) auto; }
   .module-row .module-desc { grid-column: 2 / -1; }
+  .module-row > .level-badge { grid-area: 1 / 3; }      /* beside the name: in the column of the box it was cut */
   .panel-footer { flex-wrap: wrap; }
   .statusbar { flex-wrap: wrap; }
   .app.dock-open .dock { position: relative; grid-area: main; inset: auto; width: auto; min-width: 0; border-left: 0; }
@@ -643,6 +655,8 @@ h2.first { margin-top: 0; }
   .page.split, .settings, .report, .map-wrap { display: block; }
   .page.split, .settings, .map-wrap { height: auto; overflow: auto; }
   .split-side, .map-list { border-left: 0; border-top: 1px solid var(--color-border-subtle); padding: var(--space-3) 0; }
+  .map-list { padding: var(--space-3); }
+  .data-table .opt { display: none; }
   .settings-nav ul { display: flex; flex-wrap: wrap; margin-bottom: var(--space-4); }
   .settings-nav .nav-item { width: auto; padding: var(--space-1) var(--space-2); border-left: 0; border-bottom: 2px solid transparent; font-size: var(--font-size-sm); }
   .settings-nav .nav-item.active { border-bottom-color: var(--color-accent-default); }
@@ -654,6 +668,9 @@ h2.first { margin-top: 0; }
   .run-strip, .banner.run-notice, .view-switch { flex-wrap: wrap; }
   .input, select, textarea { max-width: 100%; }
   .page table { display: block; overflow-x: auto; max-width: 100%; }
+  .data-table .link-btn, .data-table .wrap, .data-table td:first-child { overflow-wrap: anywhere; }
+  .start-tiles { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .start-text { overflow-wrap: anywhere; }
   .btn { white-space: normal; }
   .investigate, .investigate > * { min-height: 0; }
 }

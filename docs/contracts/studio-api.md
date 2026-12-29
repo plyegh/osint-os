@@ -36,7 +36,7 @@ GET  /api/system                       -> hardening/net status summary (from `os
 GET  /api/cases | POST /api/cases {title?, name?, description, scope[]}   (title without a visible character -> 422, null = none)
 GET  /api/cases/{name}                 -> settings + counts
      here and in the list `imported`: null | {at, sha256, missing_evidence}; Studio shows it, notes and verdicts older than `at` came with the file
-PATCH /api/cases/{name} {title?, description?, scope?, allow_external_llm?}
+PATCH /api/cases/{name} {title?, description?, scope?, allow_external_llm?, ai_web?, ocr_langs?}
 GET  /api/detect?q=
 GET  /api/suggest?q=&category=&limit=
 GET  /api/modules
@@ -112,7 +112,7 @@ GET    /api/sources/keys                -> [{name, description, set: true|false|
 PUT    /api/sources/keys/{name} {value} -> 204 (name must be in core.secrets_store.SOURCE_KEYS; 400/404/503)
 DELETE /api/sources/keys/{name}         -> 204
 (A 422 never echoes the rejected input.)
-POST /api/ai/chat {case, provider, messages[]}              -> text/event-stream (assistant deltas, tool_call, approval_required)
+POST /api/ai/chat {case, provider, messages[]}              -> text/event-stream (assistant deltas, tool_call, approval_required, ai_web_required)
 ```
 
 ## 0.9.0: remove, and look at a report (docs/releases/0.9.0.md, A3 and A4)
@@ -130,3 +130,18 @@ Runs on a removed item stay in the history with `entity_id: null` and an empty i
 * `GET /api/docs` -> the offline guides that exist; `GET /api/docs/{name}/view` -> the page, in the confined view of reports. Names come from a fixed list.
 * Export answers have `path`. Report options have `tz`. An old `utc: true` in the settings becomes `tz: "UTC"`.
 * A connection that sends nothing for 10 s is closed; of more than 24 idle ones the longest idle goes.
+
+## 1.1.0: the AI beside the case
+* `ai_web` (bool) in `POST /api/cases`, `PATCH /api/cases/{name}`, the case and the list of cases: ai-gateway.md, "Visits by an AI".
+* Chat event `{"type": "ai_web_required", "case"}`, once per answer: the AI wanted to visit a page and the case does not allow it. Studio
+  shows the question; [Allow] sends the PATCH, then the investigator tells the AI to go on. Nothing is repeated by itself.
+* **The pane** is a terminal of the shell (VTE), not part of the page and not of the REST interface.
+  * page -> shell: `window.webkit.messageHandlers.assistant.postMessage(m)` with `m` = `{open: "claude"|"codex", case: "<name>"}` or
+    `{close: true}`. Exactly these keys, 1024 characters at most; anything else is dropped without an answer.
+  * shell -> page: event `osint-assistant` on `window`, `detail: {open: "claude"|"codex"|"", case: "<name>"|""}`, when the pane opens or closes.
+    A program that ended keeps its pane (with [Start again]), so `open` stays.
+  * The same program and case again: the pane gets the focus. Another one: the old one is closed first, its conversation ends.
+  * No handler (a browser, or a system without `gir1.2-vte-2.91`): the page shows `osint ai <name> --case <case>` to type in a terminal.
+  * The page asks for `allow_external_llm` before it sends `open`, in one question with `ai_web` (switched on beforehand). The shell
+    does not check it: without the permission the program starts, but the gateway shows it nothing of the case.
+  * With `tor-strict` the page offers neither; `osint ai` refuses, too.

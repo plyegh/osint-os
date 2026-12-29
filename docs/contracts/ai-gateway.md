@@ -40,7 +40,7 @@
     pivots leave it `untrusted`.
   * Residual: a scope entry covers its subdomains, so if the target itself is hostile and in scope, a
     name below it reaches its DNS server without an approval. Leave such domains out of the scope.
-* **Visits by an AI (2.0.0).** Case setting `ai_web` (bool, default false): one consent for the whole case instead of an
+* **Visits by an AI (1.1.0).** Case setting `ai_web` (bool, default false): one consent for the whole case instead of an
   approval per step. Only `cli` / `gui` can set it (`Case.update_settings` refuses and records every other actor), each
   change is in the audit log, an imported case never has it. `allow_ai_web = false` in the policy switches it off for
   the whole computer. When it is on, an AI may without an approval
@@ -93,8 +93,9 @@
 
 ## MCP server (`osint-mcp`, stdio only)
 * Official `mcp` Python SDK, stdio transport only — never listens on a socket.
-* Pre-configured for Claude Code (`~/.claude.json` → `mcpServers.osint`) and Codex
-  (`~/.codex/config.toml` → `[mcp_servers.osint]`) via `/etc/skel`.
+* Pre-configured for Claude Code (`.claude.json` → `mcpServers.osint`) and Codex (`.codex/config.toml` →
+  `[mcp_servers.osint]`) in the home of `osint-ai`, from `/usr/lib/osint-os/ai/templates/` (hook 0940). The investigator's
+  own home gets no agent configuration.
 * Grok: xAI "remote MCP" would require exposing the server to the internet → **not used**.
   Studio talks to xAI's OpenAI-compatible API with function calling, executed locally.
 
@@ -149,7 +150,10 @@ Therefore external agent CLIs run as a separate unprivileged user:
 * `osint ai claude|codex` installs the pinned CLI first when it is not there (password asked; one package from the
   npm registry, checked against the sha512 of our lockfile, no npm needed), then
   launches it as `osint-ai` via a single sudoers rule
-  (`osint ALL=(osint-ai) NOPASSWD: /usr/lib/osint-os/ai/launch *`) with a scrubbed environment.
+  (`osint ALL=(osint-ai) NOPASSWD:` exactly `/usr/lib/osint-os/ai/launch claude|codex [CASE]`) with a scrubbed environment.
+* `osint ai claude|codex --case NAME` (1.1.0; what the pane of Studio starts): the launcher checks the name again and puts it
+  into a fixed sentence for the program (`--append-system-prompt`, for Codex `developer_instructions`). It is information
+  only: what the program may read is decided by the gateway, from `allow_external_llm` of each case.
 * Approvals can only be resolved by uid `osint` through Studio or `osint approvals` — never via the socket.
 
 ## Studio ↔ AI interface (`osint_os.ai`) — implemented by ⑪, consumed by ⑫

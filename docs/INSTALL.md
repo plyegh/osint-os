@@ -127,11 +127,13 @@ install from this ISO, easy or manual, gets the hardening listed above
 ## 4. First steps
 
 * The first-login wizard asks for the language and the connection (Direct / Tor / Tor only; in a live
-  session for a password, too). OSINT Studio starts after it.
+  session for a password, too). In a VM with a SPICE port (UTM, virt-manager) it also asks about copy and paste. OSINT Studio starts after it.
 * The user guide (backup, what others can see, PDF, help) is in the OSINT OS menu and in Studio under
   Settings, About. It works offline: [GUIDE.md](GUIDE.md), Korean: [GUIDE.ko.md](GUIDE.ko.md).
 * Terminal: `osint doctor` (self-test), `osint case new demo --scope example.com`,
-  `osint run example.com`, `osint report --format html`. AI agents: `osint ai setup claude`.
+  `osint run example.com`, `osint report --format html`.
+* AI, if you want it: open a case in Studio, press **AI** and choose Claude Code or Codex; in a terminal `osint ai claude`.
+  The program is downloaded at the first start: [AI.md](AI.md).
 * Updates: the system looks for security updates of Kali every day; install them with **Updates** in the menu
   or `osint update`. `osint update --check` only shows them.
 * A new OSINT OS version, without reinstalling: section 5.
@@ -143,7 +145,7 @@ install from this ISO, easy or manual, gets the hardening listed above
 
 When a release has an update bundle (`osint-os-update-<version>.tar.gz`), an installed system goes to
 that version without a new ISO: cases, settings and API keys stay. A bundle updates
-exactly one version (1.0.1 updates 1.0.0); after skipping releases, apply the bundles one after the other.
+exactly one version (1.1.0 updates 1.0.1); after skipping releases, apply the bundles one after the other.
 
 1. Take a VM snapshot, if your VM program has them.
 2. Download the bundle inside the VM. Copy its SHA-256 from the release page.
@@ -151,7 +153,7 @@ exactly one version (1.0.1 updates 1.0.0); after skipping releases, apply the bu
 4. In a terminal (one command; put your file name and the published SHA-256 at the end):
 
    ```sh
-   sudo bash -c 'set -eu; d=$(mktemp -d /root/osint-update.XXXXXX); trap "rm -rf $d" EXIT; cp -- "$1" "$d/b.tgz"; echo "$2  $d/b.tgz" | sha256sum -c --quiet -; tar -C "$d" --no-same-owner -xzf "$d/b.tgz"; bash "$d"/osint-os-update-*/apply.sh ${3:-}' update ~/Downloads/osint-os-update-1.0.1.tar.gz PUT-THE-PUBLISHED-SHA256-HERE
+   sudo bash -c 'set -eu; d=$(mktemp -d /root/osint-update.XXXXXX); trap "rm -rf $d" EXIT; cp -- "$1" "$d/b.tgz"; echo "$2  $d/b.tgz" | sha256sum -c --quiet -; tar -C "$d" --no-same-owner -xzf "$d/b.tgz"; bash "$d"/osint-os-update-*/apply.sh ${3:-}' update ~/Downloads/osint-os-update-1.1.0.tar.gz PUT-THE-PUBLISHED-SHA256-HERE
    ```
 
    Add ` --check` at the very end to see what would change; nothing is changed then.
@@ -186,7 +188,8 @@ What it does:
 * refuses live sessions (use the new ISO), other versions, and older versions.
 
 Download: nothing for 0.4.0 to 0.5.0 and the versions after it, about 35 MB for 0.3.0 to 0.4.0 (23 MB package lists, 12 MB packages; 0.2.0 to 0.3.0 needed
-about 85 MB, 75 MB of it package lists). A bundle without new packages needs no network at all.
+about 85 MB, 75 MB of it package lists). The update to 1.1.0 downloads a few small packages (clipboard sharing, the
+terminal in Studio, Korean input in the terminal) and the package lists, so it needs the network. A bundle without new packages needs no network at all.
 
 ## 6. Live session instead of installing
 

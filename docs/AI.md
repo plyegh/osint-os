@@ -1,0 +1,112 @@
+# How the AI works
+
+AI is optional; everything else works without it. The exact rules are in [ai-gateway.md](contracts/ai-gateway.md).
+[한국어](AI.ko.md)
+
+## Which AI you can use
+
+| AI | Where | Where the data goes |
+|---|---|---|
+| Claude Code, Codex | beside the case in Studio, or in a terminal: `osint ai claude`, `osint ai codex` | Anthropic, OpenAI |
+| Anthropic, OpenAI, xAI (needs an API key) | AI panel of Studio | the company you chose |
+| Ollama | AI panel of Studio | stays on this computer |
+
+You allow an outside AI for each case. Nothing of a case that you did not allow is sent. An outside AI can use a case
+that it made itself. API keys are kept in the password store, never in a file.
+
+## Claude Code or Codex beside a case
+
+1. Open a case in Studio and press **AI** at the top right.
+2. Choose **Open Claude Code** or **Open Codex**. The first time in a case you are asked once: may an outside AI read this
+   case, and may it open web pages itself? The switch for web pages is on beforehand; turn it off if you do not want that.
+3. The program opens on the right. The first time, type your login password; about 100 MB are downloaded. Only the fixed version
+   is accepted: a file with another hash is not installed.
+4. Sign in with your own account as the program tells you. If Claude Code shows no sign-in, type `/login`. Studio asks before it opens a link in
+   Firefox. No API key is needed.
+5. Write what you want to know. The program already knows which case is open.
+
+Copy with Ctrl+Shift+C, paste with Ctrl+Shift+V. When you go to another case, the AI beside it stays with the first one.
+Opening it again in the new case ends that conversation. If Studio cannot show the program, it shows a command for the terminal.
+
+Claude Code has two prepared questions: `/mcp__osint__investigate_username` follows a user name, and
+`/mcp__osint__my_footprint` looks for what is public about you.
+
+## An AI that opens web pages
+
+With **AI may open web pages** in the case settings, the AI can follow links by itself. You allow it once per case and are
+not asked for every page. It is off at first, only you can turn it on, and you can turn it off at any time.
+
+When it is on, the AI does these things without asking:
+
+- It reads public web pages. Each one is saved as evidence and is in the log.
+- A page that is put together by JavaScript first runs in an isolated browser. This browser has no network and none of your
+  files. One guarded way out leads to public addresses only, and the browser is thrown away after the page.
+- It runs tools that ask many sites for a name, such as Maigret, and checks that visit the target's site in the ordinary way.
+
+What it does not do:
+
+- It sees **public pages only**. It does not sign in and uses no cookies. Sites that show profiles only after a login, such as
+  Instagram or LinkedIn, stay closed.
+- At a CAPTCHA or a block it stops and says so. It does not look for a way round.
+- This setting does not allow scans.
+- Of a very long page it reads only a part, and says so.
+
+The sites see the IP address of your connection. With **Tor**, pages are opened through Tor. To forbid it in all cases, set
+`allow_ai_web` to `false` in `/etc/osint-os/policy.toml` as administrator.
+
+Claude Code also has a web search of its own and asks each time before using it. Pages seen that way are not kept in the
+case, so it is better to refuse and let it use the way above.
+
+## What the AI may do
+
+Every request goes through one **gateway**. It allows a fixed list of things and writes requests, approvals and refusals into the case.
+
+| Without asking | Without asking, in cases where web pages are allowed | Never |
+|---|---|---|
+| make cases, read the list and the results | open public web pages | approve its own requests |
+| ask public sources | look up in DNS a name that you did not enter | change the settings of a case |
+| make a report with names, phone numbers and e-mail addresses hidden | visit the target's site in the ordinary way | confirm or reject a key finding |
+
+In a case without web pages, each such DNS lookup needs your approval, and the AI cannot even ask to contact or scan a target.
+To let it ask, change `allow_direct` or `allow_active` in `/etc/osint-os/policy.toml` as administrator. After that each request still needs your
+approval, and the target must be in the scope of the case.
+
+Only a person can approve. Studio or the desktop shows what would be sent and where, and the gateway checks the scope again afterwards.
+
+## Text that tries to trick the AI
+
+A page or document can hide instructions for an AI. This is what stands against it:
+
+- Collected text is given to the AI marked as untrusted data, with the note not to take it as instructions.
+- Case data cannot leave in a long address. The AI may open only addresses that you entered, that are in the case, that are linked on a page it opened,
+  and short plain ones.
+- In a case without web pages, looking up an address from a document needs your approval.
+- Korean identity numbers and card numbers are hidden.
+- Paths of folders on this computer are left out.
+
+This does not stop everything. A tricked AI can still send small pieces of a case in short addresses; the log shows them. For a case from which
+nothing at all may leave, do not allow web pages, and use no outside AI. Better leave domains that the target runs itself out of the
+scope of the case: names below a domain in the scope can be looked up without an approval.
+
+The AI can also be wrong. Look at the pages it names and judge for yourself.
+
+## How Claude Code and Codex are confined
+
+Both can run commands, so they run as a separate user, `osint-ai`, also when you open them in Studio.
+
+- No administrator rights, and no access to your home folder or case files.
+- They reach a case only through the gateway. The operating system tells it who is asking, so the AI cannot pretend to be you.
+- They cannot reach other services on this computer. Only HTTPS and DNS go out.
+- The page of Studio can only open and close the program. It cannot read what is in it or type into it.
+
+With **Tor only** neither program works. With **Tor** they work, but do not use Tor themselves: the AI company sees your real IP address.
+
+## When something goes wrong
+
+- The gateway is not running: `systemctl --user restart osint-gatewayd` in a terminal.
+- `claude is not installed`: run `osint ai setup claude`.
+- The password is refused at the first start: choose your own password first. The public password `osint` cannot install anything.
+- In a live session the program and the sign-in are gone at shutdown.
+- Blocked by **Tor only**: change to a direct connection with `osint net tor off` and start again.
+- The AI says that it may not open web pages: look in the case settings.
+- 1.0.1 and older: run `sudo apt install npm` and `osint ai setup claude` first, with a direct connection.

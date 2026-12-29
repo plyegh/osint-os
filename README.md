@@ -27,7 +27,7 @@ sources, keeps the evidence and helps you write the report.
 | **OSINT Studio** | Desktop app with cases, findings, graph, map, step-by-step guides and reports. English and Korean. |
 | **`osint` command** | The same engine in the terminal: `osint run --case demo example.com`. [All commands](docs/contracts/cli.md) |
 | **Tools** | Maigret, theHarvester, ExifTool and others, in fixed and checked versions. A searchable catalog lists about 1,960 more. |
-| **AI, if you want it** | Claude Code, Codex or your own provider can help with a case. Anything that touches the target needs your approval. [How it works](docs/contracts/ai-gateway.md) |
+| **AI, if you want it** | Claude Code or Codex works beside your case, signed in with your own account, or use your own provider. It opens web pages only in cases where you allow it; scans always need your approval. [How it works](docs/AI.md) |
 
 ![Graph of a case: domains, addresses and how they are connected](docs/design/screenshots/graph-en.png)
 

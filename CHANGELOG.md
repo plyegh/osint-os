@@ -2,6 +2,29 @@
 
 What changed in each version, newest first. [한국어](CHANGELOG.ko.md). Details and decisions are in [docs/releases](docs/releases).
 
+## 1.1.0 (2026-12-29)
+
+### New
+
+- **Claude Code or Codex beside your case.** Studio opens the program on the right, and it knows which case is open. You sign in with your own account: no API key, no separate terminal. It is downloaded at the first use, after your password.
+- **The AI can open public web pages itself**, when you allow it for the case. You are asked once per case, not for every page. It can also read pages that are put together by JavaScript, in a closed browser that cannot reach your files or your network. Every page is kept in the case. It never signs in anywhere and stops at CAPTCHAs and blocks. [How it works](docs/AI.md)
+- **Follow what a person links to.** New checks read a site at `github.io`, the profile links on a web page, and the accounts somebody proved on Keybase. The GitHub check now also reads the linked accounts and the profile text. The result keeps apart whether both sides link to each other or only one says so.
+- **Copy and paste between your computer and the virtual machine**, in UTM and virt-manager. It is off until you turn it on in the first setup or in the menu. Text and pictures, no files. While it is on, programs on one side can read what you copy on the other, passwords too. [How to turn it on](docs/INSTALL.md#copy-and-paste-with-your-computer)
+
+### Fixed
+
+- `osint` was not found with `sudo` and in a root terminal.
+- Claude Code and Codex could only be installed after adding a missing program (npm) by hand. It is not needed any more.
+- With the connection "Tor", Claude Code and Codex can be downloaded, through Tor. With "Tor only" they say at once that they do not work, and why.
+- Korean can be typed in the terminal and in KeePassXC. A part of the input method was missing there.
+- After choosing Korean in the first setup, the system no longer asks whether to rename the standard folders.
+
+### Good to know
+
+- What an outside AI reads from a case goes to its company. Claude Code and Codex do not use Tor, so that company sees your real IP address.
+- If you installed `spice-vdagent` yourself, the update turns it off. Turn it on again in the menu.
+- If you changed `/etc/osint-os/policy.toml`, your file stays, and the update adds what is new. If you had taken tools away from the AI there, it may not open web pages until you allow that in this file.
+
 ## 1.0.1 (2026-12-28)
 
 The first version offered to the public. It has everything of 1.0.0, which was tested but not published.

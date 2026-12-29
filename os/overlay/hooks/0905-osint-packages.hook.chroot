@@ -109,7 +109,7 @@ fi
 # recommends; the packages below must survive in any case.
 KEEP="xserver-xorg xserver-xorg-core lightdm-gtk-greeter qt6ct network-manager network-manager-applet nm-connection-editor network-manager-openvpn network-manager-openvpn-gnome
 orca onboard pipewire-pulse wireplumber xfce4 xfce4-screensaver lightdm thunar gvfs openssh-client
-firefox-esr tor nftables apparmor bubblewrap fcitx5-hangul gir1.2-webkit2-4.1 keepassxc
+firefox-esr tor nftables apparmor bubblewrap fcitx5-hangul fcitx5-frontend-qt6 gir1.2-webkit2-4.1 libgtk-3-bin keepassxc
 theharvester dnsrecon waymore gitxray gallery-dl yt-dlp ffmpeg poppler-utils tesseract-ocr
 libimage-exiftool-perl live-boot live-config fonts-dejavu-core
 atril osint-no-ghostscript poppler-data"

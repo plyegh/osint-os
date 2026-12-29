@@ -213,10 +213,12 @@ p,.text{orphans:3;widows:3}
 {% endfor %}
 <h3>{{ t.relations }}</h3>
 {% if relations %}
+{% for note in sure_notes %}<p class="small">{{ note }}</p>
+{% endfor %}
 <table>
 <thead><tr><th>{{ t.from }}</th><th style="width:19%">{{ t.kind }}</th><th>{{ t.to }}</th><th style="width:19%">{{ t.source }}</th></tr></thead>
 <tbody>
-{% for r in relations %}<tr><td>{{ r.src|thing }}</td><td>{{ r.kind|replace("_", " ") }}{% if role_of(r.attrs) %} ({{ role_text(role_of(r.attrs)) }}){% endif %}</td><td>{{ r.dst|thing }}{% if r.id in gone %}<br><span class="gone">{{ gone_text(r.id) }}</span>{% endif %}</td><td>{{ r.source }}</td></tr>
+{% for r in relations %}<tr><td>{{ r.src|thing }}</td><td>{{ r.kind|replace("_", " ") }}{% if role_of(r.attrs) %} ({{ role_text(role_of(r.attrs)) }}){% endif %}{% if sure(r) %}<br><span class="tag">{{ sure(r) }}</span>{% endif %}</td><td>{{ r.dst|thing }}{% if r.id in gone %}<br><span class="gone">{{ gone_text(r.id) }}</span>{% endif %}</td><td>{{ r.source }}</td></tr>
 {% endfor %}
 </tbody></table>
 {% else %}

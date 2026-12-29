@@ -56,6 +56,12 @@ rm -f /usr/lib/*/thunarx-3/thunar-apr.so /usr/lib/*/thunarx-3/thunar-wallpaper-p
 	/usr/share/Thunar/sendto/*.desktop
 [ -d /usr/share/Thunar/sendto ] && ls /usr/lib/*/thunarx-3/thunar-uca.so >/dev/null || die "file manager: package layout changed"
 
+# ---- standard folders ------------------------------------------------------------------------
+# After a change of the language this program asks at the login whether to rename Documents, Downloads and so on.
+# Our own entry (osint-folders.desktop) starts it without that question. /etc/dpkg/dpkg.cfg.d/osint-os keeps the
+# package's entry away in upgrades. The same path: migrations/1.1.0/migrate.sh, self-test desktop.folders.
+rm -f /etc/xdg/autostart/user-dirs-update-gtk.desktop
+
 # ---- new windows in the middle of the screen (wizard, dialogs) ------------------------------
 grep -q 'placement_ratio' "$X/xfwm4.xml" || sed -i \
 	's#^\(    \)\(<property name="workspace_count".*\)$#\1<property name="placement_mode" type="string" value="center"/>\n\1<property name="placement_ratio" type="int" value="100"/>\n\1\2#' "$X/xfwm4.xml"

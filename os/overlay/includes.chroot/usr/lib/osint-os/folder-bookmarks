@@ -1,0 +1,14 @@
+#!/bin/sh
+# folder-bookmarks - OSINT OS (role 3). At login, as the user: puts the standard folders (Documents, Downloads ...) into
+# the side pane of the file manager, once. xdg-user-dirs-gtk-update does that, but it also asks whether to rename the
+# folders when the language of the session is another one than theirs, so after every change in the wizard. It runs here
+# in the language that the folders were made in: then there is nothing to ask. The folders keep their names.
+set -eu
+conf="${XDG_CONFIG_HOME:-$HOME/.config}"
+[ ! -e "$conf/gtk-3.0/bookmarks" ] || exit 0
+made="$(head -c 32 "$conf/user-dirs.locale" 2>/dev/null)" || exit 0
+case "$made" in
+	C|en_US|ko_KR) ;;
+	*) exit 0 ;;      # a language that is not in the image: the program would ask
+esac
+LC_ALL="$made.UTF-8" exec /usr/bin/xdg-user-dirs-gtk-update

@@ -865,6 +865,14 @@ const en = {
   'link.kind.uuid': 'id (UUID)',
   'link.kind.ulid': 'id (ULID)',
   'link.kind.objectid': 'id (MongoDB form)',
+  'sure.both_ways': 'Linked both ways',
+  'sure.both_ways.hint': 'Linked both ways: each side names the other. This is strong evidence that both belong to the same person.',
+  'sure.one_way': 'Linked from one side only',
+  'sure.one_way.hint': 'Linked from one side only: the other side does not confirm it. It may be somebody else, so check it another way.',
+  'fact.namedBy': 'Named by this account',
+  'line.title': 'Connection',
+  'line.foundBy': 'Found by: {source}',
+  'line.hint': 'Click a line to see what it means',
 };
 
 const ko = {
@@ -1693,6 +1701,14 @@ const ko = {
   'link.kind.uuid': 'ID (UUID)',
   'link.kind.ulid': 'ID (ULID)',
   'link.kind.objectid': 'ID (MongoDB 모양)',
+  'sure.both_ways': '서로 연결됨',
+  'sure.both_ways.hint': '서로 연결됨: 양쪽이 서로를 가리켜요. 같은 사람이라는 강한 근거예요.',
+  'sure.one_way': '한쪽에서만 연결함',
+  'sure.one_way.hint': '한쪽에서만 연결함: 다른 쪽에서는 확인되지 않아요. 다른 사람일 수 있으니 다른 방법으로도 확인하세요.',
+  'fact.namedBy': '이 주소를 적은 계정',
+  'line.title': '연결',
+  'line.foundBy': '찾은 확인 작업: {source}',
+  'line.hint': '선을 누르면 어떤 연결인지 볼 수 있어요',
 };
 
 export const STRINGS = { en, ko };

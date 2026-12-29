@@ -52,6 +52,12 @@ profile osint-gatewayd flags=(attach_disconnected) {
   # open_page with render: WebKitGTK inside bwrap without a network (core/webrender.py). Python, bwrap and
   # broadwayd are covered by the engine rules; these are the two helpers of WebKit that it starts.
   /usr/lib/@{multiarch}/webkit2gtk-4.1/{WebKitWebProcess,WebKitNetworkProcess} ixr,
+  # Fonts that the administrator installed, as in abstractions/fonts: a page is laid out with them. Only root writes there.
+  /usr/local/share/fonts/{,**} r,
+  # WebKit asks for these and does without: the memory of the machine by zone and the lowest address for mmap. They say
+  # something about the kernel and nothing that a page needs: refused without a line in the log.
+  deny @{PROC}/zoneinfo r,
+  deny @{PROC}/sys/vm/mmap_min_addr r,
 
   signal (send, receive) peer=osint-gatewayd,
   signal (send, receive) peer=osint-parser,

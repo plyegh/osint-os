@@ -80,7 +80,8 @@ bottom-right, "Skip for now" only where marked. Steps:
 1. **Welcome** — what OSINT OS is, 3 bullets: passive by default · everything is logged ·
    you are responsible for legal use. Language switch (한국어 / English) here.
 2. **Security notes** (cannot skip; "I understand" checkbox enables Next) — VM isolation
-   facts from guideline §8.2: keep shared folders/clipboard/drag-and-drop off; NAT not
+   facts from guideline §8.2: keep shared folders and drag-and-drop off, clipboard sharing off unless
+   needed (own step in the shipped wizard since 1.1.0, only with a SPICE port, off by default); NAT not
    bridged; levels explained with the three LevelBadges; no breach DB / face recognition.
 3. **Change password** (cannot skip on installed systems; on live sessions shows "changes
    are lost at shutdown unless you use persistence" and allows skip). Two fields + strength
@@ -209,7 +210,7 @@ Wireframe: `wireframes/07-settings.md`.
   config), key state ("Key stored in keyring" / "No key") — the key itself is **never**
   displayed after saving; "Replace key…" opens a password field. "Test connection" button.
   Per-case "Allow external LLM" lives in the case settings, defaults off, and the AI panel
-  shows it (§6.1).
+  shows it (§6.1). Below it "AI may open web pages" (`ai_web`), also off by default.
 
 ## 4. Component inventory (for ⑫)
 
@@ -250,6 +251,16 @@ Background `canvas`; page sections `surface-1`; cards/popovers `surface-2`; menu
 ## 6. AI panel and approval cards
 
 Wireframe: `wireframes/05-ai-approval.md`.
+
+### 6.0 Claude Code or Codex beside the case (1.1.0, `gui/src/components/Assistant.jsx`)
+* A card at the top of the panel: [Open Claude Code] [Open Codex]. It needs no provider and no API key, so it is also there when none is set up.
+* First start in a case: one question in the card, not a dialog. It names the program and the company that gets what is read, and has the
+  switch "AI may open web pages" (on beforehand) with its hint. [Allow and open] / [Cancel]. Nothing is changed before that.
+* The program opens as a terminal at the right edge of the window (500 px, can be dragged) and the dock closes. Its header, made by the shell, names
+  program and case. When it ends, the pane stays with "… has ended." and [Start again].
+* The open pane belongs to another case than the page: the card says so, and that opening it again ends that conversation.
+* "Tor": the card says that the company sees the real IP address. "Tor only": a warning instead of the buttons. No terminal in this window: the command to copy.
+* In the chat of Studio, when the AI wants a page and the case does not allow it: a card with the question and [Allow]; then "Ask it to go on".
 
 ### 6.1 Panel
 * Header: ProviderSelect (Claude / OpenAI / Grok / Local) · model name (muted) · menu.

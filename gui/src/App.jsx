@@ -706,7 +706,7 @@ export default function App() {
                     next={{ more: (id) => setPivotFor({ id }), tools: () => { setToolWord(''); go('tools', 'people'); }, again: (value) => omniRef.current?.fill(value) }} />}</>} />}
               {!tiles && view === 'graph' && <GraphView caseName={caseName} graph={graph} selected={selected} onSelect={selectEntity}
                 onOpenInspector={(id) => { setSelected(id); setDock({ open: true, tab: 'inspector' }); }}
-                onPivot={(id) => setPivotFor({ id })} reduceMotion={prefs.reduceMotion} apiRef={graphApi} positions={positions.current} gone={watches.gone} />}
+                onPivot={(id) => setPivotFor({ id })} reduceMotion={prefs.reduceMotion} apiRef={graphApi} positions={positions.current} gone={watches.gone} modules={modules} imported={caseInfo?.imported} />}
               {!tiles && view === 'map' && <MapView graph={graph} selected={selected} onSelect={selectEntity} aim={mapAim} />}
               {!tiles && view === 'table' && <TableView caseName={caseName} graph={graph} selected={selected} onSelect={selectEntity} modules={modules} tz={tz} gone={watches.gone} type={tableType} setType={setTableType} imported={caseInfo?.imported} />}
               {!tiles && view === 'log' && <RunLogView results={run?.case === caseName ? results : []} onSelect={selectEntity} caseName={caseName}

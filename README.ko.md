@@ -27,7 +27,7 @@ OSINT OS는 Kali Linux를 바탕으로 만들었습니다. 링크나 이름, 주
 | **OSINT Studio** | 케이스, 핵심 발견, 관계도, 지도, 단계별 가이드, 보고서를 한곳에서 쓰는 앱입니다. 한국어와 영어를 지원합니다. |
 | **`osint` 명령** | 같은 기능을 터미널에서 씁니다. 예: `osint run --case demo example.com` ([명령 목록](docs/COMMANDS.ko.md)) |
 | **도구** | Maigret, theHarvester, ExifTool 등을 검사한 버전으로 고정해 넣었습니다. 도구 약 1,960개를 찾아볼 수 있는 목록도 있습니다. |
-| **AI (선택)** | Claude Code, Codex나 직접 고른 AI가 조사를 도울 수 있습니다. 대상에 접속하는 일은 사용자가 승인해야 합니다. ([작동 방식](docs/AI.ko.md)) |
+| **AI (선택)** | Claude Code나 Codex에 내 계정으로 로그인해 케이스 옆에서 쓰거나, 직접 고른 AI를 연결합니다. 웹페이지는 허용한 케이스에서만 열고, 스캔은 언제나 사용자가 승인해야 합니다. ([작동 방식](docs/AI.ko.md)) |
 
 ![케이스의 관계도: 도메인과 주소가 어떻게 이어지는지 보여 줍니다](docs/design/screenshots/graph-ko.png)
 

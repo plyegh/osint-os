@@ -77,7 +77,21 @@ The computer's clock stays in UTC, because a browser tells the sites you visit t
 
 ## 8. AI
 
-AI is off at first. When you turn it on, it can ask for checks only through one guarded gate, and you have to approve everything that contacts a target. With an outside AI, questions and results go to that company. You decide for each case. Do not use it for sensitive cases.
+AI is off at first, and everything works without it.
+
+1. Open a case and press **AI** at the top right.
+2. Choose **Open Claude Code** or **Open Codex**. The first time, Studio asks whether an outside AI may read this case, and whether it may open web pages.
+3. The program opens on the right. The first time it is downloaded; type your login password for that. Then sign in with your own account as the program tells you. Click a link in it to open it in Firefox. Copy with Ctrl+Shift+C, paste with Ctrl+Shift+V.
+4. Write what you want to know, for example: "Which accounts belong to the owner of this site?"
+
+An API key or a local model (Ollama) also works: set it up under **Settings**, **AI providers**.
+
+- **What the AI reads from the case goes to its company.** You decide for each case. Do not use an outside AI for sensitive cases.
+- With **AI may open web pages** on, the AI visits public pages without asking each time. The sites see a visit from your connection. Every page is kept in the case. You can turn this off at any time in the case settings.
+- It never signs in to a site and does not get past CAPTCHAs or blocks. Scans always need your approval.
+- What it reads on a page can be wrong, or written to mislead the AI. Check its findings yourself.
+- Claude Code and Codex do not use Tor and do not work with **Tor only**.
+- In a live session, set your own password first. The program and the sign-in are gone at shutdown.
 
 ## 9. When something goes wrong
 

@@ -181,10 +181,14 @@
 ### {{ t.relations }}
 
 {% if relations %}
+{% for note in sure_notes %}
+{{ note }}
+
+{% endfor %}
 | {{ t.from }} | {{ t.kind }} | {{ t.to }} | {{ t.source }} |
 |---|---|---|---|
 {% for r in relations %}
-| {{ r.src|thing }} | {{ r.kind }}{% if role_of(r.attrs) %} ({{ role_text(role_of(r.attrs)) }}){% endif %} | {{ r.dst|thing }}{% if r.id in gone %} ({{ gone_text(r.id) }}){% endif %} | {{ r.source }} |
+| {{ r.src|thing }} | {{ r.kind }}{% if role_of(r.attrs) %} ({{ role_text(role_of(r.attrs)) }}){% endif %}{% if sure(r) %}, {{ sure(r) }}{% endif %} | {{ r.dst|thing }}{% if r.id in gone %} ({{ gone_text(r.id) }}){% endif %} | {{ r.source }} |
 {% endfor %}
 
 {% else %}
