@@ -2,6 +2,30 @@
 
 What changed in each version, newest first. [한국어](CHANGELOG.ko.md). Details and decisions are in [docs/releases](docs/releases).
 
+## 1.3.0 (2026-12-31)
+
+### New
+
+- **The AI can look at a web page, not only read its text.** It gets a picture of the page with its images, so it also sees maps, signs and text in images. It can scroll down pages that load more, up to six times. This belongs to "AI may open web pages".
+- **The AI can look at the pictures of your case, if you allow it.** It can enlarge a part of a photo to read a small sign. The new setting "AI may see pictures" is off at first, and you turn it on for each case. [What this means](docs/AI.md#an-ai-that-sees-your-pictures)
+- **You see what the AI has seen.** The chat of Studio shows the pictures that were made for the AI. Pictures of web pages are kept in the case, also those for Claude Code and Codex, and the evidence page now shows them.
+- **Studio tells you when the AI was refused something.** When Claude Code or Codex wanted to open a page or see a picture and the case does not allow it, Studio says so and offers the switch.
+
+### Changed
+
+- **Cloud models of Ollama count as an outside AI.** Ollama can run a model on its own servers. Studio took such a model for one on your computer and did not ask. Now the case has to allow an outside AI first. The same holds when Ollama does not say where the model runs.
+- Studio shows what it means before you allow the AI to open web pages or see pictures.
+
+### Good to know
+
+- **Nothing in a picture can be hidden.** Identity numbers are masked in text, but not in a photo or in a picture of a web page. The AI also sees faces, bank cards and number plates. With an outside AI, the picture goes to its company.
+- The AI is told not to recognize or compare people by their face. This is an instruction to the AI, not a technical barrier.
+- The place and time stored in a photo are not sent with the picture.
+- In a case where you allowed web pages before 1.3.0, the AI gets no pictures of pages yet. Turn "AI may open web pages" off and on again to allow them.
+- The picture of a web page shows its top, about four screens. The AI does not press buttons such as "load more".
+- HEIC and AVIF photos cannot be shown to the AI. Save them as JPEG first. Some AI models cannot see pictures at all.
+- If you changed `/etc/osint-os/policy.toml`, your file stays, and the update adds what is new. If you had taken tools for reading a case away from the AI there, it does not get to see the pictures of a case. The update says so.
+
 ## 1.2.0 (2026-12-30)
 
 ### New

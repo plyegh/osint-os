@@ -11,13 +11,13 @@ import tomllib
 from pathlib import Path
 
 import pytest
-from test_migrate_1_1_0 import CHROOT, OLD, PATH_FORM, POLICY, Machine, values
+from test_migrate_1_1_0 import AS_1_2_0, CHROOT, OLD, PATH_FORM, POLICY, Machine, values
 from update_harness import System
 
 REPO = Path(__file__).resolve().parents[3]
 MIGRATIONS = REPO / "installer/update/migrations"
 JOIN = REPO / "installer/update/join.py"
-NOW = (CHROOT / POLICY).read_text()
+NOW = AS_1_2_0
 BEFORE = NOW.replace('"record", ', "")          # as 1.1.0 had it
 TEMPLATES = "usr/lib/osint-os/ai/templates/osint-ai"
 CLAUDE = (CHROOT / TEMPLATES / "claude-settings.json").read_text()
