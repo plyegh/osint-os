@@ -590,9 +590,12 @@ async def test_anthropic_gets_blocks_and_old_ones_go(shown, monkeypatch) -> None
 async def test_thinking_goes_when_what_came_before_it_changed(shown, monkeypatch) -> None:
     """The API ties thinking to all that was sent before it, and answers 400 when that is another text."""
     monkeypatch.setattr(P.AnthropicAdapter, "keep", 1)
-    think = [{"type": "content_block_start", "index": 7, "content_block": {"type": "thinking", "thinking": ""}},
-             {"type": "content_block_delta", "index": 7, "delta": {"type": "thinking_delta", "thinking": "hm"}},
-             {"type": "content_block_delta", "index": 7, "delta": {"type": "signature_delta", "signature": "s"}},
+    think = [{"type": "content_block_start", "index": 7,
+              "content_block": {"type": "thinking", "thinking": ""}},
+             {"type": "content_block_delta", "index": 7,
+              "delta": {"type": "thinking_delta", "thinking": "hm"}},
+             {"type": "content_block_delta", "index": 7,
+              "delta": {"type": "signature_delta", "signature": "s"}},
              {"type": "content_block_stop", "index": 7}]
     more = "".join(f"data: {json.dumps(x)}\n\n" for x in think).encode()
     rec = Recorder([*(ok(more + anthropic_tool_turn("look", {"picture": SHA}, f"t{i}")) for i in range(3)),
