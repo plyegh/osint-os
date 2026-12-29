@@ -563,7 +563,8 @@ def _b64(n: int) -> str:
     return base64.b64encode(b"picture %d" % n).decode()
 
 
-async def test_anthropic_gets_blocks_and_old_ones_go(shown) -> None:
+async def test_anthropic_gets_blocks_and_old_ones_go(shown, monkeypatch) -> None:
+    monkeypatch.setattr(P.AnthropicAdapter, "keep", 2)
     rec = Recorder(
         [
             *(ok(anthropic_tool_turn("look", {"picture": SHA}, f"t{i}")) for i in range(3)),
@@ -584,6 +585,23 @@ async def test_anthropic_gets_blocks_and_old_ones_go(shown) -> None:
     last = rec.requests[3].content.decode()
     assert _b64(0) not in last and _b64(1) in last and _b64(2) in last
     assert rec.body(3)["messages"][2]["content"][0]["content"][1] == {"type": "text", "text": P.GONE}
+
+
+async def test_thinking_goes_when_what_came_before_it_changed(shown, monkeypatch) -> None:
+    """The API ties thinking to all that was sent before it, and answers 400 when that is another text."""
+    monkeypatch.setattr(P.AnthropicAdapter, "keep", 1)
+    think = [{"type": "content_block_start", "index": 7, "content_block": {"type": "thinking", "thinking": ""}},
+             {"type": "content_block_delta", "index": 7, "delta": {"type": "thinking_delta", "thinking": "hm"}},
+             {"type": "content_block_delta", "index": 7, "delta": {"type": "signature_delta", "signature": "s"}},
+             {"type": "content_block_stop", "index": 7}]
+    more = "".join(f"data: {json.dumps(x)}\n\n" for x in think).encode()
+    rec = Recorder([*(ok(more + anthropic_tool_turn("look", {"picture": SHA}, f"t{i}")) for i in range(3)),
+                    ok(anthropic_text("x"))])
+    await shown("anthropic", rec)
+    kinds = [[b["type"] for m in rec.body(i)["messages"] if m["role"] == "assistant" for b in m["content"]]
+             for i in range(4)]
+    assert [k.count("thinking") for k in kinds] == [0, 1, 0, 0]
+    assert [k.count("tool_use") for k in kinds] == [0, 1, 2, 3]
 
 
 async def test_openai_and_xai_in_a_message_of_its_own_if_the_model_sees(shown) -> None:
