@@ -33,6 +33,8 @@ def main(argv: list[str] | None = None) -> int:
     if len(args) != 1 or args[0] not in NAMES:
         print("usage: osint ai claude|codex", file=sys.stderr)
         return 2
+    if setup.tor_only(args[0]):
+        return 1
     problem = gateway_problem(default_socket_path())
     if problem:
         print(f"osint: {problem}", file=sys.stderr)
@@ -40,6 +42,10 @@ def main(argv: list[str] | None = None) -> int:
     # first start: download it now
     if not (setup.CLI_ROOT / args[0]).is_dir() and not setup.install_cli(args[0]):
         return 1
+    if setup.read_net_mode(setup.NET_MODE_FILE) == "tor":
+        print(setup._t(f"Note: {args[0]} connects without Tor. Its company sees your real IP address.",
+                       f"참고: {args[0]}는 Tor를 거치지 않습니다. "
+                       "AI 회사에는 실제 IP 주소가 보입니다."), file=sys.stderr)
     argv_ = argv_for(args[0])
     os.execv(argv_[0], argv_)  # nosec B606 - fixed argv, validated name, no shell
     return 0  # pragma: no cover

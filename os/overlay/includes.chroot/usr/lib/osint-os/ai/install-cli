@@ -24,10 +24,12 @@ case "$1" in
 	*) die "usage: install-cli claude|codex" 64 ;;
 esac
 [ "$(id -u)" -eq 0 ] || die "must run as root" 77
-# npm would connect directly: no downloads in the Tor modes.
+# Tor: the download goes through Tor. Tor only: the firewall keeps the AI programs off the network, so
+# there is nothing to install for.
 # shellcheck source=SCRIPTDIR/../net-lib.sh
 . /usr/lib/osint-os/net-lib.sh
-[ "$(osint_net_mode)" = direct ] || die "downloads are off in Tor modes (switch with: osint net tor off)" 75
+[ "$(osint_net_mode)" != tor-strict ] || die "$name does not work in the mode \"Tor only\" (switch with: osint net tor off)" 75
+osint_net_setup || die "network mode unknown; not downloading anything (check: osint net status)" 75
 for f in package.json package-lock.json; do
 	[ -f "$LOCKS/$name/$f" ] || die "lockfile $LOCKS/$name/$f missing" 66
 done
@@ -61,7 +63,7 @@ tmp=$(mktemp -d "$ROOT/.install-$name.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT INT TERM
 cp "$LOCKS/$name/package.json" "$LOCKS/$name/package-lock.json" "$tmp/"
 echo "install-cli: downloading $url"
-/usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C.UTF-8 curl -q -S --progress-bar --fail --location --max-redirs 3 \
+/usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C.UTF-8 ${ALL_PROXY:+"ALL_PROXY=$ALL_PROXY"} curl -q -S --progress-bar --fail --location --max-redirs 3 \
 	--proto =https --proto-redir =https --connect-timeout 30 --max-time 3600 --max-filesize 629145600 \
 	-o "$tmp/package.tgz" -- "$url" || die "download failed. Check the connection and try again." 75
 echo "$sha  $tmp/package.tgz" | sha512sum --quiet --strict -c - || die "the file is not the pinned one; nothing was installed" 65

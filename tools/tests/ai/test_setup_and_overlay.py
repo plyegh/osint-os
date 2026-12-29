@@ -22,6 +22,13 @@ OVL = REPO / "os/overlay/includes.chroot"
 PINS = {"claude": ("@anthropic-ai/claude-code", "2.1.337"), "codex": ("@openai/codex", "0.175.0")}
 
 
+@pytest.fixture(autouse=True)
+def direct_connection(monkeypatch, tmp_path_factory) -> None:
+    mode = tmp_path_factory.mktemp("run") / "net-mode"
+    mode.write_text("direct\n")
+    monkeypatch.setattr(setup, "NET_MODE_FILE", str(mode))
+
+
 @pytest.mark.parametrize("cli", sorted(PINS))
 def test_lockfiles_are_exact_and_integrity_pinned(cli: str) -> None:
     pkg = json.loads((LOCKS / cli / "package.json").read_text())
@@ -174,8 +181,8 @@ def test_first_start_installs_the_cli(monkeypatch, tmp_path) -> None:
 
 
 # -- install-cli without npm: a stand-in for curl, everything else is real
-def _install(tmp_path: Path, *, good: bool = True,
-             address: str = "") -> tuple[subprocess.CompletedProcess, Path]:
+def _install(tmp_path: Path, *, good: bool = True, address: str = "", mode: str = "direct",
+             proxy: str = "") -> tuple[subprocess.CompletedProcess, Path]:
     arch = {"x86_64": "x64", "aarch64": "arm64"}[os.uname().machine]
     pkg = f"node_modules/@anthropic-ai/claude-code-linux-{arch}"
     data = io.BytesIO()
@@ -193,14 +200,15 @@ def _install(tmp_path: Path, *, good: bool = True,
         "resolved": address or "https://registry.npmjs.org/@anthropic-ai/x/-/x-1.0.0.tgz",
         "integrity": f"sha512-{digest}"}}}))
     (tmp_path / "file.tgz").write_bytes(raw)
-    copy = f'cp "{tmp_path}/file.tgz" "$2"\n'
+    copy = f'echo "$ALL_PROXY" > {tmp_path}/proxy\ncp "{tmp_path}/file.tgz" "$2"\n'
     (stubs / "curl").write_text('#!/bin/bash\nwhile [ "$1" != -o ]; do shift; done\n' + copy)
     (stubs / "id").write_text("#!/bin/sh\necho 0\n")
     (stubs / "chown").write_text("#!/bin/sh\n")
     (stubs / "install").write_text('#!/bin/sh\nfor d; do :; done\nmkdir -p "$d"\n')
     for f in stubs.iterdir():
         f.chmod(0o755)
-    (tmp_path / "net-lib.sh").write_text("osint_net_mode() { echo direct; }\n")
+    (tmp_path / "net-lib.sh").write_text(f"osint_net_mode() {{ echo {mode}; }}\n"
+                                         f"osint_net_setup() {{ ALL_PROXY={proxy}; }}\n")
     text = (OVL / "usr/lib/osint-os/ai/install-cli").read_text()
     for old, new in (("/usr/share/osint-os/ai-clis", str(tmp_path / "locks")),
                      ("/opt/osint-os/ai-clis", str(root)),
@@ -227,8 +235,37 @@ def test_install_cli_needs_no_npm(tmp_path) -> None:
 
 @pytest.mark.parametrize(("bad", "says"), [({"good": False}, "not the pinned one"),
                                            ({"address": "https://example.org/x.tgz"}, "bad lockfile"),
+                                           ({"mode": "tor-strict"}, "Tor only"),
                                            ({"address": "http://registry.npmjs.org/x.tgz"}, "bad lockfile")])
 def test_install_cli_refuses(tmp_path, bad, says) -> None:
     r, root = _install(tmp_path, **bad)
     assert r.returncode != 0 and says in r.stderr
     assert not (root / "claude").exists() and not list(root.glob(".install-*"))
+
+
+def test_install_cli_downloads_through_tor(tmp_path) -> None:
+    r, _ = _install(tmp_path, mode="tor", proxy="socks5h://osint-update@127.0.0.1:9050")
+    assert r.returncode == 0, r.stderr
+    assert (tmp_path / "proxy").read_text() == "socks5h://osint-update@127.0.0.1:9050\n"
+
+
+def test_tor_only_is_said_first(monkeypatch, capsys, tmp_path) -> None:
+    mode = tmp_path / "net-mode"
+    mode.write_text("tor-strict\n")
+    monkeypatch.setattr(setup, "NET_MODE_FILE", str(mode))
+    for name in ("install_cli", "ask_key"):
+        monkeypatch.setattr(setup, name, lambda *_a, **_k: pytest.fail("too late"))
+    monkeypatch.setattr("os.execv", lambda *_a: pytest.fail("must not start"))
+    monkeypatch.delenv("LC_ALL", raising=False)
+    monkeypatch.delenv("LC_MESSAGES", raising=False)
+    for lang, says in (("ko_KR.UTF-8", "Tor 전용"), ("en_US.UTF-8", "Tor only")):
+        monkeypatch.setenv("LANG", lang)
+        assert launch.main(["claude"]) == 1 and setup.main(["claude"]) == 1
+        e = capsys.readouterr().err
+        assert e.count(says) == 2 and e.count("osint net tor off") == 2
+
+
+def test_no_key_question_after_a_failed_installation(monkeypatch) -> None:
+    monkeypatch.setattr(setup, "install_cli", lambda _c: False)
+    monkeypatch.setattr(setup, "ask_key", lambda *_a, **_k: pytest.fail("asked"))
+    assert setup.main(["claude"]) == 1

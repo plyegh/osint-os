@@ -12,7 +12,7 @@ AI는 선택 기능이고, 쓰지 않아도 나머지 기능은 모두 그대로
 | Ollama | Studio의 AI 창 | 이 컴퓨터 안에서만 |
 
 Claude Code와 Codex는 처음 시작할 때 내려받습니다. 비밀번호만 입력하면 나머지는 자동입니다. 정해 둔 버전만 받고, 해시가 다르면
-설치하지 않습니다. 1.0.1까지는 먼저 `sudo apt install npm`과 `osint ai setup claude`를 실행해야 합니다. Tor를 쓰는 동안에는 받을 수 없습니다.
+설치하지 않습니다. 1.0.1까지는 먼저 `sudo apt install npm`과 `osint ai setup claude`를 실행해야 합니다.
 
 외부 AI는 케이스마다 따로 허락해야 합니다. 허락하지 않은 케이스의 자료는 보내지 않습니다. 외부 AI가 직접
 만든 케이스는 그 AI가 쓸 수 있습니다. API 키는 암호 저장소에 보관하고 파일에 적지 않습니다.
@@ -62,3 +62,7 @@ Tor만 쓰는 방식에서는 외부 AI에 연결되지 않습니다.
 
 `claude is not installed`라고 나오면 `osint ai setup claude`를 실행하세요. `npm is not installed`라고 나오면 1.0.1 이하 버전입니다.
 `sudo apt install npm`을 먼저 실행하세요.
+
+**Tor 전용**에서는 Claude Code와 Codex를 쓸 수 없습니다. `osint net tor off`로 직접 연결로 바꾼 뒤 다시 실행하세요. **Tor**에서는 쓸 수
+있지만, 이 두 프로그램은 Tor를 거치지 않아서 AI 회사에 실제 IP 주소가 보입니다. 1.0.1에서는 **Tor**에서도 설치할 수 없으니, 설치할 때만
+직접 연결로 바꾸세요.

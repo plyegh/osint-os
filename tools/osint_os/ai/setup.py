@@ -25,6 +25,7 @@ from pathlib import Path
 
 import httpx
 
+from ..config import read_net_mode
 from . import providers as P
 from .client import gateway_problem
 from .gatewayd import default_socket_path
@@ -34,6 +35,7 @@ SUDO = "/usr/bin/sudo"   # absolute: never resolve sudo through $PATH
 LOCKS = Path(os.environ.get("OSINT_AI_CLI_LOCKS", "/usr/share/osint-os/ai-clis"))
 CLI_ROOT = Path("/opt/osint-os/ai-clis")
 INSTALL_HELPER = "/usr/lib/osint-os/ai/install-cli"
+NET_MODE_FILE = "/run/osint-os/net-mode"
 TARGETS = {
     "claude": {"provider": "anthropic", "cli": "claude", "package": "@anthropic-ai/claude-code",
                "login": "inside Claude Code type /login (or use an Anthropic Console API key)"},
@@ -47,6 +49,29 @@ EXIT_OK, EXIT_USAGE, EXIT_FAIL = 0, 2, 1
 
 def _say(msg: str) -> None:
     print(msg, file=sys.stderr)
+
+
+def _t(en: str, ko: str) -> str:
+    """The sentences a first start depends on, in the language of the system."""
+    lang = os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or ""
+    return ko if lang.startswith("ko") else en
+
+
+def tor_only(cli: str) -> bool:
+    """In the mode "Tor only" the firewall blocks the AI programs: say so before anything is asked."""
+    if read_net_mode(NET_MODE_FILE) != "tor-strict":
+        return False
+    _say(_t(f"{cli} cannot be used in the mode \"Tor only\": this mode blocks every connection that does "
+            "not go through Tor, and so the AI.\n"
+            f"To use it, change to a direct connection:  osint net tor off\n"
+            f"Then start again:  osint ai {cli}\n"
+            "After that, the sites you ask see your real IP address.",
+            f"'Tor 전용'에서는 {cli}를 쓸 수 없습니다. "
+            "Tor를 거치지 않는 연결을 모두 막는 방식이라 AI도 막힙니다.\n"
+            f"쓰려면 직접 연결로 바꾸세요:  osint net tor off\n"
+            f"그다음 다시 실행하세요:  osint ai {cli}\n"
+            "직접 연결로 바꾸면 조사할 때 접속하는 사이트에 실제 IP 주소가 보입니다."))
+    return True
 
 
 def pinned_version(cli: str) -> str | None:
@@ -85,11 +110,14 @@ def install_cli(cli: str) -> bool:
     if not sys.stdin.isatty():
         _say(f"{cli}: installation needs your password; run `osint ai setup {cli}` in a terminal")
         return False
-    _say(f"Installing pinned {TARGETS[cli]['package']}@{pinned_version(cli)} "
-         "(about 100 MB, checked against its pinned hash). sudo will ask for your password.")
+    package = f"{TARGETS[cli]['package']}@{pinned_version(cli)}"
+    _say(_t(f"Installing {package} (about 100 MB, checked against its pinned hash). "
+            "sudo will ask for your password.",
+            f"{package}를 설치합니다. 약 100MB를 내려받고 해시를 확인합니다. 로그인 비밀번호를 입력하세요."))
     rc = subprocess.run([sudo, INSTALL_HELPER, cli], check=False).returncode  # nosec B603
     if rc != 0 or not cli_installed(cli):
-        _say(f"{cli}: installation failed (exit {rc})")
+        _say(_t(f"{cli} was not installed (exit {rc}). The reason is in the lines above.",
+                f"{cli}를 설치하지 못했습니다(종료 코드 {rc}). 이유는 바로 위에 나와 있습니다."))
         return False
     return True
 
@@ -151,8 +179,8 @@ def main(argv: list[str] | None = None) -> int:
     t = TARGETS[target]
     pid = t["provider"]
     ok = True
-    if t["cli"]:
-        ok = install_cli(t["cli"])
+    if t["cli"] and (tor_only(t["cli"]) or not install_cli(t["cli"])):
+        return EXIT_FAIL                    # no question about a key for a program that is not there
     if pid == "ollama":
         reachable = check_ollama()
         P.set_provider("ollama", enabled=True)
