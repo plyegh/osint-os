@@ -145,7 +145,7 @@ install from this ISO, easy or manual, gets the hardening listed above
 
 When a release has an update bundle (`osint-os-update-<version>.tar.gz`), an installed system goes to
 that version without a new ISO: cases, settings and API keys stay. A bundle updates
-exactly one version (1.1.0 updates 1.0.1); after skipping releases, apply the bundles one after the other.
+exactly one version (1.2.0 updates 1.1.0); after skipping releases, apply the bundles one after the other.
 
 1. Take a VM snapshot, if your VM program has them.
 2. Download the bundle inside the VM. Copy its SHA-256 from the release page.
@@ -153,7 +153,7 @@ exactly one version (1.1.0 updates 1.0.1); after skipping releases, apply the bu
 4. In a terminal (one command; put your file name and the published SHA-256 at the end):
 
    ```sh
-   sudo bash -c 'set -eu; d=$(mktemp -d /root/osint-update.XXXXXX); trap "rm -rf $d" EXIT; cp -- "$1" "$d/b.tgz"; echo "$2  $d/b.tgz" | sha256sum -c --quiet -; tar -C "$d" --no-same-owner -xzf "$d/b.tgz"; bash "$d"/osint-os-update-*/apply.sh ${3:-}' update ~/Downloads/osint-os-update-1.1.0.tar.gz PUT-THE-PUBLISHED-SHA256-HERE
+   sudo bash -c 'set -eu; d=$(mktemp -d /root/osint-update.XXXXXX); trap "rm -rf $d" EXIT; cp -- "$1" "$d/b.tgz"; echo "$2  $d/b.tgz" | sha256sum -c --quiet -; tar -C "$d" --no-same-owner -xzf "$d/b.tgz"; bash "$d"/osint-os-update-*/apply.sh ${3:-}' update ~/Downloads/osint-os-update-1.2.0.tar.gz PUT-THE-PUBLISHED-SHA256-HERE
    ```
 
    Add ` --check` at the very end to see what would change; nothing is changed then.

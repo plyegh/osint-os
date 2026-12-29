@@ -156,3 +156,7 @@ The audit log keeps type and value of a removed item; texts, notes and evidence 
   (ai-gateway.md). `case.update_settings(ai_web=...)` only by `cli` or `gui`: every other actor gets `PermissionError`, and the audit log
   records it. Not a bool: `TypeError`. An import does not take it over (`not_taken_over`). `create_case` has no such argument.
 * A page read by `open_page` is a run of the module `web.page`. It is in runs, history, evidence and reports, but not in `list_modules()`.
+
+## 1.2.0
+* Reports: each note has `by_ai` (bool) and `said` (certainty in words, or ""). `text` of a note by an AI is without `[sure]` and the like. HTML and
+  Markdown write "written by an AI, not checked by a person". Notes of an imported case say that they came with the file, not that an AI wrote them.

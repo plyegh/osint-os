@@ -2,6 +2,26 @@
 
 What changed in each version, newest first. [한국어](CHANGELOG.ko.md). Details and decisions are in [docs/releases](docs/releases).
 
+## 1.2.0 (2026-12-30)
+
+### New
+
+- **The AI keeps its conclusions in the case.** Each one is on the item it is about, with how sure the AI is and where you can read it. Studio shows them together under "What an AI put together". They are marked as written by an AI and not checked by a person, also in reports.
+- **Somebody else with the same name is kept apart.** When the AI judges an account to belong to another person, the graph shows it pale and the table marks it. Nothing is deleted.
+- **Links between accounts are checked by the system.** When the AI opens a page, the system compares its links with the accounts and pages of the case, and notes whether both sides link to each other or only one.
+- **More can be read.** The GitHub check now also reads the list of repositories and keeps the text of the README, and a new check reads the profile and latest posts of a Mastodon account. The AI can also read blogs at Naver. The posts of people who opted out of search at Mastodon are not read.
+
+### Changed
+
+- **The AI needs fewer steps.** It opens up to eight pages at once and gets shorter answers. In a test with made-up people, the same question took 21 tool calls instead of 39. This was one run with each version, with Claude Sonnet; your numbers will differ.
+- When a check does not fit what was entered, the AI is told why nothing ran and what the check takes.
+- Claude Code may use its own web search without asking. [What this means](docs/AI.md#the-web-search-of-the-ai-program)
+
+### Good to know
+
+- What Claude Code searches for goes to its company and is not in the log of the case. It can be a name from the case. The setting "AI may open web pages" does not turn this off. If that must not happen, do not allow an outside AI in the case.
+- The AI can be wrong, also when it says "sure". Look at the pages it names.
+
 ## 1.1.0 (2026-12-29)
 
 ### New

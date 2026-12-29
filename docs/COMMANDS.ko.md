@@ -38,11 +38,13 @@ osint report --lang ko                      # 한국어 보고서를 만듭니�
 | `osint modules` | 조사에 쓰는 모듈을 보여 줍니다 |
 | `osint catalog search 단어` | 도구 목록에서 찾습니다 |
 
-사람이 자기 페이지에 걸어 둔 프로필을 찾으려면 이렇게 합니다. 두 번째 명령은 그 사이트에 직접 접속합니다.
+사람이 자기 페이지에 걸어 둔 프로필을 찾으려면 이렇게 합니다. 첫 번째 명령은 GitHub의 저장소 목록과 README도 읽습니다. 두 번째와 세 번째 명령은
+그 사이트에 직접 접속합니다. 세 번째는 Mastodon 프로필과 최근 글을 읽습니다.
 
 ```sh
 osint run 이름 --type username -m person.github,person.github_site,person.keybase
 osint run https://example.com/ -m person.page_links --direct
+osint run https://서버/@이름 -m person.mastodon --direct
 ```
 
 기본값은 공개된 출처에만 묻는 것입니다. `--direct`는 대상에 직접 접속하고, `--active`는 대상을 능동적으로 점검합니다. `--active`는

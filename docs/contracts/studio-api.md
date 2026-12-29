@@ -145,3 +145,17 @@ Runs on a removed item stay in the history with `entity_id: null` and an empty i
   * The page asks for `allow_external_llm` before it sends `open`, in one question with `ai_web` (a button for both, a button without `ai_web`). The shell
     does not check it: without the permission the program starts, but the gateway shows it nothing of the case.
   * With `tor-strict` the page offers neither; `osint ai` refuses, too.
+
+## 1.2.0: what an AI wrote
+```
+GET /api/cases/{name}/ai-notes?limit=500   (1..2000) -> {total, items: [{id, entity_id, ts, actor, text}], someone_else: [entity ids]}
+```
+* `items`: the notes of AIs, newest first, each text cut at 8,000 characters. `total` counts all of them, also those over the limit. Notes that
+  came with an imported case are in it (`actor` begins with `imported:`).
+* `text` as `record` writes it (ai-gateway.md): `[sure|likely|weak|someone_else] ` and the text, then one address on each line. A note without
+  such a beginning is possible. It is untrusted text: a source opens only through the question for Firefox.
+* `someone_else`: items that an AI last judged to be somebody else. Imported notes do not count here.
+* Studio must say that an AI wrote it and that no person has checked it, wherever such a note is shown. Items in `someone_else` are pale
+  in the graph and marked in the table, except those that the investigator entered.
+* The AI beside the case writes without a word to the page, so Studio asks for `?limit=1` every 10 s and loads again when `total` is another number.
+* Finding `contacts`: `params.someone_else` (at most 5 values, left out when empty). `count` and `values` are without these items.

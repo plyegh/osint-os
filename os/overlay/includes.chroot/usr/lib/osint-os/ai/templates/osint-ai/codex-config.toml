@@ -5,6 +5,9 @@
 approval_policy = "on-request"
 sandbox_mode = "workspace-write"
 check_for_update_on_startup = false
+# Codex's own web search: from the index of OpenAI. "live" and "indexed" would also let the model open addresses of its
+# choice from OpenAI's computers, past the consent of the case and the check of what an address carries (open_page).
+web_search = "cached"
 
 [sandbox_workspace_write]
 network_access = false

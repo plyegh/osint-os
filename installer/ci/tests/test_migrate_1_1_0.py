@@ -17,12 +17,12 @@ PATH_FORM = re.compile(r"^(etc|usr|var/lib/osint-os)/[A-Za-z0-9._/@+-]+$")
 
 
 class Machine:
-    def __init__(self, base: Path):
+    def __init__(self, base: Path, migrate: Path = MIGRATE):
         self.root, self.bin, self.log = base / "root", base / "bin", base / "log"
         (self.root / "etc/systemd/system").mkdir(parents=True)
         self.bin.mkdir()
         self.enabled = False
-        text = MIGRATE.read_text()
+        text = migrate.read_text()
         text = re.sub(r"(?<![\w}*])/(?=etc/)", f"{self.root}/", text)
         text = re.sub(r'"/\$(f|FOLDERS)"', lambda m: f'"{self.root}/${m[1]}"', text)
         text = re.sub(r"\$\{(f|POLICY)#/\}", lambda m: f"${{{m[1]}#{self.root}/}}", text)
@@ -143,7 +143,7 @@ def test_folders_are_shown_in_the_language_they_were_made_in(tmp_path, made, boo
 
 # ------------------------------------------------------------------------------ policy.toml
 POLICY = "etc/osint-os/policy.toml"
-NOW = (CHROOT / POLICY).read_text()
+NOW = (CHROOT / POLICY).read_text().replace('"record", ', "")       # as 1.1.0 had it; "record" came with 1.2.0
 # as 1.0.0 and 1.0.1 had it
 OLD = """# OSINT OS — AI gateway policy (role 11). Safest defaults. Read by osint-gatewayd and Studio.
 [gateway]

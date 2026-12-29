@@ -105,3 +105,13 @@ from "could not ask" (`ModuleError`) all the same.
 * `person.page_links` (`direct`) and `person.github_site` (`passive`, `*.github.io`) do not follow a redirect to another host: the address is reported
   as a `url` entity and the note says that it was not visited. Modules that follow links between profiles set `certainty` (entities.md).
 * A program that reserves far more memory than it uses can be started with `ToolLimits(data=...)` (`RLIMIT_DATA`) instead of `memory`.
+
+## 1.2.0
+* `account` whose value is an http(s) address: the host in it is the target, as with a `url` (rule 2, and the case scope). A `direct` module that takes
+  `account` may contact this host, its subdomains and the port in the address. Accounts of chat exports are names and have no host.
+  Affected now: `person.mastodon` only. A new `direct` module with `account` in `input_types` must check the address itself: most accounts are at
+  a platform, not on a server of their owner.
+* `person.mastodon` (`direct`, `account` and `url`): asks only the server in the address, never the server a copy came from.
+* Codes of notes: `posts_opted_out` (the owner does not want to be found or indexed: profile only), `posts_not_read` (account suspended),
+  `copy_of_account` (this server has only a copy, posts can be missing).
+* A list that shows an account at one time belongs into `_AS_READ` of `core/store.py`, or a merge keeps old entries beside new ones (entities.md).

@@ -38,7 +38,10 @@ not asked for every page. It is off at first, only you can turn it on, and you c
 
 When it is on, the AI does these things without asking:
 
-- It reads public web pages. Each one is saved as evidence and is in the log.
+- It reads public web pages, up to eight in one step. Each one is saved as evidence and is in the log.
+- When it opens a page, the system compares the links with the accounts and pages of the case and notes whether both sides link to each other.
+- It reads blogs at Naver, which put the text into a frame, and the profile and latest posts of a Mastodon account. It does not read the posts of people
+  who opted out of search there.
 - A page that is put together by JavaScript first runs in an isolated browser. This browser has no network and none of your
   files. One guarded way out leads to public addresses only, and the browser is thrown away after the page.
 - It runs tools that ask many sites for a name, such as Maigret, and checks that visit the target's site in the ordinary way.
@@ -54,18 +57,35 @@ What it does not do:
 The sites see the IP address of your connection. With **Tor**, pages are opened through Tor. To forbid it in all cases, set
 `allow_ai_web` to `false` in `/etc/osint-os/policy.toml` as administrator.
 
-Claude Code also has a web search of its own and asks each time before using it. Pages seen that way are not kept in the
-case, so it is better to refuse and let it use the way above.
+### The web search of the AI program
+
+Claude Code also has a web search of its own. It may use it without asking, for example to look for a name.
+
+- What it searches for goes to the AI company, and may go from there to a search service. This can be a name from the case.
+- The search is not in the case and not in its log. Only pages that the AI then opens in the way above are kept.
+- **AI may open web pages** and `allow_ai_web` do not turn it off. If names must not be searched for, do not allow an outside AI in this case.
+
+## What the AI concludes
+
+The AI can write its conclusions into the case, each one on the item it is about. It says how sure it is (sure, likely, weak, or somebody
+else) and can name the pages where you can read it.
+
+- Studio shows them together under **What an AI put together**, and also in the details of each item.
+- They are marked as written by an AI and not checked by a person, also in reports. They are not key findings.
+- When the AI judges an account to be somebody else with the same name, the account stays in the case. The graph shows it pale and the table marks it.
+  Items that you entered yourself are not marked like this.
+- The AI cannot change or delete notes.
 
 ## What the AI may do
 
-Every request goes through one **gateway**. It allows a fixed list of things and writes requests, approvals and refusals into the case.
+Every request to a case goes through one **gateway**. It allows a fixed list of things and writes requests, approvals and refusals into the case.
 
 | Without asking | Without asking, in cases where web pages are allowed | Never |
 |---|---|---|
 | make cases, read the list and the results | open public web pages | approve its own requests |
 | ask public sources | look up in DNS a name that you did not enter | change the settings of a case |
 | make a report with names, phone numbers and e-mail addresses hidden | visit the target's site in the ordinary way | confirm or reject a key finding |
+| write its conclusions into the case, marked as its own | | change or delete notes |
 
 In a case without web pages, each such DNS lookup needs your approval, and the AI cannot even ask to contact or scan a target.
 To let it ask, change `allow_direct` or `allow_active` in `/etc/osint-os/policy.toml` as administrator. After that each request still needs your
@@ -77,14 +97,16 @@ Only a person can approve. Studio or the desktop shows what would be sent and wh
 
 A page or document can hide instructions for an AI. This is what stands against it:
 
-- Collected text is given to the AI marked as untrusted data, with the note not to take it as instructions.
+- Every answer to the AI says that the collected text in it is data and must not be taken as instructions.
+- When a page has text that talks to AI programs, the AI gets a warning. This finds only the usual wording.
 - Case data cannot leave in a long address. The AI may open only addresses that you entered, that are in the case, that are linked on a page it opened,
   and short plain ones.
 - In a case without web pages, looking up an address from a document needs your approval.
 - Korean identity numbers and card numbers are hidden.
 - Paths of folders on this computer are left out.
 
-This does not stop everything. A tricked AI can still send small pieces of a case in short addresses; the log shows them. For a case from which
+This does not stop everything. A tricked AI can still send small pieces of a case in short addresses; the log shows them. It can also put them into its
+own web search, and the log does not show that. For a case from which
 nothing at all may leave, do not allow web pages, and use no outside AI. Better leave domains that the target runs itself out of the
 scope of the case: names below a domain in the scope can be looked up without an approval.
 

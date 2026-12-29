@@ -18,6 +18,7 @@ shutdown, unless you started it with persistence.
 | Updates and the daily security check | Kali, Debian, CISA, FIRST (EPSS), OSV | Your IP address; OSV and EPSS also the packages and vulnerability numbers asked about |
 | You allow an outside AI for a case | The AI company you chose | Your questions, and those results of the case that the AI reads |
 | You start Claude Code or Codex | npm (the download, once); then Anthropic or OpenAI | npm: your IP address. The AI company: your account and your real IP address, also with the connection "Tor" |
+| Claude Code uses its own web search. It does not ask first | Anthropic, and possibly a search service it uses | The search words. They can hold names from the case |
 | You let the AI open web pages in a case | The sites it opens, and the servers their pages load from | The address of the page, your IP address or that of a Tor exit |
 | You turn on clipboard sharing in a virtual machine | Your own computer (the host) | What you copy in OSINT OS. Programs in OSINT OS can also read what you copy on the host |
 | You open a page in Firefox | The website | What every browser sends. Firefox does not use Tor unless you choose "Tor only" |
