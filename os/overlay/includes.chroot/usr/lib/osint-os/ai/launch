@@ -15,7 +15,7 @@ set -eu
 AI_HOME=/var/lib/osint-ai
 CLIS=/opt/osint-os/ai-clis
 
-die() { echo "osint-ai launch: $*" >&2; exit "${2:-64}"; }
+die() { echo "osint-ai launch: $1" >&2; exit "${2:-64}"; }
 
 [ "$#" -eq 1 ] || die "usage: launch claude|codex"
 name=$1

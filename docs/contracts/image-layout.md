@@ -5,6 +5,7 @@
 | `/opt/osint-os/venv/` | app virtualenv (Kali python3, hash-locked wheels, `osint_os` installed) | ⑨ |
 | `/opt/osint-os/tools/<name>/` | external Python tools, one venv each, hash-locked | ⑨ |
 | `/usr/local/bin/osint`, `osint-mcp` | thin wrappers into the venv | ⑨ |
+| `/usr/bin/osint` | starts `/usr/local/bin/osint`, for a `PATH` without `/usr/local/bin` (sudo, root terminal) | ③ |
 | `/usr/local/bin/osint-studio` | GUI shell (system python3 + gi) | ⑫ |
 | `/usr/local/bin/{atril,engrampa,mousepad,ristretto}` | start the program of that name through `open-file` (it starts from an empty home and shows only the opened file, or its case as `/case/<name>`; HARDENING #60) | ③ |
 | `/usr/local/share/applications` | our order of default openers; hides openers we do not confine | ③ |

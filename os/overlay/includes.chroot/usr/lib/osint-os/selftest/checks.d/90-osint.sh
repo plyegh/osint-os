@@ -12,6 +12,12 @@ if command -v osint >/dev/null 2>&1; then
 else
 	warn osint.cli "osint CLI not installed"
 fi
+# Also where PATH has no /usr/local/bin: "sudo osint", a root terminal (/usr/bin/osint).
+if v="$(cd / && timeout 20 env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin osint --version 2>&1 | head -n1)" && [[ "$v" == osint-os\ * ]]; then
+	pass osint.cli_sudo "$v"
+else
+	fail osint.cli_sudo "not found with the PATH of sudo: $v"
+fi
 
 # Text extraction (media.document_text, media.ocr): programs and language data.
 missing=""

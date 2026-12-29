@@ -1262,9 +1262,21 @@ def _needs_name(a: argparse.Namespace) -> bool:
                                                    or a.action == "new" and not a.title)
 
 
+# commands that work on the cases of whoever runs them
+_CASE_COMMANDS = {"approvals", "case", "entities", "findings", "graph", "item", "note", "pivot", "report",
+                  "run", "show", "suggest", "watch"}
+
+
+def _note_root(command: str) -> None:
+    """`sudo osint case list` shows the cases of root: say so."""
+    if os.geteuid() == 0 and os.environ.get("SUDO_USER") and command in _CASE_COMMANDS:
+        err("running as administrator: this uses the cases of root, not yours. Run it without sudo.")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     a = parser.parse_args(argv)
+    _note_root(a.command)
     if _needs_name(a) or (a.command == "catalog" and a.action in ("search", "show") and not a.arg):
         parser.error(f"{a.command} {a.action}: missing argument")
     try:

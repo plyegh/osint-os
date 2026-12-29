@@ -353,3 +353,19 @@ def test_words_of_net_and_catalog(capsys, monkeypatch) -> None:
     assert "tor: on|off|strict" in help_ and "lan: allow|deny" in help_
     rc, out, err = run(capsys, "catalog", "search", "번호판없는말")
     assert rc == 2 and not out and "matches" in err
+
+
+def test_sudo_says_whose_cases(monkeypatch, capsys) -> None:
+    monkeypatch.setattr("os.geteuid", lambda: 0)
+    monkeypatch.setenv("SUDO_USER", "osint")
+    cli._note_root("case")
+    assert "without sudo" in capsys.readouterr().err
+    cli._note_root("doctor")                      # the self-test is meant to run as root
+    monkeypatch.delenv("SUDO_USER")
+    cli._note_root("case")
+    assert capsys.readouterr().err == ""
+
+
+def test_case_commands_exist() -> None:
+    known = cli.build_parser()._subparsers._group_actions[0].choices      # type: ignore[union-attr]
+    assert set(known) >= cli._CASE_COMMANDS

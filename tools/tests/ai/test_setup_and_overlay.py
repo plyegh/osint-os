@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import base64
+import hashlib
+import io
 import json
+import os
 import re
 import shutil
 import subprocess
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -30,8 +35,8 @@ def test_lockfiles_are_exact_and_integrity_pinned(cli: str) -> None:
         assert meta["resolved"].startswith("https://registry.npmjs.org/"), path
         assert re.fullmatch(r"sha512-[A-Za-z0-9+/]+=*", meta["integrity"]), path
         assert ver in meta["version"], path
-    # claude-code declares a postinstall (copies the platform binary over a stub): we install with
-    # --ignore-scripts and exec the platform binary directly, so no package script ever runs.
+    # claude-code declares a postinstall (copies the platform binary over a stub): install-cli
+    # unpacks the platform package only and the program is started directly, so no package script ever runs.
     scripts = {k for k, m in entries.items() if m.get("hasInstallScript")}
     assert scripts <= {"node_modules/@anthropic-ai/claude-code"}
 
@@ -150,3 +155,80 @@ def test_setup_reports_a_stopped_gateway(monkeypatch, capsys, tmp_path) -> None:
     assert setup.main(["claude"]) == 0
     monkeypatch.setattr("os.execv", lambda *_a: pytest.fail("must not start the CLI"))
     assert launch.main(["claude"]) == 1
+
+
+def test_first_start_installs_the_cli(monkeypatch, tmp_path) -> None:
+    done: list[str] = []
+    started: list[list[str]] = []
+    monkeypatch.setattr(launch, "gateway_problem", lambda _p: None)
+    monkeypatch.setattr(setup, "CLI_ROOT", tmp_path)
+    monkeypatch.setattr("os.execv", lambda _p, argv: started.append(argv))
+    monkeypatch.setattr(setup, "install_cli", lambda c: bool(done.append(c)))
+    assert launch.main(["claude"]) == 1 and done == ["claude"] and not started   # failed: nothing starts
+    monkeypatch.setattr(setup, "install_cli", lambda c: not done.append(c))
+    launch.main(["claude"])
+    assert done == ["claude"] * 2 and len(started) == 1
+    (tmp_path / "claude").mkdir()
+    launch.main(["claude"])
+    assert done == ["claude"] * 2 and len(started) == 2      # there already: no download
+
+
+# -- install-cli without npm: a stand-in for curl, everything else is real
+def _install(tmp_path: Path, *, good: bool = True,
+             address: str = "") -> tuple[subprocess.CompletedProcess, Path]:
+    arch = {"x86_64": "x64", "aarch64": "arm64"}[os.uname().machine]
+    pkg = f"node_modules/@anthropic-ai/claude-code-linux-{arch}"
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode="w:gz") as tar:
+        info = tarfile.TarInfo("package/claude")
+        info.size = 4
+        tar.addfile(info, io.BytesIO(b"prog"))
+    raw = data.getvalue()
+    locks, root, stubs = tmp_path / "locks/claude", tmp_path / "root", tmp_path / "stubs"
+    for d in (locks, stubs):
+        d.mkdir(parents=True)
+    digest = base64.b64encode(hashlib.sha512(raw if good else b"other").digest()).decode()
+    (locks / "package.json").write_text("{}")
+    (locks / "package-lock.json").write_text(json.dumps({"packages": {pkg: {
+        "resolved": address or "https://registry.npmjs.org/@anthropic-ai/x/-/x-1.0.0.tgz",
+        "integrity": f"sha512-{digest}"}}}))
+    (tmp_path / "file.tgz").write_bytes(raw)
+    copy = f'cp "{tmp_path}/file.tgz" "$2"\n'
+    (stubs / "curl").write_text('#!/bin/bash\nwhile [ "$1" != -o ]; do shift; done\n' + copy)
+    (stubs / "id").write_text("#!/bin/sh\necho 0\n")
+    (stubs / "chown").write_text("#!/bin/sh\n")
+    (stubs / "install").write_text('#!/bin/sh\nfor d; do :; done\nmkdir -p "$d"\n')
+    for f in stubs.iterdir():
+        f.chmod(0o755)
+    (tmp_path / "net-lib.sh").write_text("osint_net_mode() { echo direct; }\n")
+    text = (OVL / "usr/lib/osint-os/ai/install-cli").read_text()
+    for old, new in (("/usr/share/osint-os/ai-clis", str(tmp_path / "locks")),
+                     ("/opt/osint-os/ai-clis", str(root)),
+                     (". /usr/lib/osint-os/net-lib.sh", f". {tmp_path}/net-lib.sh"),
+                     ("PATH=/usr/bin:/bin", f"PATH={stubs}:/usr/bin:/bin")):
+        assert old in text
+        text = text.replace(old, new)
+    script = tmp_path / "install-cli"
+    script.write_text(text)
+    r = subprocess.run(["sh", str(script), "claude"], capture_output=True, text=True, check=False,
+                       env={"PATH": f"{stubs}:/usr/bin:/bin"})
+    return r, root
+
+
+def test_install_cli_needs_no_npm(tmp_path) -> None:
+    r, root = _install(tmp_path)
+    assert r.returncode == 0, r.stderr
+    [prog] = root.glob("claude/node_modules/@anthropic-ai/claude-code-linux-*/claude")
+    assert prog.read_bytes() == b"prog" and os.access(prog, os.X_OK)
+    assert (root / "claude/package-lock.json").is_file()            # what cli_installed() compares
+    assert not list(root.glob("**/*.tgz")) and not list(root.glob(".install-*"))
+    assert "npm ci" not in (OVL / "usr/lib/osint-os/ai/install-cli").read_text()
+
+
+@pytest.mark.parametrize(("bad", "says"), [({"good": False}, "not the pinned one"),
+                                           ({"address": "https://example.org/x.tgz"}, "bad lockfile"),
+                                           ({"address": "http://registry.npmjs.org/x.tgz"}, "bad lockfile")])
+def test_install_cli_refuses(tmp_path, bad, says) -> None:
+    r, root = _install(tmp_path, **bad)
+    assert r.returncode != 0 and says in r.stderr
+    assert not (root / "claude").exists() and not list(root.glob(".install-*"))

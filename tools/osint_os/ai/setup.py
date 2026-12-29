@@ -1,7 +1,7 @@
 """``osint ai setup claude|codex|grok|ollama`` (called by ``osint_os.cli`` as ``main([provider])``).
 
-* claude / codex: install the **pinned** CLI (``npm ci --ignore-scripts`` from the lockfiles in
-  ``/usr/share/osint-os/ai-clis/<name>/``, integrity-checked by npm) into
+* claude / codex: install the **pinned** CLI (address and sha512 from the lockfiles in
+  ``/usr/share/osint-os/ai-clis/<name>/``; npm is not needed) into
   ``/opt/osint-os/ai-clis/<name>/`` via the root helper ``/usr/lib/osint-os/ai/install-cli``
   (asks for the investigator's sudo password; skipped when the image already ships it), then
   optionally store an API key for Studio's built-in agent. The CLI itself runs as ``osint-ai``
@@ -86,7 +86,7 @@ def install_cli(cli: str) -> bool:
         _say(f"{cli}: installation needs your password; run `osint ai setup {cli}` in a terminal")
         return False
     _say(f"Installing pinned {TARGETS[cli]['package']}@{pinned_version(cli)} "
-         "(npm ci --ignore-scripts, integrity-checked). sudo will ask for your password.")
+         "(about 100 MB, checked against its pinned hash). sudo will ask for your password.")
     rc = subprocess.run([sudo, INSTALL_HELPER, cli], check=False).returncode  # nosec B603
     if rc != 0 or not cli_installed(cli):
         _say(f"{cli}: installation failed (exit {rc})")

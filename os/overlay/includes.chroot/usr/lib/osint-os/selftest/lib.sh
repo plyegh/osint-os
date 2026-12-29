@@ -21,7 +21,7 @@ selftest_boot() { grep -qw 'osint\.selftest=1' /proc/cmdline; }
 # needs_root <id>: prints SKIP and returns 1 when not root.
 needs_root() {
 	if is_root; then return 0; fi
-	skip "$1" "needs root (checked after every boot; now: sudo /usr/local/bin/osint doctor)"
+	skip "$1" "needs root (checked after every boot; now: sudo osint doctor)"
 	return 1
 }
 

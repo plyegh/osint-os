@@ -4,10 +4,11 @@
 # (called by `osint ai setup claude|codex`; asks for the investigator's password — there is no
 # NOPASSWD rule for this). Also usable by role 9 at image build time.
 #
-# * exact versions + sha512 integrity from /usr/share/osint-os/ai-clis/<name>/package-lock.json
-#   (`npm ci` refuses any mismatch); public npm registry only; no `latest`, no curl|sh
-# * --ignore-scripts: no package code runs at install time. Claude Code's postinstall only
-#   copies the platform binary over a stub; the launcher execs the platform binary directly.
+# * the one package with the program for this processor: exact version, address and sha512 from
+#   /usr/share/osint-os/ai-clis/<name>/package-lock.json. A file with another hash is not unpacked;
+#   public npm registry only; no `latest`, no curl|sh
+# * no npm: it is not in the image (it would bring Node.js and hundreds of packages), and no code of a
+#   package runs at install time. The launcher execs the program directly.
 # * installs into a fresh directory and swaps it in atomically; root-owned, not writable by
 #   osint or osint-ai
 set -eu
@@ -15,7 +16,7 @@ set -eu
 LOCKS=/usr/share/osint-os/ai-clis
 ROOT=/opt/osint-os/ai-clis
 
-die() { echo "install-cli: $*" >&2; exit "${2:-1}"; }
+die() { echo "install-cli: $1" >&2; exit "${2:-1}"; }
 
 [ "$#" -eq 1 ] || die "usage: install-cli claude|codex" 64
 case "$1" in
@@ -27,25 +28,9 @@ esac
 # shellcheck source=SCRIPTDIR/../net-lib.sh
 . /usr/lib/osint-os/net-lib.sh
 [ "$(osint_net_mode)" = direct ] || die "downloads are off in Tor modes (switch with: osint net tor off)" 75
-npm=$(command -v npm) || die "npm is not installed (apt install npm)" 69
 for f in package.json package-lock.json; do
 	[ -f "$LOCKS/$name/$f" ] || die "lockfile $LOCKS/$name/$f missing" 66
 done
-
-umask 022
-install -d -o root -g root -m 0755 "$ROOT"
-tmp=$(mktemp -d "$ROOT/.install-$name.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT INT TERM
-cp "$LOCKS/$name/package.json" "$LOCKS/$name/package-lock.json" "$tmp/"
-(
-	cd "$tmp"
-	/usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME="$tmp/.home" \
-		npm_config_cache="$tmp/.cache" npm_config_userconfig="$tmp/.npmrc-user" \
-		npm_config_globalconfig="$tmp/.npmrc-global" npm_config_update_notifier=false \
-		"$npm" ci --ignore-scripts --omit=dev --no-audit --no-fund \
-		--registry=https://registry.npmjs.org/
-)
-rm -rf "$tmp/.home" "$tmp/.cache"
 
 case "$(uname -m)" in
 	x86_64) narch=x64 triple=x86_64-unknown-linux-musl ;;
@@ -53,11 +38,37 @@ case "$(uname -m)" in
 	*) die "unsupported architecture" 69 ;;
 esac
 if [ "$name" = claude ]; then
-	bin="$tmp/node_modules/@anthropic-ai/claude-code-linux-$narch/claude"
+	pkg="node_modules/@anthropic-ai/claude-code-linux-$narch" bin=claude
 else
-	bin="$tmp/node_modules/@openai/codex-linux-$narch/vendor/$triple/bin/codex"
+	pkg="node_modules/@openai/codex-linux-$narch" bin="vendor/$triple/bin/codex"
 fi
-[ -x "$bin" ] || die "platform binary missing after install: $bin"
+
+# "<address> <sha512, hex>" of the package, from our own root-owned lockfile
+# shellcheck disable=SC2016
+entry=$(/usr/bin/python3 -I -c '
+import base64, json, re, sys
+e = json.load(open(sys.argv[1], encoding="utf-8"))["packages"][sys.argv[2]]
+kind, _, digest = e["integrity"].partition("-")
+raw = base64.b64decode(digest, validate=True)
+if kind != "sha512" or len(raw) != 64: sys.exit("no sha512")
+if not re.fullmatch(r"https://registry\.npmjs\.org/[A-Za-z0-9@/._-]+\.tgz", e["resolved"]): sys.exit("unexpected address")
+print(e["resolved"], raw.hex())' "$LOCKS/$name/package-lock.json" "$pkg") || die "bad lockfile for $name" 66
+url=${entry% *} sha=${entry#* }
+
+umask 022
+install -d -o root -g root -m 0755 "$ROOT"
+tmp=$(mktemp -d "$ROOT/.install-$name.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT INT TERM
+cp "$LOCKS/$name/package.json" "$LOCKS/$name/package-lock.json" "$tmp/"
+echo "install-cli: downloading $url"
+/usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C.UTF-8 curl -q -S --progress-bar --fail --location --max-redirs 3 \
+	--proto =https --proto-redir =https --connect-timeout 30 --max-time 3600 --max-filesize 629145600 \
+	-o "$tmp/package.tgz" -- "$url" || die "download failed. Check the connection and try again." 75
+echo "$sha  $tmp/package.tgz" | sha512sum --quiet --strict -c - || die "the file is not the pinned one; nothing was installed" 65
+mkdir -p "$tmp/$pkg"
+tar -xzf "$tmp/package.tgz" -C "$tmp/$pkg" --strip-components=1 --no-same-owner --no-same-permissions
+rm -f "$tmp/package.tgz"
+chmod 0755 "$tmp/$pkg/$bin" 2>/dev/null || die "the program is missing in the package: $bin"
 
 chown -R root:root "$tmp"
 chmod -R u+rwX,go+rX,go-w "$tmp"

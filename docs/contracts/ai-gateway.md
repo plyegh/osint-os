@@ -110,7 +110,9 @@ Therefore external agent CLIs run as a separate unprivileged user:
   `osint_os.ai.client.gateway_problem(path) -> str | None`.
 * `osint-mcp` (stdio, spawned by Claude Code / Codex as `osint-ai`) is a thin client forwarding
   MCP tool calls to the socket. It has no direct case access.
-* `osint ai claude|codex` launches the pinned CLI as `osint-ai` via a single sudoers rule
+* `osint ai claude|codex` installs the pinned CLI first when it is not there (password asked; one package from the
+  npm registry, checked against the sha512 of our lockfile, no npm needed), then
+  launches it as `osint-ai` via a single sudoers rule
   (`osint ALL=(osint-ai) NOPASSWD: /usr/lib/osint-os/ai/launch *`) with a scrubbed environment.
 * Approvals can only be resolved by uid `osint` through Studio or `osint approvals` — never via the socket.
 

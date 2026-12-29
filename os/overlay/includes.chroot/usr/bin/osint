@@ -1,0 +1,4 @@
+#!/bin/sh
+# OSINT OS (role 3): the `osint` command where PATH has no /usr/local/bin: sudo (its secure_path leaves it out), the
+# root terminal, programs started with PATH=/usr/bin:/bin. Everywhere else /usr/local/bin/osint is found first.
+exec /usr/local/bin/osint "$@"

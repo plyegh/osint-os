@@ -84,7 +84,7 @@ for d in "$PAYLOAD"/ai-clis/*/; do
 done
 install -m 0644 -o root -g root "$PAYLOAD/BUILDINFO" "$SHARE/BUILDINFO"
 # overlay files (live-build copies includes.chroot without modes)
-for f in "$LIBEXEC/install-tool" "$LIBEXEC/osint-update" /usr/local/bin/osint /usr/local/bin/osint-mcp; do
+for f in "$LIBEXEC/install-tool" "$LIBEXEC/osint-update" /usr/local/bin/osint /usr/local/bin/osint-mcp /usr/bin/osint; do
 	[ -f "$f" ] || fail "$f missing from overlay"
 	chown root:root "$f"; chmod 0755 "$f"
 done

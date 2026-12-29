@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import sys
 
+from . import setup
 from .client import gateway_problem
 from .gatewayd import default_socket_path
 
@@ -35,6 +36,9 @@ def main(argv: list[str] | None = None) -> int:
     problem = gateway_problem(default_socket_path())
     if problem:
         print(f"osint: {problem}", file=sys.stderr)
+        return 1
+    # first start: download it now
+    if not (setup.CLI_ROOT / args[0]).is_dir() and not setup.install_cli(args[0]):
         return 1
     argv_ = argv_for(args[0])
     os.execv(argv_[0], argv_)  # nosec B606 - fixed argv, validated name, no shell
