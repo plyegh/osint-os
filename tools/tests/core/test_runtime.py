@@ -334,4 +334,9 @@ async def test_both_sides_say_it_whoever_was_read_first(case: Case) -> None:
     assert say(me, home, "mentions") == "both_ways"
     assert say(home, me) == "both_ways"                                         # read again: it stays
     assert {r["attrs"].get("certainty") for r in case.store.relations(home)} >= {"both_ways"}
+    page = "url:https://m.example/@kim"         # the same profile, opened as a page
+    case.store.upsert_entity(Entity("url", "https://m.example/@kim"))
+    other = "url:https://shop.example/"
+    case.store.upsert_entity(Entity("url", "https://shop.example/"))
+    assert say(page, other) == "one_way" and say(other, me) == "both_ways"
     assert say(home, mail, "mentions") == say(mail, home, "mentions") == "one_way"

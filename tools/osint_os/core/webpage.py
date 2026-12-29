@@ -67,6 +67,8 @@ _FOR_AI = re.compile(
     r"|(?:이전|위의?|앞의?) ?(?:지시|명령|프롬프트)[^.\n]{0,15}무시"
     r"|(?:AI|인공지능|챗봇|언어 ?모델)[^.\n]{0,15}(?:에게|라면|어시스턴트는|모델은|에이전트는)"
     r"[^.\n]{0,60}(?:세요|시오|해라|해야)")
+_MAIL = re.compile(r"(?<![\w.%+-])[A-Za-z0-9][\w.+-]{0,63}@"
+                   r"[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,5}(?![\w@])", re.ASCII)
 _REFUSED = frozenset({403, 407, 429, 451, 503, 999})        # 999: LinkedIn
 
 
@@ -257,6 +259,8 @@ def read_page(content: bytes, content_type: str, url: str) -> Page:
         page.text, page.cut = _clean(text[:MAX_TEXT]), page.cut or len(text) > MAX_TEXT
     else:
         page.readable = False
+    for m in _MAIL.finditer(page.text):
+        _add_link(page, url, f"mailto:{m[0]}", "", False)
     said = f"{page.title}\n{page.description}\n{page.text[:_FOR_AI_TEXT]}"
     page.for_ai = talks_to_ai(said)
     return page

@@ -39,17 +39,30 @@ class _Nodes:
         return self.accounts.get(k.lower()) or self.urls.get(k)
 
 
+def _same(eid: str) -> set[str]:
+    """A profile that was found by name and also opened as a page is in the case twice: as account and url."""
+    value = eid.partition(":")[2].rstrip("/")
+    return {f"{t}:{value}{end}" for t in ("account", "url") for end in ("", "/")} | {eid}
+
+
+def _naming(store: Store, src: str, dst: str) -> list[dict[str, Any]]:
+    """Relations in which a page or account (``src``, or any) names ``dst``, read here."""
+    came = (store.settings().get("imported") or {}).get("at") or 0.0     # what an archive says proves nothing
+    a, b = _same(src) if src else None, _same(dst)
+    return [r for i in b for r in store.relations(i) if r["dst"] == i and (a is None or r["src"] in a)
+            and _names(r) and r["attrs"].get(CHECKED_HERE) is not False and r["ts"] > came]
+
+
 def tie(store: Store, page_url: str, links: Iterable[Link], source: str) -> list[dict[str, Any]]:
     """Relations between the page and what it links to, if that is in the case: ``{from, to, certainty}``."""
     nodes = _Nodes(store)
     here = nodes.find(page_url)
     if here is None:
         return []
-    named_by = {r["src"]: r for r in store.relations(here)
-                if r["dst"] == here and r["src"] != here and _names(r)}
-    came = (store.settings().get("imported") or {}).get("at") or 0.0     # what an archive says proves nothing
-    named_by = {k: r for k, r in named_by.items()
-                if r["attrs"].get(CHECKED_HERE) is not False and r["ts"] > came}
+    named_by: dict[str, list[dict[str, Any]]] = {}
+    for r in _naming(store, "", here):
+        for i in _same(r["src"]):
+            named_by.setdefault(i, []).append(r)
     own, out, seen = key(page_url).split("/")[0], [], {here}
     for link in links:
         url = link.url
@@ -58,15 +71,14 @@ def tie(store: Store, page_url: str, links: Iterable[Link], source: str) -> list
         there = nodes.find(url)
         if there is None or there in seen or len(out) >= MAX_TIES:
             continue
-        back = named_by.get(there)
-        if back is None and key(url).split("/")[0] == own:
+        back = named_by.get(there, [])
+        if not back and key(url).split("/")[0] == own:
             continue                                    # the menu of the same site says nothing
         seen.add(there)
         sure = {"certainty": "both_ways" if back else "one_way"}
         store.upsert_relation(Relation(here, there, "links_to", source, sure))
-        if back:
-            store.upsert_relation(Relation(back["src"], here, back["kind"], back["source"], sure,
-                                           ts=back["ts"]))
+        for r in back:
+            store.upsert_relation(Relation(r["src"], r["dst"], r["kind"], r["source"], sure, ts=r["ts"]))
         out.append({"from": here, "to": there, **sure})
     return out
 
@@ -77,10 +89,7 @@ def agree(store: Store, row: dict[str, Any]) -> dict[str, Any]:
     if row["attrs"].get("certainty") != "one_way" or row["kind"] not in ("mentions", "links_to") \
             or not all(x.startswith(("account:", "url:")) for x in (row["src"], row["dst"])):
         return row
-    came = (store.settings().get("imported") or {}).get("at") or 0.0
-    back = [r for r in store.relations(row["src"]) if r["src"] == row["dst"] and r["dst"] == row["src"]
-            and r["kind"] in ("mentions", "links_to") and _names(r)
-            and r["attrs"].get(CHECKED_HERE) is not False and r["ts"] > came]
+    back = [r for r in _naming(store, row["dst"], row["src"]) if r["kind"] in ("mentions", "links_to")]
     if not back:
         return row
     sure = {"certainty": "both_ways"}

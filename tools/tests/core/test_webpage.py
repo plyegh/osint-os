@@ -100,3 +100,14 @@ async def test_a_page_is_read_in_a_process_that_can_be_stopped(monkeypatch) -> N
     monkeypatch.setattr(webpage, "READ_SECONDS", 0.01)
     with pytest.raises(ModuleError):
         await webpage.read_apart(b"<p>", "text/html", URL)
+
+
+def test_addresses_for_mail_are_found_in_the_text_too() -> None:
+    from osint_os.core.webpage import read_page
+    html = ("<p>외주 문의: kim.studio@mail.example. 또는 <a href='mailto:kim@b.example'>메일</a>. "
+            "@kim, a@b, x@@y.z</p>")
+    page = read_page(html.encode(), "text/html; charset=utf-8", "https://a.example/")
+    assert page.emails == ["kim@b.example", "kim.studio@mail.example"]
+    began = time.monotonic()
+    read_page(("<p>" + "a." * 200_000 + "a@" * 50_000 + "</p>").encode(), "text/html", "https://a.example/")
+    assert time.monotonic() - began < 5
