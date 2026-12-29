@@ -237,5 +237,20 @@ export function nextLinks(attrs) {
   return { links: out.slice(0, links).slice(0, 40), tools: out.slice(links, links + 20) };
 }
 
+const objects = (v, max) => (Array.isArray(v) ? v : []).filter(isObj).slice(0, max);
+const web = (v) => (/^https?:\/\/\S+$/i.test(text(v)) ? text(v) : '');
+/** What an account shows of itself: {fields, repos, languages, posts, readme}, plain strings; empty where there is nothing. */
+export function profileOf(attrs) {
+  const a = attrs || {};
+  return {
+    fields: objects(a.fields, 50).map((f) => ({ name: text(f.name), value: text(f.value), url: web(f.value), verified: text(f.verified_at) })).filter((f) => f.name || f.value),
+    repos: objects(a.repos, 100).map((r) => ({ name: text(r.name) || '?', description: text(r.description), homepage: web(r.homepage), language: text(r.language),
+      stars: Number(r.stars) || 0, pushed: text(r.pushed), fork: r.fork === true })),
+    languages: Array.isArray(a.languages) ? list(a.languages) : '',
+    posts: objects(a.posts, 100).map((p) => ({ date: text(p.date), text: text(p.text), url: web(p.url) })).filter((p) => p.text || p.url),
+    readme: text(a.readme),
+  };
+}
+
 export const fingerprints = (attrs) => ['sha256', 'sha1', 'md5'].filter((k) => typeof attrs?.[k] === 'string')
   .map((k) => [k.toUpperCase().replace('SHA', 'SHA-'), attrs[k]]);

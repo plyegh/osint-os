@@ -58,10 +58,11 @@ from ..core.case import (
 from ..core.detect import INVISIBLE, mask_sensitive, sensitive_kind
 from ..core.entities import ENTITY_TYPES, LEVEL_ORDER, Entity, InvalidEntity, normalize
 from ..core.errors import CaseBusy, CaseDamaged, CaseNotFound, CaseUnavailable, InvalidCaseName, MaskTimeout
-from ..core.findings import findings, set_status
+from ..core.findings import findings, set_status, verdicts
 from ..core.fsutil import ensure_private_dir, private_umask, write_private
 from ..core.registry import entity_from_id
 from ..core.scope import in_scope
+from ..core.store import IMPORTED
 from . import system
 from .security import COOKIE_NAME, CSRF_HEADER, Auth, GuardMiddleware, parse_cookie, read_token_fd
 from .streams import RunManager, RunState, sse_relay
@@ -84,6 +85,7 @@ MAX_BODY = 1 << 20
 MAX_UPLOAD = 512 << 20     # an added case file or a case archive; streamed to disk, never held in memory
 UPLOAD_PATH = re.compile(r"/api/cases/(?:import|[^/]{1,64}/files)")
 IMPORT_PREFIX = ".tmp-import-"
+MAX_AI_NOTE = 8000        # text and ten addresses (ai/policy.py)
 UPLOAD_IDLE = 60.0         # seconds without a single byte: an upload that stalled is given up
 IMPORT_STALE = 6 * 3600.0  # seconds; an archive this old was left by a Studio that was killed
 VIEW_PATH = re.compile(r"/api/(?:cases/[^/]{1,64}/reports/[^/]{1,128}|docs/[A-Z_]{1,20})/view")
@@ -932,6 +934,19 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
         with _mapped_errors(), studio.case(name) as case:
             case.add_note(entity_id[:4200], body.text, ACTOR)
             return {"ok": True}
+
+    @app.get("/api/cases/{name}/ai-notes", dependencies=authed)
+    def ai_notes(name: str, limit: int = Query(500, ge=1, le=2000)) -> dict[str, Any]:
+        """What an AI wrote into the case, the newest first. ``someone_else``: the items that an AI here (not
+        the sender of an imported case) last judged to be somebody else."""
+        with _mapped_errors(), studio.case(name) as case:
+            notes = case.store.notes()
+        by_ai = [n for n in notes if n["actor"].removeprefix(IMPORTED).startswith(("ai:", "mcp:"))]
+        keep = ("id", "entity_id", "ts", "actor")
+        return {"total": len(by_ai),
+                "items": [{**{k: n[k] for k in keep}, "text": n["text"][:MAX_AI_NOTE]}
+                          for n in by_ai[::-1][:limit]],
+                "someone_else": [k for k, v in verdicts(notes).items() if v == "someone_else"]}
 
     @app.get("/api/cases/{name}/findings", dependencies=authed)
     def get_findings(name: str) -> list[dict[str, Any]]:

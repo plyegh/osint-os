@@ -107,8 +107,10 @@ export function describeFinding(f, { t, lang, nodes, modules }) {
     }
     case 'contacts': {
       const values = Array.isArray(p.values) ? p.values : [];
+      const others = Array.isArray(p.someone_else) ? p.someone_else : [];        // an AI said so
       return { ...out(t('finding.contacts', { list: `${typeLabel(str(p.type), lang)} ${Number(p.count) || values.length}` })),
-        sub: [str(values.map((v) => middle(String(v), 60))) + (p.count > values.length ? ', …' : '')], icon: str(p.type) };
+        sub: [str(values.map((v) => middle(String(v), 60))) + (p.count > values.length ? ', …' : ''),
+          others.length ? t('finding.contacts.else', { list: str(others.map((v) => middle(String(v), 60))) }) : ''].filter(Boolean), icon: str(p.type) };
     }
     case 'edited_with': {
       const date = fileDate(p.date) || str(p.date);

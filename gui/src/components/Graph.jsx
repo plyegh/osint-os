@@ -42,6 +42,7 @@ function graphStyle() {
     ...typeRules,
     { selector: 'node[trust = "analyst"]', style: { 'border-width': 2, 'border-color': cssVar('--color-trust-analyst') } },
     { selector: 'node.key', style: { 'min-zoomed-font-size': 0, 'z-index': 10 } },
+    { selector: 'node.other', style: { 'background-opacity': 0.3, 'background-image-opacity': 0.6, 'text-opacity': 0.6 } },         // somebody else, says an AI
     { selector: 'node.mute', style: { 'text-opacity': 0, 'text-background-opacity': 0 } },
     { selector: 'edge', style: {
       width: 1.5, 'line-color': line, 'font-family': font, 'curve-style': 'straight', 'target-arrow-shape': 'triangle',
@@ -145,7 +146,7 @@ export function GraphView(props) {       // not lazy(): React shows its placehol
 }
 
 /** `whole`: all loaded items, `graph`: those that are drawn. */
-function GraphCanvas({ caseName, graph, whole, selected, onSelect, onOpenInspector, onPivot, reduceMotion, apiRef, positions, gone, modules, imported }) {
+function GraphCanvas({ caseName, graph, whole, selected, onSelect, onOpenInspector, onPivot, reduceMotion, apiRef, positions, gone, others, modules, imported }) {
   const { t, lang } = useT();
   const host = useRef(null);
   const frame = useRef(null);           // says that it is busy: cytoscape draws again after any change of an attribute of its own box
@@ -393,6 +394,11 @@ function GraphCanvas({ caseName, graph, whole, selected, onSelect, onOpenInspect
     cy.batch(() => { cy.elements().removeClass('gone'); Object.keys(gone || {}).forEach((id) => cy.getElementById(id).addClass('gone')); });
   }, [gone, graph]);
 
+  useEffect(() => {
+    const cy = cyRef.current;
+    cy?.batch(() => cy.nodes().forEach((n) => { n.toggleClass('other', !!others?.has(n.id())); }));
+  }, [others, graph]);
+
   // selection highlighting: neighbours 100 %, others 35 %
   function highlight() {
     const cy = cyRef.current;
@@ -556,6 +562,7 @@ function GraphCanvas({ caseName, graph, whole, selected, onSelect, onOpenInspect
           </ul>
           {graph.edges.size > 0 && <p className="legend-hint muted">{t('line.hint')}</p>}
           {Object.keys(gone || {}).length > 0 && <p className="legend-gone">{t('gone.legend')}</p>}
+          {others?.size > 0 && <p className="legend-hint muted">{t('ainote.legend')}</p>}
         </details>
       )}
       {graph.edges.has(line) && <LineCard key={line} caseName={caseName} edge={graph.edges.get(line)} modules={modules} imported={imported}
@@ -609,7 +616,7 @@ function useSearch(caseName, on, q, type, graph) {
   return st;
 }
 
-export function TableView({ caseName, graph, selected, onSelect, modules, tz, gone, type = '', setType, imported }) {
+export function TableView({ caseName, graph, selected, onSelect, modules, tz, gone, others, type = '', setType, imported }) {
   const { t, lang } = useT();
   const [q, setQ] = useState('');
   const [sort, setSort] = useState(['type', 1]);
@@ -653,7 +660,8 @@ export function TableView({ caseName, graph, selected, onSelect, modules, tz, go
                 <td><EntityIcon type={n.type} size={14} /> {typeLabel(n.type, lang)}</td>
                 <td><button type="button" className={`link-btn ${MONO_TYPES.has(n.type) ? 'mono' : ''}`}
                   onClick={() => onSelect(n.id)}>{middle(n.value, 64)}</button>
-                  {gone?.[n.id] && <div><GoneMark gone={gone[n.id]} modules={modules} tz={tz} /></div>}</td>
+                  {gone?.[n.id] && <div><GoneMark gone={gone[n.id]} modules={modules} tz={tz} /></div>}
+                  {others?.has(n.id) && <div><span className="said said-someone_else">{t('ainote.elseTag')}</span></div>}</td>
                 <td className="muted opt">{(n.sources || []).filter((m) => m !== 'input').map((m) => moduleTitle(m, lang, modules)).join(', ')}</td>
                 <td><TrustBadge trust={n.trust} theirs={cameAlong(n, imported)} /></td>
                 <td className="muted nowrap opt">{formatTs(n.last_seen, tz)}</td>

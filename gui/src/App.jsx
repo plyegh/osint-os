@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { addAll, AddFilesButton } from './components/AddFiles.jsx';
+import { AiNotesPanel, useAiNotes } from './components/AiNotes.jsx';
 import { AIPanel } from './components/AIPanel.jsx';
 import { useAssistant } from './components/Assistant.jsx';
 import { caseLabel, CasesPage, NewCaseDialog } from './components/Cases.jsx';
@@ -136,6 +137,9 @@ export default function App() {
   const dockOpen = dock.open && (dock.tab === 'ai' || inspecting);
   const findings = useFindings(caseName, dataVersion);
   const watches = useWatches(caseName, dataVersion);
+  const aiNotes = useAiNotes(caseName, dataVersion, () => changed());
+  // what the investigator added stays as it is, whatever an AI says about it
+  const others = useMemo(() => new Set([...aiNotes.others].filter((id) => graph.nodes.get(id)?.trust !== 'analyst')), [aiNotes.others, graph.nodes]);
   useEffect(() => {
     const box = newWatch && document.getElementById(`watch-${newWatch}`);
     if (box) { box.focus(); setNewWatch(null); }
@@ -703,12 +707,13 @@ export default function App() {
                 onInvestigate={(value) => omniRef.current?.fill(value)} busy={live}
                 top={<>{(findings.list || []).some((f) => f.status !== 'open') && <ImportedNote imported={caseInfo?.imported} tz={tz} />}
                   {!live && ended[caseName] && <RunResults runs={ended[caseName]} modules={modules} onSelect={selectEntity} onClose={() => setEnded((e) => ({ ...e, [caseName]: undefined }))} onOcrLangs={ocrLangs}
-                    next={{ more: (id) => setPivotFor({ id }), tools: () => { setToolWord(''); go('tools', 'people'); }, again: (value) => omniRef.current?.fill(value) }} />}</>} />}
+                    next={{ more: (id) => setPivotFor({ id }), tools: () => { setToolWord(''); go('tools', 'people'); }, again: (value) => omniRef.current?.fill(value) }} />}
+                  <AiNotesPanel key={caseName} notes={aiNotes} nodes={graph.nodes} onSelect={selectEntity} tz={tz} /></>} />}
               {!tiles && view === 'graph' && <GraphView caseName={caseName} graph={graph} selected={selected} onSelect={selectEntity}
                 onOpenInspector={(id) => { setSelected(id); setDock({ open: true, tab: 'inspector' }); }}
-                onPivot={(id) => setPivotFor({ id })} reduceMotion={prefs.reduceMotion} apiRef={graphApi} positions={positions.current} gone={watches.gone} modules={modules} imported={caseInfo?.imported} />}
+                onPivot={(id) => setPivotFor({ id })} reduceMotion={prefs.reduceMotion} apiRef={graphApi} positions={positions.current} gone={watches.gone} others={others} modules={modules} imported={caseInfo?.imported} />}
               {!tiles && view === 'map' && <MapView graph={graph} selected={selected} onSelect={selectEntity} aim={mapAim} />}
-              {!tiles && view === 'table' && <TableView caseName={caseName} graph={graph} selected={selected} onSelect={selectEntity} modules={modules} tz={tz} gone={watches.gone} type={tableType} setType={setTableType} imported={caseInfo?.imported} />}
+              {!tiles && view === 'table' && <TableView caseName={caseName} graph={graph} selected={selected} onSelect={selectEntity} modules={modules} tz={tz} gone={watches.gone} others={others} type={tableType} setType={setTableType} imported={caseInfo?.imported} />}
               {!tiles && view === 'log' && <RunLogView results={run?.case === caseName ? results : []} onSelect={selectEntity} caseName={caseName}
                 version={dataVersion} modules={modules} tz={tz} imported={caseInfo?.imported} />}
             </div>
