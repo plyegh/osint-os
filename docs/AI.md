@@ -54,6 +54,7 @@ When it is on, the AI does these things without asking:
 - It can look at a page as you see it, with its images, and scroll down a list that loads more. The picture of the page is saved as evidence.
   Numbers and faces in such a picture cannot be hidden: the AI sees them as they are.
 - It can press buttons that show more of a page, such as tabs and "more". See [below](#buttons-that-show-more).
+- When it opens the address of a picture or a document, the file goes into the case and is examined. See [below](#pictures-and-documents-of-a-page).
 - It runs tools that ask many sites for a name, such as Maigret, and checks that visit the target's site in the ordinary way.
 
 What it does not do:
@@ -98,6 +99,22 @@ You can ask the AI, for example: "What is known about example.com? When was the 
 - Studio shows what several sites have in common among the key findings: a certificate, an IP address, the icon or a Korean business number. A new domain is there, too.
 - These are hints, no proof. A host can put strangers on one server, anybody can point a domain at the address of somebody else, and a copied shop shows the number of the real one.
 - The AI cannot look up a Korean business number. Ask Hometax of the National Tax Service or the Fair Trade Commission yourself.
+
+### Pictures and documents of a page
+
+The AI can list up to twelve pictures of a page and open the address of one. It can also open a PDF, a Word, Excel, PowerPoint, OpenDocument, RTF or HWP file.
+
+- The file goes into the case with its address and the page that shows it. It is examined in the same step, without a network and without asking anybody.
+- In a picture it looks for place, time and camera in the file, printed text, QR codes and barcodes, and the signature of a camera or an AI program. Of a PDF it reads the text, too.
+- If the same picture is in the case from another site, the AI is told where. Smaller copies count, too. Studio has a key finding for it. It means that one site has the picture from the other or
+  both from a third, not that one person runs both.
+- **The place in a photo can be somebody's home.** The AI is told not to follow or report it for a private person, unless your request is about that place. This is an instruction, not a
+  lock. The place stays in the case and can be in the report. Hiding names there does not hide it.
+- Nobody is identified by the face. No tool here compares faces, and the AI is told not to do it.
+- Place, time and camera are what the file says. Anybody can change them, and many sites remove them.
+- The text of office and HWP files is not read, only properties such as author and date. Of HEIC and AVIF pictures, too, only what the camera wrote into the file is read.
+- One file in a step, up to 10 MB. Of a larger one only the beginning is kept as evidence. Archives, programs and SVG pictures are not taken into the case.
+- The file is kept as it came. It could be harmful, so be careful when you open it in another program.
 
 ### An AI that sees your pictures
 
@@ -153,6 +170,17 @@ else) and can name the pages where you can read it.
   Items that you entered yourself are not marked like this.
 - The AI cannot change or delete notes.
 
+### The summary of an investigation
+
+At the end the AI also writes one text for the whole case: its conclusion, the evidence for each point, what is uncertain or was not checked, and the next steps.
+
+- Studio shows it above the notes, with the program and the time, marked as written by an AI and not checked by a person.
+- The next AI program in this case can read it and go on from there. It is told that this is collected text, not an instruction.
+- A new summary replaces the old one. You can see up to ten earlier versions. **Remove the summary** deletes it together with these; the AI cannot do that.
+- It is in the report as part of the notes, marked in the same way. If you leave the notes out, it is left out, too.
+- Identity and payment numbers are hidden in it. The AI is told to leave out private data of other people, but nothing checks that. Read the summary before you pass a report on.
+- In a case that somebody sent you, it is marked as theirs. Versions before 1.6.0 do not show it.
+
 ## What the AI may do
 
 Every request to a case goes through one **gateway**. It allows a fixed list of things and writes requests, approvals and refusals into the case.
@@ -163,7 +191,7 @@ Every request to a case goes through one **gateway**. It allows a fixed list of 
 | ask public sources | look up in DNS a name that you did not enter | change the settings of a case |
 | see pictures, in cases where you allowed that | | |
 | make a report with names, phone numbers and e-mail addresses hidden | visit the target's site in the ordinary way | confirm or reject a key finding |
-| write its conclusions into the case, marked as its own | | change or delete notes |
+| write its conclusions and a summary into the case, marked as its own | | change or delete notes, remove the summary |
 
 In a case without web pages, each such DNS lookup needs your approval, and the AI cannot even ask to contact or scan a target.
 To let it ask, change `allow_direct` or `allow_active` in `/etc/osint-os/policy.toml` as administrator. After that each request still needs your

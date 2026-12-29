@@ -70,6 +70,10 @@ it('the consent says that the AI may search the web and where the words go', () 
   expect(STRINGS.en['asst.web']).toContain('search the web');
   expect(STRINGS.en['case.webHint']).toContain('search words go to their company');
   expect(STRINGS.ko['asst.web']).toContain('웹 검색');
+  expect(STRINGS.en['case.webHint']).toContain('pictures and documents of pages into the case');
+  expect(STRINGS.ko['case.webHint']).toContain('장소, 시각, 글자를 읽어요');
+  expect(STRINGS.en['remove.stays']).toContain("the AI's summary");
+  expect(STRINGS.ko['remove.stays']).toContain('AI가 쓴 요약');
   expect(STRINGS.ko['case.webHint']).toContain('검색어는 그 AI 회사로 가요');
 });
 

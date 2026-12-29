@@ -280,7 +280,7 @@
     since 1.5.0 `service_contacts`, `more_certificates`, `more_hashes`, `shared_addresses` (CDN), `site_icons`, `more_of_one_kind` (over the number for one answer; `total` is without them).
   * An AI that opens a link that visitors left gets the relation `links_to` with `via: "visitor_link"` and no `certainty`: it ties nothing.
 * **Findings about sites (1.5.0, `core/site_findings.py`).** Facts, each with a text that names its harmless explanations; none says that a site is a fraud. "Sites" are
-  registered domains (`core/hosts.py`, a rough list of suffixes); `shop.com` and `shop.co.kr` count as one. In an imported case a finding has `checked_here: false` until one thing (certificate, address, icon, number) was seen here at two of its sites.
+  registered domains (`core/hosts.py`, a rough list of suffixes); `shop.com` and `shop.co.kr` count as one. In an imported case a finding has `checked_here: false` until one thing (certificate, address, icon, number, picture) was seen here at two of its sites.
   | Kind | Severity | `params` | When |
   |---|---|---|---|
   | `young_domain` | check | `domain, registered, days` | RDAP names a registration less than 90 days before the first look |
@@ -288,6 +288,7 @@
   | `same_business_number` | check | `number, domains, count` | pages of two sites give the same Korean business registration number as their own |
   | `shared_ip` | info | `domains, ips` | 2 to 10 sites were seen at one address, each by an answer to its name (DNS, passive DNS, urlscan, PTR that the name confirms; not a mere PTR, InternetDB or Shodan, which whoever has the address can make up); not at a CDN, not name or mail servers, not the host's own name for the machine |
   | `same_favicon` | info | `domains` | 2 to 10 sites have the same icon |
+  | `same_picture` (1.6.0) | info | `file, domains, distance?` | one picture file (SHA-256), or pictures that differ in at most 6 of 64 points (`distance`, of the closest two), was taken from pages of 2 to 10 sites. The site is that of the page that shows it, never the host of the picture; pictures that visitors left do not count. The pairs in it give no `looks_alike` |
   * Another set of sites is a new finding with an open status, as with contacts.
 * An error in the gateway itself is an answer, too: `unexpected error in this tool`, its kind only in the logs.
 * Errors have `code` when a front end can act: `ai_web_off` (offer the case setting), `ai_web_forbidden` (administrator), and the same for `ai_images`.

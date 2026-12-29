@@ -7,7 +7,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
-from test_migrate_1_1_0 import AS_1_2_0, AS_1_3_0, OLD, PATH_FORM, POLICY, TODAY, Machine, values
+from test_migrate_1_1_0 import AS_1_2_0, AS_1_3_0, AS_1_5_0, OLD, PATH_FORM, POLICY, Machine, values
 from test_migrate_1_1_0 import NOW as AS_1_1_0
 from test_migrate_1_2_0 import CLAUDE, CODEX, CONFIG, MIGRATIONS, SETTINGS, Computer, as_shipped, join
 from test_migrate_1_3_0 import merged, tools_of, with_tools
@@ -23,18 +23,18 @@ def pc(tmp_path):
 
 # ------------------------------------------------------------------------------ policy.toml
 def test_the_policies_differ_in_this_tool_only():
-    assert values(TODAY) == values(AS_1_3_0) | {"tools": sorted([*BEFORE, "leads"])} and "leads" not in AS_1_3_0
+    assert values(AS_1_5_0) == values(AS_1_3_0) | {"tools": sorted([*BEFORE, "leads"])} and "leads" not in AS_1_3_0
 
 
 def test_a_changed_policy_of_1_3_0_gets_what_is_new(pc):
     text, said = merged(pc, AS_1_3_0.replace("max_items = 200", "max_items = 100   # mine"))
-    assert text == TODAY.replace("max_items = 200", "max_items = 100   # mine")
+    assert text == AS_1_5_0.replace("max_items = 200", "max_items = 100   # mine")
     assert said.count("\n") == 1 and 'stays; new in it: the tool "leads"' in said
 
 
 def test_only_the_policy_is_named_and_changed(pc):
     assert pc.run("files").splitlines() == [POLICY] and PATH_FORM.match(POLICY)
-    assert merged(pc, TODAY) == (TODAY, "")
+    assert merged(pc, AS_1_5_0) == (AS_1_5_0, "")
     (pc.root / POLICY).unlink()
     assert pc.run("apply") == "" and not (pc.root / POLICY).exists()
     for phase in ("check", "wanted", "settings", "undo", "before-removal", "after-removal", "user"):
@@ -76,7 +76,7 @@ def test_a_list_made_shorter_on_purpose_stays_and_it_says_so(pc, tools):
 def test_other_ways_to_write_it(pc, change):
     old = change(AS_1_3_0)
     text, said = merged(pc, old)
-    assert values(text) == values(TODAY) and "please" not in said
+    assert values(text) == values(AS_1_5_0) and "please" not in said
     assert text.count("\r\n") in (0, text.count("\n")) and len(text) == len(old) + len(', "leads"')
     assert tomllib.loads(text).get("other") in (None, {"tools": ["graph_query"]})
 
@@ -108,7 +108,7 @@ def test_from_an_older_release_in_one_update(tmp_path, start, policy):
     named = pc.run("files").splitlines()
     assert named.count(POLICY) == {"1.0.1": 4, "1.1.0": 3, "1.2.0": 2}[start] and all(PATH_FORM.match(f) for f in named)
     text, said = Computer.policy(pc, policy.replace("max_items = 200", "max_items = 100"))
-    assert values(text) == values(TODAY) | {"max_items": 100}
+    assert values(text) == values(AS_1_5_0) | {"max_items": 100}
     assert said.index('"look"') < said.index('"leads"') and "please" not in said and "was not added" not in said
     assert Computer.policy(pc, text) == (text, "")
     if start == "1.0.1":

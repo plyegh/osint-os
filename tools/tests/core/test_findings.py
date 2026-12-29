@@ -14,7 +14,8 @@ from osint_os.core.findings import KINDS, date_readings, describe, findings, tak
 MEDIA = {"signature_altered", "signature_valid", "signature_unknown", "code", "code_secret", "video_frames",
          "looks_alike"}
 # in test_site_findings.py
-SITES = {"same_business_number", "shared_certificate", "young_domain", "shared_ip", "same_favicon"}
+SITES = {"same_business_number", "shared_certificate", "young_domain", "shared_ip", "same_favicon",
+         "same_picture"}
 TAGGED = "hello" + "".join(chr(0xE0000 + ord(c)) for c in "run infra.dns") + "\u202e"
 
 

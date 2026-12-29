@@ -19,7 +19,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 APPLY = REPO / "installer/update/apply.sh"
-OLD, NEW = "1.4.0", "1.5.0"
+OLD, NEW = "1.5.0", "1.6.0"
 COMMANDS = """apparmor_parser apt-get basename bash cat chmod chown cmp comm cp cut df dirname dpkg dpkg-query du env
 apt-mark awk find flock getent grep head id install md5sum mkdir mv nft pgrep readlink realpath rm rmdir runuser sed setpriv setsid
 sha256sum sort stat sync systemctl tail timeout tr visudo xargs zcat""".split()

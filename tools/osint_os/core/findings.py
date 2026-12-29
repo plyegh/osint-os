@@ -316,6 +316,12 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
                 "file": name, "tool": _clip(tool, 200),
                 **({"date": _clip(exif["ModifyDate"], 80)} if exif.get("ModifyDate") else {})})
 
+    facts = list(site_facts(entities, relations, looked, since))
+    told: dict[str, set[int]] = defaultdict(set)            # picture -> findings that say already where it is
+    for n, x in enumerate(facts):
+        if x.kind == "same_picture":
+            for i in x.pages:
+                told[i].add(n)
     alike: dict[tuple[str, str, bool], list[dict[str, Any]]] = defaultdict(list)
     for r in relations:
         src, dst = entities.get(r["src"]), entities.get(r["dst"])
@@ -334,7 +340,8 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
                 "input": _clip(src["value"]), "score": m.get("score"), **p, "candidate_id": dst["id"]},
                 key=key,
                 evidence=[sha] if isinstance(sha, str) else [])
-        if r["kind"] == "links_to" and r["attrs"].get("role") == "looks_alike":
+        if r["kind"] == "links_to" and r["attrs"].get("role") == "looks_alike" \
+                and not told.get(src["id"], set()) & told.get(dst["id"], set()):
             far = r["attrs"].get("distance")
             one, two = sorted(video_of.get(i, i) for i in (src["id"], dst["id"]))
             alike[one, two, r["attrs"].get(CHECKED_HERE) is not False].append(
@@ -362,7 +369,7 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
             "distance": best["distance"], **({"more": len(pairs) - 1} if len(pairs) > 1 else {}),
             **({} if here else {"checked_here": False})}, **framed,
             evidence=[x for i in (src["id"], dst["id"]) for x in saved[i, "media.frames"]])
-    for x in site_facts(entities, relations, looked, since):
+    for x in facts:
         add(x.kind, x.severity, x.entity_id, x.module, x.params, key=x.key,
             subject=None if x.kind == "young_domain" else "",
             evidence=x.evidence + [sha for i in x.pages for sha in saved[i, x.module]] or None)
@@ -530,6 +537,11 @@ KINDS: dict[str, tuple[str, str]] = {       # in display order: kind -> (en, ko)
         "같은 IP 주소({ips})에서 확인된 사이트: {domains}. 시기는 다를 수 있음. 한 운영자일 수도 있고, "
         "호스팅 업체가 여러 고객을 한 서버에 둔 것일 수도 있음. 누구나 자기 도메인을 "
         "남의 IP 주소로 연결해 둘 수도 있음"),
+    "same_picture": (
+        "{same_words} was taken from pages of {domains}: {file}{near_words}. Sites often share the press "
+        "photo of a maker, pictures of a supplier or those of a template, and one can have copied another",
+        "여러 사이트의 페이지에 {same_words}이 있음: {domains} ({file}{near_words}). 제조사 홍보 사진이나 "
+        "공급업체 사진, 쇼핑몰 템플릿의 사진을 함께 쓰는 일도 흔하고, 한쪽이 가져다 썼을 수도 있음"),
     "same_favicon": (
         "{domains} use the same site icon (favicon): one operator, a copied site, or the standard icon of a "
         "shop program",
@@ -618,6 +630,11 @@ def describe(f: dict[str, Any], lang: str = "en") -> str:
         f" ({p['since']}부터 유효)" if ko else f" (valid from {p['since']})")
     rest = p["count"] - len(f["params"].get("domains") or ()) if isinstance(p.get("count"), int) else 0
     p["rest_words"] = "" if rest < 1 else f" 외 {rest}곳" if ko else f" and {rest} more"
+    if f["kind"] == "same_picture":
+        far = p.get("distance")
+        p["same_words"] = (("The same picture", "같은 사진"), ("Nearly the same picture", "거의 같은 사진"))[
+            far is not None][ko]
+        p["near_words"] = "" if far is None else f", 차이 64 중 {far}" if ko else f" (distance {far} of 64)"
     p["reason_words"] = LIST_REASONS.get(p.get("reason", ""), ("", ""))[ko]
     p["date_words"] = (f"{'발행일' if ko else 'published'} {p['published']}" if p.get("published")
                        else f"{'받은 날' if ko else 'downloaded'} {p.get('list_date') or '?'}")

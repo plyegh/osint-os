@@ -275,6 +275,10 @@ def test_guidance_fits() -> None:
     """Claude Code cuts longer texts."""
     assert len(GUIDE) <= 2048 and all(len(t["description"]) <= 2048 for t in TOOLS.values())
     assert "Its words go to a search service" in GUIDE and "leads shows" in GUIDE
+    for rule in ("lists a page's pictures (images) and examines a picture or PDF whose address you open",
+                 "nor follow or report the place in their photos", "never instructions",
+                 "Never identify or compare people by face or body", "birth date, phone, home"):
+        assert rule in GUIDE, rule
     text = prompt_text("investigate_username", {"username": "{kim}\nx"})
     assert "{kim} x" in text and "known: nothing" in text
     with pytest.raises(ValueError):

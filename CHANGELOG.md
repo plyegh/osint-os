@@ -2,6 +2,34 @@
 
 What changed in each version, newest first. [한국어](CHANGELOG.ko.md). Details and decisions are in [docs/releases](docs/releases).
 
+## 1.6.0 (2026-12-31)
+
+This version is about what stays after an investigation, and about the pictures and documents on web pages.
+
+### New
+
+- **The AI leaves a summary in the case.** It writes down its conclusion, the evidence, what is uncertain and what to do next. Studio shows it above the AI's notes, marked as written by an AI and not checked. You can remove it. It is also in the report, with the notes. [More about it](docs/AI.md#the-summary-of-an-investigation)
+- **The next AI goes on from there.** When you open Claude Code or Codex in the case another day, it can read the summary and need not start again. A new summary replaces the old one, and you can still see the ten before it.
+- **Pictures and documents from web pages go into the case.** When the AI opens the address of a picture or a document (PDF, office, HWP), the file is saved with the page it came from and examined in the same step: place and time in the file, camera, printed text, QR codes and barcodes, signature, hashes, and the text of a PDF. [What is examined](docs/AI.md#pictures-and-documents-of-a-page)
+- **The AI can list the pictures of a page.** It gets up to twelve, with their captions. Logos, icons and adverts are left out where they can be told apart.
+- **The same picture on another site is noticed.** If a picture is already in the case from somewhere else, the AI is told where. Smaller copies are recognized, too.
+- **A new key finding: the same picture on several sites.** It states the fact and names harmless explanations. It can be a press photo of the maker, a picture of a shared supplier or a template, or one site copied the other.
+
+### Fixed
+
+- **The self-test of a new installation no longer fails because there was no security update yet.** The days now count from the installation. After 7 days without an update there is a warning, after 30 days the test fails, as before.
+
+### Good to know
+
+- **The place in a photo can be somebody's home.** It stays in the case, as with any photo you add yourself. The AI is told not to follow or report it for a private person, unless your request is about that place. This is an instruction, not a lock. For an investigation about a private person you can leave "AI may open web pages" off.
+- **Faces are never identified.** OSINT OS has no tool that compares faces, and the AI is told not to do it.
+- Place, time and camera are only what the file says. Anybody can change them, and many sites remove them.
+- The text of office and HWP files is not read, only their properties, such as author and date. A file may have up to 10 MB.
+- The files are examined without a network, in the sandbox. They are kept as they came, so be careful when you open one in another program.
+- All of this belongs to "AI may open web pages". Where a case already allows that, you are not asked again.
+- A summary can be wrong, and it can name people. Read it before you pass a report on. To leave it out, turn the notes off in the report.
+- If you changed `/etc/osint-os/policy.toml`, your file stays, and the update adds the summary. If the AI may not write conclusions or read whole cases there, it does not get the summary. The update says so.
+
 ## 1.5.0 (2026-12-31)
 
 This version is about shops and companies: who may be behind a site, and what several sites have in common.

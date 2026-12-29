@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 from .hosts import live_address, provider_name, shared_address, shared_network, site_of, unrelated
 from .kr_numbers import BUSINESS
-from .store import IMPORTED, OTHERS
+from .store import CHECKED_HERE, IMPORTED, OTHERS
 
 YOUNG = 90              # days
 FEW = 10                # more sites than this on one certificate or address: a host or CDN, not one operator
@@ -70,7 +70,9 @@ def site_facts(entities: Rows, relations: Iterable[Mapping[str, Any]],
     for r in relations:
         if r["src"] in entities and r["dst"] in entities and (
                 r["kind"] in ("issued_for", "resolves_to", "belongs_to", "name_server", "mail_handled_by")
-                or r["kind"] == "derived_from" and r["src"].startswith("hash:")
+                or r["kind"] == "derived_from" and r["src"].startswith(("hash:", "image:"))
+                or r["kind"] == "links_to" and (r["attrs"].get("role") == "looks_alike"
+                                                or r["attrs"].get("certainty") in ("one_way", "both_ways"))
                 or r["kind"] == "mentions" and r["attrs"].get("role") == BUSINESS):
             of[r["kind"]].append(r)
     for eid, e in entities.items():
@@ -83,6 +85,7 @@ def site_facts(entities: Rows, relations: Iterable[Mapping[str, Any]],
     yield from _addresses(entities, of, since)
     yield from _icons(entities, of["derived_from"], since)
     yield from _numbers(entities, of["mentions"], since)
+    yield from _pictures(entities, of["derived_from"], of["links_to"], since)
 
 
 def _young(e: Mapping[str, Any], looked: Iterable[float]) -> dict[str, Any] | None:
@@ -186,6 +189,67 @@ def _numbers(entities: Rows, named: list[Mapping[str, Any]], since: float) -> It
                 "number": entities[eid]["value"], "domains": sites[:FEW], "count": len(sites),
                 **_sent([_seen_here(entities, some, "src", since)], since)},
                 "\0".join((eid, *sites)), pages=[r["src"] for r in some])
+
+
+def _pictures(entities: Rows, derived: list[Mapping[str, Any]], links: list[Mapping[str, Any]],
+              since: float) -> Iterator[Fact]:
+    """One picture, or copies of it, taken from pages of several sites. The site is that of the page: the
+    picture itself is often at a CDN or a seller of stock photos."""
+    groups = _spread(entities, derived, links)
+    ours = groups if not since else _spread(
+        entities, [r for r in derived if r["ts"] > since],
+        [r for r in links if r["ts"] > since and r["attrs"].get(CHECKED_HERE) is not False])
+    for g in groups:
+        if len(g.sites) > FEW:                      # a badge or a stock photo that everybody has
+            continue
+        first = min(g.pages, key=lambda i: (entities[i]["first_seen"], i))
+        yield Fact("same_picture", "info", first, "web.page", {
+            "file": entities[first]["value"], "domains": g.sites,
+            **({} if g.distance is None else {"distance": g.distance}),
+            **({} if any(x.pages.keys() <= g.pages.keys() for x in ours) else {"checked_here": False})},
+            "\0".join((first, *g.sites)), pages=[*g.pages, *sorted(set().union(*g.pages.values()))])
+
+
+@dataclass(slots=True)
+class _Group:
+    pages: dict[str, set[str]]                  # picture -> the pages that show it
+    sites: list[str]
+    distance: int | None                        # of the closest two from different sites; None: one file
+
+
+def _spread(entities: Rows, derived: Iterable[Mapping[str, Any]],
+            links: Iterable[Mapping[str, Any]]) -> list[_Group]:
+    showing: dict[str, set[str]] = defaultdict(set)         # address -> pages
+    alike: list[tuple[int, str, str]] = []
+    for r in links:
+        if r["attrs"].get("role") != "looks_alike":
+            showing[r["dst"]].add(r["src"])
+        elif type(far := r["attrs"].get("distance")) is int and 0 <= far <= 64:
+            alike.append((far, r["src"], r["dst"]))
+    pages: dict[str, set[str]] = defaultdict(set)
+    for r in derived:
+        if r["src"].startswith("image:"):
+            pages[r["src"]] |= {p for p in showing.get(r["dst"], ()) if _host(entities[p]["value"])}
+    pages = {i: p for i, p in pages.items() if p}
+    alike = [x for x in alike if x[1] in pages and x[2] in pages]
+    of = {i: _sites(entities, p) for i, p in pages.items()}
+    group = {i: [i] for i in pages}
+    for _far, a, b in alike:
+        if group[a] is not group[b]:
+            group[a] += (moved := group[b])
+            for i in moved:
+                group[i] = group[a]
+    out = []
+    for some in {id(g): g for g in group.values()}.values():
+        if sites := unrelated(set().union(*(of[i] for i in some))):
+            one = any(len(unrelated(of[i])) == len(sites) for i in some)
+            near = [far for far, a, b in alike if group[a] is some and of[a] != of[b]]
+            out.append(_Group({i: pages[i] for i in some}, sites, None if one else min(near)))
+    return out
+
+
+def _sites(entities: Rows, pages: Iterable[str]) -> frozenset[str]:
+    return frozenset(site_of(_host(entities[p]["value"])) for p in pages)
 
 
 def _seen_here(entities: Rows, relations: Iterable[Mapping[str, Any]], end: str, since: float) -> set[str]:

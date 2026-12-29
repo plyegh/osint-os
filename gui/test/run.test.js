@@ -94,6 +94,8 @@ describe('describeFinding', () => {
         [f('young_domain', { domain: 'a.example', registered: '2026-11-24', days: 35 }), '35'],
         [f('shared_ip', { domains: ['a.example', 'b.example'], ips: ['93.184.216.34'] }), '93.184.216.34'],
         [f('same_favicon', { domains: ['a.example', 'b.example'] }), 'a.example, b.example'],
+        [f('same_picture', { file: 'a.jpg', domains: ['a.example', 'b.example'] }), 'a.example, b.example | a.jpg'],
+        [f('same_picture', { file: 'a.jpg', domains: ['a.example', 'b.example'], distance: 4 }), '64'], [f('same_picture', {}), '?'],
         [f('shared_certificate', { domains: 5 }), ''], [f('same_business_number', {}), ''], [f('shared_ip', null), ''],
         [f('brand_new_kind', { value: 'zz' }), 'zz'],
       ];

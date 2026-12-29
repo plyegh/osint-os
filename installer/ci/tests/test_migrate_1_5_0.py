@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from test_migrate_1_1_0 import AS_1_2_0, AS_1_3_0, OLD, PATH_FORM, POLICY, TODAY, Machine, values
+from test_migrate_1_1_0 import AS_1_2_0, AS_1_3_0, AS_1_5_0, OLD, PATH_FORM, POLICY, Machine, values
 from test_migrate_1_1_0 import NOW as AS_1_1_0
 from test_migrate_1_2_0 import CLAUDE, CODEX, CONFIG, MIGRATIONS, SETTINGS, Computer, as_shipped, join
 
@@ -40,7 +40,7 @@ def test_from_an_older_release_in_one_update(tmp_path, start, policy):
     named = pc.run("files").splitlines()
     assert named.count(POLICY) == {"1.0.1": 4, "1.1.0": 3, "1.2.0": 2, "1.3.0": 1}[start] and all(PATH_FORM.match(f) for f in named)
     text, said = Computer.policy(pc, policy.replace("max_items = 200", "max_items = 100"))
-    assert values(text) == values(TODAY) | {"max_items": 100}
+    assert values(text) == values(AS_1_5_0) | {"max_items": 100}
     assert '"leads"' in said and "please" not in said and "was not added" not in said
     assert Computer.policy(pc, text) == (text, "")
     if start == "1.0.1":

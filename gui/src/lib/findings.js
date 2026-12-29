@@ -9,9 +9,9 @@ import { typeLabel } from './visual.js';
 
 const GROUP = { location: 'place', date: 'date', document_field: 'text', ocr_text: 'text', contacts: 'contact', signature_altered: 'file', signature_valid: 'file', signature_unknown: 'file', video_frames: 'file', looks_alike: 'file', code_secret: 'text',
   sanctions_candidate: 'match', list_outdated: 'match', list_missing: 'match', list_left_out: 'match', disposable_email: 'contact', email_suspicious: 'file', dangerous_attachment: 'file', ai_generated: 'file', type_mismatch: 'file', edited_with: 'file', hidden_text: 'text', module_failed: '',
-  same_business_number: 'site', shared_certificate: 'site', young_domain: 'site', shared_ip: 'site', same_favicon: 'site' };
+  same_business_number: 'site', shared_certificate: 'site', young_domain: 'site', shared_ip: 'site', same_favicon: 'site', same_picture: 'site' };
 const ICON = { location: 'geo', date: 'keyword', taken: 'image', document_field: 'file', ocr_text: 'image', contacts: 'email', edited_with: 'file', code: 'image', looks_alike: 'image', signature_valid: 'file', signature_unknown: 'file', video_frames: 'file',
-  same_business_number: 'organization', shared_certificate: 'certificate', young_domain: 'domain', shared_ip: 'ip', same_favicon: 'domain' };
+  same_business_number: 'organization', shared_certificate: 'certificate', young_domain: 'domain', shared_ip: 'ip', same_favicon: 'domain', same_picture: 'image' };
 export const LISTS_COMMAND = 'osint data update sanctions';
 const FIELD = { place: 'place', date: 'date', contact: 'contact' };
 export const findingGroup = (f) => (f.kind === 'document_field' && FIELD[f.params?.group]) || (GROUP[f.kind] ?? 'text');
@@ -106,6 +106,10 @@ export function describeFinding(f, { t, lang, nodes, modules }) {
       return out(t('finding.shared_ip', { list: str(p.domains) || '?' }), [str(p.ips) === item ? '' : str(p.ips), t('finding.shared_ip.sub')]);
     case 'same_favicon':
       return { ...out(t('finding.same_favicon', { list: str(p.domains) || '?' })), sub: [t('finding.same_favicon.sub')] };
+    case 'same_picture': {
+      const near = Number.isInteger(p.distance);
+      return out(t(near ? 'finding.same_picture.near' : 'finding.same_picture', { list: str(p.domains) || '?' }), [near ? t('alike.distance', { n: p.distance }).replace(/^\(|\)$/g, '') : '', t('finding.same_picture.sub')]);
+    }
     case 'location':
       return { ...out(t('finding.location', { value: [str(p.lat), str(p.lon)].filter(Boolean).join(', ') })), sub: [str(p.file, 60)].filter(Boolean) };
     case 'taken':

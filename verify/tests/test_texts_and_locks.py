@@ -48,6 +48,22 @@ def test_password_window(tmp_path, lang, title):
     assert f"--title={title}" in p.stdout.splitlines()
 
 
+@pytest.mark.parametrize("stored, lang, uid, ui", [
+    ("ko_KR.UTF-8\n", "en_US.UTF-8", 1000, "ko"), ("en_US.UTF-8\n", "ko_KR.UTF-8", 1000, "en"), ("ko_KR.UTF-8", "C.UTF-8", 1000, "ko"),
+    ("ko; id\n", "en_US.UTF-8", 1000, "en"), ("", "ko_KR.UTF-8", 1000, "ko"), (None, "ko_KR.UTF-8", 1000, "ko"), ("ko_KR.UTF-8\n", "en_US.UTF-8", 0, "en")])
+@pytest.mark.parametrize("shell", ["bash", "dash"])
+def test_the_language_chosen_in_the_first_setup_wins(tmp_path, shell, stored, lang, uid, ui):
+    """In a terminal that was open before; root goes by the environment that sudo and pkexec keep."""
+    (tmp_path / "id").write_text(f"#!/bin/sh\necho {uid}\n")
+    (tmp_path / "id").chmod(0o755)
+    (tmp_path / ".config/osint-os").mkdir(parents=True)
+    if stored is not None:
+        (tmp_path / ".config/osint-os/locale").write_text(stored)
+    p = subprocess.run([shell, "-euc", f'. {LIB}/lang.sh; t "$OSINT_UI" "$OSINT_UI"'], text=True, capture_output=True, timeout=30,
+                       env={"PATH": f"{tmp_path}:/usr/bin:/bin", "HOME": str(tmp_path), "LANG": lang})
+    assert (p.returncode, p.stdout, p.stderr) == (0, ui, "")
+
+
 DOCTOR = "printf 'PASS a.b fine\\nFAIL c.d broken thing\\nWARN e.f old\\nSKIP g.h needs root\\nOSINT-SELFTEST: FAIL 1/2\\n'; exit 1"
 
 

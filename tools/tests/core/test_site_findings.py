@@ -12,7 +12,8 @@ from osint_os.core.export import export_case
 from osint_os.core.findings import describe, findings, set_status
 from osint_os.core.importer import import_case
 
-KINDS = {"same_business_number", "shared_certificate", "young_domain", "shared_ip", "same_favicon"}
+KINDS = {"same_business_number", "shared_certificate", "young_domain", "shared_ip", "same_favicon",
+         "same_picture"}
 LOOKED = dt.datetime(2026, 12, 29, 12, tzinfo=dt.UTC).timestamp()
 
 
@@ -118,6 +119,78 @@ def test_the_same_icon(case) -> None:
     assert of(case, "same_favicon") == []           # the icon of a program
 
 
+def shown(c: Case, picture: str, address: str, *pages: str, **attrs) -> str:
+    """A picture that open_page took from ``address``, where these pages show it."""
+    link(c, picture, "derived_from", f"url:{address}")
+    for p in pages:
+        link(c, f"url:{p}", "links_to", f"url:{address}", **(attrs or {"certainty": "one_way"}))
+    return picture
+
+
+def alike(c: Case, a: str, b: str, far: int) -> None:
+    link(c, *sorted((a, b))[:1], "links_to", max(a, b), role="looks_alike", distance=far)
+
+
+CDN = "https://cdn.example.net/1.jpg"
+
+
+def test_the_same_picture_on_pages_of_two_sites(case) -> None:
+    cup = shown(case, "image:cup.jpg", CDN, "https://a.example/p", "https://www.a.example/q")
+    # the host of the picture, a visitor's link, a redirect and a copy in an archive are no second site
+    link(case, "url:https://b.example/talk", "links_to", f"url:{CDN}", via="visitor_link")
+    link(case, "url:https://c.example/r", "links_to", f"url:{CDN}", redirect=True)
+    shown(case, cup, CDN, "https://web.archive.org/web/20250101000000/https://a.example/p")
+    shown(case, cup, "https://nobody.example/shown-nowhere.jpg")
+    assert of(case, "same_picture") == []
+    sha, size = case.files.put(b"page")
+    case.store.add_evidence(Evidence(sha, "web.page", size=size, entity_ids=["url:https://b.example/x"]))
+    shown(case, cup, "https://b.example/i/9.jpg", "https://b.example/x")
+    [f] = of(case, "same_picture")
+    assert f["params"] == {"file": "cup.jpg", "domains": ["a.example", "b.example"]}
+    assert (f["entity_id"], f["severity"], f["evidence"]) == (cup, "info", [sha])
+    assert "The same picture was taken from pages of a.example, b.example: cup.jpg. " in describe(f)
+    assert "여러 사이트의 페이지에 같은 사진이 있음: a.example, b.example (cup.jpg)." in describe(f, "ko")
+    for i in range(9):
+        shown(case, cup, CDN, f"https://c{i}.example/")
+    assert of(case, "same_picture") == []                       # everybody has it
+
+
+def test_copies_of_a_picture_give_one_finding(case) -> None:
+    a = shown(case, "image:a.jpg", "https://a.example/1.jpg", "https://a.example/")
+    b = shown(case, "image:b.jpg", CDN, "https://b.example/")
+    small = shown(case, "image:c.jpg", "https://b.example/s.jpg", "https://b.example/")
+    own = put(case, "image:own.jpg")
+    alike(case, a, b, 4)
+    alike(case, b, small, 1)
+    [f] = of(case, "same_picture")
+    assert f["params"] == {"file": "a.jpg", "domains": ["a.example", "b.example"], "distance": 4}
+    assert "Nearly the same picture" in describe(f) and "(distance 4 of 64)" in describe(f)
+    assert "거의 같은 사진이 있음" in describe(f, "ko") and "차이 64 중 4" in describe(f, "ko")
+    assert of(case, "looks_alike") == []
+    set_status(case, f["id"], "confirmed", "cli")
+    alike(case, own, a, 2)                                      # the investigator's own: said as before
+    assert [x["params"]["other"] for x in of(case, "looks_alike")] == ["own.jpg"]
+    assert of(case, "same_picture")[0]["status"] == "confirmed"
+    # the same site twice stays a look-alike
+    d = shown(case, "image:d.jpg", "https://d.example/1.jpg", "https://d.example/")
+    e = shown(case, "image:e.jpg", "https://d.example/2.jpg", "https://d.example/")
+    alike(case, d, e, 0)
+    assert len(of(case, "same_picture")) == 1 and len(of(case, "looks_alike")) == 2
+
+
+def test_the_same_picture_of_an_imported_case(case, tmp_path) -> None:
+    a = shown(case, "image:a.jpg", "https://a.example/1.jpg", "https://a.example/")
+    b = shown(case, "image:b.jpg", CDN, "https://b.example/")
+    alike(case, a, b, 0)
+    with _imported(case, tmp_path) as c:
+        assert of(c, "same_picture")[0]["params"]["checked_here"] is False
+        shown(c, a, "https://a.example/1.jpg", "https://a.example/")
+        shown(c, b, CDN, "https://b.example/")
+        assert of(c, "same_picture")[0]["params"]["checked_here"] is False   # compared by the sender only
+        shown(c, a, CDN, "https://b.example/")
+        assert "checked_here" not in of(c, "same_picture")[0]["params"]
+
+
 def test_the_same_business_number(case) -> None:
     org = "organization:124-81-00998"
     link(case, "url:https://a.example/", "mentions", org, role="business_number")
@@ -141,6 +214,7 @@ def _all(case: Case) -> None:
         link(case, icon, "derived_from", f"url:https://{d}.example/favicon.ico")
         link(case, f"url:https://{d}.example/", "mentions", "organization:124-81-00998",
              role="business_number")
+        shown(case, "image:cup.jpg", CDN, f"https://{d}.example/")
 
 
 def test_texts_state_the_fact_and_judge_nobody(case) -> None:
@@ -165,15 +239,16 @@ def test_of_an_imported_case_it_says_so(case, tmp_path) -> None:
     name = import_case(tmp_path / "cases", archive, name="theirs", actor="gui")
     with Case.open(tmp_path / "cases", name, config=case.config) as c:
         rows = [f for f in findings(c) if f["kind"] in KINDS]
-        assert len(rows) == 5 and all(f["params"]["checked_here"] is False for f in rows)
+        assert len(rows) == 6 and all(f["params"]["checked_here"] is False for f in rows)
         icon, number = "hash:" + "ab" * 32, "organization:124-81-00998"
         for d in ("a", "b"):                # one side alone proves nothing about the other
             rows = [f for f in findings(c) if f["kind"] in KINDS]
-            assert len(rows) == 5 and all(f["params"]["checked_here"] is False for f in rows)
+            assert len(rows) == 6 and all(f["params"]["checked_here"] is False for f in rows)
             link(c, "certificate:x", "issued_for", f"domain:{d}.example")
             link(c, f"domain:{d}.example", "resolves_to", "ip:93.184.216.34", rdtype="A")
             link(c, icon, "derived_from", f"url:https://{d}.example/favicon.ico")
             link(c, f"url:https://{d}.example/", "mentions", number, role="business_number")
+            shown(c, "image:cup.jpg", CDN, f"https://{d}.example/")
         ours = {f["kind"] for f in findings(c) if "checked_here" not in f["params"]}
         assert ours & KINDS == KINDS - {"young_domain"}
 

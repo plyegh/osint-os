@@ -174,7 +174,7 @@ async def test_a_picture_becomes_an_item_and_is_examined(site) -> None:
 
 
 async def test_the_same_picture_on_two_sites(site) -> None:
-    gw, _, _, _ = site
+    gw, opener, pages, _ = site
     for u in (f"{A}/", f"{A}/img/cup.png", f"{B}/"):
         assert "same_picture" not in (await _open(gw, u))["data"].get("file", {})
     [same] = (await _open(gw, f"{B}/wp/1.png"))["data"]["file"]["same_picture"]
@@ -185,6 +185,16 @@ async def test_the_same_picture_on_two_sites(site) -> None:
     assert f["same_picture"][0]["distance"] == 0 and "not that one person" in f["same_note"]
     images = (await _open(gw, f"{B}/"))["data"]["images"]
     assert images[0]["in_case"] == "image:cup.png"
+    with opener() as c:                 # one name at two registries is one site for the findings
+        assert not [x for x in c.findings() if x["kind"] == "same_picture"]
+    pages["https://copy.example/"] = _html(f"<p>copy<img src={B}/small.png>")
+    await _open(gw, "https://copy.example/")
+    with opener() as c:
+        rows = c.findings()
+        [found] = [x for x in rows if x["kind"] == "same_picture"]
+        assert found["params"] == {"file": "cup.png", "distance": 0,
+                                   "domains": ["copy.example", "example.net", "example.org"]}
+        assert len(found["evidence"]) == 5 and not [x for x in rows if x["kind"] == "looks_alike"]
 
 
 async def test_one_address_on_the_pages_of_two_sites(site) -> None:
