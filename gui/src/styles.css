@@ -705,7 +705,7 @@ li.note-ai > .note-source { display: block; }
   .settings-nav .nav-item.active { border-bottom-color: var(--color-accent-default); }
   .map-main { height: 60vh; }
   .view-switch { flex-wrap: wrap; }
-  .view-switch .case-line { margin-left: 0; flex-basis: 100%; }
+  .view-switch .case-line { margin-left: 0; flex-basis: 100%; padding-bottom: var(--space-1); }
   .status-row { grid-template-columns: 24px minmax(0, 1fr); }
   .status-row > :nth-child(n+3) { grid-column: 2; }
   .run-strip, .banner.run-notice, .view-switch { flex-wrap: wrap; }
