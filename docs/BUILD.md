@@ -1,5 +1,7 @@
 # Build and test
 
+Korean: [BUILD.ko.md](BUILD.ko.md)
+
 ## The ISO
 
 On Kali, or in a Kali container, as root:
