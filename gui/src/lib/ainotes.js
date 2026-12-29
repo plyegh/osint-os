@@ -19,15 +19,21 @@ export function aiProgram(actor) {
   return Object.hasOwn(NAMES, id) ? NAMES[id] : visible(id.slice(0, 40));
 }
 
-/** {said, parts: [{text} | {url}]}: a line that is nothing but a web address is a link, everything else stays text. */
+const UNSEEN = ' [source_not_seen]';             // core/ai_notes.py: after a source that nobody had opened or seen in the case
+
+/** {said, parts: [{text} | {url}]}, `unseen: true` on a marked source: a line that is nothing but a web address is a link, everything else stays text. */
 export function readAiNote(text) {
   const all = String(text ?? '');
   const said = VERDICT.exec(all)?.[1] || '';
   const parts = [];
-  for (const line of all.slice(said ? said.length + 3 : 0).split('\n')) {
+  for (const [i, whole] of all.slice(said ? said.length + 3 : 0).split('\n').entries()) {
     const last = parts.at(-1);
-    if (/^https?:\/\/\S+$/i.test(line) && externalUrl(line).ok) parts.push({ url: line });
-    else if (last && 'text' in last) last.text += `\n${line}`;
+    const marked = i > 0 && whole.endsWith(UNSEEN);
+    const line = marked ? whole.slice(0, -UNSEEN.length) : whole;
+    const mark = marked ? { unseen: true } : {};
+    if (/^https?:\/\/\S+$/i.test(line) && externalUrl(line).ok) parts.push({ url: line, ...mark });
+    else if (marked) parts.push({ text: line, ...mark });
+    else if (last && 'text' in last && !last.unseen) last.text += `\n${line}`;
     else if (line.trim()) parts.push({ text: line });
   }
   return { said, parts };

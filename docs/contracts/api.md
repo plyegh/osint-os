@@ -6,7 +6,7 @@ Implemented by ⑤ in `tools/osint_os/api.py` on top of `osint_os.core`. Nothing
 ```python
 from osint_os import api
 
-api.detect(text: str) -> list[dict]            # [{"type": "domain", "value": "example.com"}], best first
+api.detect(text: str) -> list[dict]            # [{"type": "domain", "value": "example.com"}], best first; geo: + "near" (entities.md)
 api.list_modules() -> list[dict]               # Module.info() + {"available": bool, "missing": [...], "reason": str}  # reason "" or e.g. "not installed: missing binary maigret"
 api.suggest(text_or_type: str, *, limit: int = 15, category: str | None = None) -> list[dict]
         # catalog items (catalog.md) ranked for the detected input type; includes alive/flags
@@ -21,7 +21,7 @@ class Case:
     settings: dict                              # {"description","scope","allow_external_llm","created"}
     def update_settings(self, **kw) -> None     # audited
     def entities(self, *, type: str | None = None, q: str | None = None, limit: int = 1000) -> list[dict]
-    def entity(self, entity_id: str) -> dict | None   # + "relations": [...], "evidence": [...]
+    def entity(self, entity_id: str) -> dict | None   # + "relations": [...], "evidence": [...]; geo: + "near" (entities.md)
     def relations(self) -> list[dict]
     def graph(self) -> dict                    # {"nodes":[{"data":{...}}], "edges":[{"data":{...}}]} (Cytoscape JSON)
     def evidence(self) -> list[dict]

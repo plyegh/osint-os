@@ -13,13 +13,14 @@ import pytest
 
 from osint_os.ai.guidance import GUIDE, PROMPTS, prompt_text
 from osint_os.ai.pages import Pages, plain
-from osint_os.ai.policy import GatewayLog, Policy, PolicyGateway
+from osint_os.ai.policy import GatewayLog, Policy, PolicyGateway, brief
 from osint_os.ai.tools import TOOLS
 from osint_os.core import webrender
 from osint_os.core.case import Case
 from osint_os.core.entities import Entity, Relation
+from osint_os.core.findings import said_by_ai
 from osint_os.core.leads import Offer
-from osint_os.core.module import HttpResponse
+from osint_os.core.module import EgressDenied, HttpResponse, ModuleError
 
 from .conftest import INJECTION, REGISTRY, ResolvingDummy, unwrap
 
@@ -263,6 +264,40 @@ async def test_render_degrades_and_is_used(web, asked, monkeypatch) -> None:
     assert d["rendered"] is True and d["text"] == "made" and asked == []
 
 
+@pytest.mark.parametrize("code", ["not_installed", "error", "timeout"])
+async def test_the_plain_page_when_rendering_fails(web, asked, monkeypatch, code) -> None:
+    gateway, opener = web
+    tries = []
+
+    async def render(config, url, policy, look) -> HttpResponse:
+        tries.append(url)
+        raise ModuleError("the page could not be rendered: WebKit stopped", code=code)
+    monkeypatch.setattr(webrender, "unavailable", lambda _c: "")
+    monkeypatch.setattr(webrender, "render", render)
+    gw, url = gateway(), "https://kim.example.org/about"
+    res = await _open(gw, url, picture=True, press=["More"])
+    d = res["data"]
+    assert res["ok"] and d["rendered"] is False and d["text"].startswith("word") and "pictures" not in res
+    assert "WebKit stopped" in d["render_note"] and "without JavaScript" in d["render_note"]
+    assert "WebKit stopped" in d["picture_note"] and "picture" not in d
+    assert d["pressed"] == [{"name": "More", "ok": False, "why": "the page was not rendered"}]
+    d = (await _open(gw, url, render=True, find="needle"))["data"]          # read once more from memory
+    assert d["hits"] == 1 and "render_note" in d and len(tries) == 1
+    with opener("c1") as c:
+        assert not [f for f in c.findings() if f["kind"] == "module_failed"]
+    res = await _open(gw, "https://unknown.example.org/", render=True)      # the plain page fails, too
+    assert "WebKit stopped" in json.dumps(res)
+
+
+async def test_a_refusal_is_not_tried_in_another_way(web, asked, monkeypatch) -> None:
+    async def render(config, url, policy, look) -> HttpResponse:
+        raise EgressDenied("web.page: private address")
+    monkeypatch.setattr(webrender, "unavailable", lambda _c: "")
+    monkeypatch.setattr(webrender, "render", render)
+    res = await _open(web[0](), "https://kim.example.org/", render=True)
+    assert not res["ok"] and "private address" in res["error"] and asked == []
+
+
 def test_plain_addresses() -> None:
     for url in ("https://github.com/name", "https://name.github.io/", "https://duckduckgo.com/html/?q=%22kim%22+busan"):
         assert plain(url), url
@@ -359,6 +394,105 @@ async def test_an_ai_records_what_it_concluded(web) -> None:
     with opener("c1") as c:
         note = c.store.notes(page["entity_id"])[0]
         assert note["actor"] == "mcp:claude" and note["text"].startswith("[sure] 본인")
+
+
+async def _record(gw, actor: str = "mcp:claude", **args):
+    return await gw.call(actor, "record", {"case": "c1", **args})
+
+
+async def test_an_ai_corrects_its_own_notes_only(web) -> None:
+    gateway, opener = web
+    gw = gateway()
+    fact = {"about": "kim.example.org", "text": "wrong", "certainty": "sure"}
+    [one] = (await _record(gw, facts=[fact]))["data"]["facts"]
+    with opener("c1") as c:
+        for actor in ("gui", "ai:xai", "imported:mcp:claude"):
+            c.add_note(one["entity_id"], "[sure] theirs", actor)
+        others = [n["id"] for n in c.store.notes() if n["id"] != one["note"]]
+    new = {**fact, "text": "right", "certainty": "weak", "replaces": one["note"]}
+    [got] = (await _record(gw, facts=[new]))["data"]["facts"]
+    assert got == {"entity_id": one["entity_id"], "note": one["note"], "recorded": "replaced"}
+    [got] = (await _record(gw, facts=[new]))["data"]["facts"]               # asked twice: the same
+    assert got["recorded"] == "already there"
+    theirs = [{**new, "replaces": i, "text": "x"} for i in others]
+    d = (await _record(gw, facts=theirs, withdraw=others))["data"]
+    assert all("only your own" in x["error"] for x in d["facts"] + d["withdrawn"]) and len(d["facts"]) == 3
+    with opener("c1") as c:
+        assert [n["text"] for n in c.store.notes()].count("[sure] theirs") == 3
+        assert "[weak] right" in [n["text"] for n in c.store.notes()]
+    # to another item, and when the right one is there already
+    [moved] = (await _record(gw, facts=[{**new, "about": "lee.example.org"}]))["data"]["facts"]
+    assert moved["entity_id"] == "domain:lee.example.org" and moved["note"] == one["note"]
+    [two] = (await _record(gw, facts=[fact]))["data"]["facts"]
+    [got] = (await _record(gw, facts=[{**fact, "replaces": moved["note"]}]))["data"]["facts"]
+    assert got["note"] == two["note"]
+    notes = (await gw.call("mcp:claude", "graph_query", {"case": "c1"}))["data"]["notes"]
+    assert [n["id"] for n in notes if n["by"] == "mcp:claude"] == [two["note"]]
+    d = (await _record(gw, withdraw=[two["note"], 9999]))["data"]
+    assert d["facts"] == [] and d["withdrawn"][0] == {"note": two["note"], "withdrawn": True,
+                                                      "was_about": "domain:kim.example.org"}
+    assert "error" in d["withdrawn"][1] and not (await _record(gw))["ok"]
+    with opener("c1") as c:                 # what it said is in the log, which stays whole
+        rows = {r["action"]: r["params"] for r in c.store.audit_rows(limit=1000)}
+        assert rows["note.replace"]["was"] and rows["note.withdraw"]["was"].startswith("[")
+        assert len(c.store.notes()) == 3 and c.verify_audit()[0]
+
+
+async def test_a_source_that_nobody_opened_is_marked(web) -> None:
+    gateway, opener = web
+    gw = gateway()
+    await _open(gw, "https://kim.example.org/")
+    fact = {"about": "kim.example.org", "text": "his site", "certainty": "likely"}
+    seen = ["http://www.kim.example.org", LONG, "https://social.example.net/@kim (his profile)", "RDAP",
+            "infra.rdap", "url:https://kim.example.org/"]
+    [got] = (await _record(gw, facts=[{**fact, "sources": seen}]))["data"]["facts"]
+    assert "source_not_seen" not in got
+    bad = ["https://kim.example.org/contact", "blog.example.net/nothing"]
+    d = (await _record(gw, facts=[{**fact, "text": "two", "sources": [*bad, seen[0]]}]))["data"]
+    [got] = d["facts"]
+    assert got["recorded"] is True and got["source_not_seen"] == bad and "marked" in d["source_note"]
+    with opener("c1") as c:
+        note = next(n for n in c.store.notes() if n["id"] == got["note"])
+        assert note["source_not_seen"] == bad and note["text"].split("\n")[1:] == [
+            f"{bad[0]} [source_not_seen]", f"{bad[1]} [source_not_seen]", seen[0]]
+        assert "was not opened" in said_by_ai(note, False)["text"]
+        assert "[source_not_seen]" not in said_by_ai(note, True)["text"]
+        c.add_note(note["entity_id"], "x\ny [source_not_seen]", "gui")
+        assert [n["id"] for n in c.store.notes() if "source_not_seen" in n] == [got["note"]]
+    # what an AI typed itself, or recorded, is not seen; once the page was opened, the mark goes
+    await _record(gw, facts=[{**fact, "about": bad[0], "type": "url"}])
+    again = [{**fact, "text": "two", "sources": [*bad, seen[0]]}]
+    assert (await _record(gw, facts=again))["data"]["facts"][0]["source_not_seen"] == bad
+    await _open(gw, "https://kim.example.org/contact")          # not found is an answer, too
+    [new] = (await _record(gw, facts=again))["data"]["facts"]
+    assert new["note"] == got["note"] and new["recorded"] == "already there"
+    assert new["source_not_seen"] == bad[1:]
+    with opener("c1") as c:
+        assert next(n for n in c.store.notes() if n["id"] == got["note"])["source_not_seen"] == bad[1:]
+
+
+def test_relations_that_the_items_say_themselves() -> None:
+    def e(id_: str, **attrs):
+        return {"id": id_, "sources": ["m"], "attrs": attrs}
+
+    def r(src: str, kind: str, dst: str, **attrs):
+        return {"src": src, "kind": kind, "dst": dst, "attrs": attrs}
+    copy = "url:https://web.archive.org/web/20200101000000/https://a.example/x"
+    many = [f"n{i}.a.example" for i in range(12)]
+    items = [e("domain:a.example"), e("domain:www.a.example"), e(copy), e("url:https://a.example/x"),
+             e("certificate:1", names=["a.example", *many]), e("domain:n11.a.example"), e("ip:192.0.2.1")]
+    plain = [r("certificate:1", "issued_for", "domain:a.example"), r("url:https://a.example/x",
+             "archived_as", copy), r("url:https://a.example/x", "hosted_on", "domain:a.example"),
+             r("domain:www.a.example", "subdomain_of", "domain:a.example")]
+    kept = [r("certificate:1", "issued_for", "domain:n11.a.example"),       # not among the names shown
+            r("certificate:1", "issued_for", "domain:gone.example"),        # that item is not shown
+            r("domain:a.example", "hosted_on", "ip:192.0.2.1"),
+            r("domain:www.a.example", "subdomain_of", "domain:a.example", via="x"),
+            r("domain:a.example", "resolves_to", "ip:192.0.2.1")]
+    got = brief(items, plain + kept, 200)
+    assert [(x["kind"], x["to"]) for x in got["relations"]] == [(x["kind"], x["dst"]) for x in kept]
+    assert got["relations_plain"] == {"issued_for": 1, "archived_as": 1, "hosted_on": 1, "subdomain_of": 1}
+    assert "left_out" not in got and brief(items, plain, 2)["left_out"] == 5 + 1
 
 
 async def test_a_page_is_tied_to_what_the_case_has(web, asked, monkeypatch) -> None:

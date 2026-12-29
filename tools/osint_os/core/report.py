@@ -37,6 +37,8 @@ from ._report_modules import NOTES, REASONS, SECRETS
 from .entities import ENTITY_TYPES
 from .findings import SUBJECT_VERDICTS, describe, said_by_ai
 from .fsutil import write_private
+from .places import near_value
+from .places import words as near_words
 from .removal import removed_values
 from .report_made import template
 from .report_options import APPENDICES, MASKS, SECTIONS, merged
@@ -303,6 +305,7 @@ WORDS: dict[str, tuple[str, str]] = {
     "missing_evidence": ("Evidence files that were not in the archive: {n}",
                          "가져온 파일에 들어 있지 않던 증거 파일: {n}개"),
     "from_sender": ("from the sender of the archive", "보낸 쪽의 메모"),
+    "near": ("nearest town", "가까운 도시"),
     "sent": ("from the sender, not checked here", "보낸 쪽의 결과, 여기서 확인하지 않음"),
     "role_looks_alike": ("looks alike", "비슷해 보임"),
     "role_video_frame": ("picture from the video", "동영상 속 장면"),
@@ -739,6 +742,10 @@ def report_data(case: Case, lang: str = "en", options: Mapping[str, Any] | None 
         for e in case.entities(limit=1_000_000):        # sorted by type
             if e["type"] in ("file", "image"):
                 e["attrs"].pop("path", None)        # a place on this computer, as in the exports
+            elif e["type"] == "geo" and (town := near_value(e["value"])):
+                key = WORDS["near"][lang == "ko"]
+                e["attrs"] = {key: f"{near_words(town, ko=lang == 'ko')} (GeoNames, CC BY 4.0)"} | {
+                    k: v for k, v in e["attrs"].items() if k != key}
             by_type.setdefault(e["type"], []).append(e)
         data["entities_by_type"] = by_type
         data["relations"] = case.relations()

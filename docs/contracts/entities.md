@@ -90,6 +90,21 @@ Attributes of `account`, as they were at one time. All of it is text of stranger
 An answer without repositories or posts leaves the old list as it was. Times are UTC.
 Posts are not read when the owner opted out of being found or indexed (`opted_out_of_search`), nor of a suspended account.
 
+## The nearest town of a place (1.7.0)
+`core/places.py`: `near(lat, lon)`, `near_value("lat,lon")`, `words(near, ko=)`. The list of towns is part of the system (`data/places.bin`, GeoNames,
+CC BY 4.0): no position is sent anywhere for this, and nothing may ask a service for it on its own.
+* `near` stands **beside** `attrs` of a `geo` item, in `Case.entity()` (item card, `osint show`, `entity_get`) and in the answer of `detect`. It is looked up when
+  the item is read and never stored: old items have it, a newer list counts at once, and no module, file or imported case can set it. An attribute
+  with the name `near` is only something that a source said. Lists (`entities()`, `graph()`), findings and exports are without it; a report with the appendix of
+  all values has it as a line.
+* `{name, name_ko?, region, region_ko?, country, km, direction?, also?, country_unclear?, note}`. `country`: ISO code as GeoNames gives it, also where that is
+  disputed. `km`: to the centre of the town. `direction` (`n ne e se s sw w nw`, left out below 1 km): where the place lies as seen from the town.
+  `also`: at most two more towns that are about as near, `{name, region, country, km, direction?, ...}`. `country_unclear`: one of them is in another country.
+* Farther than 50 km from every town: `{none_within_km: 50, note}`. No `near` at all: the value is no position, or the list cannot be read.
+* The list has centres and no borders, the world as of 2015 and South Korea as of 2026. So say "near", never "in", and do not take it for an address.
+  In a large city the nearest name can be that of a quarter or of a suburb. Korean names only for South Korea.
+* The rule for photos of private persons (ai-gateway.md) is the same as for the coordinates: the place is not followed or reported.
+
 ## Files with the same name (0.4.0)
 A `file`/`image` entity is named after the file. Investigator input carries `attrs.sha256`; a second file with the same name
 but other content becomes `name (sha256:<first 8 hex>)`, so two files never share attributes.

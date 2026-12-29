@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import collections
 import re
-from collections.abc import Set
+from collections.abc import Mapping, Set
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote_plus, urlsplit
 
@@ -32,7 +32,37 @@ MAX_CASES, MAX_ADDRESSES, MAX_PAGES, KEEP_SECONDS = 16, 20_000, 16, 900.0
 MAX_OFFERS = 5000
 MAX_SHOWN_ON = 20
 PER_PAGE = 40, 20               # links of a page to other sites, within the site: twice what ``leads`` shows
+_NO_SCHEME = re.compile(r"(?i)(?:[a-z0-9-]{1,63}\.){1,8}[a-z]{2,24}/\S{0,2000}")      # github.com/name
 _URL = re.compile(r"https?://[^\s<>\"'`\\]{3,4000}")
+
+
+def from_elsewhere(case: Any, page: Mapping[str, Any]) -> tuple[dict[str, str], list[dict[str, Any]]]:
+    """(picture of this page -> the site that has it, when that is not the site of the page; those of these
+    sites that are in the case, with the number of pictures that the page itself loads from there). Names are
+    compared as they are: ``shop.com`` and ``shop.co.kr`` are two sites here. Pictures of visitors and the
+    hosts of big services say nothing about the owner."""
+    from ..core.hosts import live_address, provider_name, site_of
+    from ..core.webrender import host_of
+
+    def site(url: str) -> str:
+        return site_of(host_of(live_address(url)))
+    images = page["page"].images
+    away = {x.url: s for x in images if (s := site(x.url)) != site(page["url"])}
+    count = collections.Counter(away[x.url] for x in images if x.url in away and x.loaded and not x.visitor)
+    known = [s for s in count if not provider_name(s) and any(
+        e["value"] not in away and (e["value"] == s or e["value"].endswith("." + s) if e["type"] == "domain"
+                                    else site(e["value"]) == s)
+        for t in ("domain", "url") for e in case.entities(type=t, q=s, limit=500))]
+    return away, [{"site": s, "pictures": count[s]} for s in known]
+
+
+def _alike(url: str) -> list[str]:
+    """The same address with and without TLS, "www." and a slash at the end."""
+    u = urlsplit(url)
+    host, path = u.netloc.removeprefix("www."), u.path.rstrip("/")
+    query = f"?{u.query}" if u.query else ""
+    return [f"{scheme}://{www}{host}{path}{slash}{query}" for scheme in ("https", "http")
+            for www in ("", "www.") for slash in ("", "/")]
 
 
 def plain_host(host: str) -> bool:
@@ -150,6 +180,27 @@ class Pages:
         if entity.type in ("domain", "email"):
             return plain_host(entity.value.rpartition("@")[2]) and len(entity.value) <= 2 * MAX_NAME
         return len(entity.value) <= MAX_NAME
+
+    def unseen(self, case: Any, sources: list[str]) -> list[str]:
+        """Those of ``sources`` that are an address which nobody opened here, and which stands neither in the
+        case nor on a page read since the gateway started. Other words ("RDAP", an id) are not judged."""
+        from ..core.entities import InvalidEntity, normalize
+        links, out = self._links.get(self._case(case), {}), []
+        for said in dict.fromkeys(sources):
+            found = [m[0].rstrip(".,;:!?)]}*_") for m in _URL.finditer(said)]
+            if not found and _NO_SCHEME.fullmatch(said.strip()):
+                found = [f"https://{said.strip()}"]
+            for address in found[:5]:
+                try:
+                    some = _alike(normalize("url", address))
+                except (InvalidEntity, ValueError):
+                    continue
+                if not any(x in links for x in some) and not case.store.has_address(some) and not any(
+                        (row := case.store.get_entity(f"{t}:{x}")) and known_without_ai(row)
+                        for t in ("url", "account") for x in some):
+                    out.append(said)
+                    break
+        return out
 
     # -------------------------------------------------- pages read lately, for ``offset`` and ``find``
     def recall(self, case: Any, url: str, render: bool, now: float) -> dict[str, Any] | None:

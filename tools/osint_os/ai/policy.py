@@ -49,10 +49,11 @@ from typing import Any
 
 from ..core.detect import mask_all, mask_sensitive, sensitive_kind
 from ..core.report_options import MASKS, default
+from . import files as F
 from . import pictures as Pic
 from . import tools as T
 from .local_paths import hider
-from .pages import Pages
+from .pages import Pages, from_elsewhere
 from .untrusted import clean_text, envelope
 
 log = logging.getLogger(__name__)
@@ -321,6 +322,37 @@ def brief_relation(row: Mapping[str, Any]) -> dict[str, Any]:
     return {"from": row.get("src"), "kind": row.get("kind"), "to": row.get("dst"),
             **{k: attrs[k] for k in ("certainty", "role", "via", "verified_at", "checked_by")
                if attrs.get(k)}}
+
+
+def _plain_to_see(row: Mapping[str, Any], shown: Mapping[str, dict[str, Any]]) -> bool:
+    """Do the two items, as they are ``shown``, say this relation themselves?"""
+    from ..core.hosts import snapshot_of
+    from ..core.webrender import host_of
+    if len(row) > 3 or row["from"] not in shown or row["to"] not in shown:
+        return False                                    # it says more: who claims it, how sure
+    kind, a, b = row["kind"], row["from"].partition(":")[2], row["to"].partition(":")[2]
+    if kind == "issued_for":
+        return b in shown[row["from"]].get("attrs", {}).get("names", ())
+    if kind == "archived_as":
+        return (snapshot_of(b) or ("",))[0] == a
+    if kind == "hosted_on":
+        return row["from"].startswith("url:") and host_of(a) == b
+    return kind == "subdomain_of" and a.endswith("." + b)
+
+
+def brief(entities: list[dict[str, Any]], relations: list[dict[str, Any]], most: int) -> dict[str, Any]:
+    """Items and relations in the short form. ``relations_plain`` counts, by kind, the relations left out
+    because the items say them: names on a certificate, the host of an address, the address of a copy."""
+    ents = [brief_entity(x) for x in entities[:most]]
+    shown, plain, rels = {x["id"]: x for x in ents}, collections.Counter[str](), []
+    for x in map(brief_relation, relations):
+        if _plain_to_see(x, shown):
+            plain[x["kind"]] += 1
+        else:
+            rels.append(x)
+    left = max(0, len(entities) - most) + max(0, len(rels) - most)
+    return {"entities": ents, "relations": rels[:most], **({"relations_plain": dict(plain)} if plain else {}),
+            **({"left_out": left} if left else {})}     # graph_query shows them
 
 
 def _offers(page: Mapping[str, Any], here: str) -> tuple[list[Any], set[str]]:
@@ -678,12 +710,7 @@ class PolicyGateway:
                     elif kind == "finished":
                         summary["status"] = data.get("status")
                         summary["stats"] = {k: v for k, v in data.items() if k != "status"}
-        top = self.policy.max_items
-        summary["entities"] = [brief_entity(x) for x in list(found.values())[:top]]
-        summary["relations"] = [brief_relation(x) for x in list(links.values())[:top]]
-        if left := max(0, len(found) - top) + max(0, len(links) - top):
-            summary["left_out"] = left                          # graph_query shows them
-        return summary
+        return summary | brief(list(found.values()), list(links.values()), self.policy.max_items)
 
     # ------------------------------------------------------------------ tools
     async def _t_detect(self, actor: str, a: dict[str, Any], case: Any) -> Any:
@@ -789,32 +816,35 @@ class PolicyGateway:
             return await self._visit(actor, a, case, self.policy.max_page_chars)
         if not self._web(case):
             raise self._web_off("open_page")
-        urls = list(dict.fromkeys(a["urls"]))
+        urls, batch = list(dict.fromkeys(a["urls"])), F.Batch(F.MAX_FILES)
         size = max(1500, self.policy.max_page_chars * 2 // len(urls))
 
         async def one(i: int, url: str) -> dict[str, Any]:
             if i and not self.rate.hit(actor):      # every page counts as a call
                 return {"url": url, "error": f"rate limit ({self.policy.max_calls_per_minute} calls/minute)"}
             try:
-                return await self._visit(actor, {**a, "url": url}, case, size)
+                return await self._visit(actor, {**a, "url": url}, case, size, batch)
             except (Denied, LookupError, ValueError, TypeError, RuntimeError, OSError, TimeoutError,
                     sqlite3.Error) as e:
                 denied = isinstance(e, Denied)
                 self._audit(case, actor, "open_page", {"url": url}, f"denied: {e}" if denied else
                             f"error: {type(e).__name__}", getattr(e, "code", "") if denied else "")
                 return {"url": url, "error": str(e) or type(e).__name__}
-        return {"pages": await asyncio.gather(*(one(i, u) for i, u in enumerate(urls)))}
+        pages = await asyncio.gather(*(one(i, u) for i, u in enumerate(urls)))
+        return {"pages": pages, **await asyncio.to_thread(F.in_short, case, pages)}
 
-    async def _visit(self, actor: str, a: dict[str, Any], case: Any, size: int) -> Any:
+    async def _visit(self, actor: str, a: dict[str, Any], case: Any, size: int,
+                     batch: F.Batch | None = None) -> Any:
         from ..core.backlinks import tie
         from ..core.egress import EgressPolicy
         from ..core.entities import Entity
         from ..core.hosts import copy_like
+        from ..core.module import ModuleError
         from ..core.runtime import Runtime
         from ..core.webfile import FILE_ADDRESS
         from ..core.webpage import Link, reader, view
         from ..modules.person._profiles import on_platform
-        from . import files as F
+        batch = batch or F.Batch()
         if not self._web(case):
             raise self._web_off("open_page")
         if a.get("picture") and not self._page_pictures(case):
@@ -828,8 +858,8 @@ class PolicyGateway:
             raise Denied("this long address is neither a link on a page you opened, nor in the case, nor "
                          "entered by the investigator. Open the page that links to it first, or ask the "
                          "investigator to add it to the case")
-        render, more = None, {}
-        look = None
+        more: dict[str, Any] = {}
+        render, look, failed = None, None, list[str]()
         press = tuple(a.get("press", ()))
         file = FILE_ADDRESS.search(ent.value.partition("?")[0]) is not None     # nothing to draw or press
         if not file and (a.get("render") or a.get("picture") or a.get("scroll") or press):
@@ -838,7 +868,14 @@ class PolicyGateway:
                 more["render_note"] = f"render is not available here ({why}): page without JavaScript"
             else:
                 look = webrender.Look(a.get("scroll", 0), a.get("picture", False), press)
-                render = partial(webrender.render, case.config, look=look)
+
+                async def drawn(url: str, policy: Any) -> Any:
+                    try:
+                        return await webrender.render(case.config, url, policy, look=look)
+                    except ModuleError as e:            # a refusal by a rule (EgressDenied) is none
+                        failed.append(str(e))
+                        raise
+                render = drawn
         now, rendered = self.clock(), render is not None
         page = self.pages.recall(case, ent.value, rendered, now) if a.get("offset") or a.get("find") else None
         if page is not None and look and (look.picture and "picture" not in page
@@ -847,23 +884,36 @@ class PolicyGateway:
             page = None                                     # that one was read without
         if page is None:
             page = {}
-            cls = reader(page, render=render, came_from=self.pages.came_from(case, ent.value),
-                         by_visitor=self.pages.by_visitor(case, ent.value), look=look,
-                         files=None if a.get("urls") else partial(F.why_not, case))
-            runtime = Runtime(case_name=case.name, store=case.store, files=case.files, config=case.config,
-                              case_settings=case.settings, registry={cls.name: cls}, transport=case.transport)
-            gen = runtime.run(ent, input_text=ent.value, modules=[cls.name], level_max="direct", actor=actor,
-                              seed=False)
-            shot = self._shots if look and look.picture else contextlib.nullcontext()
-            async with shot:
-                done = await self._collect(gen, hider(case), self._visits)
+
+            async def read(render: Any, look: Any) -> str:
+                """Fills ``page``, or says why not."""
+                cls = reader(page, render=render, came_from=self.pages.came_from(case, ent.value),
+                             by_visitor=self.pages.by_visitor(case, ent.value), look=look,
+                             files=partial(F.why_not, case), room=batch.room)
+                runtime = Runtime(case_name=case.name, store=case.store, files=case.files, config=case.config,
+                                  case_settings=case.settings, registry={cls.name: cls},
+                                  transport=case.transport)
+                gen = runtime.run(ent, input_text=ent.value, modules=[cls.name], level_max="direct",
+                                  actor=actor, seed=False)
+                async with self._shots if look and look.picture else contextlib.nullcontext():
+                    done = await self._collect(gen, hider(case), self._visits)
+                return "; ".join(str(e["message"]) for e in done["errors"]) or "nothing was read"
+            why = await read(render, look)
+            if not page and look and failed:            # the page as it comes is better than nothing
+                why = f"{await read(None, None)} (before that: {why})"
+                if page:
+                    page |= {"not_rendered": failed[-1], "picture_error": failed[-1]}
+                    if press:
+                        page["pressed"] = [{"name": x, "ok": False, "why": "the page was not rendered"}
+                                           for x in press]
             if not page:
-                raise RuntimeError("; ".join(str(e["message"]) for e in done["errors"]) or "nothing was read")
+                raise RuntimeError(why)
             if look:
                 page |= {"asked_scroll": look.scroll, "asked_press": look.press}
             if page.get("file"):
-                await self._take_file(actor, case, page, ent.value)
-            elif page.get("file_note"):
+                async with batch.lock:
+                    await self._take_file(actor, case, page, ent.value, batch)
+            else:                           # also when an error page came with the bytes of an item
                 await case.store.write(F.settle, case, page["evidence"])
             self.pages.remember(case, ent.value, rendered, now, page)
             here = Entity("url", page["url"]).id if page["access"] == "ok" else ""
@@ -888,6 +938,12 @@ class PolicyGateway:
                 pictures = [Link(0, x.alt, x.url, rel="ugc" if x.visitor else "") for x in images]
                 if ties := await case.store.write(tie, case.store, owner, [*links, *pictures], "web.page"):
                     more["ties"] = ties
+        if "not_rendered" in page:
+            more["render_note"] = (f"Rendering failed ({page['not_rendered']}): this is the page without "
+                                   "JavaScript, nothing was drawn, scrolled or pressed. What a script adds "
+                                   "is missing here.")
+        if page.get("file_note"):
+            more["not_taken"] = True
         if re.fullmatch(r"https?://[^/]+/@[\w.-]+/?", page["url"]) and not on_platform(page["url"]) \
                 and self._takes("person.mastodon", ent):
             more["better"] = ("run_passive with this address as input and modules [person.mastodon] "
@@ -896,6 +952,15 @@ class PolicyGateway:
                 **view(page, offset=a.get("offset", 0), find=a.get("find", ""), size=size,
                        images=a.get("images", False)), **more}
         self._in_case(case, data.get("images", ()))
+        if page["page"].images and page["access"] == "ok" and not a.get("offset"):
+            away, known = from_elsewhere(case, page)
+            for x in data.get("images", ()):
+                if x["url"] in away:
+                    x["from_site"] = away[x["url"]]
+            if known:
+                data |= {"pictures_from_sites_in_case": known, "pictures_note":
+                         "This page loads pictures straight from the server of another site of this case: a "
+                         "copy often does that with the original, and so does one owner with two sites."}
         if page.get("taken") and not a.get("offset") and not a.get("find"):
             return await self._show_file(a, case, page, data)
         if not a.get("picture") or look is None:
@@ -910,24 +975,21 @@ class PolicyGateway:
             return {**data, "picture": page["picture"], "picture_note": f"the picture cannot be shown: {e}"}
         return Shown({**data, "picture": page["picture"]}, seen)
 
-    async def _take_file(self, actor: str, case: Any, page: dict[str, Any], asked: str) -> None:
+    async def _take_file(self, actor: str, case: Any, page: dict[str, Any], asked: str,
+                         batch: F.Batch) -> None:
         """A picture or document that was just read: an item of the case, examined by modules that ask nobody.
         ``page`` gets its text and ``taken``, the answer about it."""
         from ..core.webpage import MAX_TEXT, read_apart, talks_to_ai
-        from ..modules.media._picture import first_size
-        from . import files as F
         shown_on = list(dict.fromkeys(x for u in (asked, page["url"]) for x in self.pages.shown_on(case, u)))
         if not shown_on and not self.pages.by_visitor(case, asked):
             shown_on = [x for x in (self.pages.came_from(case, asked),) if x]
         ent, new = await case.store.write(F.enter, case, page, shown_on)
-        size = None
-        if ent.type == "image":
-            data = await asyncio.to_thread(Pic.read_evidence, case, page["evidence"])
-            size = await asyncio.to_thread(first_size, data)
+        size = await asyncio.to_thread(F.size_of, case, ent.id) if ent.type == "image" else None
         missing = await F.run(case, ent, page, actor, partial(self._collect, hide=hider(case)),
-                              self._runs)
+                              self._runs, batch)
         text = F.text_of(case, ent)
-        page["taken"] = F.answer(case, ent, page, new=new, size=size, missing=missing)
+        page["taken"] = await asyncio.to_thread(partial(F.answer, case, ent, page, new=new, size=size,
+                                                        missing=missing))
         # made here, of the address of the picture only
         self.pages.offer(case, list(page["taken"].get("search_elsewhere", {}).values()))
         if ent.type == "file" and text:             # its addresses are links, as those of a page of text
@@ -993,30 +1055,72 @@ class PolicyGateway:
         return cls is not None and ent.type in cls.input_types
 
     async def _t_record(self, actor: str, a: dict[str, Any], case: Any) -> Any:
-        """What an AI concluded, as notes under its own name, never as the word of the investigator."""
+        """What an AI concluded, as notes under its own name, never as the word of the investigator. It can
+        change and take back its own ones (core/ai_notes.py)."""
+        from ..core import ai_notes as N
+        facts, gone = a.get("facts", []), a.get("withdraw", [])
+        if not facts and not gone:
+            raise ValueError("give facts, or withdraw")
         done: list[dict[str, Any]] = []
         room = MAX_AI_NOTES - sum(n["actor"].startswith(("ai:", "mcp:")) for n in case.store.notes())
-        for i, f in enumerate(a["facts"]):
+        named = [x for f in facts for x in f.get("sources", ())]
+        unseen = set(await asyncio.to_thread(self.pages.unseen, case, named)) if named else set()
+
+        def counted(i: int) -> None:                        # five of them count as a call
+            if i and i % 5 == 0 and not self.rate.hit(actor):
+                raise Denied(f"rate limit ({self.policy.max_calls_per_minute} calls/minute)")
+        for i, f in enumerate(facts):
             await asyncio.sleep(0)                          # each one is a write: others get a turn
             try:
-                if i and i % 5 == 0 and not self.rate.hit(actor):       # five of them count as a call
-                    raise Denied(f"rate limit ({self.policy.max_calls_per_minute} calls/minute)")
-                if room <= 0:
+                counted(i)
+                if room <= 0 and "replaces" not in f:
                     raise Denied("this case has too many notes of AI programs already")
                 eid = self._about(case, f["about"], f.get("type"))
             except (Denied, LookupError, ValueError, OSError) as e:
                 self._audit(case, actor, "record", {"about": f["about"]}, f"denied: {e}")
                 done.append({"about": clean_text(f["about"], 200), "error": str(e)})
                 continue
-            said = f"[{f['certainty']}] {clean_text(f['text'], 2000)}"
-            if f.get("sources"):
-                said += "\n" + "\n".join(clean_text(x, 500) for x in f["sources"])
-            again = any(n["text"] == said and n["actor"] == actor for n in case.store.notes(eid))
-            if not again:
-                case.add_note(eid, said, actor)
-                room -= 1
-            done.append({"entity_id": eid, "recorded": "already there" if again else True})
-        return {"facts": done}
+            sources = {" ".join(clean_text(x, 500).split()): x in unseen for x in f.get("sources", ())}
+            said = "\n".join([f"[{f['certainty']}] {clean_text(f['text'], 2000)}",
+                              *(x + N.NOT_SEEN * new for x, new in sources.items())])
+            there = next((n for n in case.store.notes(eid) if n["actor"] == actor
+                          and N.without_marks(n["text"]) == N.without_marks(said)), None)
+            how: Any = True
+            try:
+                if there and f.get("replaces") in (None, there["id"]):
+                    note, how = there["id"], "already there"
+                    if there["text"] != said:               # its source was opened since, or is gone
+                        N.replace(case.store, note, eid, said, actor)
+                elif "replaces" in f:
+                    note, how = f["replaces"], "replaced"
+                    if there:                               # the right one is there: the wrong one goes
+                        N.withdraw(case.store, note, actor)
+                        note = there["id"]
+                    else:
+                        N.replace(case.store, note, eid, said, actor)
+                else:
+                    note, room = N.add(case.store, eid, said, actor), room - 1
+            except N.NotYours as e:
+                self._audit(case, actor, "record", {"about": f["about"], "replaces": f["replaces"]},
+                            f"denied: {e}")
+                done.append({"about": clean_text(f["about"], 200), "error": f"{e}. Nothing was recorded"})
+                continue
+            missing = [x for x, new in sources.items() if new]
+            done.append({"entity_id": eid, "note": note, "recorded": how,
+                         **({"source_not_seen": missing} if missing else {})})
+        back: list[dict[str, Any]] = []
+        for i, note in enumerate(gone, len(facts)):
+            try:
+                counted(i)
+                about = N.withdraw(case.store, note, actor)
+                back.append({"note": note, "withdrawn": True, "was_about": about})
+            except (Denied, N.NotYours) as e:
+                self._audit(case, actor, "record", {"withdraw": note}, f"denied: {e}")
+                back.append({"note": note, "error": str(e)})
+        hint = ("Nobody opened or saw these addresses in this case. The fact is kept and marked: open the "
+                "address and record it again, or correct it with replaces")
+        return {"facts": done, **({"withdrawn": back} if back else {}),
+                **({"source_note": hint} if any("source_not_seen" in x for x in done) else {})}
 
     @staticmethod
     def _about(case: Any, about: str, type_: str | None) -> str:
@@ -1063,11 +1167,14 @@ class PolicyGateway:
         limit = min(a.get("limit", 100), self.policy.max_items)
         ents = case.entities(type=a.get("type"), q=a.get("q"), limit=limit)
         ids = {e["id"] for e in ents}
-        rels = [r for r in case.relations() if r["src"] in ids or r["dst"] in ids][: self.policy.max_items]
+        rels = [r for r in case.relations() if r["src"] in ids or r["dst"] in ids]
+        rels = rels[:20 * self.policy.max_items]
+        said = brief(ents, rels, self.policy.max_items)
+        said.pop("left_out", None)
         shown = ids | {r["id"] for r in rels}       # "gone": no source has shown it since a check
-        return {"entities": [brief_entity(e) for e in ents], "relations": [brief_relation(r) for r in rels],
-                "total": case.store.count_entities(type=a.get("type"), q=a.get("q")),
-                "notes": [{"about": n["entity_id"], "by": n["actor"], "text": mask_sensitive(n["text"])[:500]}
+        return {**said, "total": case.store.count_entities(type=a.get("type"), q=a.get("q")),
+                "notes": [{"id": n["id"], "about": n["entity_id"], "by": n["actor"],
+                           "text": mask_sensitive(n["text"])[:500]}
                           for n in case.store.notes() if n["entity_id"] in ids][-MAX_NOTES * 2:],
                 "gone": [{"id": k, **v} for k, v in case.gone().items() if k in shown],
                 **self._summary(case), **self._look_hint(case, ents)}
@@ -1095,8 +1202,20 @@ class PolicyGateway:
         keep = ("id", "severity", "kind", "params", "entity_id", "module", "evidence", "status")
         rows = [{k: f.get(k) for k in keep} for f in findings(case)
                 if all(a.get(k) in (None, f.get(k)) for k in ("severity", "status"))]
+        gaps: dict[tuple[str, str], dict[str, Any]] = {}        # one line for each module
+        for f in rows:
+            if f["kind"] == "module_failed":
+                p = f["params"]
+                gap = gaps.setdefault((f["module"], f["status"]), {
+                    "module": f["module"], "status": f["status"], "times": 0, "inputs": [], "messages": []})
+                gap["times"] += 1
+                for k, v, most in (("inputs", p.get("input"), 5), ("messages", p.get("message"), 3)):
+                    if v and v not in gap[k] and len(gap[k]) < most:
+                        gap[k].append(v)
+        rows = [f for f in rows if f["kind"] != "module_failed"]
         limit = min(a.get("limit", 100), self.policy.max_items)
-        return {"total": len(rows), "findings": rows[:limit]}
+        return {"total": len(rows), "findings": rows[:limit], **({"failed_modules": list(gaps.values())}
+                                                                 if gaps else {})}
 
     async def _t_changes(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         # reads only: what the investigator has not seen yet stays marked as new

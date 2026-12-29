@@ -16,6 +16,7 @@ from .core.case import cases_root as _cases_root
 from .core.detect import detect as _detect
 from .core.errors import CaseBusy, CaseDamaged, CaseNotFound, CaseUnavailable, InvalidCaseName, SensitiveInput
 from .core.module import RunEvent
+from .core.places import near_value
 from .core.registry import default_registry, missing_bins, unavailable_reason
 
 __all__ = ["Case", "CaseBusy", "CaseDamaged", "CaseNotFound", "CaseUnavailable", "InvalidCaseName",
@@ -26,7 +27,11 @@ log = logging.getLogger(__name__)
 
 
 def detect(text: str) -> list[dict[str, Any]]:
-    return _detect(text)
+    found: list[dict[str, Any]] = [*_detect(text)]
+    for c in found:
+        if c["type"] == "geo" and (town := near_value(c["value"])):
+            c["near"] = town
+    return found
 
 
 def list_modules() -> list[dict[str, Any]]:

@@ -297,6 +297,8 @@ class ChatSession:
         finally:
             for _, query in waiting:      # also when the investigator pressed Stop: the words are out
                 self._log_search(query, "error: no answer")
+            for _ in adapter.unnamed:
+                self._log_search("", "error: no answer, words not known")
             await adapter.aclose()
         for sid, _ in waiting:
             yield {"type": "tool_result", "id": sid, "name": WEB_SEARCH,

@@ -218,16 +218,16 @@ async def test_no_request_at_all_without_the_permission_for_outside_ais(chat, op
     assert (await collect(session))[0]["type"] == "error" and not rec.requests
 
 
-@pytest.mark.parametrize("pid", ["openai", "xai"])
-async def test_the_others_have_none(chat, pid) -> None:
+async def test_xai_has_none(chat) -> None:
     rec = Recorder([ok(openai_text("Hello."))])
-    await collect(chat(rec, pid))
+    await collect(chat(rec, "xai"))
+    assert rec.requests[0].url.path == "/v1/chat/completions"
     assert all(t["type"] == "function" and t["function"]["name"] != "web_search" for t in rec.body(0)["tools"])
 
 
 def test_the_list_says_who_can_search() -> None:
     assert {p["id"]: p["web_search"] for p in P.list_providers()} == {
-        "anthropic": True, "openai": False, "xai": False, "ollama": False}
+        "anthropic": True, "openai": True, "xai": False, "ollama": False}
 
 
 async def test_a_model_without_the_tool_goes_on_without_it(chat) -> None:

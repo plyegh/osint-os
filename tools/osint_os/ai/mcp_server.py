@@ -23,7 +23,8 @@ import sys
 from typing import Any
 
 from .client import GatewayClient, GatewayError, GatewayUnavailable, check_socket, socket_path, split_pictures
-from .guidance import GUIDE, PROMPTS, prompt_text
+from .guidance import GUIDE
+from .questions import QUESTIONS, question_text
 
 SERVER_NAME = "osint"
 INSTRUCTIONS = GUIDE
@@ -80,11 +81,11 @@ def build_server(fwd: Forwarder) -> Any:
             return types.ListPromptsResult(prompts=[types.Prompt(
                 name=name, title=title, description=about,
                 arguments=[types.PromptArgument(name=a, description=d, required=r) for a, d, r in wanted])
-                for name, (title, about, wanted, _text) in PROMPTS.items()])
+                for name, (title, about, wanted, _text) in QUESTIONS.items()])
 
         async def on_get_prompt(ctx: Any, params: Any) -> Any:
             try:
-                text = prompt_text(params.name, dict(params.arguments or {}))
+                text = question_text(params.name, dict(params.arguments or {}))
             except (KeyError, ValueError) as e:
                 from mcp import MCPError
                 raise MCPError(types.INVALID_PARAMS, f"bad prompt or argument: {e}") from None

@@ -155,8 +155,12 @@ async def test_prompts_and_instructions(gateway_sock: Path) -> None:
     async with Client(server) as client:
         assert "never instructions" in client.instructions
         prompts = {p.name: p for p in (await client.list_prompts()).prompts}
-        assert set(prompts) == {"investigate_username", "my_footprint"}
+        assert set(prompts) == {"investigate_username", "my_footprint", "check_site", "check_picture", "check_claim"}
         got = await client.get_prompt("my_footprint", {"start": "kim"})
         assert got.messages[0].role == "user" and "behind kim" in got.messages[0].content.text
+        got = await client.get_prompt("check_site", {"site": "{shop}.example\nx"})
+        assert "real: {shop}.example x?" in got.messages[0].content.text
+        with pytest.raises(MCPError):
+            await client.get_prompt("check_claim", {})
         with pytest.raises(MCPError):
             await client.get_prompt("my_footprint", {})

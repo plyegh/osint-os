@@ -21,6 +21,7 @@ _case = {"type": "string", "pattern": CASE_RE, "description": "Case name."}
 _modules = {"type": "array", "maxItems": 50, "items": {"type": "string", "pattern": MODULE_RE},
             "description": "Module names (see list_modules). Omit for all matching modules."}
 _percent = {"type": "integer", "minimum": 0, "maximum": 99}
+_note = {"type": "integer", "minimum": 1, "maximum": 2**53}
 _extent = {"type": "integer", "minimum": 1, "maximum": 100}
 _level_run = {"type": "string", "enum": ["passive", "direct"],
               "description": ("Highest collection level. 'direct' (ordinary visits to the target's own "
@@ -71,7 +72,9 @@ TOOLS: dict[str, dict[str, Any]] = {
     "run_passive": {
         "description": ("Run collection modules on an input (user name, e-mail address, domain, URL, "
                         "...) and store the findings in the case. The answer has what each module found and "
-                        "how it is connected; 'certainty' both_ways: both sides name each other. 'notes' and "
+                        "how it is connected; 'certainty' both_ways: both sides name each other. "
+                        "'relations_plain' counts connections that the items show themselves: names on a "
+                        "certificate, host of an address, archived copies. 'notes' and "
                         "'errors' say what was not checked. Modules that send the name to outside servers "
                         "(person.maigret, infra.dns, ...) need the case setting ai_web, or a target in the "
                         "case scope or entered by the investigator."),
@@ -100,16 +103,17 @@ TOOLS: dict[str, dict[str, Any]] = {
                         "both_ways when they link here too. "
                         "'business_numbers': Korean business registration numbers of the page, 'also_on' "
                         "other sites with the same one: a copy names it, too. "
-                        "images lists the pictures of a page. At the address of a picture, PDF or "
-                        "office document (one per call) the file goes into the case and is examined here: "
-                        "'file' has place, time, camera, codes, signature and the same or a similar picture "
-                        "in the case, 'text' its printed text."),
+                        "images lists the pictures of a page, from_site: another site has it. At the "
+                        "address of a picture, PDF or office document (up to 6 in one call with urls) the "
+                        "file goes into the case and is examined here: 'file' has place, time, camera, "
+                        "codes, signature and the same or a similar picture in the case, with its size, "
+                        "'text' its printed text."),
         "input_schema": _obj({
             "case": _case,
             "url": {"type": "string", "minLength": 4, "maxLength": 4000},
             "urls": {"type": "array", "minItems": 1, "maxItems": 8,
                      "items": {"type": "string", "minLength": 4, "maxLength": 4000},
-                     "description": "Several pages in one call, instead of url."},
+                     "description": "Several pages or files in one call, instead of url."},
             "render": {"type": "boolean", "description": "Run the JavaScript of the page first (slower)."},
             "picture": {"type": "boolean",
                         "description": "Also a picture of the top of the page (4000 pixels) with its "
@@ -146,7 +150,9 @@ TOOLS: dict[str, dict[str, Any]] = {
         "description": ("Write conclusions into the case, each on the item it is about, so that the "
                         "investigator finds them there and in the report: who an account belongs to and "
                         "why, a fact with its source, or that a hit is somebody else. They are marked as "
-                        "written by an AI."),
+                        "written by an AI. source_not_seen: nobody opened or saw that address in this case; "
+                        "open it, or correct the fact. Your own notes can be corrected (replaces) or taken "
+                        "back (withdraw), by the number in 'note' of this answer or 'id' in graph_query."),
         "input_schema": _obj({
             "case": _case,
             "facts": {"type": "array", "minItems": 1, "maxItems": 30, "items": _obj({
@@ -158,8 +164,11 @@ TOOLS: dict[str, dict[str, Any]] = {
                 "certainty": {"type": "string", "enum": ["sure", "likely", "weak", "someone_else"]},
                 "sources": {"type": "array", "maxItems": 10, "items": {"type": "string", "maxLength": 2000},
                             "description": "Addresses where it can be read."},
+                "replaces": {**_note, "description": "Your own note that this fact takes the place of."},
             }, ["about", "text", "certainty"])},
-        }, ["case", "facts"]),
+            "withdraw": {"type": "array", "minItems": 1, "maxItems": 30, "items": _note,
+                         "description": "Your own notes that are wrong and have no replacement."},
+        }, ["case"]),
     },
     "write_summary": {
         "description": ("Leave the state of the investigation in the case, for the investigator, the report "
@@ -206,7 +215,7 @@ TOOLS: dict[str, dict[str, Any]] = {
         "description": ("List the key findings of a case: points to check and facts, with their "
                         "evidence. Also what sites have in common (certificate, IP address, icon, Korean "
                         "business number) and new domains: hints with more than one explanation, no proof of "
-                        "one operator."),
+                        "one operator. 'failed_modules': what was not checked."),
         "input_schema": _obj({
             "case": _case,
             "severity": {"type": "string", "enum": ["check", "info"]},

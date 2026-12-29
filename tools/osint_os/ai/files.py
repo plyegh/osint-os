@@ -4,6 +4,8 @@ The bytes stay in the evidence store, where ``web.page`` has put them; the item 
 (``Case.frame_path`` finds it). The modules that run on it are a fixed list of those that ask nobody: they
 read the file in the sandbox without a network, exactly as for a file of the investigator. A model cannot
 name a file or a path here: only what this visit has just fetched is read.
+
+A call with several addresses takes up to ``MAX_FILES``, one after another, in the time of one (``Batch``).
 """
 from __future__ import annotations
 
@@ -20,12 +22,14 @@ from ..core.hosts import live_address, site_of
 from ..core.store import IMPORTED, from_sender
 from ..core.webfile import name_for
 from ..core.webrender import host_of
+from . import pictures
 
 if TYPE_CHECKING:
     from ..core.case import Case
 
 SECONDS = 150.0                 # for all modules together; what they found until then is in the case
 WAIT = 150.0                    # for other runs to end, before that
+MAX_FILES = 6                   # taken in one call
 MAX_CASE = 500_000_000          # bytes of all files that AIs took into one case, with what was read in them
 MAX_TEXT = 500_000
 MAX_SAME, MAX_ON = 5, 5
@@ -55,6 +59,19 @@ def _by_content(case: Case, sha256: str) -> str:
     rows = case.store._q("SELECT id FROM entities WHERE type IN ('image', 'file') AND"
                          " json_extract(attrs_json, '$.sha256') = ? ORDER BY first_seen LIMIT 1", (sha256,))
     return str(rows[0][0]) if rows else ""
+
+
+class Batch:
+    """The files of one call share its time. They are examined one after another: each sees the ones before
+    it (the same picture), and a small computer has one at a time in memory."""
+
+    def __init__(self, most: int = 1) -> None:
+        self.left, self.lock = most, asyncio.Lock()
+        self.wait, self.seconds = WAIT, SECONDS         # what is left of them
+
+    def room(self) -> bool:
+        self.left -= 1
+        return self.left >= 0
 
 
 def why_not(case: Case, data: bytes) -> str:
@@ -113,7 +130,7 @@ def enter(case: Case, page: Mapping[str, Any], shown_on: list[str]) -> tuple[Ent
 
 
 async def run(case: Case, ent: Entity, page: Mapping[str, Any], actor: str,
-              collect: Collect, turn: asyncio.Semaphore) -> dict[str, Any]:
+              collect: Collect, turn: asyncio.Semaphore, batch: Batch) -> dict[str, Any]:
     """What could not be examined, and why: ``{module: reason}``. What was found is in the case."""
     from ..core.registry import default_registry, local_only
     from ..core.runtime import Runtime
@@ -133,18 +150,27 @@ async def run(case: Case, ent: Entity, page: Mapping[str, Any], actor: str,
                 if ev.kind == "log" and ev.data.get("skipped"):         # its program is not installed
                     skipped[ev.module] = str(ev.data.get("reason", ""))[:200]
                 yield ev
+    if batch.seconds <= 0:
+        return {"all": f"not started: the {SECONDS:.0f} seconds for the files of one call were over. The "
+                       "file is in the case; open the address again in another call"}
+    clock = asyncio.get_running_loop().time
+    began = clock()
     try:
-        async with asyncio.timeout(WAIT):
+        async with asyncio.timeout(batch.wait):
             await turn.acquire()
     except TimeoutError:
         return {"all": f"not started: other runs did not end within {WAIT:.0f} seconds. The file is in the "
                        "case; open the address again later"}
+    finally:
+        batch.wait -= clock() - began
+    began = clock()
     try:
-        async with asyncio.timeout(SECONDS):
+        async with asyncio.timeout(batch.seconds):
             done = await collect(noted(), turn=contextlib.nullcontext())
     except TimeoutError:
         return {"all": f"stopped after {SECONDS:.0f} seconds; what was found until then is here", **skipped}
     finally:
+        batch.seconds -= clock() - began
         turn.release()
     return skipped | {str(x["module"]): str(x["message"])[:200] for x in
             [*(n for n in done["notes"] if n["level"] != "info" and n["module"] in names), *done["errors"]]}
@@ -178,9 +204,27 @@ def _where(case: Case, eid: str, but: str) -> dict[str, list[str]]:
     return {k: v for k, v in out.items() if v}
 
 
-def _same(case: Case, ent: Entity, url: str, new: bool) -> list[dict[str, Any]]:
+def size_of(case: Case, eid: str) -> tuple[int, int] | None:
+    """(width, height) of a picture in the case, from the head of its file; None: not known."""
+    from ..modules.media._picture import first_size
+    try:
+        return first_size(pictures.find(case, eid))
+    except (ValueError, OSError):
+        return None
+
+
+def _larger(mine: tuple[int, int] | None, other: tuple[int, int] | None) -> dict[str, Any]:
+    """The size of the other copy, and which of the two has more pixels."""
+    if other is None:
+        return {}
+    a, b = (x[0] * x[1] if x else 0 for x in (mine, other))
+    return {"width": other[0], "height": other[1],
+            **({"larger": "this_file" if a > b else "that_one" if b > a else "neither"} if mine else {})}
+
+
+def _same(case: Case, ent: Entity, url: str, new: bool, size: tuple[int, int] | None) -> list[dict[str, Any]]:
     """This picture, or one that looks like it, elsewhere in the case. ``distance``: 0 is the same file or the
-    same look, up to 6 of 64 is a copy that was made smaller or saved again."""
+    same look, up to 6 of 64 is a copy that was made smaller or saved again. ``size``: of this one."""
     out = []
     here = _where(case, ent.id, url)
     sites = {site_of(host_of(live_address(x))) for x in here.get("on", ())}
@@ -191,7 +235,8 @@ def _same(case: Case, ent: Entity, url: str, new: bool) -> list[dict[str, Any]]:
                    r["attrs"].get("checked_here") is False)
                   for r in case.store.relations(ent.id) if r["attrs"].get("role") == "looks_alike")
     for distance, other, says_archive in near[:MAX_SAME]:
-        out.append({"entity_id": other, "distance": distance, **_where(case, other, ""),
+        out.append({"entity_id": other, "distance": distance, **_larger(size, size_of(case, other)),
+                    **_where(case, other, ""),
                     **({"only_an_archive_says_so": True} if says_archive else {})})
     return out
 
@@ -222,7 +267,7 @@ def answer(case: Case, ent: Entity, page: Mapping[str, Any], *, new: bool, size:
             out[name] = a[name][:20] if isinstance(a[name], list) else a[name]
     if a.get("codes"):
         out["codes"] = a["codes"][:20]
-    if same := _same(case, ent, page["url"], new):
+    if same := _same(case, ent, page["url"], new, size):
         out |= {"same_picture" if ent.type == "image" else "same_file": same, "same_note": SAME}
     links = a.get("reverse_image_links")
     if isinstance(links, dict) and (found := {k: v for k, v in links.items() if str(v).startswith("https://")}):
@@ -230,6 +275,54 @@ def answer(case: Case, ent: Entity, page: Mapping[str, Any], *, new: bool, size:
     if missing:
         out["not_checked"] = [{"module": k, "why": v} for k, v in missing.items()]
     return out
+
+
+def in_short(case: Case, rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Makes the answers about files among those of one call short, and gives what holds for all of them once.
+    ``same_picture`` is looked up again: the files that came later are in the case now."""
+    files, more = [x for x in rows if "file" in x], {}
+    for row in rows:
+        if "file" in row or row.get("not_taken"):
+            for k in ("entity_id", "status", "access", "rendered", "offset", "title", "description"):
+                row.pop(k, None)
+            if "next_offset" not in row:
+                row.pop("text_length", None)
+            if not any(row.get("links", {}).values()):
+                row.pop("links", None)
+            for k in ("text", "emails"):
+                if not row.get(k):
+                    row.pop(k, None)
+    for row in files:
+        file = row["file"]
+        type_, _, value = file["entity_id"].partition(":")
+        known = case.store.get_entity(file["entity_id"]) or {"attrs": {}}
+        name, size = "same_picture" if type_ == "image" else "same_file", None
+        if "width" in file:
+            size = file["width"], file["height"]
+        if same := _same(case, Entity(type_, value, attrs=dict(known["attrs"])), row["url"], False, size):
+            file[name] = same
+            file["same_note"] = SAME
+        for k in ("same_note", "place_note"):
+            if k in file:
+                more[k] = file.pop(k)
+        if file.pop("search_elsewhere", None):
+            more["search_elsewhere"] = "open the address of one picture alone, with url, for these links"
+    gaps: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for row in files:
+        for x in row["file"].get("not_checked", ()):
+            gaps.setdefault((x["module"], x["why"]), []).append(row["file"])
+    for (module, why), some in gaps.items():            # once, when it holds for every file it is meant for
+        meant = [x for x in (r["file"]["entity_id"].partition(":")[0] for r in files)
+                 if module == "all" or module in MODULES[x]]
+        if 1 < len(some) == len(meant):
+            more.setdefault("not_checked_in_any_file", []).append({"module": module, "why": why})
+            for file in some:
+                file["not_checked"] = [x for x in file["not_checked"] if x["module"] != module]
+                if not file["not_checked"]:
+                    del file["not_checked"]
+    if looks := [x for row in files for x in row.pop("look", {}).get("picture", ())]:
+        more["look"] = {"why": "the tool look shows these pictures", "picture": list(dict.fromkeys(looks))}
+    return more
 
 
 def said(file: Mapping[str, Any], text: str) -> str:

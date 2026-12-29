@@ -125,6 +125,7 @@ class Image:
     width: int = 0              # as the page gives them, 0: it does not
     height: int = 0
     visitor: bool = False       # in the comments
+    loaded: bool = True         # the page shows it itself; else it only links to it or names it for previews
 
 
 @dataclass(slots=True)
@@ -237,9 +238,10 @@ class _Images:
         if any(0 < x < SMALL for x in size) or _DECORATION.search(
                 _CAMEL.sub(" ", f"{a.get('class', '')} {a.get('id', '')}"[:500]) + f" {alt}"):
             return
-        if _PICTURE_AT.search(urlsplit(link).path if link else "") and not visitor:
+        linked = _PICTURE_AT.search(urlsplit(link).path if link else "") is not None and not visitor
+        if linked:
             src, size = link, [0, 0]
-        self.keep(base, src, Image("", alt, "", *size, visitor))
+        self.keep(base, src, Image("", alt, "", *size, visitor, not linked))
 
     def keep(self, base: str, src: str, image: Image) -> None:
         if not src or len(src) > 4000 or src[:5].lower() == "data:" or len(self.page.images) >= MAX_IMAGES:
@@ -278,7 +280,7 @@ class _Html(HTMLParser):
 
     def close(self) -> None:
         super().close()
-        self.images.keep(self.base, self.images.front, Image(""))
+        self.images.keep(self.base, self.images.front, Image("", loaded=False))
 
     def _say(self, text: str) -> None:
         if self.size >= MAX_TEXT:
@@ -540,7 +542,7 @@ def view(result: Mapping[str, Any], *, offset: int = 0, find: str = "", size: in
     elif not page.readable:
         out["note"] = result.get("file_note") or (
             f"No text page but {result['type'] or 'a file'}: saved as evidence, not read.")
-    elif len(page.text) < 200 and page.scripts and not result["rendered"]:
+    elif len(page.text) < 200 and page.scripts and not result["rendered"] and "not_rendered" not in result:
         out["note"] = "Almost no text: the page is probably made by JavaScript. Try render: true."
     elif len(page.text) < 200 and result["rendered"] and "picture" not in result:
         out["note"] = "Almost no text, also after its JavaScript ran. Try picture: true to see the page."
@@ -609,6 +611,7 @@ class WebPage(Module):
     look: ClassVar[Look | None] = None
     # take a picture or document whole: a function that says why not ("": it may be taken)
     files: ClassVar[list[Callable[[bytes], str]]] = []
+    room: ClassVar[list[Callable[[], bool]]] = []       # does this call take one more file
 
     async def _frame(self, ctx: Context, url: str, outer: Entity) -> Evidence | LogEvent | None:
         """Reads the frame in place of its empty shell: what a person sees at the address of the shell."""
@@ -661,7 +664,8 @@ class WebPage(Module):
                 why := self.files[0](content)):
             raise ModuleError(why, code="error")
         # a file that becomes an item belongs to that alone, and goes with it (ai/files.py, removal.py)
-        taken = file is not None and how == "ok" and bool(self.files) and not r.truncated
+        taken = file is not None and how == "ok" and bool(self.files) and not r.truncated \
+            and all(room() for room in self.room)
         ev = await ctx.save_evidence(content, url=r.url, content_type=file.mime if file else kind,
                                      entity_ids=[] if taken else [final.id],
                                      note=f"{self.name}: HTTP {r.status or 'status unknown'}, {how}"
@@ -691,12 +695,12 @@ class WebPage(Module):
         if file is not None and how == "ok":
             if taken:
                 self.result["file"] = {**file.to_dict(), "size": len(content)}
-            elif self.files:
+            elif r.truncated and self.files:
                 self.result["file_note"] = (f"A {file.kind} file of more than {len(content)} bytes: too "
                                             "large to take. Only its beginning is in the evidence.")
             else:
-                self.result["file_note"] = (f"A {file.kind} file. Open it alone, with url, to take it into "
-                                            "the case and have it examined.")
+                self.result["file_note"] = (f"A {file.kind} file, not taken: this call takes no more. Open "
+                                            "it in another call to have it taken into the case and examined.")
         if how == "ok":
             final.attrs = {k: v for k, v in (("title", page.title), ("description", page.description),
                                              ("evidence", "" if taken else ev.sha256)) if v}
@@ -740,10 +744,12 @@ def _only_frame(page: Page, url: str) -> str:
 
 def reader(result: dict[str, Any], *, render: Renderer | None = None, came_from: str = "",
            by_visitor: bool = False, look: Look | None = None,
-           files: Callable[[bytes], str] | None = None) -> type[WebPage]:
+           files: Callable[[bytes], str] | None = None,
+           room: Callable[[], bool] | None = None) -> type[WebPage]:
     """The module for one visit (``look``: the object that ``render`` fills; ``files``: may a file be taken
-    into the case, "" or why not); what it read is in ``result`` afterwards (empty: it could not connect)."""
+    into the case, "" or why not; ``room``: takes the place of one file in this call, if there is one left);
+    what it read is in ``result`` afterwards (empty: it could not connect)."""
     return type("WebPage", (WebPage,), {"result": result, "render": [render] if render else [],
                                         "came_from": came_from, "by_visitor": by_visitor, "look": look,
-                                        "files": [files] if files else [],
+                                        "files": [files] if files else [], "room": [room] if room else [],
                                         "timeout": 130.0 if look else WebPage.timeout})

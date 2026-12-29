@@ -666,3 +666,20 @@ none is in CISA KEV (catalogue 2026.12.28).
 |---|---|---|---|
 | python3-gi-cairo (source `pygobject` 3.58.1-1) | 3.58.1-1+b1 | `efa350c42bdca3dc84371050c8a3f8160fae42f831597d8fcbb89a6cbba341ad` | the picture of a page |
 | python3-cairo (source `pycairo`) | 1.29.2-1 | `627d80652fbf7ff38704bff66e4ba1dfa0f26b418b78b9b5bdb5db6213846766` | needed by it; in the image before |
+
+## 1.7.0: list of towns (data only, checked 2026-12-29)
+
+`tools/osint_os/data/places.bin`: 144,665 towns to name the nearest one of a position without a network (`core/places.py`). 1,284,503 bytes, sha256
+`45f75b5d10ed3970e7bdb23e4fc475efe58ff3324e1645ad41dc64f74f8bafd8`. `tools/scripts/make_places.py` checks the hashes below and writes it from two packages of PyPI, which
+it reads as archives: nothing in them is installed, run or shipped. No package was added to any lock.
+
+| Input | Pin (as PyPI's JSON gives it) | Taken out of it | Advisories |
+|---|---|---|---|
+| reverse_geocoder 1.5.1, sdist (2016-09-15, LGPL) | `2a2e781b5f69376d922b78fe8978f1350c84fce0ddb07e02c834ecf98b57c75c` | `rg_cities1000.csv`, of 2015-04-11, sha256 `1de56dc32b0308c6094d5d833441c8ca25827f24e9a6a4cc144223ab5f9b65bf`: the world without South Korea | none on PyPI |
+| geonamescache 3.0.2, wheel (2026-07-28, MIT) | `b830e8942f2d58c7e68782dcf4dff2ffe8c4104a35ee881ed1ad4023cefcdba4` | the 306 places of South Korea in `data/cities1000.json`, with Korean names | none on PyPI |
+
+- Both are data of [GeoNames](https://www.geonames.org/), CC BY 4.0. The host of GeoNames could not be reached from the build machine; the licence was read in the
+  copy of its readme in [Android](https://android.googlesource.com/platform/external/geonames/). Attribution: `third-party-data.txt`, Studio > About, item card, report.
+- Two packages, because the first is from 2015, has half as many Korean places, and gives some of them Japanese readings (`Neietsu` for 영월).
+- Changed by us: see the head of the script. 50 Korean names are set by hand there (`KO`) and can be reviewed line by line.
+- The reader checks the size of the file, of the head and of every block while unpacking; a damaged file means no town, not an error.

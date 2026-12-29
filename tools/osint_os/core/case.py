@@ -23,6 +23,7 @@ from .errors import CaseNotFound, CaseUnavailable, InvalidCaseName, SensitiveInp
 from .evidence import EvidenceFiles
 from .fsutil import ensure_private_dir
 from .module import Module, RunEvent
+from .places import near_value
 from .scope import parse_scope
 from .store import IMPORTED, Store
 
@@ -400,6 +401,8 @@ class Case:
         ent["relations"] = self.store.relations(entity_id)
         ent["evidence"] = self.store.evidence(entity_id)
         ent["notes"] = self.store.notes(entity_id)
+        if ent["type"] == "geo" and (town := near_value(ent["value"])):
+            ent["near"] = town          # looked up now, not kept: never what a file or an imported case says
         return ent
 
     def relations(self) -> list[dict[str, Any]]:

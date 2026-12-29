@@ -759,7 +759,7 @@ export default function App() {
                 onOcrLangs={ocrLangs} onShowEvidence={(sha) => { setEvidenceFocus(sha); go('evidence'); }} tz={tz} />
             </div>
             <div className="dock-body" hidden={dock.tab !== 'ai'}>
-              <AIPanel key={caseName || ''} caseInfo={caseInfo} hasPictures={hasPictures} onOpenExternal={openExternal} onOpenSettings={() => go('settings', 'ai')}
+              <AIPanel key={caseName || ''} nodes={graph.nodes} chosen={selected} caseInfo={caseInfo} hasPictures={hasPictures} onOpenExternal={openExternal} onOpenSettings={() => go('settings', 'ai')}
                 approvals={approvals} approvalsError={approvalsError} receipts={receipts} netMode={netMode}
                 onResolve={resolveApproval} reduceMotion={prefs.reduceMotion} tz={tz} queueRef={queueRef}
                 onApprovalHint={loadApprovals} composerRef={composerRef} active={dock.tab === 'ai'}

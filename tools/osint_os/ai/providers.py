@@ -14,8 +14,10 @@ Studio-facing API (docs/contracts/ai-gateway.md "Studio <-> AI interface"):
   Any other owner (e.g. ``osint-ai`` squatting port 11434) -> ``ProviderError`` (fail closed).
 * Ollama passes some models on to its own cloud. Such a model is an outside AI (``runs_outside``); so is one
   of which Ollama does not say where it runs.
-* Web search of the provider: Anthropic has one that works beside our tools (``searches``). The chat turns it
-  on with ``Adapter.web``, only when the case allows it. OpenAI and xAI have theirs in the Responses API only.
+* Web search of the provider: Anthropic and OpenAI have one that works beside our tools (``searches``). The
+  chat turns it on with ``Adapter.web``, only when the case allows it. OpenAI has it in the Responses API:
+  that is used then, with ``store: false``. xAI does not document in what form its API names the words of a
+  search. They could not be shown and logged, so it is not used.
 * Model ids are configuration: ``~/.config/osint-os/ai.toml`` (0600), defaults below.
 """
 from __future__ import annotations
@@ -67,6 +69,7 @@ PIECE = 64 * 1024               # decoded at a time: a small packed answer can b
 MAX_TOKENS = 16000
 #: The basic version: every model has it, Claude calls it itself, and no container for code is involved.
 ANTHROPIC_SEARCH = "web_search_20250305"
+OPENAI_SEARCH = "web_search"
 MAX_SEARCHES = 8                # for one message of the investigator; the provider counts, failed ones too
 SEARCH_MARGIN = 2               # so many more, and the chat stops the answer: each one costs
 KEEP_PICTURES = 2               # of the pictures of a conversation, the newest are sent again each time
@@ -325,6 +328,7 @@ class Adapter:
     provider_id = ""
     searches = False                    # does the provider have a web search that works here?
     keep = KEEP_PICTURES
+    no_search = frozenset({400})        # how it refuses a request because of the web search
 
     def __init__(self, *, model: str, key: str | None, transport: httpx.AsyncBaseTransport | None = None,
                  proxy: str | None = None, base_url: str | None = None) -> None:
@@ -335,6 +339,7 @@ class Adapter:
         self._shown: list[tuple[dict[str, Any], dict[str, Any]]] = []
         self.blind = False              # it has refused a picture
         self.web = False                # offer the web search of the provider
+        self.unnamed: dict[int, str] = {}   # searches that run, but whose words were not said yet: id
         self._web_taken = False         # a request that offered it was accepted
         self._changed = False           # something that was sent before is not the same any more
         kw: dict[str, Any] = {"timeout": httpx.Timeout(120.0, connect=15.0), "follow_redirects": False,
@@ -458,9 +463,10 @@ class Adapter:
                 yield x
             return
         except ProviderError as e:
-            if e.status != 400 or not (self._shown or self.web and not self._web_taken):
+            first = self.web and not self._web_taken
+            if not (first and e.status in self.no_search or self._shown and e.status == 400):
                 raise
-        if self.web and not self._web_taken:
+        if first:
             self.web = False
             told = False
             async for x in self._read(history, tools):
@@ -607,12 +613,11 @@ class AnthropicAdapter(Adapter):
 
 
 class OpenAICompatAdapter(Adapter):
-    """OpenAI Chat Completions (function calling, streaming). Also used for xAI."""
-    provider_id = "openai"
-    default_base = OPENAI_BASE
+    """Chat Completions (function calling, streaming), as OpenAI and xAI have it."""
+    default_base = ""
     #: models that take pictures; one that is not in it gets a line of text instead
-    seeing = re.compile(r"(?!.*-(?:audio|transcribe|tts|realtime|search))"
-                        r"(?:gpt-(?:4o|4\.1|4-turbo|4\.5|[5-9])|chatgpt-[\w.-]+-latest$|o1(?!-mini|-preview)|o3(?!-mini)|o4)")
+    seeing = re.compile(r"(?!)")
+    more: dict[str, Any] = {}           # of the request
 
     async def sees(self) -> bool:
         return self.seeing.match(self.model) is not None
@@ -624,7 +629,7 @@ class OpenAICompatAdapter(Adapter):
     async def turn(self, history: list[dict[str, Any]], tools: list[dict[str, Any]]
                    ) -> AsyncIterator[tuple[str, Any]]:
         body = {"model": self.model, "messages": history, "stream": True,
-                "tools": _fn_tools(tools)}
+                "tools": _fn_tools(tools), **self.more}
         headers = {"authorization": f"Bearer {self._key or ''}", "content-type": "application/json"}
         url = (self.base_url or self.default_base) + "/chat/completions"
         res = TurnResult()
@@ -678,6 +683,131 @@ class OpenAICompatAdapter(Adapter):
             {"type": "text", "text": PICTURE_OF.format(c.name)}, self._show(
                 {"type": "image_url", "image_url": {"url": f"data:{p['mime']};base64,{p['data']}"}},
                 {"type": "text", "text": GONE}))]
+        if content:
+            history.append({"role": "user", "content": content})
+
+
+def _words(action: Any) -> str:
+    """What a step of OpenAI's web search asked for: the search words, or the page it opened."""
+    if not isinstance(action, dict):
+        return ""
+    got = action.get("queries") or action.get("query") or [action.get("pattern"), action.get("url")]
+    return " | ".join(str(x) for x in (got if isinstance(got, list) else [got]) if x)
+
+
+class OpenAIAdapter(OpenAICompatAdapter):
+    """OpenAI. Chat Completions; with the web search the Responses API, the only one that has it beside our
+    tools. OpenAI keeps no answers there (``store: false``): what an answer gave goes back unchanged, its
+    encrypted thinking included. A model that does not take the search goes on in Chat Completions."""
+    provider_id = "openai"
+    default_base = OPENAI_BASE
+    searches = True
+    no_search = frozenset({400, 404})   # 404: a model that the Responses API does not have
+    more = {"store": False}
+    seeing = re.compile(r"(?!.*-(?:audio|transcribe|tts|realtime|search))"
+                        r"(?:gpt-(?:4o|4\.1|4-turbo|4\.5|[5-9])|chatgpt-[\w.-]+-latest$|o1(?!-mini|-preview)|o3(?!-mini)|o4)")
+    _searched = 0                       # steps of the web search for this message
+
+    async def turn(self, history: list[dict[str, Any]], tools: list[dict[str, Any]]
+                   ) -> AsyncIterator[tuple[str, Any]]:
+        if not self.web:
+            async for x in super().turn(history, tools):
+                yield x
+            return
+        # the limit counts for one answer, so what is left of it is said each time (0 is not documented)
+        body = {"model": self.model, "input": history, "stream": True, "store": False,
+                "tools": [*({"type": "function", "name": t["name"], "description": t["description"],
+                             "parameters": t["input_schema"], "strict": False} for t in tools),
+                          {"type": OPENAI_SEARCH}],
+                "max_tool_calls": max(1, MAX_SEARCHES - self._searched),
+                "include": ["web_search_call.action.sources"]}
+        headers = {"authorization": f"Bearer {self._key or ''}", "content-type": "application/json"}
+        url = (self.base_url or self.default_base) + "/responses"
+        res = TurnResult()
+        items: dict[int, dict[str, Any]] = {}       # finished ones, unchanged
+        begun = self.unnamed
+        begun.clear()
+        told: set[int] = set()
+        ended, spoke = False, ""
+        async with self.http.stream("POST", url, json=body, headers=headers) as r:
+            if r.status_code != 200:
+                raise await self._error(r)
+            self._web_taken = True
+            async for data in self._sse(r):
+                try:
+                    ev = json.loads(data)
+                except ValueError:
+                    continue
+                et = ev.get("type")
+                done: list[tuple[int, dict[str, Any]]] = []
+                if et in ("response.output_text.delta", "response.refusal.delta"):
+                    text = str(ev.get("delta") or "")
+                    if res.text and str(ev.get("item_id")) != spoke:    # another message of this answer
+                        text = "\n\n" + text
+                    spoke = str(ev.get("item_id"))
+                    res.text += text
+                    yield "delta", text
+                elif et == "response.output_item.added":
+                    i, item = int(ev["output_index"]), ev["item"]
+                    if item.get("type") == "web_search_call":
+                        begun[i] = str(item.get("id", ""))
+                        if words := _words(item.get("action")):
+                            told.add(i)
+                            yield "search", Search(begun.pop(i), words)
+                elif et == "response.output_item.done":
+                    done = [(int(ev["output_index"]), ev["item"])]
+                elif et in ("response.completed", "response.incomplete"):
+                    ended = True
+                    whole = ev["response"]
+                    res.stop = str((whole.get("incomplete_details") or {}).get("reason")
+                                   or whole.get("status") or "")
+                    done = list(enumerate(whole.get("output") or []))
+                elif et in ("response.failed", "error"):
+                    err = (ev["response"] if et == "response.failed" else ev).get("error") or ev
+                    msg = self._redact(str(err.get("message") or "failed"))
+                    raise ProviderError(f"openai stream error: {msg}")
+                for i, item in done:
+                    if i in items:
+                        continue
+                    items[i] = item
+                    if item.get("type") == "web_search_call":
+                        self._searched += 1
+                        begun.pop(i, None)
+                        action, sid = item.get("action") or {}, str(item.get("id", ""))
+                        if i not in told:
+                            yield "search", Search(sid, _words(action))
+                        # only what a search found: the address of a page it opened can be the model's own
+                        rows = [s for s in action.get("sources") or [] if isinstance(s, dict)] \
+                            if action.get("type") == "search" else []
+                        yield "found", Search(sid, results=rows, error="" if item.get("status") == "completed"
+                                              else "unavailable")
+                    elif item.get("type") == "function_call":
+                        args, bad = _parse_args(item.get("arguments"))
+                        res.tool_calls.append(ToolCall(str(item["call_id"]), str(item["name"]), args, bad))
+                    elif item.get("type") == "message":
+                        res.sources += [a for part in item.get("content") or []
+                                        for a in part.get("annotations") or []
+                                        if a.get("type") == "url_citation"]
+        while begun:                    # its words were never said, but it ran
+            yield "search", Search(begun.pop(next(iter(begun))))
+        if not ended:
+            raise ProviderError("openai: the answer broke off")
+        res.native = {"output": [items[i] for i in sorted(items)]}
+        yield "final", res
+
+    def add_tool_results(self, history: list[dict[str, Any]], turn: TurnResult,
+                         results: list[Result]) -> None:
+        if not self.web:
+            super().add_tool_results(history, turn, results)
+            return
+        history += turn.native["output"]
+        history += [{"type": "function_call_output", "call_id": c.id, "output": text}
+                    for c, text, _err, _pictures in results]
+        content = [part for c, _text, _err, pictures in results for p in pictures for part in (
+            {"type": "input_text", "text": PICTURE_OF.format(c.name)}, self._show(
+                {"type": "input_image", "detail": "auto",
+                 "image_url": f"data:{p['mime']};base64,{p['data']}"},
+                {"type": "input_text", "text": GONE}))]
         if content:
             history.append({"role": "user", "content": content})
 
@@ -792,7 +922,7 @@ def engine_proxy() -> str | None:
     return ec.proxy or None
 
 
-ADAPTERS: dict[str, type[Adapter]] = {"anthropic": AnthropicAdapter, "openai": OpenAICompatAdapter,
+ADAPTERS: dict[str, type[Adapter]] = {"anthropic": AnthropicAdapter, "openai": OpenAIAdapter,
                                       "xai": XaiAdapter, "ollama": OllamaAdapter}
 
 

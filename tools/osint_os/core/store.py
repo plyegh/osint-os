@@ -16,7 +16,7 @@ from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
-from . import audit
+from . import ai_notes, audit
 from .entities import Entity, Evidence, Relation
 from .errors import CaseDamaged, CaseUnavailable
 from .fsutil import boot_and_start, pid_namespace, private_umask, process_alive
@@ -701,11 +701,23 @@ class Store:
                             (entity_id, time.time(), actor, text))
             return int(cur.lastrowid or 0)
 
+    def has_address(self, urls: list[str]) -> bool:
+        """Was one of these addresses read, or does an attribute of something that was found hold it?"""
+        marks = ",".join("?" * len(urls))
+        if self._q(f"SELECT 1 FROM evidence WHERE url IN ({marks}) LIMIT 1", tuple(urls)):  # nosec B608
+            return True
+        some = " OR ".join(["instr(attrs_json, ?)"] * len(urls))
+        return bool(self._q(  # what an AI typed itself is no find
+            f"SELECT 1 FROM entities WHERE ({some}) AND instr(attrs_json, ?) = 0 LIMIT 1",  # nosec B608
+            (*(json.dumps(x, ensure_ascii=False) for x in urls), f'"{AI_INPUT}"')))
+
     def notes(self, entity_id: str | None = None) -> list[dict[str, Any]]:
-        if entity_id:
-            return [dict(r) for r in self._q("SELECT * FROM notes WHERE entity_id = ? ORDER BY ts",
-                                             (entity_id,))]
-        return [dict(r) for r in self._q("SELECT * FROM notes ORDER BY ts")]
+        """``source_not_seen`` (1.7.0): the sources that an AI named without having opened or seen them."""
+        rows = self._q("SELECT * FROM notes WHERE entity_id = ? ORDER BY ts", (entity_id,)) if entity_id \
+            else self._q("SELECT * FROM notes ORDER BY ts")
+        return [{**dict(r), **({"source_not_seen": some} if (some := ai_notes.not_seen(r["text"])) and
+                               r["actor"].removeprefix(IMPORTED).startswith(("ai:", "mcp:")) else {})}
+                for r in rows]
 
     # ------------------------------------------------------------------ settings
     def settings(self) -> dict[str, Any]:

@@ -223,6 +223,124 @@ async def test_the_file_of_the_investigator_is_named_and_not_told(site, tmp_path
         assert c.entity("image:a.png")["trust"] == "analyst"
 
 
+async def test_which_copy_is_larger(site) -> None:
+    gw, opener, _, _ = site
+    for u in (f"{A}/img/cup.png", f"{B}/small.png"):
+        f = (await _open(gw, u))["data"]["file"]
+    [same] = f["same_picture"]
+    assert (f["width"], f["height"]) == (200, 50)
+    assert (same["width"], same["height"], same["larger"]) == (400, 100, "that_one")
+    same = (await _open(gw, f"{A}/img/cup.png"))["data"]["file"]["same_picture"][0]
+    assert (same["width"], same["larger"]) == (200, "this_file")
+    with opener() as c:             # its file is gone: nothing is said about its size
+        c.frame_path(c.entity("image:small.png")).unlink()
+    same = (await _open(gw, f"{A}/img/cup.png"))["data"]["file"]["same_picture"][0]
+    assert same["entity_id"] == "image:small.png" and not {"width", "larger"} & set(same)
+
+
+# ------------------------------------------------------------------------------------- several in one call
+async def test_several_files_in_one_call(site, monkeypatch) -> None:
+    gw, opener, _, ran = site
+    monkeypatch.setattr("osint_os.core.runtime.missing_bins",
+                        lambda m: ["osint-c2pa"] if m.name == "media.signature" else [])
+    await _open(gw, urls=[f"{A}/", f"{B}/"])
+    urls = [f"{A}/img/cup.png", f"{B}/small.png", f"{B}/wp/1.png", f"{A}/", f"{B}/list.pdf", f"{A}/gone.png"]
+    res = await _open(gw, urls=urls)
+    d = res["data"]
+    cup, small, copy, page, pdf, gone = d["pages"]
+    assert [x["url"] for x in d["pages"]] == urls and "pictures" not in res
+    # each knows the others, whatever the order; the same bytes are one item
+    items = {x["file"]["entity_id"] for x in (cup, copy)}
+    assert len(items) == 1 and small["file"]["same_picture"][0]["larger"] == "that_one"
+    [same] = [x for x in cup["file"]["same_picture"] if x.get("same_file")]
+    assert same["at"] == [f"{B}/wp/1.png"]
+    assert {x["entity_id"] for x in cup["file"]["same_picture"]} == items | {"image:small.png"}
+    assert cup["file"]["camera"] == "Samsung S24" and cup["text"] == "WORKSHOP" and "warning" in cup
+    assert pdf["file"]["author"] == "Lee P." and pdf["next_offset"] and pdf["links"]["outside"]
+    # short: what holds for all is said once, what is empty not at all
+    assert not {"status", "title", "links", "emails", "look", "text_length"} & set(cup)
+    assert not {"same_note", "place_note", "search_elsewhere"} & set(cup["file"])
+    assert "home" in d["place_note"] and "not that one person" in d["same_note"] and d["search_elsewhere"]
+    assert "media.signature" in [x["module"] for x in d["not_checked_in_any_file"]]
+    assert "not_checked" not in cup["file"]
+    assert set(d["look"]["picture"]) == {cup["evidence"], small["evidence"]}
+    assert page["status"] == 200 and page["links"] and gone["access"] == "not_found"
+    assert all(network is False for _, network in ran)
+    with opener() as c:             # the bytes go with their item, as those of a single call
+        for x in (cup, small, pdf):
+            item = c.entity(x["file"]["entity_id"])
+            assert c.store.get_evidence(x["evidence"])["entity_ids"] == [item["id"]]
+            c.remove_entity(item["id"], actor="gui")
+            assert c.store.get_evidence(x["evidence"]) is None
+        assert c.verify_audit()[0]
+
+
+async def test_what_does_not_fit_into_one_call_is_named(site, monkeypatch) -> None:
+    gw, opener, pages, _ = site
+    some = {f"{A}/n{i}.png": png([RED * (100 + i)] * 100, 100 + i) for i in range(8)}
+    pages |= {u: _file(b) for u, b in some.items()}
+    rows = (await _open(gw, urls=list(some)))["data"]["pages"]
+    left = [x for x in rows if x.get("not_taken")]
+    assert len([x for x in rows if "file" in x]) == F.MAX_FILES == 6 and len(left) == 2
+    assert all("in another call" in x["note"] and x["evidence"] for x in left)
+    with opener() as c:
+        assert len(c.entities(type="image")) == 6
+    again = (await _open(gw, urls=[x["url"] for x in left]))["data"]["pages"]
+    assert all("file" in x for x in again)
+    monkeypatch.setattr(F, "MAX_CASE", 1)           # no room in the case: said for each, pages are read
+    pages[f"{A}/new.png"] = _file(png([RED * 90] * 90, 90))
+    bad, page = (await _open(gw, urls=[f"{A}/new.png", f"{A}/"]))["data"]["pages"]
+    assert "is the most" in bad["error"] and page["access"] == "ok"
+
+
+async def test_the_files_of_one_call_share_its_time(site, monkeypatch) -> None:
+    gw, opener, _, _ = site
+    running = []
+
+    async def slow(self, argv, **kw):
+        running.append(argv[0])
+        await asyncio.sleep(30)
+    monkeypatch.setattr(RunContext, "run_bin", slow)
+    monkeypatch.setattr(F, "SECONDS", 0.4)
+    began = asyncio.get_running_loop().time()
+    rows = (await _open(gw, urls=[f"{A}/img/cup.png", f"{B}/small.png", f"{B}/list.pdf"]))["data"]["pages"]
+    assert asyncio.get_running_loop().time() - began < 10
+    why = sorted(x["file"]["not_checked"][0]["why"][:12] for x in rows)
+    assert why == ["not started:", "not started:", "stopped afte"] and gw._runs._value == 2
+    with opener() as c:                     # all are in the case, for another try
+        assert len(c.entities(type="image")) + len(c.entities(type="file")) == 3
+
+
+# ----------------------------------------------------------------------------------- pictures of another site
+async def test_pictures_from_the_server_of_another_site(site) -> None:
+    gw, _, pages, _ = site
+    shop, cdn = "https://sale-example.com", "https://cdn.pictures.example"
+    visitor = f"<div class=comments><img src={A}/theirs.jpg></div>"
+    pages[f"{shop}/"] = _html(f"<p>sale<img src={A}/img/cup.png><img src=/own.jpg><img src={cdn}/1.jpg>"
+                              f"<img src=https://img.sale-example.com/2.jpg>{visitor}")
+    d = (await _open(gw, f"{shop}/"))["data"]
+    away = {x["url"]: x.get("from_site") for x in d["images"]}
+    assert away == {f"{A}/img/cup.png": "example.org", f"{shop}/own.jpg": None,
+                    f"{cdn}/1.jpg": "pictures.example", "https://img.sale-example.com/2.jpg": None,
+                    f"{A}/theirs.jpg": "example.org"}
+    assert "pictures_from_sites_in_case" not in d       # nothing else of that site is in the case
+    await _open(gw, f"{A}/img/cup.png")                 # the picture itself does not make it one
+    assert "pictures_from_sites_in_case" not in (await _open(gw, f"{shop}/"))["data"]
+    await _open(gw, f"{A}/")
+    d = (await _open(gw, f"{shop}/"))["data"]
+    assert d["pictures_from_sites_in_case"] == [{"site": "example.org", "pictures": 1}]
+    assert "straight from the server" in d["pictures_note"]
+    # said also when the pictures are not listed; not for a mere link to the large version, nor for a preview
+    pages[f"{shop}/long"] = _html("<p>" + "word " * 500 + f"<img src={A}/img/cup.png>")
+    d = (await _open(gw, f"{shop}/long"))["data"]
+    assert "images" not in d and d["pictures_from_sites_in_case"][0]["site"] == "example.org"
+    pages[f"{shop}/links"] = _html(f"<meta property=og:image content={A}/f.jpg><p>x"
+                                   f"<a href={A}/big.jpg><img src=/t.jpg></a>")
+    d = (await _open(gw, f"{shop}/links"))["data"]
+    assert [x["from_site"] for x in d["images"]] == ["example.org"] * 2
+    assert "pictures_from_sites_in_case" not in d
+
+
 async def test_two_files_of_one_name(site) -> None:
     gw, _, pages, _ = site
     pages[f"{B}/img/cup.png"] = _file(SMALL)
@@ -250,8 +368,6 @@ async def test_what_is_not_taken(site) -> None:
     for path in ("gone.png", "x.jpg", "v.svg", "app.jpg"):
         d = (await _open(gw, f"{A}/{path}"))["data"]
         assert "file" not in d and "look" not in d, path
-    d = (await _open(gw, urls=[f"{A}/img/cup.png", f"{A}/"]))["data"]["pages"]
-    assert "Open it alone" in d[0]["note"] and "file" not in d[0] and d[1]["status"] == 200
     pages[f"{A}/huge.png"] = _file(CUP + b"\0" * 10_000_000)
     d = (await _open(gw, f"{A}/huge.png"))["data"]
     assert "too large" in d["note"] and "file" not in d
@@ -309,27 +425,31 @@ async def test_a_missing_program_is_named(site, monkeypatch) -> None:
     assert "not installed" in why and "osint-c2pa" in why
 
 
+@pytest.mark.parametrize("most", [0, 6])
 @pytest.mark.parametrize("order", ["urls first", "urls last", "another address"])
-async def test_the_bytes_go_with_the_item(site, order) -> None:
+async def test_the_bytes_go_with_the_item(site, order, most, monkeypatch) -> None:
     gw, opener, _, _ = site
+    monkeypatch.setattr(F, "MAX_FILES", most)
     alone, listed = {"url": f"{A}/img/cup.png"}, {"urls": [f"{A}/img/cup.png"]}
     if order == "another address":
         listed = {"urls": [f"{A}/big.jpg"]}
     for args in ((alone, listed) if order == "urls last" else (listed, alone)):
         await _open(gw, **args)
     with opener() as c:
-        path = c.frame_path(c.entity("image:cup.png"))
-        assert c.store.get_evidence(path.name)["entity_ids"] == ["image:cup.png"]
-        c.remove_entity("image:cup.png", actor="gui")
+        [item] = [e["id"] for e in c.entities(type="image")]
+        path = c.frame_path(c.entity(item))
+        assert c.store.get_evidence(path.name)["entity_ids"] == [item]
+        c.remove_entity(item, actor="gui")
         assert not path.exists() and c.store.get_evidence(path.name) is None
 
 
-async def test_a_file_that_was_only_looked_at_goes_with_its_address(site) -> None:
+async def test_a_file_that_was_only_looked_at_goes_with_its_address(site, monkeypatch) -> None:
     gw, opener, _, _ = site
+    monkeypatch.setattr(F, "MAX_FILES", 0)
     d = (await _open(gw, urls=[f"{A}/img/cup.png"]))["data"]["pages"][0]
     with opener() as c:
-        assert c.store.get_evidence(d["evidence"])["entity_ids"] == [d["entity_id"]]
-        c.remove_entity(d["entity_id"], actor="gui")
+        assert c.store.get_evidence(d["evidence"])["entity_ids"] == [f"url:{d['url']}"]
+        c.remove_entity(f"url:{d['url']}", actor="gui")
         assert c.store.get_evidence(d["evidence"]) is None
 
 

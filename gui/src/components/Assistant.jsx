@@ -4,6 +4,7 @@ import { problem } from '../lib/errors.js';
 import { useT } from '../lib/i18n.js';
 import { visible } from '../lib/safe.js';
 import { CommandLine, Dialog, Switch } from './common.jsx';
+import { Questions } from './Questions.jsx';
 
 const PROGRAMS = [['claude', 'Claude Code', 'Anthropic'], ['codex', 'Codex', 'OpenAI']];
 
@@ -21,8 +22,8 @@ export function useAssistant() {
   return now;
 }
 
-/** `hasPictures`: only then the question about pictures is worth reading. */
-export function AssistantCard({ caseInfo, hasPictures, netMode, pane, paneTitle, onCaseSaved, onOpened }) {
+/** `hasPictures`: only then the question about pictures is worth reading. `offer`: show the prepared questions here, not in the chat. */
+export function AssistantCard({ nodes, chosen, offer = false, caseInfo, hasPictures, netMode, pane, paneTitle, onCaseSaved, onOpened }) {
   const { t } = useT();
   const [asking, setAsking] = useState('');
   const [error, setError] = useState('');
@@ -94,6 +95,7 @@ export function AssistantCard({ caseInfo, hasPictures, netMode, pane, paneTitle,
           {netMode === 'tor' && <p className="muted small">{t('asst.tor')}</p>}
         </>
       )}
+      {offer && !strict && !asking && caseInfo.allow_external_llm && <Questions nodes={nodes} chosen={chosen} />}
       {error && <p className="inline-error small" role="alert">{visible(error)}</p>}
       {askKind && <ConsentDialog kind={askKind} caseInfo={caseInfo} onCaseSaved={onCaseSaved} onClose={() => setAskKind('')} onAllowed={() => setAskKind('')} />}
     </section>

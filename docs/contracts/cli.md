@@ -1,7 +1,7 @@
 # CLI (`osint`) — implemented by ⑤ in `tools/osint_os/cli.py` (argparse, no extra deps)
 
 ```
-osint detect <input>                       # show detected entity types
+osint detect <input>                       # show detected entity types; for coordinates also the nearest town (offline)
 osint suggest <input> [--category C] [--limit N] [--json]
 osint catalog stats | search <q> | show <id>
 osint modules [--json]

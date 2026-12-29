@@ -27,6 +27,7 @@ from .core.confirm import human_confirm, sanitize
 from .core.errors import CaseNotFound, InvalidCaseName
 from .core.fsutil import ensure_private_dir, write_private
 from .core.module import RunEvent
+from .core.places import words as place_words
 
 EXIT_OK, EXIT_USAGE, EXIT_NOT_FOUND, EXIT_DENIED, EXIT_PARTIAL = 0, 1, 2, 3, 4
 
@@ -95,6 +96,8 @@ def cmd_detect(a: argparse.Namespace) -> int:
         return EXIT_NOT_FOUND
     for c in cands:
         out_json(c) if a.json else out(f"{c['type']:15} {c['value']}")
+        if c.get("near") and not a.json:
+            out(f"{'':15} {place_words(c['near'])}")
         if c.get("sensitive"):
             err(f"looks like an identity or payment number ({c['sensitive']}); `osint run` will not use it "
                 "unless you choose a type")
@@ -681,6 +684,8 @@ def cmd_show(a: argparse.Namespace) -> int:
     out(f"{e['type']}: {e['value']}")
     if e["gone"]:
         out(_gone(e["gone"]))
+    if e.get("near"):
+        out(place_words(e["near"]))
     out(f"sources: {', '.join(e['sources'])}  trust: {e['trust']}")
     out(json.dumps(e["attrs"], indent=2, ensure_ascii=False, sort_keys=True, default=str))
     for r in e["relations"]:

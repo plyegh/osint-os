@@ -59,6 +59,12 @@ export function SaidTag({ said }) {
   return said ? <span className={`said said-${said}`}>{t(`ainote.said.${said}`)}</span> : null;
 }
 
+/** The AI named an address as its source that nobody had opened or seen in the case (core/ai_notes.py). */
+function Unseen() {
+  const { t } = useT();
+  return <span className="said said-weak">{t('ainote.unseen')}</span>;
+}
+
 /** Which program, whether it came with an imported case, when, and more. */
 const about = (n, t, tz, ...more) => [aiProgram(n.actor), cameWithFile(n.actor) && t('imported.before'), formatTs(n.ts, tz), ...more].filter(Boolean).join(' · ');
 
@@ -71,8 +77,8 @@ export function AiNote({ note, onOpen, tz }) {
       <div className="note-head"><span className="actor-badge actor-ai">{t('ainote.by')}</span><SaidTag said={said} />
         <span className="muted small">{about(note, t, tz)}</span></div>
       {parts.map((p, i) => (p.url
-        ? <button key={i} type="button" className="link-btn underlined small wrap note-source" onClick={() => onOpen(p.url)}>{visible(p.url)}…</button>
-        : <p key={i} className="wrap">{visible(p.text)}</p>))}
+        ? <div key={i}><button type="button" className="link-btn underlined small wrap note-source" onClick={() => onOpen(p.url)}>{visible(p.url)}…</button>{p.unseen && <> <Unseen /></>}</div>
+        : <p key={i} className="wrap">{visible(p.text)}{p.unseen && <> <Unseen /></>}</p>))}
     </li>
   );
 }
@@ -93,8 +99,8 @@ function Row({ n, nodes, later, onSelect, tz }) {
       <div className="finding-text">
         <button type="button" className="finding-title" onClick={() => onSelect(id)}><span className="sr-only">{typeLabel(type, lang)}: </span>{middle(entityName(id, nodes), 70)}</button>
         {later && <> <span className="said said-someone_else">{t('ainote.later')}</span></>}
-        <p className="wrap">{visible(clip(parts.filter((p) => p.text).map((p) => p.text).join('\n')))}</p>
-        <p className="muted small">{about(n, t, tz, links > 0 && t('ainote.sources', { n: links }))}</p>
+        <p className="wrap">{visible(clip(parts.filter((p) => p.text && !p.unseen).map((p) => p.text).join('\n')))}</p>
+        <p className="muted small">{about(n, t, tz, links > 0 && t('ainote.sources', { n: links }))}{parts.some((p) => p.unseen) && <> <Unseen /></>}</p>
       </div>
     </li>
   );

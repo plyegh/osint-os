@@ -18,6 +18,7 @@ from itertools import count
 from typing import TYPE_CHECKING, Any
 
 from ._report_modules import REASONS, SECRETS
+from .ai_notes import NOT_SEEN
 from .hosts import maybe_role_mailbox, role_mailbox
 from .kr_numbers import business_number
 from .site_findings import site_facts
@@ -163,13 +164,18 @@ SAID: dict[str, tuple[str, str]] = {
     "someone_else": ("somebody else", "다른 사람")}
 
 
+_NOT_SEEN = ("(this address was not opened or seen in this case)", "(이 사건에서 열거나 본 적이 없는 주소)")
+
+
 def said_by_ai(note: dict[str, Any], ko: bool) -> dict[str, Any]:
     """The note for a report: ``by_ai`` and its verdict in words when an AI wrote it."""
     if not note["actor"].removeprefix("imported:").startswith(("ai:", "mcp:")):
         return {**note, "by_ai": False, "said": ""}
-    m = _VERDICT.match(note["text"])
-    return {**note, "by_ai": True, "said": SAID[m[1]][ko] if m else "",
-            "text": note["text"][m.end():] if m else note["text"]}
+    text = note["text"]
+    m = _VERDICT.match(text)
+    for source in note.get("source_not_seen", ()):
+        text = text.replace(f"\n{source}{NOT_SEEN}", f"\n{source} {_NOT_SEEN[ko]}")
+    return {**note, "by_ai": True, "said": SAID[m[1]][ko] if m else "", "text": text[m.end():] if m else text}
 
 
 def _contact_lists(type_: str, group: list[dict[str, Any]],

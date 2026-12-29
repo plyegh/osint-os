@@ -8,6 +8,7 @@ import { externalUrl, jsonText, middle, visible } from '../lib/safe.js';
 import { ApprovalQueue } from './Approval.jsx';
 import { AiConsent, AssistantCard } from './Assistant.jsx';
 import { LevelBadge, Zoomable } from './common.jsx';
+import { Questions } from './Questions.jsx';
 
 const PROVIDER_NAMES = { anthropic: 'Anthropic (Claude)', openai: 'OpenAI', xai: 'xAI (Grok)', ollama: 'Ollama' };
 
@@ -134,8 +135,10 @@ export function addPages(had, more) {
   return all.filter((p, i) => all.findIndex((q) => q.url === p.url) === i).slice(0, 20);
 }
 
+const NONE = new Map();
+
 export function AIPanel({ caseInfo, hasPictures, onOpenExternal, onOpenSettings, approvals, approvalsError, receipts, netMode,
-  onResolve, reduceMotion, tz, queueRef, onApprovalHint, composerRef, active, pane, paneTitle, onCaseSaved, onAssistantOpened }) {
+  onResolve, reduceMotion, tz, queueRef, onApprovalHint, composerRef, active, pane, paneTitle, onCaseSaved, onAssistantOpened, nodes = NONE, chosen = null }) {
   const { t } = useT();
   const [providers, setProviders] = useState(null);
   const [perr, setPerr] = useState(null);
@@ -145,6 +148,7 @@ export function AIPanel({ caseInfo, hasPictures, onOpenExternal, onOpenSettings,
   const [busy, setBusy] = useState(false);
   const abort = useRef(null);
   const listRef = useRef(null);
+  const [prepared, setPrepared] = useState('');
 
   useEffect(() => {          // again whenever the panel is shown: the settings may have changed
     if (!active) return;
@@ -212,7 +216,9 @@ export function AIPanel({ caseInfo, hasPictures, onOpenExternal, onOpenSettings,
     <ApprovalQueue approvals={caseApprovals} error={approvalsError} receipts={receipts} netMode={netMode}
       onResolve={onResolve} reduceMotion={reduceMotion} tz={tz} queueRef={queueRef} />
   );
-  const beside = <AssistantCard caseInfo={caseInfo} hasPictures={hasPictures} netMode={netMode} pane={pane} paneTitle={paneTitle} onCaseSaved={onCaseSaved} onOpened={onAssistantOpened} />;
+  const chatUsable = !perr && usableProviders.length > 0 && !blocked;
+  const here = !!pane?.open && pane.case === caseInfo?.name;
+  const beside = <AssistantCard nodes={nodes} chosen={chosen} offer={here || (!!providers && !chatUsable)} caseInfo={caseInfo} hasPictures={hasPictures} netMode={netMode} pane={pane} paneTitle={paneTitle} onCaseSaved={onCaseSaved} onOpened={onAssistantOpened} />;
   if (!perr && !providers) return <div className="ai-panel">{beside}{queue}</div>;      // nothing that moves away a moment later
   if (perr || !usableProviders.length) {
     return (
@@ -246,6 +252,7 @@ export function AIPanel({ caseInfo, hasPictures, onOpenExternal, onOpenSettings,
         <p className="banner info small">{t('ai.extNotice', { provider: PROVIDER_NAMES[prov.id] || visible(prov.name) })}</p>
       )}
       {!blocked && caseInfo.ai_web && prov.web_search === false && <p className="muted small">{t('ai.noSearch')}</p>}
+      {!blocked && prov.id === 'openai' && prov.web_search && caseInfo.ai_web && caseInfo.ai_web_search !== false && <p className="muted small">{t('ai.searchOpenai')}</p>}
       {!blocked && caseInfo.ai_web && prov.web_search && caseInfo.ai_web_search === false && <p className="muted small">{t('ai.searchOld')}</p>}
       {external && caseInfo && !caseInfo.allow_external_llm && <p className="banner warn small">{t('ai.extOff')}</p>}
       {queue}
@@ -264,6 +271,8 @@ export function AIPanel({ caseInfo, hasPictures, onOpenExternal, onOpenSettings,
             </div>;
         })}
       </div>
+      {chatUsable && !here && !items.length && <Questions nodes={nodes} chosen={chosen} disabled={!!draft.trim() && draft !== prepared}
+        onPick={(text) => { setDraft(text); setPrepared(text); document.getElementById('ai-composer')?.focus(); }} />}
       <form className="composer" onSubmit={send}>
         <label className="sr-only" htmlFor="ai-composer">{t('ai.placeholder')}</label>
         <textarea id="ai-composer" ref={composerRef} className="input" rows={2} value={draft} maxLength={32000}

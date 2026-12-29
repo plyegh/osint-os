@@ -32,8 +32,14 @@ counts as an outside AI and needs the same permission. Ollama connects to its cl
 Copy with Ctrl+Shift+C, paste with Ctrl+Shift+V. When you go to another case, the AI beside it stays with the first one.
 Opening it again in the new case ends that conversation. If Studio cannot show the program, it shows a command for the terminal.
 
-Claude Code has two prepared questions: `/mcp__osint__investigate_username` follows a user name, and
-`/mcp__osint__my_footprint` looks for what is public about you.
+### Prepared questions
+
+Studio offers up to three questions that fit the chosen item or the case: is this shop or site real, where and when was this picture taken, is this claim or article
+true, follow a user name, and what is public about me. In the chat a click puts the question into the field, where you can change it before you send it. For Claude Code
+and Codex a click copies it, and you paste it. Each one asks the AI to leave a summary in the case. The AI is told to leave out private data of others; nothing enforces that.
+
+Claude Code also has them as commands: `/mcp__osint__check_site`, `/mcp__osint__check_picture`, `/mcp__osint__check_claim`, `/mcp__osint__investigate_username`
+and `/mcp__osint__my_footprint`.
 
 ## An AI that opens web pages
 
@@ -146,16 +152,17 @@ that is open when the program starts:
 
 ### Web search in the chat of Studio
 
-In the AI panel, Claude with an API key can search the web, too. It uses the search of Anthropic, under the same setting **AI may open web pages**.
+In the AI panel, Claude and OpenAI with an API key can search the web, too. They use the search of their company, under the same setting **AI may open web pages**.
 
-- If you allowed web pages in a case before version 1.4.0, Claude does not search there, because nobody told you then that it costs. Turn the setting off and on again to allow it.
-- The setting counts from your next message. Claude is told to search at most 8 times for one message. If it goes over 10, Studio stops the answer.
+- If you allowed web pages in a case before version 1.4.0, the AI does not search there, because nobody told you then that it costs. Turn the setting off and on again to allow it.
+- The setting counts from your next message. The AI is told to search at most 8 times for one message. If it goes over 10, Studio stops the answer.
 - Each search is a step in the chat with the words it looked for and the pages it found. Below the answer are the pages it refers to.
 - The words of each search are in the log of the case. The pages found are not saved. Only pages that the AI then opens are kept.
-- The words go to Anthropic, and may go from there to a search service. This can be a name from the case.
-- **It costs extra.** Anthropic charges for each search, and the results count as text that the AI reads.
-- If Anthropic does not accept the search for your model or account, the chat says so and goes on without it.
-- OpenAI, xAI and Ollama have no web search in this chat. They can still open web pages.
+- The words go to Anthropic or OpenAI, and may go from there to a search service. This can be a name from the case.
+- **It costs extra.** Anthropic and OpenAI charge for each search, and the results count as text that the AI reads.
+- Studio tells OpenAI not to store the conversation. OpenAI says that it still keeps logs against abuse for 30 days.
+- If the company does not accept the search for your model or account, the chat says so and goes on without it.
+- xAI and Ollama have no web search in this chat. They can still open web pages.
 
 ## What the AI concludes
 

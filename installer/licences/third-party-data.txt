@@ -14,6 +14,16 @@ Top-level domains (osint_os/core/_tlds.py)
   Names from the ICANN section of the Public Suffix List, https://publicsuffix.org/
   Mozilla Public License 2.0, https://www.mozilla.org/MPL/2.0/
 
+Towns of the world, to name the nearest one of a position (osint_os/data/places.bin)
+  GeoNames, https://www.geonames.org/
+  Creative Commons Attribution 4.0 International, https://creativecommons.org/licenses/by/4.0/
+  Provided "as is" without warranty or any representation of accuracy, timeliness or completeness.
+  Changed: coordinates rounded, second-level regions left out, regions of South Korea and some names of its
+  towns replaced, packed in another form. Taken out of two packages of PyPI, whose programs are not contained:
+  reverse_geocoder 1.5.1, Ajay Thampi, LGPL (https://github.com/thampiman/reverse-geocoder), the world in 2015;
+  geonamescache 3.0.2, Copyright (C) 2021 by Ramiro Gomez (https://ramiro.org/), MIT, South Korea in 2026.
+  Hashes and the way it is made: tools/scripts/make_places.py in the source of OSINT OS.
+
 Outlines of the world map in OSINT Studio
   Natural Earth 1:110m, https://www.naturalearthdata.com/. Public domain.
 
