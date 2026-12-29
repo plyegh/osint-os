@@ -635,7 +635,9 @@ async def test_ollama_is_asked_what_the_model_can(shown) -> None:
         (httpx.Response(404, json={"error": "x"}), False),
     ):
         rec = Recorder([show, line(call), line(call), line({"content": "x"})])
-        await shown("ollama", rec)
+        events = await shown("ollama", rec)
+        given = [e["result"].get("pictures") for e in events if e["type"] == "tool_result"]
+        assert all(bool(x) is sees for x in given)          # Studio shows only what the model got
         assert [r.url.path for r in rec.requests] == ["/api/show", "/api/chat", "/api/chat", "/api/chat"]
         last = rec.body(3)["messages"][-1]
         assert ("images" in last) is sees and (P.BLIND in last["content"]) is not sees

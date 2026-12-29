@@ -67,7 +67,7 @@ class Bluesky(Module):
         resp = await ctx.http.get(API, params={"actor": handle}, max_bytes=1_000_000)
         refusal = _refusal(resp.content) if resp.status == 400 else {}
         status = _CLOSED.get(str(refusal.get("error")))
-        if refusal.get("message") == "Profile not found":
+        if resp.status == 404 or refusal.get("message") == "Profile not found":
             yield info("bluesky: no profile with this handle", "no_result")
             return
         if not status:

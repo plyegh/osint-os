@@ -71,6 +71,25 @@ def tie(store: Store, page_url: str, links: Iterable[Link], source: str) -> list
     return out
 
 
+def agree(store: Store, row: dict[str, Any]) -> dict[str, Any]:
+    """A relation that a module just wrote. When the other side named this one on a page read before, both
+    sides say it now, whichever of them was read first."""
+    if row["attrs"].get("certainty") != "one_way" or row["kind"] not in ("mentions", "links_to") \
+            or not all(x.startswith(("account:", "url:")) for x in (row["src"], row["dst"])):
+        return row
+    came = (store.settings().get("imported") or {}).get("at") or 0.0
+    back = [r for r in store.relations(row["src"]) if r["src"] == row["dst"] and r["dst"] == row["src"]
+            and r["kind"] in ("mentions", "links_to") and _names(r)
+            and r["attrs"].get(CHECKED_HERE) is not False and r["ts"] > came]
+    if not back:
+        return row
+    sure = {"certainty": "both_ways"}
+    for r in back:
+        store.upsert_relation(Relation(r["src"], r["dst"], r["kind"], r["source"], sure, ts=r["ts"]))
+    return store.upsert_relation(Relation(row["src"], row["dst"], row["kind"], row["source"], sure,
+                                          ts=row["ts"]))
+
+
 def _names(r: Mapping[str, Any]) -> bool:
     """Was this relation read on a page of the source? A hit of a name search is not."""
     return r["attrs"].get("certainty") in ("one_way", "both_ways")

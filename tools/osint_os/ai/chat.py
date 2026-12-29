@@ -182,8 +182,11 @@ class ChatSession:
                     yield {"type": "tool_call", "id": call.id, "name": clean_text(call.name, 64),
                            "args": call.args if isinstance(call.args, dict) else {}}
                     env = await self._run_tool(call, allowed)
+                    env, pictures = split_pictures(env)
+                    if pictures and (adapter.blind or not await adapter.sees()):
+                        env, pictures = {**env, "picture_note": P.BLIND}, []
                     yield {"type": "tool_result", "id": call.id, "name": clean_text(call.name, 64),
-                           "result": env}
+                           "result": {**env, **({"pictures": pictures} if pictures else {})}}
                     ask = {WebOff.code: "ai_web_required",
                            ImagesOff.code: "ai_images_required"}.get(env.get("code", ""))
                     if ask and ask not in told:
@@ -192,9 +195,6 @@ class ChatSession:
                     ap = self._approval(call, env)
                     if ap is not None:
                         yield {"type": "approval_required", "approval": ap}
-                    env, pictures = split_pictures(env)
-                    if pictures and (adapter.blind or not await adapter.sees()):
-                        env, pictures = {**env, "picture_note": P.BLIND}, []
                     results.append((call, dumps(env), not env.get("ok"), pictures))
                 adapter.add_tool_results(history, turn, results)
             else:
