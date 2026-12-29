@@ -802,11 +802,11 @@ async def test_an_older_consent_has_no_pictures_of_pages(web, rendered) -> None:
         c.update_settings(actor="gui", ai_web=False)
         assert c.settings["ai_web_pictures"] is False
         c.update_settings(actor="gui", ai_web=True)
-    assert (await _open(gateway(), url, picture=True))["pictures"]
+    assert (await _open(gateway(), url, picture=True))["data"]["picture"]["width"] == 1280   # no ffmpeg here
     with opened("c1") as c:  # the larger consent covers it
         c.store.set_settings({"ai_web_pictures": False})
         (shot,) = {e["sha256"] for e in c.evidence() if e["content_type"] == "image/png"}
     assert (await _look(gateway(), shot))["code"] == "ai_images_off"
     with opened("c1") as c:
         c.update_settings(actor="cli", ai_images=True)
-    assert (await _open(gateway(), url, picture=True))["pictures"]
+    assert (await _open(gateway(), url, picture=True))["data"]["picture"]["width"] == 1280   # no ffmpeg here
