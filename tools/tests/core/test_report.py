@@ -223,12 +223,12 @@ def test_order_and_numbers(case: Case) -> None:
     page = case.report("html", options={"summary": "My conclusion", "author": "Me"}).read_text()
     marks = ["Me</dd>", "1. Summary and conclusion", "My conclusion", "2. Key findings", "Confirmed by",
              "does not match its name", "Not confirmed</h3>", "made by AI", "3. What could not",
-             "4. Analyst notes",
+             "4. Notes",
              "5. What changed", "6. Evidence", "Files examined", "7. Method", "no network used (1)"]
     at = [page.index(m) for m in marks]
     assert at == sorted(at)
     assert re.search(r"made by AI.*?<td>(E\d)</td>", page, re.DOTALL)
-    cut = page[page.index("3. What could not"):page.index("4. Analyst")]
+    cut = page[page.index("3. What could not"):page.index("4. Notes")]
     assert "took too long" in cut and "needs an access key" in cut and "a.png" in cut
     assert "Appendix" not in page and "/home/me" not in page
     n = next(e["number"] for e in json.loads(case.report("json").read_text())["evidence"]

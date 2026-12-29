@@ -129,7 +129,7 @@ p,.text{orphans:3;widows:3}
 {% endif %}
 {% elif part == "notes" %}
 {% for n in notes %}
-<div class="note"><p class="small">{{ n.ts|when }} {{ zone }} · {{ n.entity_id|thing }}{% if n.actor.startswith("imported:") %} · {{ t.from_sender }}{% endif %}</p>
+<div class="note"><p class="small">{{ n.ts|when }} {{ zone }} · {{ n.entity_id|thing }}{% if n.actor.startswith("imported:") %} · {{ t.from_sender }}{% endif %}{% if n.by_ai %} · {{ t.by_ai }}{% if n.said %}: {{ n.said }}{% endif %}{% endif %}</p>
 <div class="text">{{ n.text }}</div></div>
 {% else %}
 <p class="small">{{ t.no_notes }}</p>

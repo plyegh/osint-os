@@ -239,8 +239,8 @@ def test_report_has_findings_notes_and_print_rules(case) -> None:
     case.set_finding_status(by_kind(rows, "ai_generated")[0]["id"], "confirmed", "gui")
     case.add_note("file:case.pdf", "line one\n<b>line</b> two " + "x" * 900, "gui")
     html = case.report("html").read_text()
-    assert html.index("Key findings") < html.index("Analyst notes") < html.index("Evidence</h2>")
-    findings_part = html[html.index("Key findings"):html.index("Analyst notes")]
+    assert html.index("Key findings") < html.index("Notes</h2>") < html.index("Evidence</h2>")
+    findings_part = html[html.index("Key findings"):html.index("Notes</h2>")]
     assert "GPT-4o" in findings_part and "confirmed" in findings_part and "not verified" in findings_part
     assert "does not match its name" not in findings_part
     assert "line one\n&lt;b&gt;line&lt;/b&gt; two" in html and "x" * 900 in html
@@ -256,7 +256,7 @@ def test_report_has_findings_notes_and_print_rules(case) -> None:
 
 def test_report_in_korean(case) -> None:
     html = case.report("html", lang="ko").read_text()
-    assert '<html lang="ko">' in html and "핵심 발견" in html and "조사자 메모" in html
+    assert '<html lang="ko">' in html and "핵심 발견" in html and "메모</h2>" in html
     assert "Key findings" not in html
     assert "핵심 발견\n" in case.report("md", lang="ko").read_text()
     with pytest.raises(ValueError):
@@ -351,3 +351,13 @@ def test_time_of_the_picture_keeps_its_own_offset(case) -> None:
     ({}, True, None)])
 def test_taken_at(exif: dict, picture: bool, want) -> None:
     assert taken_at(exif, picture=picture) == want
+
+
+def test_notes_of_an_ai_are_marked_in_the_report(case) -> None:
+    ent = Entity("account", "https://b.example/kim", sources=["person.x"])
+    case.store.upsert_entity(ent)
+    case.add_note(ent.id, "[someone_else] a cafe", "mcp:claude")
+    case.add_note(ent.id, "[sure] mine", "gui")
+    html = case.report("html").read_text()
+    assert "written by an AI, not checked by a person: somebody else" in html and "[someone_else]" not in html
+    assert "[sure] mine" in html and "somebody else, says an AI" in html

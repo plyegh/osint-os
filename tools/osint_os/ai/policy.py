@@ -596,7 +596,21 @@ class PolicyGateway:
         modules, note = self._passive_modules(case, ent, a.get("modules"), level)
         gen = case.run(a["input"], modules=modules, level_max=level, actor=actor, type=a.get("type"),
                        vouched=self.pages.allowed(case, ent))
-        return {**await self._collect(gen, hider(case)), **note}
+        got = await self._collect(gen, hider(case))
+        return {**self._why_nothing(case, got, a.get("modules"), ent.type), **note}
+
+    @staticmethod
+    def _why_nothing(case: Any, got: dict[str, Any], modules: list[str] | None,
+                     type_: str) -> dict[str, Any]:
+        """Says why no module ran: the names given do not take this kind of input."""
+        if got["status"] != "nothing_to_run":
+            return got
+        from ..core.registry import default_registry
+        reg = case.registry if case.registry is not None else default_registry()
+        takes = [{"module": m, "input": sorted(reg[m].input_types) if m in reg else []}
+                 for m in modules or ()]
+        return {**got, "why": f"no module that may run here takes the input as {type_}",
+                "modules_take": takes}
 
     async def _t_pivot_passive(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         level = self._check_level(case, a)
@@ -606,7 +620,8 @@ class PolicyGateway:
         modules, note = self._passive_modules(case, ent, a.get("modules"), level)
         gen = case.pivot(a["entity_id"], modules=modules, level_max=level, actor=actor,
                        vouched=self.pages.allowed(case, ent))
-        return {**await self._collect(gen, hider(case)), **note}
+        got = await self._collect(gen, hider(case))
+        return {**self._why_nothing(case, got, a.get("modules"), ent.type), **note}
 
     async def _t_open_page(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         if bool(a.get("url")) == bool(a.get("urls")):
@@ -634,6 +649,7 @@ class PolicyGateway:
         from ..core.entities import Entity
         from ..core.runtime import Runtime
         from ..core.webpage import reader, view
+        from ..modules.person._profiles import on_platform
         if not self._web(case):
             raise self._web_off("open_page")
         asked = a["url"].strip()
@@ -671,8 +687,10 @@ class PolicyGateway:
                 links = page["page"].links
                 if ties := await case.store.write(tie, case.store, page["url"], links, "web.page"):
                     more["ties"] = ties
-        if re.fullmatch(r"https?://[^/]+/@[\w.-]+/?", page["url"]) and self._takes("person.mastodon", ent):
-            more["better"] = "run_passive with modules [person.mastodon] reads profile and posts"
+        if re.fullmatch(r"https?://[^/]+/@[\w.-]+/?", page["url"]) and not on_platform(page["url"]) \
+                and self._takes("person.mastodon", ent):
+            more["better"] = ("run_passive with this address as input and modules [person.mastodon] "
+                              "reads the profile and the posts")
         return {"entity_id": Entity("url", page["url"]).id,
                 **view(page, offset=a.get("offset", 0), find=a.get("find", ""), size=size), **more}
 
@@ -705,6 +723,8 @@ class PolicyGateway:
         """The item of the case that is meant; a new one for an address, name ... that is not in it yet."""
         from ..core.case import resolve_input
         from ..core.registry import entity_from_id
+        if type_ and about.startswith(f"{type_}:"):     # an id and its type
+            about = about.partition(":")[2]
         if case.store.get_entity(about) is not None:
             return about
         ent = entity_from_id(about) if type_ is None else None
@@ -725,6 +745,8 @@ class PolicyGateway:
         shown = ids | {r["id"] for r in rels}       # "gone": no source has shown it since a check
         return {"entities": [brief_entity(e) for e in ents], "relations": [brief_relation(r) for r in rels],
                 "total": case.store.count_entities(type=a.get("type"), q=a.get("q")),
+                "notes": [{"about": n["entity_id"], "by": n["actor"], "text": n["text"][:500]}
+                          for n in case.store.notes() if n["entity_id"] in ids][-MAX_NOTES * 2:],
                 "gone": [{"id": k, **v} for k, v in case.gone().items() if k in shown]}
 
     async def _t_entity_get(self, actor: str, a: dict[str, Any], case: Any) -> Any:

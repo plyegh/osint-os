@@ -13,7 +13,7 @@ import datetime as dt
 import hashlib
 import re
 from collections import defaultdict
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from itertools import count
 from typing import TYPE_CHECKING, Any
 
@@ -140,6 +140,33 @@ def short_time(code: Any) -> str:
 
 def _fid(kind: str, about: str, key: str) -> str:
     return hashlib.sha256(f"{kind}\0{about}\0{key}".encode()).hexdigest()[:16]
+
+
+_VERDICT = re.compile(r"\[(sure|likely|weak|someone_else)\] ")
+
+
+def verdicts(notes: Iterable[dict[str, Any]]) -> dict[str, str]:
+    """Entity -> what an AI said last about it (tool ``record``): sure, likely, weak or someone_else."""
+    said: dict[str, str] = {}
+    for n in notes:
+        if n["actor"].startswith(("ai:", "mcp:")) and (m := _VERDICT.match(n["text"])):
+            said[n["entity_id"]] = m[1]
+    return said
+
+
+#: verdict -> words, for a note that an AI wrote (reports; Studio has its own)
+SAID: dict[str, tuple[str, str]] = {
+    "sure": ("sure", "확실"), "likely": ("likely", "유력"), "weak": ("weak", "약함"),
+    "someone_else": ("somebody else", "다른 사람")}
+
+
+def said_by_ai(note: dict[str, Any], ko: bool) -> dict[str, Any]:
+    """The note for a report: ``by_ai`` and its verdict in words when an AI wrote it."""
+    if not note["actor"].startswith(("ai:", "mcp:")):
+        return {**note, "by_ai": False, "said": ""}
+    m = _VERDICT.match(note["text"])
+    return {**note, "by_ai": True, "said": SAID[m[1]][ko] if m else "",
+            "text": note["text"][m.end():] if m else note["text"]}
 
 
 def _contact_lists(type_: str, group: list[dict[str, Any]],
@@ -326,12 +353,16 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
             "distance": best["distance"], **({"more": len(pairs) - 1} if len(pairs) > 1 else {}),
             **({} if here else {"checked_here": False})}, **framed,
             evidence=[x for i in (src["id"], dst["id"]) for x in saved[i, "media.frames"]])
+    said = verdicts(store.notes())
     for type_, group in groups.items():
         for key, some in _contact_lists(type_, group, seen):
             if some:
                 first = some[0]
+                left = [e for e in some if said.get(e["id"]) != "someone_else"]
+                other = [_clip(e["value"], 200) for e in some if said.get(e["id"]) == "someone_else"][:5]
                 fid = add("contacts", "info", first["id"], (first["sources"] or [""])[0], {
-                    "type": type_, "count": len(some), "values": [_clip(e["value"], 200) for e in some[:5]]},
+                    "type": type_, "count": len(left), "values": [_clip(e["value"], 200) for e in left[:5]],
+                    **({"someone_else": other} if other else {})},      # what an AI said, still to be seen
                     key=key, subject="")
                 members[fid] = [e["id"] for e in some]
     order = {k: i for i, k in enumerate(KINDS)}
@@ -467,7 +498,8 @@ KINDS: dict[str, tuple[str, str]] = {       # in display order: kind -> (en, ko)
     "document_field": ("{label}: {value} ({file})", "{label}: {value} ({file})"),
     "ocr_text": ("Text in the picture {file}: {text}", "사진 속 글자 ({file}): {text}"),
     "date": ("Date {date} {readings} ({file})", "날짜 {date} {readings} ({file})"),
-    "contacts": ("Found: {count} × {type}: {values}", "찾음: {type} {count}개: {values}"),
+    "contacts": ("Found: {count} × {type}: {values}{else_words}",
+                 "찾음: {type} {count}개: {values}{else_words}"),
     "list_outdated": ("{input} was checked against an old {list} list: {age_words} ({list_date})",
                       "{input}: 오래된 {list} 명단으로 확인함: {age_words} ({list_date})"),
     "edited_with": ("{file} was saved with {tool} {date}", "{file}: {tool}로 저장됨 {date}"),
@@ -554,6 +586,9 @@ def describe(f: dict[str, Any], lang: str = "en") -> str:
     p["more_words"] = "" if not more else (
         f", 같은 동영상의 다른 장면 {more}개도 비슷함" if ko
         else f", and so do{'es' if more == 1 else ''} {more} more of the same video")
+    other = ", ".join(map(str, p.get("someone_else") or []))
+    p["else_words"] = "" if not other else (f" (AI가 다른 사람으로 본 것: {other})" if ko else
+                                            f" (somebody else, says an AI: {other})")
     p["signer_words"] = REASONS.get(p.get("reason", ""), REASONS["not_listed"])[ko]
     unsigned = ("; signature not checked", ", 서명은 확인하지 않음")
     p["signature_words"] = "" if p.get("signature") else unsigned[ko]

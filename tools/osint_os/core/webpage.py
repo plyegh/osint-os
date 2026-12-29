@@ -20,8 +20,8 @@ from urllib.parse import unquote, urljoin, urlsplit
 
 from .detect import mask_sensitive
 from .egress import EgressPolicy
-from .entities import Entity, Finding, InvalidEntity, LogEvent, Relation, normalize
-from .module import Context, HttpResponse, Module, ModuleError
+from .entities import Entity, Evidence, Finding, InvalidEntity, LogEvent, Relation, normalize
+from .module import Context, EgressDenied, HttpResponse, Module, ModuleError
 from .sandbox import run_worker
 
 MAX_PAGE = 3_000_000            # bytes that are read
@@ -306,6 +306,7 @@ def view(result: Mapping[str, Any], *, offset: int = 0, find: str = "", size: in
     """One answer: a piece of the text, or what is around the hits of ``find``, with links."""
     page: Page = result["page"]
     out = {k: result[k] for k in ("url", "status", "access", "rendered", "evidence")}
+    out |= {k: result[k] for k in ("frame", "frame_evidence") if k in result}
     out |= {"title": page.title, "description": page.description, "text_length": len(page.text)}
     said = f"{page.title}\n{page.description}\n{page.text}"
     if m := _FOR_AI.search(said):
@@ -371,6 +372,22 @@ class WebPage(Module):
     render: ClassVar[list[Renderer]] = []
     came_from: ClassVar[str] = ""
 
+    async def _frame(self, ctx: Context, url: str, outer: Entity) -> Evidence | None:
+        """Reads the frame in place of its empty shell: what a person sees at the address of the shell."""
+        try:
+            r = await ctx.http.get(url, headers=_HEADERS, max_bytes=MAX_PAGE, timeout=30.0)
+            kind = r.headers.get("content-type", "")
+            page = await read_apart(r.content, kind, r.url)
+        except (ModuleError, EgressDenied):
+            return None
+        page.cut = page.cut or r.truncated
+        if _host(r.url) != _host(url) or access(r.status, url, r.url, r.headers, r.content, page) != "ok":
+            return None
+        ev = await ctx.save_evidence(r.content, url=r.url, content_type=kind, entity_ids=[outer.id],
+                                     note=f"{self.name}: HTTP {r.status}, frame of {outer.value}")
+        self.result.update(page=page, frame=r.url, frame_evidence=ev.sha256)
+        return ev
+
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         if self.came_from and self.came_from != entity.id:      # a page of the case names it, open or not
             yield Entity("url", entity.value)
@@ -384,10 +401,15 @@ class WebPage(Module):
         page.cut = page.cut or r.truncated
         how = access(r.status, entity.value, r.url, r.headers, r.content, page)
         final = Entity("url", r.url)
+        if how == "ok" and not self.render and (inner := _only_frame(page, final.value)):
+            inside = await self._frame(ctx, inner, final)
+            if inside is not None:
+                yield inside
         ev = await ctx.save_evidence(r.content, url=r.url, content_type=kind, entity_ids=[final.id],
                                      note=f"{self.name}: HTTP {r.status or 'status unknown'}, {how}"
                                           + (", after its JavaScript ran" if self.render else ""))
         yield ev
+        page = self.result.get("page", page)            # what is in the frame, if there was one
         self.result.update(url=final.value, status=r.status, access=how, rendered=bool(self.render),
                            page=page, evidence=ev.sha256, type=kind.partition(";")[0])
         if how == "ok":
@@ -400,6 +422,13 @@ class WebPage(Module):
             yield LogEvent("info", NOTES[how], "no_result")
         else:
             raise ModuleError(NOTES[how], code="error" if how == "error" else "blocked")
+
+
+def _only_frame(page: Page, url: str) -> str:
+    """A page that is only a shell around one frame of the same site (blogs of Naver): the frame's address."""
+    frames = [x.url for x in page.links.values()
+              if x.text.startswith("[frame]") and _host(x.url) == _host(url)]
+    return frames[0] if len(frames) == 1 and len(page.text) < 40 else ""
 
 
 def reader(result: dict[str, Any], *, render: Renderer | None = None, came_from: str = "") -> type[WebPage]:

@@ -1,6 +1,6 @@
 # ruff: noqa
 # Made by osint_os.core.report_made. Do not edit.
-MADE_FROM = '6e5fb9ec154f03a4db384797c6548f329cb31b7ce852d0ce568c0871933a2883 jinja2 3.1.6'
+MADE_FROM = 'beb997151e00f197faa47aeeecf12b6c07227ec5d049d3ab065437bb830cf6f2 jinja2 3.1.6'
 from jinja2.runtime import LoopContext, Macro, Markup, Namespace, TemplateNotFound, TemplateReference, TemplateRuntimeError, Undefined, escape, identity, internalcode, markup_join, missing, str_join
 name = 'report.md.j2'
 
@@ -321,6 +321,14 @@ def root(context, missing=missing, environment=environment):
                     pass
                     yield ' · '
                     yield str(environment.finalize(environment.getattr((undefined(name='t') if l_0_t is missing else l_0_t), 'from_sender')))
+                if environment.getattr(l_2_n, 'by_ai'):
+                    pass
+                    yield ' · '
+                    yield str(environment.finalize(environment.getattr((undefined(name='t') if l_0_t is missing else l_0_t), 'by_ai')))
+                    if environment.getattr(l_2_n, 'said'):
+                        pass
+                        yield ': '
+                        yield str(environment.finalize(environment.getattr(l_2_n, 'said')))
                 yield '\n\n'
                 yield str(environment.finalize(t_7(environment.getattr(l_2_n, 'text'))))
                 yield '\n\n'
@@ -714,4 +722,4 @@ def root(context, missing=missing, environment=environment):
     l_1_part = l_1_entities_by_type = l_1_relations = l_1_sure_notes = l_1_timeline = missing
 
 blocks = {}
-debug_info = '3=85&4=103&5=112&7=119&8=125&11=145&13=147&14=150&16=155&17=159&19=163&20=166&23=171&25=175&26=178&30=187&31=206&33=210&34=212&36=214&37=217&39=219&42=221&43=223&44=226&46=228&47=230&48=232&51=234&52=237&54=239&56=241&58=243&59=245&62=247&63=249&64=251&66=253&67=257&69=265&72=268&73=271&75=277&76=283&81=302&84=304&85=307&86=312&89=322&92=328&95=330&96=332&97=334&100=340&102=348&103=354&107=386&110=388&111=390&112=392&114=394&115=397&118=400&120=410&121=417&125=446&128=448&129=451&131=453&133=459&134=463&138=473&139=476&140=480&141=483&142=489&145=502&146=506&147=510&148=514&151=526&152=529&154=535&155=540&159=552&164=555&165=563&167=565&168=568&169=573&171=577&173=587&174=594&178=625&181=628&183=630&184=632&185=635&188=639&190=647&191=656&195=682&199=686&200=689&202=695&203=699&207=709'
+debug_info = '3=85&4=103&5=112&7=119&8=125&11=145&13=147&14=150&16=155&17=159&19=163&20=166&23=171&25=175&26=178&30=187&31=206&33=210&34=212&36=214&37=217&39=219&42=221&43=223&44=226&46=228&47=230&48=232&51=234&52=237&54=239&56=241&58=243&59=245&62=247&63=249&64=251&66=253&67=257&69=265&72=268&73=271&75=277&76=283&81=302&84=304&85=307&86=312&89=330&92=336&95=338&96=340&97=342&100=348&102=356&103=362&107=394&110=396&111=398&112=400&114=402&115=405&118=408&120=418&121=425&125=454&128=456&129=459&131=461&133=467&134=471&138=481&139=484&140=488&141=491&142=497&145=510&146=514&147=518&148=522&151=534&152=537&154=543&155=548&159=560&164=563&165=571&167=573&168=576&169=581&171=585&173=595&174=602&178=633&181=636&183=638&184=640&185=643&188=647&190=655&191=664&195=690&199=694&200=697&202=703&203=707&207=717'

@@ -34,7 +34,7 @@ import jinja2
 from .. import __version__
 from ._report_modules import NOTES, REASONS, SECRETS
 from .entities import ENTITY_TYPES
-from .findings import SUBJECT_VERDICTS, describe
+from .findings import SUBJECT_VERDICTS, describe, said_by_ai
 from .fsutil import write_private
 from .removal import removed_values
 from .report_made import template
@@ -186,7 +186,8 @@ WORDS: dict[str, tuple[str, str]] = {
                      "아닙니다."),
     "check_name": ("Check", "확인 작업"), "reason": ("Reason", "이유"), "inputs": ("For", "대상"),
     "more": ("and {n} more", "외 {n}개"),
-    "notes": ("Analyst notes", "조사자 메모"),
+    "notes": ("Notes", "메모"),
+    "by_ai": ("written by an AI, not checked by a person", "AI가 적음, 사람이 확인하지 않음"),
     "no_notes": ("No notes.", "메모가 없습니다."),
     "changes": ("What changed", "달라진 것"),
     "changes_note": ("Seen by repeated checks of the same source.", "같은 출처를 다시 확인해서 알게 된 "
@@ -670,7 +671,7 @@ def report_data(case: Case, lang: str = "en", options: Mapping[str, Any] | None 
         data["method"] = _method(case, runs)
         del runs
     if "notes" in parts:
-        data["notes"] = case.store.notes()
+        data["notes"] = [said_by_ai(n, lang == "ko") for n in case.store.notes()]
     if "changes" in parts:
         data["watched"] = len(case.watches())
         data["counts"]["changes"] = case.store.count("changes")

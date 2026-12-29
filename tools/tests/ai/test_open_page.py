@@ -35,6 +35,10 @@ SITE = {
     "https://wall.example.net/": (403, {"content-type": "text/html"}, "<div class=cf-turnstile></div>"),
     "https://moved.example.net/": (302, {"location": "http://10.0.0.7/"}, ""),
     LONG: (200, {"content-type": "text/plain"}, "x"),
+    "https://blog.example.kr/kim_note": (200, {"content-type": "text/html"},
+                                         "<title>Notes</title><iframe src='/List?id=kim_note'></iframe>"),
+    "https://blog.example.kr/List?id=kim_note": (200, {"content-type": "text/html"},
+                                                  "<p>I draw.</p><a href='https://kim.example.org/'>home</a>"),
 }
 
 
@@ -335,3 +339,36 @@ async def test_a_page_is_tied_to_what_the_case_has(web, asked, monkeypatch) -> N
     assert res["ties"][0]["certainty"] == "both_ways"
     with opener("c1") as c:
         assert {r["attrs"]["certainty"] for r in c.relations()} == {"both_ways"}
+
+
+async def test_the_frame_of_an_empty_shell_is_read_in_its_place(web, asked) -> None:
+    gateway, opener = web
+    with opener("c1") as c:
+        c.store.upsert_entity(Entity("url", "https://kim.example.org/", sources=["person.x"]))
+    page = (await _open(gateway(), "https://blog.example.kr/kim_note"))["data"]
+    assert page["url"] == "https://blog.example.kr/kim_note" and "I draw." in page["text"]
+    assert page["frame"].endswith("/List?id=kim_note") and page["frame_evidence"] != page["evidence"]
+    assert page["ties"][0]["from"] == "url:https://blog.example.kr/kim_note"
+
+
+async def test_modules_that_do_not_fit_say_what_they_take(web) -> None:
+    gateway, _ = web
+    ask = {"case": "c1", "input": "kim_tester", "modules": ["test.passive"]}
+    res = (await gateway().call("mcp:claude", "run_passive", ask))["data"]
+    assert res["status"] == "nothing_to_run"
+    assert res["modules_take"] == [{"module": "test.passive", "input": ["domain"]}]
+
+
+async def test_somebody_else_is_kept_apart_in_the_findings(web) -> None:
+    gateway, opener = web
+    with opener("c1") as c:
+        for x in ("https://a.example/kim", "https://b.example/kim"):
+            c.store.upsert_entity(Entity("account", x, sources=["person.x"]))
+    gw = gateway()
+    await gw.call("mcp:claude", "record", {"case": "c1", "facts": [
+        {"about": "https://b.example/kim", "text": "a cafe", "certainty": "someone_else"}]})
+    rows = (await gw.call("mcp:claude", "findings", {"case": "c1"}))["data"]["findings"]
+    got = next(f["params"] for f in rows if f["kind"] == "contacts" and f["params"]["type"] == "account")
+    assert got["count"] == 1 and got["someone_else"] == ["https://b.example/kim"]
+    graph = (await gw.call("mcp:claude", "graph_query", {"case": "c1"}))["data"]
+    assert graph["notes"][0]["by"] == "mcp:claude"

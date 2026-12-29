@@ -83,7 +83,7 @@
 {% endif %}
 {% elif part == "notes" %}
 {% for n in notes %}
-**{{ n.ts|when }} {{ zone }}** · {{ n.entity_id|thing }}{% if n.actor.startswith("imported:") %} · {{ t.from_sender }}{% endif %}
+**{{ n.ts|when }} {{ zone }}** · {{ n.entity_id|thing }}{% if n.actor.startswith("imported:") %} · {{ t.from_sender }}{% endif %}{% if n.by_ai %} · {{ t.by_ai }}{% if n.said %}: {{ n.said }}{% endif %}{% endif %}
 
 
 {{ n.text|prose }}
