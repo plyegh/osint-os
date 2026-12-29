@@ -468,6 +468,10 @@ class PolicyGateway:
     def _audit(self, case: Any, actor: str, tool: str, args: Mapping[str, Any], result: str,
                code: str = "") -> None:
         result = clean_text(result, 1000)
+        if tool == "write_summary":             # neither log can be corrected when the summary is removed
+            args = {**{k: v for k, v in args.items() if k not in ("text", "sources")},
+                    **{name: len(args[k]) for k, name in (("text", "chars"), ("sources", "sources"))
+                       if k in args}}
         more = {"code": code} if code else {}
         self.log.write(actor=actor, tool=tool, case=args.get("case"), args=args, result=result, **more)
         if case is not None:
@@ -644,7 +648,7 @@ class PolicyGateway:
         return got | self._look_hint(case, got["entities"])
 
     async def _collect(self, gen: AsyncIterator[Any], hide: Callable[[Any], Any],
-                       turn: asyncio.Semaphore | None = None) -> dict[str, Any]:
+                       turn: contextlib.AbstractAsyncContextManager[Any] | None = None) -> dict[str, Any]:
         summary: dict[str, Any] = {"run_id": None, "status": "unknown", "stats": {}, "entities": [],
                                    "relations": [], "errors": [], "notes": [], "notes_left_out": 0}
         found: dict[str, dict[str, Any]] = {}
@@ -761,9 +765,12 @@ class PolicyGateway:
         ent = self._entity_for(case, "pivot", a["entity_id"])
         if stored := case.frame_path(case.store.get_entity(a["entity_id"])):
             row = case.store.get_evidence(stored.name)
-            if row and row["module"] == "web.page":
-                raise Denied("this file was examined when open_page took it: entity_get has what was found. "
-                             f"To have it examined again, open its address: {row['url']}")
+            # an address that only the sender of an archive gives has no place in words of ours
+            if row and row["module"] == "web.page" and not case.sent_evidence()(row):
+                again = (f". To have it examined again, open its address: {row['url']}"
+                         if re.fullmatch(r"https?://[^\s\"'<>]{1,2000}", row["url"]) else "")
+                raise Denied("this file was examined when open_page took it: entity_get has what was found"
+                             + again)
         self._check_scope(case, ent, level)
         self._check_modules(a.get("modules"), ent.type, level)
         modules, note = self._passive_modules(case, ent, a.get("modules"), level)
@@ -807,6 +814,7 @@ class PolicyGateway:
         from ..core.webfile import FILE_ADDRESS
         from ..core.webpage import Link, reader, view
         from ..modules.person._profiles import on_platform
+        from . import files as F
         if not self._web(case):
             raise self._web_off("open_page")
         if a.get("picture") and not self._page_pictures(case):
@@ -841,7 +849,7 @@ class PolicyGateway:
             page = {}
             cls = reader(page, render=render, came_from=self.pages.came_from(case, ent.value),
                          by_visitor=self.pages.by_visitor(case, ent.value), look=look,
-                         files=not a.get("urls"))
+                         files=None if a.get("urls") else partial(F.why_not, case))
             runtime = Runtime(case_name=case.name, store=case.store, files=case.files, config=case.config,
                               case_settings=case.settings, registry={cls.name: cls}, transport=case.transport)
             gen = runtime.run(ent, input_text=ent.value, modules=[cls.name], level_max="direct", actor=actor,
@@ -855,6 +863,8 @@ class PolicyGateway:
                 page |= {"asked_scroll": look.scroll, "asked_press": look.press}
             if page.get("file"):
                 await self._take_file(actor, case, page, ent.value)
+            elif page.get("file_note"):
+                await case.store.write(F.settle, case, page["evidence"])
             self.pages.remember(case, ent.value, rendered, now, page)
             here = Entity("url", page["url"]).id if page["access"] == "ok" else ""
             if here:
@@ -914,7 +924,8 @@ class PolicyGateway:
         if ent.type == "image":
             data = await asyncio.to_thread(Pic.read_evidence, case, page["evidence"])
             size = await asyncio.to_thread(first_size, data)
-        missing = await F.run(case, ent, page, actor, partial(self._collect, hide=hider(case)))
+        missing = await F.run(case, ent, page, actor, partial(self._collect, hide=hider(case)),
+                              self._runs)
         text = F.text_of(case, ent)
         page["taken"] = F.answer(case, ent, page, new=new, size=size, missing=missing)
         # made here, of the address of the picture only

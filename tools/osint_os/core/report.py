@@ -770,7 +770,7 @@ def _more_names(case: Case, data: dict[str, Any]) -> list[tuple[str, str]]:
     out: dict[tuple[str, str], None] = {}
     texts = [data["report"]["title"], data["report"]["summary"], data["case"]["title"],
              data["case"]["description"], *(str(n["text"]) for n in case.store.notes()),
-             *((s["text"], *s["sources"]) if (s := case.ai_summary()) else ())]
+             *((s["text"], ai_summary.plain(s["text"]), *s["sources"]) if (s := case.ai_summary()) else ())]
     for text in texts:
         out |= dict.fromkeys(labelled_names(text))
     accounts: dict[tuple[str, str], None] = {}
@@ -818,6 +818,9 @@ def _hide(case: Case, data: dict[str, Any], mask: list[str], lang: str) -> dict[
     if "gone" in data:
         data["gone"] = {ids.get(k, k): v for k, v in data["gone"].items()}
     for key in list(data):              # in the order of the report: its first name is [name 1]
+        if key == "ai_summary" and (s := data[key]):    # shown without its marks: they can cut a name in two
+            s["text"] = ai_summary.hidden(s["text"], red.text)
+            s["sources"] = [ai_summary.hidden(x, red.text) for x in s["sources"]]
         data[key] = red.tree(data.pop(key), key)
     return data
 

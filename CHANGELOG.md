@@ -18,13 +18,14 @@ This version is about what stays after an investigation, and about the pictures 
 ### Fixed
 
 - **The self-test of a new installation no longer fails because there was no security update yet.** The days now count from the installation. After 7 days without an update there is a warning, after 30 days the test fails, as before.
+- **A terminal that you open before the first setup now uses the language you chose, too.**
 
 ### Good to know
 
 - **The place in a photo can be somebody's home.** It stays in the case, as with any photo you add yourself. The AI is told not to follow or report it for a private person, unless your request is about that place. This is an instruction, not a lock. For an investigation about a private person you can leave "AI may open web pages" off.
 - **Faces are never identified.** OSINT OS has no tool that compares faces, and the AI is told not to do it.
 - Place, time and camera are only what the file says. Anybody can change them, and many sites remove them.
-- The text of office and HWP files is not read, only their properties, such as author and date. A file may have up to 10 MB.
+- The text of office and HWP files is not read, only their properties, such as author and date. A file may have up to 10 MB, and all files that the AI takes from pages into one case 500 MB.
 - The files are examined without a network, in the sandbox. They are kept as they came, so be careful when you open one in another program.
 - All of this belongs to "AI may open web pages". Where a case already allows that, you are not asked again.
 - A summary can be wrong, and it can name people. Read it before you pass a report on. To leave it out, turn the notes off in the report.

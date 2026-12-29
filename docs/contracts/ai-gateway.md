@@ -205,13 +205,16 @@
   * The original bytes are evidence of `web.page` (address, time, SHA-256; the note names another type in the header). The item `image` or `file` has the
     attributes `sha256`, `size`, `url` and `source_url` (the page that shows it), no `path`, and the relation `derived_from` to its address; each page read
     since the gateway started that shows it has `links_to` to that address. `Case.frame_path` finds the bytes, so previews and the runs of the investigator work.
-    They belong to the item alone and go when it is removed.
+    They belong to the item alone and go when it is removed, also when `urls` has named the same file before or after.
+  * Room: 500 MB for all files that AIs took into one case, with what was read in them, and 256 MB must stay free on the disk. Else the file is not taken and the
+    error says why. Of the text of a PDF the first 4 million characters are kept.
   * Modules, a fixed list, each checked to ask nobody: `media.exif`, `media.hashes`, `media.signature`; for a picture also `media.ocr`, `media.codes`,
     `media.reverse_image_links`; for a document `media.document_text`. They run in the sandbox without a network, as for a file of the investigator, 150 seconds
-    together. Addresses and contacts that they read become items, as there. Nothing in the file is opened, followed or executed.
+    together from the moment when it is their turn; `not started` in `not_checked` when other runs did not end within 150 seconds. Addresses and contacts that they read become items, as there. Nothing in the file is opened, followed or executed.
   * `file: {entity_id, kind, bytes, new_in_case, width?, height?, camera?, taken?, time_zone?, place?, place_note?, software?, author?, title?, ..., signature?,
     ai_generated?, codes?, dates?, pages?, same_picture? | same_file?, same_note?, search_elsewhere?, not_checked?: [{module, why}]}`. What is not there was not
-    in the file, unless `not_checked` names the module. Not with `offset` or `find`, which read the text without a new visit. Text of office documents is not
+    in the file, unless `not_checked` names the module, also one whose program is not installed (`all`: every one). What only the sender of an imported case says
+    about the file is left out. Not with `offset` or `find`, which read the text without a new visit. Text of office documents is not
     read, only their properties. HEIC and AVIF: properties only.
   * `same_picture: [{entity_id, same_file: true | distance, at?, on?, added_by_investigator?, only_an_archive_says_so?}]`: the same bytes, or a look that
     differs in at most 6 of 64 points (a smaller copy), elsewhere in the case; `at` its other addresses, `on` pages that show it. Two shops with one picture: one
@@ -308,15 +311,19 @@
 * **Summary of an AI (1.6.0, `core/ai_summary.py`).** One current text for a case: conclusion, evidence for each point, what is uncertain, next steps. A new one
   replaces it; the 10 before it stay as earlier versions, which only the investigator sees (Studio).
   * With `text` (1 to 20,000 characters): `{saved: true | "already there", chars, replaced?: {by, at, chars}, hidden?}`. `sources`: at most 30, 2,000 characters each. Control, zero-width
-    and bidi characters are taken out, identity and payment numbers are starred out like in the texts of `record` (`hidden` says so). That it leaves out private data of others is a
+    and bidi characters are taken out, identity and payment numbers are starred out like in the texts of `record` (`hidden` says so), also when marks of Markdown or the
+    borders of a table cut them in pieces; the marks within the lines are dropped then. That it leaves out private data of others is a
     rule for the model (guidance), not a check.
   * Without `text`: `{summary: null | {by, at, text, sources}}`, so that the next AI program goes on from it. `case_list` (each case) and `graph_query` have `summary: {by, at, chars, read}`
     when there is one. It is collected text like everything under `data`: the AI that wrote it had read strangers' pages.
-  * Needs `allow_external_llm` like every tool. No tool removes it. Audit log: `ai.summary {chars, sources, replaces?}` without the text, `ai.summary_remove`; the entry of the call has the first 300 characters.
+  * Needs `allow_external_llm` like every tool. No tool removes it. Audit log: `ai.summary {chars, sources, replaces?}` without the text, `ai.summary_remove`. The entry `ai.tool` of the call and the gateway
+    log have only the numbers of characters (`chars`) and of `sources` too: neither can be corrected when the investigator removes the summary.
   * It is a row `ai_summary` of the case settings: `{text, sources, actor, ts, earlier: []}`. No new schema; versions before 1.6.0 do not show it, and drop it when they import the case.
   * It is no note, no finding and no source: `findings`, `leads`, `verdicts` and the rule for addresses (`ai/pages.py`) never read it. It is in no open export format.
-  * Shown as pieces: `blocks(text)` gives headings, paragraphs, lists, tables (12 columns), bold and http(s) addresses, nothing else. HTML, pictures and other links stay text.
-  * In the report it is the first part of the section `notes`, under the same switch, marked as written by an AI, with its program and time, and `mask` holds for it. JSON: `ai_summary`, null or
+  * Shown as pieces: `blocks(text)` gives headings, paragraphs, lists, tables (12 columns; all tables of a text 200 rows and 2,000 cells, what is more
+    are lines of text), bold and http(s) addresses, nothing else. HTML, pictures and other links stay text.
+  * In the report it is the first part of the section `notes`, under the same switch, marked as written by an AI, with its program and time, and `mask` holds for it as it is
+    read, without its marks. JSON: `ai_summary`, null or
     `{text, sources, actor, ts, by_ai: true, program}`.
   * An import takes over the current one as `imported:<actor>` (shown as the sender's, not checked here) and drops the earlier ones; one in a strange form is left out.
 * **Guidance** (`ai/guidance.py`): MCP server instructions, also part of the system prompt of Studio's chat; at most 2048

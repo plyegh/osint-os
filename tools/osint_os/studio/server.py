@@ -980,16 +980,19 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
                 "refused": refused, "summary_at": summary["ts"] if summary else 0}
 
     @app.get("/api/cases/{name}/ai-summary", dependencies=authed)
-    def get_ai_summary(name: str) -> dict[str, Any]:
-        """Where an AI says the investigation stands, in pieces that hold no markup (core/ai_summary.py), and
-        the ones that it has replaced."""
+    def get_ai_summary(name: str, earlier: bool = False) -> dict[str, Any]:
+        """Where an AI says the investigation stands, in pieces that hold no markup (core/ai_summary.py). Of
+        the ones that it has replaced only who and when; their texts with ``earlier``."""
         with _mapped_errors(), studio.case(name) as case:
             now = case.ai_summary(earlier=True)
 
         def shown(s: dict[str, Any]) -> dict[str, Any]:
             return {k: s[k] for k in ("actor", "ts", "sources")} | {"blocks": ai_summary.blocks(s["text"])}
+
+        def named(s: dict[str, Any]) -> dict[str, Any]:
+            return shown(s) if earlier else {k: s[k] for k in ("actor", "ts")}
         return {"summary": shown(now) if now else None,
-                "earlier": [shown(x) for x in now["earlier"]] if now else []}
+                "earlier": [named(x) for x in now["earlier"]] if now else []}
 
     @app.delete("/api/cases/{name}/ai-summary", dependencies=authed, status_code=204)
     def remove_ai_summary(name: str) -> Response:

@@ -16,14 +16,14 @@ const SUMMARY = { actor: 'mcp:claude', ts: 1000, sources: ['https://s.example/',
   { kind: 'list', ordered: true, start: 3, depth: 1, items: [[{ text: 'one' }], [{ text: 'two' }]] },
   { kind: 'list', ordered: false, start: 1, depth: 0, items: [[{ text: 'dot' }]] },
   { kind: 'table', head: [[{ text: 'H' }]], rows: [[[{ text: 'cell' }]]] }, { kind: 'script', text: 'x' }] };
-const OLD = { actor: 'imported:mcp:codex', ts: 500, sources: [], blocks: [{ kind: 'text', lines: [[{ text: 'before' }]] }] };
+const OLD = { actor: 'imported:mcp:codex', ts: 500, sources: [], blocks: [{ kind: 'text', lines: [[{ text: 'before the end' }]] }] };
 
 for (const lang of ['en', 'ko']) {
   const s = STRINGS[lang];
   const button = (text, root = view.host) => [...root.querySelectorAll('button')].find((b) => b.textContent.includes(text));
 
   it(`is shown as text of an AI, without live links (${lang})`, async () => {
-    globalThis.fetch = vi.fn(async () => json({ summary: SUMMARY, earlier: [OLD] }));
+    globalThis.fetch = vi.fn(async (url) => json({ summary: SUMMARY, earlier: [String(url).endsWith('?earlier=true') ? OLD : { actor: OLD.actor, ts: OLD.ts }] }));
     const onOpen = vi.fn();
     view = await mount(<AiSummary caseName="c" at={1000} onOpen={onOpen} onRemoved={none} />, lang);
     await tick();
@@ -41,7 +41,16 @@ for (const lang of ['en', 'ko']) {
     expect(onOpen).toHaveBeenCalledWith('https://a.example/');
     const old = host.querySelector('details');
     expect(old.textContent).toContain(translate(lang, 'aisum.earlier', { n: 1 }));
+    // the texts of the earlier ones are asked for and drawn only when they are opened
+    const open = (el) => act(async () => { el.open = true; el.dispatchEvent(new Event('toggle')); });
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    await open(old);
+    await tick();
+    expect(globalThis.fetch.mock.calls[1][0]).toBe('/api/cases/c/ai-summary?earlier=true');
     expect(old.textContent).toContain(`Codex · ${s['imported.before']}`);
+    expect(old.textContent).not.toContain('before the end');
+    await open(old.querySelector('details'));
+    expect(old.textContent).toContain('before the end');
   });
 
   it(`the investigator removes it, after a question (${lang})`, async () => {

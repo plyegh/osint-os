@@ -25,6 +25,12 @@ re-add them when Kali rebuilds with a fixed brotli. The `infra.subfinder` module
 Resolved without exception: **CVE-2026-3909 (KEV) webkit2gtk** — the same decision approved a 14-day exception, but Kali
 shipped libwebkit2gtk-4.1-0 2.54.4-1 by 2026-12-20, so the fix is taken by rebuilding (rc3) instead.
 
+Noted 2026-12-29, no exception needed (the gate reports WAIT): **CVE-2026-151084**, `libimage-exiftool-perl` 13.55+dfsg-1.
+Fixed in Debian 13.68+dfsg-1, not in Kali yet. It runs code from metadata when tags are copied or the option Struct is used.
+Our one call (`media.exif`) does neither, and `test_exiftool_only_reads` fails when that changes. What is new in 1.6.0: with "AI
+may open web pages" a hostile site can choose the file that exiftool reads (`docs/security/deps.lock.md`, "Text extraction"). It runs
+in bubblewrap without a network or a home. Take 13.68 as soon as Kali has it.
+
 Proposed by ⑩ on 2026-12-09 and **awaiting human decision**. These are not active and must not be copied into `grype.yaml`
 until approved:
 

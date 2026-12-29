@@ -175,7 +175,8 @@ GET /api/cases/{name}/ai-notes?limit=500   (1..2000) -> {total, items: [{id, ent
 
 ## 1.6.0: the summary of an AI
 ```
-GET    /api/cases/{name}/ai-summary -> {summary: null | {actor, ts, sources: [text], blocks}, earlier: [the same, newest first, at most 10]}
+GET    /api/cases/{name}/ai-summary -> {summary: null | {actor, ts, sources: [text], blocks}, earlier: [{actor, ts}, newest first, at most 10]}
+       ?earlier=true -> `earlier` with `sources` and `blocks`, too: ask for it when the list is opened
 DELETE /api/cases/{name}/ai-summary -> 204, also when there is none; the earlier versions go with it
 ```
 * `blocks`: `{kind: "heading", level, spans}`, `{kind: "text", lines: [spans]}`, `{kind: "list", ordered, start, depth, items: [spans]}`, `{kind: "table", head: [spans], rows: [[spans]]}`.

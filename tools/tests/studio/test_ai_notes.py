@@ -121,7 +121,9 @@ def test_ai_summary(client: TestClient) -> None:
     assert got["summary"] == {"actor": "ai:xai", "ts": at, "sources": ["https://b.example/"], "blocks": [
         {"kind": "heading", "level": 1, "spans": [{"text": "T"}]},
         {"kind": "text", "lines": [[{"text": "see "}, {"url": "https://a.example/"}]]}]}
-    assert [x["actor"] for x in got["earlier"]] == ["mcp:claude"]
+    assert [(x["actor"], sorted(x)) for x in got["earlier"]] == [("mcp:claude", ["actor", "ts"])]
+    [old] = client.get(url + "?earlier=true", headers=AUTH).json()["earlier"]
+    assert old["blocks"] == [{"kind": "text", "lines": [[{"text": "old"}]]}] and old["sources"] == []
     notes = client.get(URL + "?limit=1", headers=AUTH).json()
     assert notes["summary_at"] == at and notes["total"] == 0
     assert client.get(url).status_code == client.delete(url).status_code == 401

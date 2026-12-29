@@ -87,7 +87,7 @@ AI is off at first, and everything works without it.
 An API key or a local model (Ollama) also works: set it up under **Settings**, **AI providers**.
 
 - **What the AI reads from the case goes to its company.** You decide for each case. Do not use an outside AI for sensitive cases.
-- With **AI may open web pages** on, the AI visits public pages without asking each time. The sites see a visit from your connection. Every page is kept in the case. You can turn this off at any time in the case settings.
+- With **AI may open web pages** on, the AI visits public pages without asking each time. The sites see a visit from your connection. Every page is kept in the case. It also takes pictures and documents of pages into the case and reads what is in them. You can turn this off at any time in the case settings.
 - It never signs in to a site and does not get past CAPTCHAs or blocks. Scans always need your approval.
 - What it reads on a page can be wrong, or written to mislead the AI. Check its findings yourself.
 - Claude Code and Codex do not use Tor and do not work with **Tor only**.

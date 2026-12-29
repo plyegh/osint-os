@@ -69,6 +69,24 @@ function RemoveDialog({ caseName, onClose, onDone }) {
   );
 }
 
+/** The ones that it has replaced: their texts are asked for when the list is opened, and each is drawn when it is opened itself. */
+function Earlier({ caseName, at, list, whose, onOpen }) {
+  const { t } = useT();
+  const [open, setOpen] = useState(false);
+  const [read, setRead] = useState({});
+  const { data, error, retry } = useLoad(open ? path.aiSummaryEarlier(caseName) : null, [at]);
+  const toggled = (ts) => (e) => { const now = e.currentTarget.open; setRead((r) => ({ ...r, [ts]: now })); };
+  return (
+    <details className="ai-group" onToggle={(e) => { if (e.target === e.currentTarget) setOpen(e.currentTarget.open); }}>
+      <summary>{t('aisum.earlier', { n: list.length })}</summary>
+      {open && error && <LoadError text={t('aisum.failed')} why={error} retry={retry} />}
+      {open && data?.earlier.map((s) => (
+        <details key={s.ts} onToggle={toggled(s.ts)}><summary>{whose(s)}</summary>{read[s.ts] && <Text s={s} onOpen={onOpen} />}</details>
+      ))}
+    </details>
+  );
+}
+
 /** Nothing at all while there is none. `at`: its time, 0 without one (useAiNotes); another time means another text. */
 export function AiSummary({ caseName, at, onOpen, onRemoved, tz }) {
   const { t } = useT();
@@ -85,8 +103,7 @@ export function AiSummary({ caseName, at, onOpen, onRemoved, tz }) {
       <p className="muted small">{whose(data.summary)}</p>
       <p className="muted small">{t('aisum.hint')}</p>
       <Text s={data.summary} onOpen={onOpen} />
-      {data.earlier.length > 0 && <details className="ai-group"><summary>{t('aisum.earlier', { n: data.earlier.length })}</summary>
-        {data.earlier.map((s, i) => <details key={`${s.ts} ${i}`}><summary>{whose(s)}</summary><Text s={s} onOpen={onOpen} /></details>)}</details>}
+      {data.earlier.length > 0 && <Earlier caseName={caseName} at={at} list={data.earlier} whose={whose} onOpen={onOpen} />}
       {asking && <RemoveDialog caseName={caseName} onClose={() => setAsking(false)} onDone={() => { setAsking(false); onRemoved(); }} />}
     </section>
   );

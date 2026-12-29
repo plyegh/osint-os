@@ -17,6 +17,15 @@ const button = (text) => [...view.host.querySelectorAll('button')].find((b) => b
 for (const lang of ['en', 'ko']) {
   const s = STRINGS[lang];
   describe(`assistant (${lang})`, () => {
+    it('the question says once that pictures and documents of pages go into the case', async () => {
+      shell();
+      view = await mount(card(), lang);
+      await click(button('Claude Code'));
+      const said = view.host.querySelector('.assistant-ask').textContent;
+      expect(said).toContain(s['asst.web']);
+      expect(said.split(lang === 'ko' ? '사진과 문서도 케이스로 가져와서' : 'pictures and documents of pages into the case')).toHaveLength(2);
+    });
+
     it('asks before a case that does not allow external AI is opened, and only then changes the case', async () => {
       shell();
       const saved = vi.fn();

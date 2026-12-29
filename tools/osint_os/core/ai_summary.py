@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from . import audit
@@ -41,15 +41,22 @@ def program(actor: str) -> str:
     return _PROGRAMS.get(actor.removeprefix(IMPORTED).partition(":")[2], "")
 
 
-def _clean(text: str, limit: int) -> str:
+def _clean(text: str, limit: int, kinds: list[str]) -> str:
     from ..ai.untrusted import _STRIP_RE  # the characters that no text of an AI or for an AI may have
 
-    return mask_sensitive(_STRIP_RE.sub("", text.replace("\r\n", "\n").replace("\r", "\n")))[:limit].strip()
+    def star(part: str) -> str:
+        kinds.extend(filter(None, [sensitive_kind(part)]))
+        return mask_sensitive(part)
+
+    text = _STRIP_RE.sub("", text.replace("\r\n", "\n").replace("\r", "\n"))
+    text = re.sub(r"(?<=\d)[\ufe00-\ufe0f]+(?=\d)", "", text)  # nobody sees these between two digits
+    return hidden(text, star)[:limit].strip()
 
 
-def cleaned(text: Any, sources: Any) -> dict[str, Any]:
+def cleaned(text: Any, sources: Any, kinds: list[str] | None = None) -> dict[str, Any]:
     """``{text, sources}`` as they are stored: no invisible characters, identity and payment numbers starred
-    out. ValueError for something else than texts, or for too much of it."""
+    out (``kinds``: gets which). ValueError for something else than texts, or for too much of it."""
+    kinds = [] if kinds is None else kinds
     if (
         not isinstance(text, str)
         or not isinstance(sources, list | tuple)
@@ -61,9 +68,9 @@ def cleaned(text: Any, sources: Any) -> dict[str, Any]:
     if len(sources) > MAX_SOURCES or any(len(s) > MAX_SOURCE for s in sources):
         raise ValueError(f"at most {MAX_SOURCES} sources with {MAX_SOURCE} characters each")
     (text + "".join(sources)).encode("utf-8")  # a lone surrogate could not be written
-    if not (text := _clean(text, MAX_TEXT)):
+    if not (text := _clean(text, MAX_TEXT, kinds)):
         raise ValueError("the summary is empty")
-    given = (" ".join(_clean(s, MAX_SOURCE).split()) for s in sources)
+    given = (" ".join(_clean(s, MAX_SOURCE, kinds).split()) for s in sources)
     return {"text": text, "sources": list(dict.fromkeys(s for s in given if s))}
 
 
@@ -99,7 +106,8 @@ def write(store: Store, text: str, sources: list[str], actor: str) -> dict[str, 
     """Replaces the one that is there, which moves to ``earlier``."""
     if not _AI.fullmatch(actor):
         raise ValueError("only an AI writes this summary")
-    new = {**cleaned(text, sources), "actor": actor, "ts": time.time()}
+    kinds: list[str] = []
+    new = {**cleaned(text, sources, kinds), "actor": actor, "ts": time.time()}
     with store.tx() as c:
         old = _of_row(store.settings().get(KEY))
         kept = old.pop("earlier") if old else []
@@ -125,8 +133,8 @@ def write(store: Store, text: str, sources: list[str], actor: str) -> dict[str, 
     out: dict[str, Any] = {"saved": True, "chars": len(new["text"])}
     if old:
         out["replaced"] = about(old)
-    if hidden := next((k for t in (text, *sources) if (k := sensitive_kind(t))), ""):
-        out["hidden"] = f"identity or payment numbers were starred out ({hidden}): leave them out"
+    if kinds:
+        out["hidden"] = f"identity or payment numbers were starred out ({kinds[0]}): leave them out"
     return out
 
 
@@ -156,17 +164,20 @@ def imported(row: Any, now: float) -> dict[str, Any] | None:
 
 # --------------------------------------------------------------------------- the text in pieces
 MAX_COLUMNS = 12
+MAX_ROWS, MAX_CELLS = 200, 2000  # of all tables of a text; what is more is shown as lines
 _HEADING = re.compile(r"(#{1,6})\s+(\S.*)")
 _ITEM = re.compile(r"([ \t]*)(?:[-*+•]|(\d{1,9})[.)])\s+(\S.*)")
 _RULE = re.compile(r"\s*(?:-\s*){3,}|\s*(?:\*\s*){3,}|\s*(?:_\s*){3,}")
 _TABLE_RULE = re.compile(r"\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?")
 _CELL_END = re.compile(r"(?<!\\)\|")
 _SPAN = re.compile(
-    r"`(?P<code>[^`\n]+)`|\*\*(?P<bold>[^*\n]+)\*\*"
+    r"`(?P<code>[^`\n]+)`|\*\*(?=\S)(?P<bold>[^*\n]+)\*\*"
     r"|(?<!!)\[(?P<label>[^\[\]\n]{1,300})\]\((?P<to>https?://[^\s()<>]{1,2000})\)"
     r"|(?P<url>https?://[^\s<>\"'`|*]{1,2000})",
     re.IGNORECASE,
 )
+_IN_BRACKETS = re.compile(r"\s?\((https?://[^\s()<>]{1,2000})\)", re.IGNORECASE)
+_QUOTE = re.compile(r"^\s*>[> ]*")
 _PARTICLE = re.compile(r"(?<=[A-Za-z0-9])[가-힣]{1,6}$")  # "https://a.example/x에서"
 
 
@@ -229,11 +240,72 @@ def _cells(line: str) -> list[str]:
     return [p.strip().replace("\\|", "|") for p in parts]
 
 
+def _lines(text: str) -> list[str]:
+    return [x for x in text.split("\n") if not x.strip().startswith("```")]
+
+
+def _is_head(lines: list[str], i: int) -> bool:
+    """Whether a table begins at this line."""
+    return (
+        "|" in lines[i]
+        and i + 1 < len(lines)
+        and "-" in (rule := lines[i + 1])
+        and "|" in rule
+        and _TABLE_RULE.fullmatch(rule.strip()) is not None
+    )
+
+
+def _flat(line: str, table: bool, hide: Callable[[str], str]) -> str:
+    """A line without its marks. What ``hide`` finds only when an address in brackets or the border of a cell
+    is not there is hidden, too: the addresses move to the end, the cells become one."""
+    out, bare, addresses = [], [], []
+    for cell in _CELL_END.split(line) if table else [line]:
+        shown = "".join(v for p in spans(cell) for v in p.values())
+        there = _IN_BRACKETS.findall(shown)
+        without = _IN_BRACKETS.sub("", shown) if there else shown
+        if there and (safe := hide(without)) != without:
+            shown = f"{safe} ({', '.join(there)})"
+        out.append(shown)
+        bare.append(without)
+        addresses += there
+    if "|" in line:
+        parts = [x for b in bare for p in b.split("|") if (x := p.strip().removesuffix("\\"))]
+        whole = " ".join(parts)
+        if len(parts) > 1 and (safe := hide(whole)) != whole and safe != " ".join(map(hide, parts)):
+            safe += f" ({', '.join(addresses)})" if addresses else ""
+            return f"| {safe} |" + " |" * (len(out) - 1) if table else safe
+    return "|".join(out)
+
+
+def plain(text: str, hide: Callable[[str], str] = str) -> str:
+    """``text`` as it is read: headings, lists and tables stay, the marks within a line are gone."""
+    for _ in range(5):
+        lines, out, table = [_QUOTE.sub("", x) for x in _lines(text)], [], False
+        for i, line in enumerate(lines):
+            if table and i and _is_head(lines, i - 1):
+                out.append(line)
+                continue
+            table = "|" in line and (table or _is_head(lines, i))
+            out.append(line if _RULE.fullmatch(line) else _flat(line, table, hide))
+        if (new := "\n".join(out)) == text:
+            return text
+        text = new
+    return re.sub(r"\*\*|`|\]\(", " ", text)  # marks made of marks
+
+
+def hidden(text: str, hide: Callable[[str], str]) -> str:
+    """``hide`` for a text that is shown in pieces: what it finds only in the text as it is read is hidden,
+    too. The marks within the lines are gone then."""
+    shown = hide(plain(text, hide))
+    return hide(text) if shown == plain(text) else shown
+
+
 def blocks(text: str) -> list[dict[str, Any]]:
     """``{kind: "heading", level, spans}`` | ``{kind: "text", lines: [spans]}`` | ``{kind: "list", ordered,
     start, depth, items: [spans]}`` | ``{kind: "table", head: [spans], rows: [[spans]]}``."""
     out: list[dict[str, Any]] = []
-    lines = [x for x in text.split("\n") if not x.strip().startswith("```")]
+    lines = _lines(text)
+    room, rows_left = MAX_CELLS, MAX_ROWS
     i, fresh = 0, True  # fresh: an empty line was before this one
     indents: list[int] = []  # of the lists around this line
     while i < len(lines):
@@ -242,7 +314,7 @@ def blocks(text: str) -> list[dict[str, Any]]:
         if not line.strip():
             fresh = True
             continue
-        line = re.sub(r"^\s*>[> ]*", "", line)
+        line = _QUOTE.sub("", line)
         before, was_fresh, fresh = out[-1] if out else {}, fresh, False
         if _RULE.fullmatch(line) or not line.strip():
             fresh = True
@@ -255,23 +327,27 @@ def blocks(text: str) -> list[dict[str, Any]]:
                     "spans": spans(title.strip() if title[-1:].isspace() else m[2]),
                 }
             )
-        elif (
-            "|" in line
-            and i < len(lines)
-            and "-" in lines[i]
-            and "|" in lines[i]
-            and _TABLE_RULE.fullmatch(lines[i].strip())
-        ):
-            head = _cells(line)
+        elif _is_head([line, *lines[i : i + 1]], 0) and rows_left and room >= len(head := _cells(line)):
             i += 1
-            rows = []
+            rows: list[list[list[dict[str, str]]]] = []
+            room -= len(head)
+            more = []
             while i < len(lines) and "|" in lines[i]:
                 row = _cells(lines[i])
+                i += 1
+                if not any(row):
+                    continue
+                if not rows_left or room < len(head):
+                    more.append(spans(" | ".join(row)))
+                    continue
+                rows_left -= 1
+                room -= len(head)
                 if len(row) > len(head):
                     row[len(head) - 1 :] = [" ".join(row[len(head) - 1 :])]
                 rows.append([spans(c) for c in row + [""] * (len(head) - len(row))])
-                i += 1
             out.append({"kind": "table", "head": [spans(c) for c in head], "rows": rows})
+            if more:
+                out.append({"kind": "text", "lines": more})
         elif m := _ITEM.fullmatch(line):
             indent = len(m[1].expandtabs(4))
             if before.get("kind") != "list":

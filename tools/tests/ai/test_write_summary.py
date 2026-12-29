@@ -60,6 +60,20 @@ async def test_refusals(make_gw, make_case, opener) -> None:
     assert "summary" not in (await without.call("mcp:claude", "graph_query", {"case": "c1"}))["data"]
 
 
+async def test_the_logs_have_no_text(make_gw, make_case, opener, tmp_path) -> None:
+    make_case("c1")
+    gw = make_gw()
+    text = "Anna lives in Jeonju"
+    args = {"case": "c1", "text": text, "sources": [text]}
+    assert (await gw.call("mcp:claude", "write_summary", args))["ok"]
+    with opener("c1") as c:
+        [row] = [r for r in c.audit() if r["action"] == "ai.tool"]
+        assert row["params"]["args"] == {"case": "c1", "chars": len(text), "sources": 1}
+        assert "Jeonju" not in str(c.audit())
+    log = gw.log.path.read_text()
+    assert "write_summary" in log and "Jeonju" not in log
+
+
 async def test_an_address_in_it_is_not_one_that_the_case_gave(make_gw, make_case, opener) -> None:
     from osint_os.core.entities import Entity
 

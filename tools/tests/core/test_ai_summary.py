@@ -183,6 +183,7 @@ def test_hostile_texts_take_no_time() -> None:
     ):
         blocks(part * (20_000 // len(part)))
         blocks("# a" + part * (19_000 // len(part)) + "x")
+        ai_summary.cleaned("a|b\n-|-\n" + part * (19_000 // len(part)), [])
     wide = "|" * 6000 + "\n" + "|-" * 3000 + "|\n" + "|a\n" * 2600
     assert max(len(r) for b in blocks(wide) for r in b.get("rows", [])) <= ai_summary.MAX_COLUMNS
     assert time.monotonic() - began < 10
@@ -233,6 +234,87 @@ def test_report_hides_what_is_to_be_hidden(case: Case, fmt: str) -> None:
     for secret in ("Chulsoo", "1234-5678", "박서준", "kim@shop"):
         assert secret not in text
     assert "likely fake" in text and ("Claude Code" in text)
+
+
+MASKED = {"mask": ["phones", "emails", "names"]}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Hong Gil**dong**",
+        "**Hong** `Gildong`",
+        "[Hong](https://a.example/) Gildong",
+        "[Hong Gil](https://a.example/)dong",
+        "Hong Gil`**`do`**`ng",
+        "> **Hong**\n> Gildong",
+        "| a | b |\n|-|-|\n| Hong | Gildong |",
+        "| a | b |\n|-|-|\n| **Hong** | [Gildong](https://a.example/) |",
+        "010-9999-`8888`",
+        "010-**9999-8888**",
+        "| a | b |\n|-|-|\n| 010-9999- | 8888 |",
+        "kim.new**@corp.example**",
+        "**Name**: Kim Chulsoo",
+    ],
+)
+def test_marks_do_not_keep_a_text_from_being_hidden(case: Case, text: str) -> None:
+    case.store.upsert_entity(Entity("person", "Hong Gildong"))
+    case.write_ai_summary(f"# T\n{text}\n\nthe **end**", [text.replace("\n", " ")], actor="mcp:claude")
+    for fmt in ("html", "md", "json"):
+        out = render(case, fmt, "en", MASKED).decode()
+        shown = re.sub(r"<[^>]*>|[\\*`|\s]|https://a.example/", "", out)
+        for secret in ("Gildong", "Hong", "8888", "corp.example", "Chulsoo"):
+            assert secret not in shown, (fmt, secret)
+        assert "[" in out and "end" in out
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "900101-**1234568**",
+        "9001`01-12345`68",
+        "[900101](https://a.example/)-1234568",
+        "| a | b |\n|-|-|\n| 900101- | 1234568 |",
+        "| a |\n|-|\n| 900101-\\|1234568 |",
+        "4111 1111 **1111** 1111",
+        "- x\n> 900101-`1234568`",
+        "9001\ufe0f01-1234568",
+    ],
+)
+def test_marks_do_not_keep_a_number_from_being_starred_out(case: Case, text: str) -> None:
+    got = case.write_ai_summary(text, [text], actor="mcp:a")
+    now = case.ai_summary()
+    assert "hidden" in got and now
+    for kept in (now["text"], *now["sources"]):
+        digits = re.sub(r"https://a.example/|\D", "", kept)
+        assert digits in ("900101", "1111") and "*" in kept
+    assert case.ai_summary() == now
+
+
+def test_the_stars_of_a_number_are_no_marks(case: Case) -> None:
+    case.write_ai_summary("4111 1111 **1111** 1111, 900101-1234568 and **more**", [], actor="mcp:a")
+    out = render(case, "html").decode()
+    assert "**** **** **** 1111, 900101-******* and " in out
+
+
+def test_a_text_without_secrets_keeps_its_marks(case: Case) -> None:
+    case.write_ai_summary(TEXT.partition("## 4")[0], [], actor="mcp:a")
+    assert "**likely fake**" in (case.ai_summary() or {})["text"]
+    assert "<strong>likely fake</strong>" in render(case, "html", "en", MASKED).decode()
+
+
+def test_a_large_table_is_cut() -> None:
+    def cells(text: str) -> int:
+        got = blocks(text)
+        return sum(len(r) for b in got if b["kind"] == "table" for r in (b["head"], *b["rows"]))
+
+    assert cells("|" * 13 + "\n-|-\n" + "|\n" * 9980) == 12  # empty rows are none
+    rows = "a|b\n-|-\n" + "".join(f"{n}|**x**\n" for n in range(1500))
+    table, rest = blocks(rows)
+    assert len(table["rows"]) == ai_summary.MAX_ROWS and rest["kind"] == "text"
+    assert rest["lines"][-1] == [{"text": "1499 | "}, {"bold": "x"}] and len(rest["lines"]) == 1300
+    for wide in ("|a" * 12 + "\n|-|-\n" + "|a\n" * 900, ("|a" * 12 + "\n|-|-\n\n") * 600):
+        assert cells(wide) <= ai_summary.MAX_CELLS
 
 
 # ------------------------------------------------------------------------------------ the archive

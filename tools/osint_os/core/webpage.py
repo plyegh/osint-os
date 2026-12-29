@@ -102,7 +102,7 @@ _DECORATION = re.compile(r"(?i)(?:^|[^a-z])(?:logos?|icons?|ico|favicon|sprites?
 _ADVERT = re.compile(r"(?i)//[^/]*(?:doubleclick|googlesyndication|google-analytics|googletagmanager"
                      r"|adservice|scorecardresearch|criteo|wcs\.naver)|facebook\.com/tr\b|/ads?/")
 _PICTURE_AT = re.compile(r"(?i)^[^:?#]*\.(?:jpe?g|png|webp|gif|heic|heif|avif|tiff?)$")
-_SRCSET = re.compile(r"([^\s,]\S*)\s+(\d{1,5}(?:\.\d+)?)[wx](?=\s*(?:,|$))")
+_WIDTH = re.compile(r"(\d{1,5}(?:\.\d{1,9})?)[wx](?:,(.*))?", re.DOTALL)      # "2x", or "2x,next.jpg"
 _LAZY = ("data-src", "data-original", "data-lazy-src", "data-lazy", "src")
 SMALL = 50                      # pixels: a side that the page gives as smaller is an icon
 _REFUSED = frozenset({403, 407, 429, 451, 503, 999})        # 999: LinkedIn
@@ -216,8 +216,16 @@ class _Images:
 
     @staticmethod
     def _set(a: Mapping[str, str]) -> list[tuple[float, str]]:
-        some = (a.get("srcset") or a.get("data-srcset", ""))[:20_000]
-        return [(float(m[2]), m[1]) for m in _SRCSET.finditer(some)]
+        """(width or density, address). Word by word: a long one must not take long."""
+        out, url = [], ""
+        for word in (a.get("srcset") or a.get("data-srcset", "")).split():
+            if url and (m := _WIDTH.fullmatch(word)):
+                if url[:5].lower() != "data:":
+                    out.append((float(m[1]), url))
+                url = (m[2] or "").lstrip(",")
+            else:
+                url = word.lstrip(",")
+        return out
 
     def add(self, base: str, a: Mapping[str, str], link: str, visitor: bool) -> None:
         """``link``: where a click on the picture leads to; often it is the large version."""
@@ -599,7 +607,8 @@ class WebPage(Module):
     came_from: ClassVar[str] = ""
     by_visitor: ClassVar[bool] = False
     look: ClassVar[Look | None] = None
-    files: ClassVar[bool] = False           # take a picture or document whole
+    # take a picture or document whole: a function that says why not ("": it may be taken)
+    files: ClassVar[list[Callable[[bytes], str]]] = []
 
     async def _frame(self, ctx: Context, url: str, outer: Entity) -> Evidence | LogEvent | None:
         """Reads the frame in place of its empty shell: what a person sees at the address of the shell."""
@@ -648,8 +657,11 @@ class WebPage(Module):
         about = "" if file is None else f"; {file.kind} by its content" + (
             f", the site calls it {said[:60] or 'nothing'}" if said != file.mime else "") + (
             f"; only the first {len(content)} bytes" if r.truncated else "")
+        if file is not None and how == "ok" and self.files and not r.truncated and (
+                why := self.files[0](content)):
+            raise ModuleError(why, code="error")
         # a file that becomes an item belongs to that alone, and goes with it (ai/files.py, removal.py)
-        taken = file is not None and how == "ok" and self.files and not r.truncated
+        taken = file is not None and how == "ok" and bool(self.files) and not r.truncated
         ev = await ctx.save_evidence(content, url=r.url, content_type=file.mime if file else kind,
                                      entity_ids=[] if taken else [final.id],
                                      note=f"{self.name}: HTTP {r.status or 'status unknown'}, {how}"
@@ -727,10 +739,11 @@ def _only_frame(page: Page, url: str) -> str:
 
 
 def reader(result: dict[str, Any], *, render: Renderer | None = None, came_from: str = "",
-           by_visitor: bool = False, look: Look | None = None, files: bool = False) -> type[WebPage]:
-    """The module for one visit (``look``: the object that ``render`` fills); what it read is
-    in ``result`` afterwards (empty: it could not connect)."""
+           by_visitor: bool = False, look: Look | None = None,
+           files: Callable[[bytes], str] | None = None) -> type[WebPage]:
+    """The module for one visit (``look``: the object that ``render`` fills; ``files``: may a file be taken
+    into the case, "" or why not); what it read is in ``result`` afterwards (empty: it could not connect)."""
     return type("WebPage", (WebPage,), {"result": result, "render": [render] if render else [],
                                         "came_from": came_from, "by_visitor": by_visitor, "look": look,
-                                        "files": files,
+                                        "files": [files] if files else [],
                                         "timeout": 130.0 if look else WebPage.timeout})

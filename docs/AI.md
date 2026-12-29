@@ -113,7 +113,7 @@ The AI can list up to twelve pictures of a page and open the address of one. It 
 - Nobody is identified by the face. No tool here compares faces, and the AI is told not to do it.
 - Place, time and camera are what the file says. Anybody can change them, and many sites remove them.
 - The text of office and HWP files is not read, only properties such as author and date. Of HEIC and AVIF pictures, too, only what the camera wrote into the file is read.
-- One file in a step, up to 10 MB. Of a larger one only the beginning is kept as evidence. Archives, programs and SVG pictures are not taken into the case.
+- One file in a step, up to 10 MB, and up to 500 MB in one case. Of a larger file only the beginning is kept as evidence. Archives, programs and SVG pictures are not taken into the case.
 - The file is kept as it came. It could be harmful, so be careful when you open it in another program.
 
 ### An AI that sees your pictures

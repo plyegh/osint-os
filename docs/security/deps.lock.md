@@ -398,7 +398,7 @@ Version is from the package list of the 0.9.0 image. The hash source is APT (sig
 | firefox-esr | 153.8.0esr-2 | MPL-2.0 | 103 | **103 fixable**, see os-package-cves |
 | theharvester | 4.11.1-0kali2 | GPL-2.0 | 0 | clean (tracker) |
 | dnsrecon | 1.6.3-1 | GPL-2.0 | 0 | clean (tracker) |
-| libimage-exiftool-perl | 13.55+dfsg-1 | Artistic/GPL | 1 | **1 fixable**: CVE-2026-151084 (EPSS 0.113), needs copying of tags, our module only reads; confined |
+| libimage-exiftool-perl | 13.55+dfsg-1 | Artistic/GPL | 1 | **1 fixable**: CVE-2026-151084 (EPSS 0.113), needs copying of tags or the option Struct; our one call has neither (`test_exiftool_only_reads`). Since 1.6.0 hostile sites choose files for it; confined, see exceptions.md |
 | poppler-utils | 26.11.0-3 | GPL-2.0 | 15 open, 0 fixable | see "Text extraction (0.3.0)" |
 | tesseract-ocr | 5.5.4-1 | Apache-2.0 | 0 | clean (tracker; all 16 entries resolved) |
 | tesseract-ocr-eng, -kor (+ -osd); -cym until 0.7.0; more languages: see 0.8.0 | 1:4.1.0-2 | Apache-2.0 | 0 | data only, clean (tracker) |
@@ -438,8 +438,22 @@ entry has a fixed version, so nothing blocks under the release-gate policy. Open
 
 This judgement comes from the advisory texts, not from a code audit. Therefore every one of these
 programs runs in the bubblewrap sandbox without network, sees only the one input file under a
-constant name, and has a time and output limit. ffmpeg is told the demuxer and decoder (PNG or
-JPEG only), so a crafted file cannot select another parser.
+constant name, and has a time and output limit. ffmpeg is told the demuxer and decoder, which our own look
+at the first bytes chooses, so a crafted file cannot select another parser.
+
+**Exposure since 1.6.0 (2026-12-29).** Until then a person chose every file. Now, in a case with "AI may open web
+pages", `open_page` takes pictures and documents from pages, so a hostile site chooses the file:
+
+| Program | Files from the web that reach it |
+|---|---|
+| exiftool | all that are taken: JPEG, PNG, WebP, GIF, BMP, TIFF, HEIC, AVIF; PDF, RTF, Word, Excel, PowerPoint, OpenDocument, HWP |
+| ffmpeg | JPEG, PNG, WebP, GIF, BMP, TIFF (one fixed demuxer and decoder for each) |
+| tesseract with leptonica | the same six; large and small JPEG and PNG only after ffmpeg has drawn them again |
+| pdftotext | PDF |
+
+HEIC, AVIF and SVG are never decoded. At most 10 MB a file as shipped, one file in a call. The sandbox stays as
+above: no network, no home, limits of time and memory. "Possibly reachable" above therefore counts more than before,
+so a fixed version of these four packages is to be taken as soon as Kali has it.
 
 ## Data pins (signed data packs, `installer/datapack/sources.json`, added 2026-12-22)
 Data only (no code is executed). Bump a pin only in a reviewed PR after reading the upstream diff.

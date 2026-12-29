@@ -194,3 +194,22 @@ def test_links_on_a_copy_of_the_archive() -> None:
     frame = b"<iframe src='/web/20160101000000if_/https://a.example/in'></iframe>"
     shell = read_page(frame, "text/html", url)
     assert _only_frame(shell, url) == "https://web.archive.org/web/20160101000000/https://a.example/in"
+
+
+def test_srcset_takes_no_time() -> None:
+    import time
+    began = time.monotonic()
+    for part in ("a" * 2_000_000, "a," * 500_000, "a 1" * 300_000, "1x," * 300_000, "a 1x, " * 200_000,
+                 "data:image/png;base64," + "A" * 2_000_000 + " 1x"):
+        read_page(f'<p>x<img src=/a.jpg srcset="{part}">'.encode(), "text/html", "https://a.example/")
+    assert time.monotonic() - began < 5
+
+
+@pytest.mark.parametrize(("srcset", "want"), [
+    ("/s.jpg 400w, /l.jpg 1600w", "l.jpg"), ("/s.jpg 1x,/l.jpg 2.5x", "l.jpg"),
+    ("/s.jpg, /l.jpg 2x", "l.jpg"),
+    ("data:image/gif;base64,R0lGOD 9000w, /l.jpg 100w", "l.jpg"), ("/a,b.jpg 1x , /l.jpg 2x", "l.jpg"),
+    ("data:image/gif;base64,R0lGOD 1x", "src.jpg"), ("/l.jpg 2x, 3x", "l.jpg"), ("/x.jpg", "src.jpg")])
+def test_the_largest_of_a_srcset(srcset: str, want: str) -> None:
+    page = read_page(f'<img src=/src.jpg srcset="{srcset}">'.encode(), "text/html", "https://a.example/")
+    assert [x.url for x in page.images] == [f"https://a.example/{want}"]
