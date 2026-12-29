@@ -360,6 +360,7 @@ function CaseSection({ info, onSaved, ceiling, setCeiling, onDelete }) {
     setMsg(null);
     setMine(Object.keys(next).length ? next : null);
   };
+  const byAi = !!info.description_by && desc === now.description;
   const [setTitle, setDesc, setScope, setExt, setWeb, setImages, setLangs] = ['title', 'description', 'scope', 'allow_external_llm', 'ai_web', 'ai_images', 'ocr_langs'].map(set);
   const dirty = Object.keys(mine).length > 0;
   const save = async (e) => {
@@ -378,7 +379,8 @@ function CaseSection({ info, onSaved, ceiling, setCeiling, onDelete }) {
       <input id="cs-title" className="input" value={title} maxLength={MAX_TITLE} onChange={(e) => setTitle(e.target.value)} aria-describedby="cs-folder" />
       <p id="cs-folder" className="muted small">{t('set.caseFolder', { name: info.name })}</p>
       <label htmlFor="cs-desc">{t('nc.desc')}</label>
-      <textarea id="cs-desc" className="input" rows={2} value={desc} maxLength={10000} onChange={(e) => setDesc(e.target.value)} />
+      <textarea id="cs-desc" className="input" rows={2} value={desc} maxLength={10000} onChange={(e) => setDesc(e.target.value)} aria-describedby={byAi ? 'cs-desc-by' : undefined} />
+      {byAi && <p id="cs-desc-by" className="small"><span className="actor-badge actor-ai">{t('ainote.by')}</span></p>}
       <label htmlFor="cs-scope">{t('nc.scope')}</label>
       <ScopeEditor id="cs-scope" scope={scope} setScope={setScope} />
       <Switch checked={ext} onChange={setExt} label={t('nc.ext')} describedBy="cs-ext-hint" />

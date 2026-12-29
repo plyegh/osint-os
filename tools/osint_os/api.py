@@ -109,7 +109,8 @@ def list_cases(*, include_damaged: bool = False) -> list[dict[str, Any]]:
             with Case.open(root, p.name) as c:
                 s = c.settings
                 out.append({"name": c.name, "title": s["title"], "path": str(c.path), "created": s["created"],
-                            "entities": c.store.count("entities"), "description": s["description"]})
+                            "entities": c.store.count("entities"), "description": s["description"],
+                            "description_by": s["description_by"]})
         except CaseNotFound:
             continue                    # deleted since the list was made
         except Exception as e:  # noqa: BLE001 - whatever it is, the others are shown
@@ -122,9 +123,10 @@ def list_cases(*, include_damaged: bool = False) -> list[dict[str, Any]]:
 
 
 def create_case(name: str | None = None, *, title: str = "", description: str = "",
-                scope: list[str] | None = None, allow_external_llm: bool = False) -> Case:
+                scope: list[str] | None = None, allow_external_llm: bool = False,
+                actor: str = "system") -> Case:
     return Case.create(cases_root(), name, title=title, description=description, scope=scope,
-                       allow_external_llm=allow_external_llm)
+                       allow_external_llm=allow_external_llm, actor=actor)
 
 
 def import_case(path: str | pathlib.Path, *, name: str | None = None, actor: str) -> Case:
@@ -140,10 +142,13 @@ def open_case(name: str) -> Case:
 
 
 def delete_case(name: str, *, actor: str) -> None:
-    """The folder of the case with everything in it, for good. Raises CaseNotFound, CaseBusy (``code``
-    ``run_active``) and PermissionError for anyone but the investigator (``cli``, ``gui``)."""
+    """The folder of the case with everything in it, for good, and its lines in the log of the AI gateway.
+    Raises CaseNotFound, CaseBusy (``code`` ``run_active``) and PermissionError for anyone but the
+    investigator (``cli``, ``gui``)."""
     from .core.removal import delete_case as remove
     remove(cases_root(), name, actor)
+    from .ai.policy import GatewayLog
+    GatewayLog().forget(name)
     current = user_config_dir() / "current-case"
     with contextlib.suppress(OSError, UnicodeError):
         if current.read_text(encoding="utf-8").strip() == name:

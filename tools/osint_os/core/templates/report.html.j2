@@ -110,6 +110,8 @@ p,.text{orphans:3;widows:3}
 
 {% if case.description.strip() %}
 <h3>{{ t.about_case }}</h3>
+{% if case.description_by %}<p class="small">{{ t.by_ai }}</p>
+{% endif %}
 <div class="text">{{ case.description.strip() }}</div>
 {% endif %}
 {% elif part == "findings" %}

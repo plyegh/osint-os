@@ -131,3 +131,16 @@ def test_ai_summary(client: TestClient) -> None:
     assert client.delete(url, headers=AUTH).status_code == 204
     assert client.get(url, headers=AUTH).json()["summary"] is None
     assert client.get(URL, headers=AUTH).json()["summary_at"] == 0
+
+
+def test_a_description_of_an_ai_is_named_as_such(client: TestClient) -> None:
+    """2.0.0: Studio marks it until the investigator writes another one."""
+    api.create_case("by-ai", description="made up", allow_external_llm=True, actor="mcp:claude").close()
+    def said() -> list[str]:
+        rows = {c["name"]: c["description_by"] for c in client.get("/api/cases", headers=AUTH).json()}
+        return [rows["by-ai"], client.get("/api/cases/by-ai", headers=AUTH).json()["description_by"]]
+    assert said() == ["mcp:claude"] * 2
+    client.patch("/api/cases/by-ai", headers=AUTH, json={"description": "made up", "title": "New"})
+    assert said() == ["mcp:claude"] * 2
+    client.patch("/api/cases/by-ai", headers=AUTH, json={"description": "mine"})
+    assert said() == [""] * 2

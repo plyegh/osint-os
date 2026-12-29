@@ -1,7 +1,7 @@
-# Pinned dependencies and tools: OSINT OS 1.0.0
+# Pinned dependencies and tools: OSINT OS 2.0.0
 
 Owner: role ⑩ (QA & security). Last checked: **2026-12-27** for every row of the tables below; the dated sections at the end say when they were
-checked. Rules: guidelines §7.5 and CLAUDE.md rule 1.
+checked, the last ones on 2026-12-29. 2.0.0 adds and changes no pin since 1.7.0. Rules: guidelines §7.5 and CLAUDE.md rule 1.
 
 How each row was checked on 2026-12-27 (OSV, CISA KEV 2026.12.23, EPSS of 2026-12-26):
 - **Python**: `installer/audit-locks.sh` for every lock: `pip-audit` with PyPI and OSV by package name, and `audit-git.py`, OSV by Git repository. The

@@ -25,9 +25,14 @@ What follows is new since 1.7.0. This version makes the first use easier and the
 - **The first start tells you what comes next.** Before you sign in, three lines say how it goes. The installation says which password it wants, and that you do not see it while you type.
 - **The AI can tell "found nothing" from "not looked".** After each search it gets a list of the sources that had no entry, and one of those that were not asked, with the reason.
 - **A source without a page is marked.** When the AI names a page that answered "not found", the note says so with `(HTTP 404)` or `(HTTP 410)`. Such a source can only support that nothing is there.
+- **A description that an AI wrote is marked,** in the list of cases, in the settings of the case and in reports.
 
 ### Changed
 
+- **Claude Code and Codex work only in the case you opened them beside.** Every other case is refused, even if a page tricks the AI into asking. For another case, open the program there.
+- **More goes when you remove something.** With an item go the texts that an AI wrote about it; they are no longer copied into the logs. With a case go its lines in the log of the AI gateway. Claude Code and Codex keep their conversations themselves: the dialog says how to delete them.
+- **The AI has more limits:** 500 MB in a case for everything it opens, web pages included; 20 new cases a day; 60 addresses in an hour that neither you nor a page gave it.
+- With the connection "Tor", the question before the first start says that the AI company sees your real IP address. Until now you read it only afterwards.
 - The question before the first start says in three points what goes to the AI company, what the AI may do, and what is kept.
 - Studio says which account you need: a paid Claude plan or an Anthropic Console account for Claude Code, a ChatGPT account for Codex. Without an open case it leads you to your cases.
 - Beside Claude Code and Codex, a line in Studio shows where the prepared questions are.
@@ -42,6 +47,8 @@ What follows is new since 1.7.0. This version makes the first use easier and the
 - **After an update from 1.0.1, copy and paste is off.** Turn it on in the menu under "Clipboard sharing", and in the settings of the virtual machine, too.
 - The update from 1.0.1 needs the internet for a few small packages from Kali. Files in `/etc` that you changed stay.
 - "Found nothing" means that this source has no entry, not that there is nothing. A page that is missing today may have been there before.
+- The logs keep the value of a removed item and what was asked about it. In a case from before 2.0.0 the log can still have the beginning of notes of an AI.
+- An AI that you start in the terminal without `--case` can use every case that allows an outside AI, and can carry something from one into another.
 - No new program was added since 1.7.0.
 
 ## 1.7.0 (2026-12-31)

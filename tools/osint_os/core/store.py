@@ -739,16 +739,21 @@ class Store:
 
     def missing_page(self, urls: Sequence[str]) -> int:
         """404 or 410 when one of these addresses was opened and that was the answer, else 0. The runs know
-        the address that was asked, the evidence the one that answered (one row for equal pages)."""
+        the address that was asked, the evidence the one that answered (one row for equal pages).
+        What only an imported archive says does not count: nobody opened it here."""
         marks = ", ".join("?" * len(urls))
-        said = [r[0] for r in self._q(
-            f"SELECT note FROM evidence WHERE url IN ({marks})", tuple(urls))]  # nosec B608
-        for r in self._q(f"SELECT stats_json FROM runs WHERE entity_id IN ({marks})",  # nosec B608
-                         tuple(f"url:{x}" for x in urls)):
+        came, rows = self.came_until(), self._q(
+            f"SELECT note FROM evidence WHERE url IN ({marks})", tuple(urls))  # nosec B608
+        # a case that an older version has imported does not mark what is the sender's
+        said = [] if came and not self.settings().get("evidence_marked") else [r[0] for r in rows]
+        for r in self._q(f"SELECT stats_json FROM runs WHERE entity_id IN ({marks}) AND (? = 0 OR id IN"  # nosec B608
+                         " (SELECT json_extract(params_json, '$.run_id') FROM audit WHERE action ="
+                         " 'run.start' AND seq > ?))",
+                         (*(f"url:{x}" for x in urls), came, came)):
             said += [f"web.page: {n.get('message')}" for x in json.loads(r[0]).get("results") or ()
                      if x.get("module") == "web.page" and x.get("outcome") == "nothing"
                      for n in x.get("notes") or ()]
-        return next((int(m[1]) for x in said if (m := _MISSING.match(x.removeprefix(IMPORTED)))), 0)
+        return next((int(m[1]) for x in said if (m := _MISSING.match(x))), 0)
 
     def notes(self, entity_id: str | None = None) -> list[dict[str, Any]]:
         """``source_not_seen`` (1.7.0): the sources that an AI named without having opened or seen them."""
@@ -830,10 +835,10 @@ class Store:
 
     def audit_rows(self, limit: int = 500) -> list[dict[str, Any]]:
         rows = self._q("SELECT * FROM audit ORDER BY seq DESC LIMIT ?", (max(0, int(limit)),))
-        out = []
+        out, texts = [], ai_notes.old_texts(self)
         for r in reversed(rows):
             d = dict(r)
-            d["params"] = json.loads(d.pop("params_json"))
+            d["params"] = json.loads(d.pop("params_json")) | texts.get(r["seq"], {})
             out.append(d)
         return out
 

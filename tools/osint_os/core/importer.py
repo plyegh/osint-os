@@ -36,8 +36,8 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import IO, Any
 
-from . import ai_summary, audit, ocr_langs
-from .case import MAX_NOTE, Case, clean_title, looks_like_local_path, validate_name
+from . import ai_notes, ai_summary, audit, ocr_langs
+from .case import DESCRIPTION_BY, MAX_NOTE, Case, by_ai, clean_title, looks_like_local_path, validate_name
 from .entities import LEVEL_ORDER, Entity, InvalidEntity, Relation, entity_id
 from .errors import CaseDamaged, InvalidCaseName
 from .export import allowed_name
@@ -612,6 +612,12 @@ class _Rows:
             elif key == ai_summary.KEY:             # marked as the sender's, like the notes
                 if (theirs := ai_summary.imported(v, time.time())) is not None:
                     keep[key] = theirs
+            elif key == DESCRIPTION_BY:             # an AI wrote the description: still so, says the sender
+                if by_ai(v):
+                    keep[key] = IMPORTED + v.removeprefix(IMPORTED)
+            elif kind + ":" == ai_notes.WAS and fid.isdecimal() and len(fid) < 16:
+                if (was := ai_notes.imported_text(v)) is not None:
+                    keep[key] = was
             elif key == LAST_NOTE:
                 keep[key] = _count(v)
             elif key in ("report", "guides"):       # the sender's text and author, the sender's work steps

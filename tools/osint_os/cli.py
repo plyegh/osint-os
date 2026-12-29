@@ -212,7 +212,8 @@ def cmd_case(a: argparse.Namespace) -> int:
     if a.action == "delete":
         name = validate_name(a.name)
         what = (f"Delete the case {name} with its items, notes, evidence, reports and exports.\n"
-                "This cannot be undone. It is no secure erase: a disk can keep traces of deleted files.")
+                "This cannot be undone. It is no secure erase: a disk can keep traces of deleted files.\n"
+                "Claude Code and Codex keep their own conversations: docs/PRIVACY.md says how to delete them")
         if (code := _confirm_removal(a, "OSINT OS - delete a case", what, name)) != EXIT_OK:
             return code
         _api().delete_case(name, actor="cli")

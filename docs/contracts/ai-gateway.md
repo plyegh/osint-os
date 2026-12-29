@@ -13,6 +13,15 @@
 * Tools exposed: `detect`, `suggest`, `list_modules`, `case_list`, `case_create`,
   `run_passive`, `pivot_passive`, `open_page`, `look`, `record`, `write_summary`, `graph_query`, `leads`, `entity_get`, `findings`, `changes`, `report`,
   `request_active`, `run_approved`. `case_list`: cases this AI may read, each with `ai_web` and `ai_images` (as in force: setting and policy).
+    With a description that an AI wrote also `description_by` (its actor) and `description_note` (2.0.0).
+  * **A session for one case (2.0.0).** `tools/list` and `tools/call` on the socket take `only_case: NAME`; `osint-mcp` sends it with every request when it was started with
+    `OSINT_MCP_CASE`, which `ai/launch` sets from its CASE, never the model. Then `case_list` has only this case, `case_create` is neither listed nor allowed, and every other
+    case is refused with "this session was opened for the case ...". A name that does not fit the pattern: `bad only_case`, and `osint-mcp` does not start. Without CASE as before:
+    every case with `allow_external_llm`, and **an AI that may read several cases can carry something from one into another.** Studio's chat was always bound to its case.
+    * Residual: this holds against a tricked model, not against a taken-over process. The programs have a shell as `osint-ai`, and whoever runs code there can ask the socket without
+      `only_case`. What then still holds is `allow_external_llm` of each case. The programs also keep their old conversations: with `/resume` one about another case can come back.
+  * `case_create` (2.0.0): at most 20 cases of AIs in 24 hours. The description keeps who wrote it: setting `description_by`, the actor, until the investigator changes the text;
+    reports (Markdown, HTML, JSON `description_by_ai`) and Studio mark it. It counts as a note: without the section `notes` a report has no such description (JSON always has all sections).
   * `list_modules {type?}` -> `[{name, input, level, does, asks?, not_available?}]`. With `type` only the modules that take it, and `does` is the
     description; without it the title. `asks` (2.0.0, with `type`): who gets the input, from what the module declares: its `hosts` (the first 4, then `"n more"`),
     `DNS servers of the name` (`resolves_target`), `the site itself` (level above passive), `the sites that <program> asks`, `public DNS`, or `nobody` (works on this computer).
@@ -87,7 +96,9 @@
   links on pages opened since the gateway started); else only short plain values: host up to 60 characters and 5 labels, path
   up to 100, query up to 80, names up to 64. Everything else is refused.
   * Residual: injected text can still make a model send about 240 characters per short address, or choose between
-    links that a hostile page offers. This is slow and in the audit log, not impossible. Cases that must not leak
+    links that a hostile page offers. Since 2.0.0 at most 60 such addresses and names in an hour and case go out (visits, and modules that only `ai_web` allows);
+    what the investigator, the case or a page gave does not count. The number is in memory: the gateway and Studio's chat each have their own, and a restart begins at 0.
+    This is slow and in the audit log, not impossible. Cases that must not leak
     at all: leave `ai_web` off, and allow no outside AI (next point).
 * **Web search of the AI program (1.2.0).** Claude Code and Codex have a web search of their own. It runs without asking only when the case
   the program was opened with has `ai_web` in force, `allow_ai_web` included.
@@ -240,7 +251,7 @@
     taken: as before, evidence and a note. Of a web page called `x.jpg` it is the page that is read.
   * One file with `url`, up to 6 with `urls` (1.7.0; until 1.6.0 they were only named). More than that: `not_taken: true` and a `note`, its bytes are evidence of its address, and another
     call takes it. Each becomes an item before it waits for its turn, so a call that is cancelled leaves nothing that cannot be removed. The files of one call are examined one after another and share the 150 seconds, as well as those of waiting for other runs; whichever had no time is in the case
-    with `not_checked`. Each visit checks the room by itself, so up to 3 files that arrive at once can go over the 500 MB together.
+    with `not_checked`. Each visit checks the room by itself, so up to 3 pages or files that arrive at once can go over the 500 MB together.
   * The answers for files are short with `urls`: `{url, evidence, file, text?, next_offset?, text_length?, emails?, links?, ties?, warning?}`, only what is there. Beside `pages`, once for all:
     `same_note`, `place_note`, `look` (with all pictures), `not_checked_in_any_file: [{module, why}]` and `search_elsewhere` (a sentence: the links come with `url`). `same_picture` counts
     all files of the call, whatever the order.
@@ -250,8 +261,8 @@
     attributes `sha256`, `size`, `url` and `source_url` (the page that shows it), no `path`, and the relation `derived_from` to its address; each page read
     since the gateway started that shows it has `links_to` to that address. `Case.frame_path` finds the bytes, so previews and the runs of the investigator work.
     They belong to the item alone and go when it is removed, also when `urls` has named the same file before or after.
-  * Room: 500 MB for all files that AIs took into one case, with what was read in them, and 256 MB must stay free on the disk. Else the file is not taken and the
-    error says why. Of the text of a PDF the first 4 million characters are kept.
+  * Room: 500 MB for everything that visits of AIs left in one case (since 2.0.0 also ordinary and rendered pages and their pictures) with what was read in the files, and 256 MB
+    must stay free on the disk. It is checked before saving; else nothing is taken and the error says why. Of a file that was cut or cannot be read at most 1 MB is kept. Of the text of a PDF the first 4 million characters are kept.
   * Modules, a fixed list, each checked to ask nobody: `media.exif`, `media.hashes`, `media.signature`; for a picture also `media.ocr`, `media.codes`,
     `media.reverse_image_links`; for a document `media.document_text`. They run in the sandbox without a network, as for a file of the investigator, 150 seconds
     together from the moment when it is their turn; `not started` in `not_checked` when other runs did not end within 150 seconds. Addresses and contacts that they read become items, as there. Nothing in the file is opened, followed or executed.
@@ -356,9 +367,13 @@
     `recorded: "replaced"`), also about another item. `withdraw: [<note>]`, with or without `facts`, deletes notes: `withdrawn: [{note, withdrawn, was_about} | {note, error}]`.
     * Only notes of the same actor. Those of the investigator, of another program and of an imported case are refused, with the same words as a number that does not exist.
       Programs that reach the gateway by the socket under one user (Claude Code and Codex as `osint-ai`) are one actor and can correct each other.
-    * The investigator sees the corrected note only. The audit log of the case has `note.replace {id, entity_id, was, was_chars, was_sha256, was_sources?, now_about?, chars}` and
-      `note.withdraw` with the same `was...`: the beginning of the old text (300 characters), its length, its SHA-256 and the lines below the first that name an address (at most 20).
-      All of them are of the text with identity and payment numbers starred out.
+    * The investigator sees the corrected note only. The audit log of the case has `note.replace {id, entity_id, was_chars, was_sha256, now_about?, chars}` and
+      `note.withdraw` with the same `was_...`. Since 2.0.0 the old text itself is beside the log, not in it: setting `note_was:<number of the entry>` = `{items, was, was_sources?}`, its
+      beginning (300 characters) and the lines below the first that name an address (at most 20), identity and payment numbers starred out. `Store.audit_rows` puts both together.
+      It goes when the item is removed; the chain of the log stays whole. Entries from before 2.0.0 have the text in the log, where nothing can remove it.
+    * The entry `ai.tool` of `record` and the gateway log have of each fact `about`, `certainty` and the numbers `chars` and `sources`, not the texts (2.0.0); the same for the
+      description of `case_create`. So what stays after a removal is the value of the item and what was asked about it. The reason of a request for approval stays, too.
+    * Deleting a case takes its lines out of the gateway log and the older file (`GatewayLog.forget`). A call that is under way at that moment can still add one.
     * A number is not given to another note after its note is gone (setting `last_note`; versions before 1.7.0 read the case and ignore it).
   * **A source that nobody saw (1.7.0).** `source_not_seen: [...]` in the answer, with `source_note`: addresses among `sources` (http(s) in any spelling, `host/path`, `//host/path`, a
     bare host with or without a port) and lines of `text` that are nothing but an address, that did not answer as a page in this case (`access` other than `ok` does not count; 404 and 410: next point), are not in it other than by the word of an AI, are no attribute of an item, and are not on a page read since the gateway started. With and without TLS, `www.` and a slash
@@ -368,7 +383,7 @@
   * **A source that answered 404 or 410 (2.0.0).** It was opened, so it is not `source_not_seen`: `source_missing: [...]` in the answer, with `missing_note`. It can only support that
     nothing is there. The line of this source ends with ` (HTTP 404)` or ` (HTTP 410)`: plain words, which every version of Studio and the reports show as they are. Recording the fact again when
     the page is there takes them away. `source_not_seen` is left for what was never opened, or opened and not shown (login, block, error). `Store.missing_page` looks in the runs of
-    `web.page` (the address that was asked) and its evidence (the one that answered). Not known then: the target of a redirect whose 404 page has the same bytes as another one.
+    `web.page` (the address that was asked) and its evidence (the one that answered), only in those made here: what an imported case says about a page is not repeated. Not known then: the target of a redirect whose 404 page has the same bytes as another one.
   * Nobody has checked them. Studio and reports must say that an AI wrote them, also in an imported case (`imported:mcp:...`). `core.findings.verdicts` gives the last verdict on each
     item, notes of an imported case left out; with `someone_else` the item no longer counts in the finding `contacts` and is named there.
 * **Summary of an AI (1.6.0, `core/ai_summary.py`).** One current text for a case: conclusion, evidence for each point, what is uncertain, next steps. A new one
@@ -473,10 +488,12 @@ Therefore external agent CLIs run as a separate unprivileged user:
 * `osint ai claude|codex` installs the pinned CLI first when it is not there (password asked; one package from the
   npm registry, checked against the sha512 of our lockfile, no npm needed), then
   launches it as `osint-ai` via a single sudoers rule
-  (`osint ALL=(osint-ai) NOPASSWD:` exactly `/usr/lib/osint-os/ai/launch claude|codex [CASE]`) with a scrubbed environment.
+  (`osint ALL=(osint-ai) NOPASSWD:` exactly `/usr/lib/osint-os/ai/launch claude|codex [CASE]`) with a scrubbed environment,
+  in which the launcher sets `OSINT_MCP_CASE` to CASE. Claude Code hands its environment to `osint-mcp`; Codex only what `mcp_servers.osint.env_vars` names, so the launcher names it there (`-c`).
 * `osint ai claude|codex --case NAME` (1.1.0; what the pane of Studio starts): the launcher checks the name again and puts it
-  into a fixed sentence for the program (`--append-system-prompt`, for Codex `developer_instructions`). It is information
-  only: what the program may read is decided by the gateway, from `allow_external_llm` of each case.
+  into a fixed sentence for the program (`--append-system-prompt`, for Codex `developer_instructions`). The sentence
+  is information only: what the program may read is decided by the gateway, from `allow_external_llm` of the case and from `only_case` (see "A session for one case"). To work in another
+  case, open the program there; Studio ends the one before.
 * Approvals can only be resolved by uid `osint` through Studio or `osint approvals` — never via the socket.
 
 ## Studio ↔ AI interface (`osint_os.ai`) — implemented by ⑪, consumed by ⑫
@@ -521,3 +538,8 @@ async for ev in session.stream(messages: list[dict]):   # [{"role":"user"|"assis
 * ⑨: a `policy.toml` with a `tools` list of its own needs `leads` in it. It only reads the case: the same rule as for `graph_query`.
 * ⑫: `open_page` has `press`, and its answers `pressed` and `buttons`. The question for `ai_web` should say that the AI also presses buttons that show more
   of a page, never those that send, agree or log in.
+
+## 2.0.0: what changes for whom
+* ⑪: `only_case` on the socket, `OSINT_MCP_CASE` for `osint-mcp`. A program started with a case can no longer use another one, nor `case_create`.
+* ⑫: `description_by` in the case and in the list of cases ("" or an actor): mark the description as written by an AI.
+* Whoever reads the audit log from the database: the old text of a corrected note is in the setting `note_was:<number>`, no longer in the entry.

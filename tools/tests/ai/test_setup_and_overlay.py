@@ -125,7 +125,7 @@ def _launch(tmp_path: Path, *argv: str, answer: str = "exit 1", stdin: int = sub
     clis = tmp_path / "clis"
     vendor = (clis / f"codex/node_modules/@openai/codex-linux-{arch[0]}"
               / f"vendor/{arch[1]}-unknown-linux-musl/bin")
-    program = '#!/bin/sh\nprintf "%s\\n" "$@"\n'
+    program = '#!/bin/sh\nprintf "%s\\n" "$@"\nenv >"$HOME/env"\n'
     for path, body in (
             (clis / f"claude/node_modules/@anthropic-ai/claude-code-linux-{arch[0]}/claude", program),
             (vendor / "codex", program), (tmp_path / "bin/id", "#!/bin/sh\necho osint-ai\n"),
@@ -159,8 +159,22 @@ def test_the_launcher_allows_the_web_search_only_after_a_yes(tmp_path) -> None:
     assert lines[0] == "--web-allowed kim-1" and "SECRET" not in asked
     assert {"OSINT_GATEWAY_SOCK=/run/osint-gw/1000/gateway.sock", "OSINT_MCP_CLIENT=claude"} <= set(lines)
     out, _ = _launch(tmp_path, "codex", "kim-1", answer="exit 0")
-    assert out[:3] == ["-c", 'web_search="cached"', "-c"] and out[3].startswith("developer_instructions=")
-    assert len(out) == 4
+    assert out[:2] == ["-c", 'web_search="cached"'] and out[-1].startswith("developer_instructions=")
+    assert len(out) == 6
+
+
+def test_the_launcher_binds_the_session_to_the_case(tmp_path) -> None:
+    """The name reaches osint-mcp: Claude Code hands on its environment, Codex what ``env_vars`` names."""
+    import tomllib
+    for name in ("claude", "codex"):
+        out, _ = _launch(tmp_path, name, "kim-1")
+        assert "OSINT_MCP_CASE=kim-1" in (tmp_path / "home/env").read_text().splitlines()
+        assert "refuse every other case" in out[-1]
+        if name == "codex":
+            env = tomllib.loads(out[1])["mcp_servers"]["osint"]["env_vars"]
+            assert env == ["OSINT_GATEWAY_SOCK", "OSINT_MCP_CASE"]
+        _launch(tmp_path, name)
+        assert "OSINT_MCP_CASE=" in (tmp_path / "home/env").read_text().splitlines()
 
 
 @pytest.mark.parametrize("answer", ["exit 1", "exit 2", "kill -9 $$", "exec sleep 20"])
@@ -168,7 +182,7 @@ def test_the_launcher_adds_nothing_after_any_other_answer(tmp_path, answer) -> N
     out, asked = _launch(tmp_path, "claude", "kim-1", answer=answer)
     assert len(out) == 2 and out[0] == "--append-system-prompt" and asked
     out, _ = _launch(tmp_path, "codex", "kim-1", answer=answer)
-    assert len(out) == 2 and "web_search" not in " ".join(out)
+    assert len(out) == 4 and "web_search" not in " ".join(out)
 
 
 def test_the_launcher_without_a_case_asks_nobody(tmp_path) -> None:

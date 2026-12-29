@@ -6,7 +6,6 @@ link each other too. Links that visitors left (``rel=ugc``) say nothing about th
 """
 from __future__ import annotations
 
-import contextlib
 from collections.abc import Iterable, Mapping
 from typing import Any
 from urllib.parse import urlsplit
@@ -19,8 +18,12 @@ MAX_TIES = 30
 
 
 def key(url: str) -> str:
-    """Equal for the usual spellings of one address: scheme, www, a slash at the end."""
-    u = urlsplit(url)
+    """Equal for the usual spellings of one address: scheme, www, a slash at the end. What is no address
+    (``https://[x.example/a``) is only equal to itself: a module or an archive may name anything."""
+    try:
+        u = urlsplit(url)
+    except ValueError:
+        return url
     return u.netloc.lower().removeprefix("www.") + u.path.rstrip("/") + ("?" + u.query if u.query else "")
 
 
@@ -33,10 +36,7 @@ class _Nodes:
         self.urls = {key(e["value"]): e["id"] for e in store.list_entities(type="url", limit=5000)}
 
     def find(self, url: str) -> str | None:
-        try:
-            k = key(url)
-        except ValueError:
-            return None
+        k = key(url)
         return self.accounts.get(k.lower()) or self.urls.get(k)
 
 
@@ -46,17 +46,15 @@ def same_address(store: Store, ids: Iterable[str]) -> dict[str, list[str]]:
     want: dict[str, str] = {}
     for eid in ids:
         if eid.startswith(("account:", "url:")) and "://" in eid:
-            with contextlib.suppress(ValueError):
-                want[eid] = key(eid.partition(":")[2])
+            want[eid] = key(eid.partition(":")[2])
     if not want:
         return {}
     groups: dict[str, list[tuple[str, str]]] = {k.lower(): [] for k in want.values()}
     for (eid,) in store._q("SELECT id FROM entities WHERE type IN ('account', 'url')"
                            " ORDER BY first_seen, id"):
-        with contextlib.suppress(ValueError):
-            k = key(eid.partition(":")[2])
-            if k.lower() in groups:
-                groups[k.lower()].append((eid, k))
+        k = key(eid.partition(":")[2])
+        if k.lower() in groups:
+            groups[k.lower()].append((eid, k))
     out = {eid: [other for other, there in groups[k.lower()] if other != eid and (
         there == k or "account:" in (eid[:8], other[:8]))] for eid, k in want.items()}
     return {eid: some[:5] for eid, some in out.items() if some}

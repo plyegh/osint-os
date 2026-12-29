@@ -29,6 +29,7 @@ from .webfile import MAX_FILE, sniff
 from .webrender import Look, png_size
 
 MAX_PAGE = 3_000_000            # bytes that are read
+MAX_CUT = 1_000_000             # kept of a file that is too large to take
 MAX_TEXT = 500_000              # characters of text that are kept
 MAX_LINKS, MAX_EMAILS = 2000, 20
 SHOWN_SAME, SHOWN_OUTSIDE = 40, 80      # links in one answer
@@ -612,9 +613,14 @@ class WebPage(Module):
     came_from: ClassVar[str] = ""
     by_visitor: ClassVar[bool] = False
     look: ClassVar[Look | None] = None
-    # take a picture or document whole: a function that says why not ("": it may be taken)
+    # take a picture or document whole; the function says of all that is to be kept why not ("": it may be)
     files: ClassVar[list[Callable[[bytes], str]]] = []
     room: ClassVar[list[Callable[[], bool]]] = []       # does this call take one more file
+
+    def _room_for(self, content: bytes) -> None:
+        """Before anything is written: what a page sends must not fill the disk."""
+        if self.files and (why := self.files[0](content)):
+            raise ModuleError(why, code="error")
 
     async def _frame(self, ctx: Context, url: str, outer: Entity) -> Evidence | LogEvent | None:
         """Reads the frame in place of its empty shell: what a person sees at the address of the shell."""
@@ -627,6 +633,7 @@ class WebPage(Module):
         page.cut = page.cut or r.truncated
         if _host(r.url) != _host(url) or access(r.status, url, r.url, r.headers, r.content, page) != "ok":
             return LogEvent("info", f"{self.name}: the frame {r.url[:300]} was asked for and not used")
+        self._room_for(r.content)
         ev = await ctx.save_evidence(r.content, url=r.url, content_type=kind, entity_ids=[outer.id],
                                      note=f"{self.name}: HTTP {r.status}, frame of {outer.value}")
         self.result.update(page=page, frame=r.url, frame_evidence=ev.sha256)
@@ -651,6 +658,8 @@ class WebPage(Module):
             page = await read_apart(content, kind, r.url)
             page.cut = page.cut or len(content) < len(r.content)
         page.cut = page.cut or r.truncated
+        if page.cut and not page.readable:              # too large to take: its beginning says what it was
+            content = content[:MAX_CUT]
         how = access(r.status, entity.value, r.url, r.headers, r.content, page)
         final = Entity("url", r.url)
         if how == "ok" and not self.render and (inner := _only_frame(page, final.value)):
@@ -663,9 +672,7 @@ class WebPage(Module):
         about = "" if file is None else f"; {file.kind} by its content" + (
             f", the site calls it {said[:60] or 'nothing'}" if said != file.mime else "") + (
             f"; only the first {len(content)} bytes" if r.truncated else "")
-        if file is not None and how == "ok" and self.files and not r.truncated and (
-                why := self.files[0](content)):
-            raise ModuleError(why, code="error")
+        self._room_for(content)
         # a file that becomes an item belongs to that alone, and goes with it (ai/files.py, removal.py); until
         # ``files.enter`` has made the item, to its address: when the call is cancelled, it can be removed
         taken = file is not None and how == "ok" and bool(self.files) and not r.truncated \
@@ -684,7 +691,10 @@ class WebPage(Module):
                 for x in self.look.pressed]
         if self.look is not None and self.look.scroll and self.render:
             self.result.update(scrolled=self.look.scrolled, end=self.look.end)
-        if self.look is not None and how == "ok" and (size := png_size(self.look.png)):
+        if self.look is not None and how == "ok" and (size := png_size(self.look.png)) and self.files and (
+                why := self.files[0](self.look.png)):
+            self.result["picture_error"] = why
+        elif self.look is not None and how == "ok" and size:
             shot = await ctx.save_evidence(self.look.png, url=r.url, content_type="image/png",
                                            entity_ids=[final.id],
                                            note=f"{self.name}: picture of the page; picture and address were "
@@ -700,7 +710,7 @@ class WebPage(Module):
             if taken:
                 self.result["file"] = {**file.to_dict(), "size": len(content)}
             elif r.truncated and self.files:
-                self.result["file_note"] = (f"A {file.kind} file of more than {len(content)} bytes: too "
+                self.result["file_note"] = (f"A {file.kind} file of more than {len(r.content)} bytes: too "
                                             "large to take. Only its beginning is in the evidence.")
             else:
                 self.result["file_note"] = (f"A {file.kind} file, not taken: this call takes no more. Open "

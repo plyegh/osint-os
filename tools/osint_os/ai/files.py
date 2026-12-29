@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 SECONDS = 150.0                 # for all modules together; what they found until then is in the case
 WAIT = 150.0                    # for other runs to end, before that
 MAX_FILES = 6                   # taken in one call
-MAX_CASE = 500_000_000          # bytes of all files that AIs took into one case, with what was read in them
+MAX_CASE = 500_000_000          # bytes of all that AIs took from web pages into one case, with what was read
 MAX_TEXT = 500_000
 MAX_SAME, MAX_ON = 5, 5
 #: none of them asks anybody; ``run`` checks it again
@@ -76,21 +76,23 @@ class Batch:
 
 
 def why_not(case: Case, data: bytes) -> str:
-    """Why this file cannot be taken into the case, "" when it can. One that is there needs no more room."""
+    """Why this page, picture or file cannot be kept in the case, "" when it can. One that is there needs no
+    more room."""
     from ..core.importer import DISK_RESERVE
     if case.store.get_evidence(hashlib.sha256(data).hexdigest()) is not None:
         return ""
     if shutil.disk_usage(case.path).free < len(data) + DISK_RESERVE:
-        return "The file was not taken: there is not enough free disk space on this computer."
+        return "Not taken into the case: there is not enough free disk space on this computer."
     used = case.store._q(
-        "SELECT COALESCE(SUM(size), 0) FROM evidence WHERE instr(note, ?) != 1 AND sha256 IN (SELECT x.sha256"
+        "SELECT COALESCE(SUM(size), 0) FROM evidence WHERE instr(note, ?) != 1 AND (module = ?"
+        " OR sha256 IN (SELECT x.sha256"
         " FROM evidence_links x JOIN evidence_links y ON y.entity_id = x.entity_id JOIN evidence e"
-        " ON e.sha256 = y.sha256 WHERE e.module = ? AND substr(x.entity_id, 1, 4) != 'url:')",
-        (IMPORTED, PAGE))[0][0]
+        " ON e.sha256 = y.sha256 WHERE e.module = ? AND substr(x.entity_id, 1, 4) != 'url:'))",
+        (IMPORTED, PAGE, PAGE))[0][0]
     if used + len(data) > MAX_CASE:
-        return (f"The file was not taken: the files that AIs took from web pages into this case have "
+        return (f"Not taken into the case: what AIs took from web pages into it (pages, pictures, files) has "
                 f"{used // 10**6} MB, and {MAX_CASE // 10**6} MB is the most. The investigator can remove "
-                "some of them, or add this file by hand.")
+                "items that are not needed, or add a file by hand.")
     return ""
 
 

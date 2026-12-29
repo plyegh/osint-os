@@ -28,6 +28,19 @@
 
 출처마다 개인정보 처리방침이 다릅니다. 이 프로젝트는 그 요청을 볼 수 없고, 그곳에 남은 내용을 지울 수도 없습니다.
 
+## Claude Code와 Codex의 대화
+
+두 프로그램은 모든 케이스의 대화를 이 컴퓨터의 `/var/lib/osint-ai/.claude`와 `/var/lib/osint-ai/.codex`에 직접
+보관합니다. 케이스의 내용이 들어 있을 수 있고, 케이스나 항목을 지워도 남습니다. 모두 지우려면 프로그램을 닫고 터미널에서
+이 명령을 실행하세요. 로그인은 그대로 남습니다.
+
+```
+sudo find /var/lib/osint-ai/.claude /var/lib/osint-ai/.codex -mindepth 1 -maxdepth 1 ! -name .credentials.json ! -name settings.json ! -name auth.json ! -name config.toml -exec rm -rf {} +
+```
+
+AI가 스스로 만든 파일이 있으면 `/var/lib/osint-ai/work`에 있습니다. Anthropic이나 OpenAI에 저장된 내용은 이 명령으로
+지워지지 않으니 그 회사의 계정에서 확인하세요.
+
 ## 케이스에 나오는 사람들
 
 사람에 대한 정보를 모을 때 이유와 방법을 정하는 것은 사용자입니다. 여러 나라에서 개인정보 보호법에 따른 책임이

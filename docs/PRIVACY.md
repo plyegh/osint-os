@@ -27,6 +27,19 @@ shutdown, unless you started it with persistence.
 
 Every source has its own privacy terms. The project does not see these requests and cannot delete anything there.
 
+## Conversations with Claude Code and Codex
+
+Both programs keep your conversations on this computer, those of all cases together, in `/var/lib/osint-ai/.claude` and
+`/var/lib/osint-ai/.codex`. They can hold what was in a case, and they stay when you delete the case or an item.
+To delete them all, close the program and run this in a terminal. You stay signed in:
+
+```
+sudo find /var/lib/osint-ai/.claude /var/lib/osint-ai/.codex -mindepth 1 -maxdepth 1 ! -name .credentials.json ! -name settings.json ! -name auth.json ! -name config.toml -exec rm -rf {} +
+```
+
+Files that the AI made for itself, if any, are in `/var/lib/osint-ai/work`. What Anthropic or OpenAI has stored is not
+deleted by this; look in your account there.
+
 ## People in your cases
 
 When you collect information about people, you decide why and how. In many countries this makes you responsible for it

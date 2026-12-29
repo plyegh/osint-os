@@ -102,7 +102,7 @@ osint run https://서버/@이름 -m person.mastodon --direct
 | `osint keys list` | API 키를 넣을 수 있는 출처와 상태를 보여 줍니다 |
 | `osint keys set 이름` | 키를 저장합니다. 입력한 키는 화면에 나오지 않고 암호 저장소에 들어갑니다 |
 | `osint ai claude` | Claude Code를 시작합니다. 처음에는 비밀번호를 묻고 내려받습니다. `osint ai codex`도 같습니다 |
-| `osint ai claude --case 이름` | 어느 케이스를 볼지 알려 주고 시작합니다 |
+| `osint ai claude --case 이름` | 그 케이스만 쓰게 하고 시작합니다 |
 | `osint ai setup claude` | 프로그램을 설치하고, 원하면 Studio에서 쓸 API 키를 저장합니다. `codex`, `grok`, `ollama`도 있습니다 |
 | `osint approvals list` | AI가 요청한 일을 보여 줍니다 |
 | `osint approvals approve ID` | 승인 창을 엽니다. 거절은 `deny`입니다 |

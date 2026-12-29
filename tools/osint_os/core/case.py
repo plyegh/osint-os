@@ -36,6 +36,13 @@ NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 MAX_TITLE = 120
 RESOLVER_ACTORS = frozenset({"cli", "gui"})
 MAX_NOTE = 100_000
+#: setting: the AI that wrote the description (``case_create``). Older versions read the case as before
+DESCRIPTION_BY = "description_by"
+_AI_ACTOR = re.compile(rf"(?:{IMPORTED})?(?:ai|mcp):[a-z0-9][a-z0-9._-]{{0,31}}")
+
+
+def by_ai(actor: Any) -> bool:
+    return isinstance(actor, str) and _AI_ACTOR.fullmatch(actor) is not None
 
 
 def validate_name(name: str) -> str:
@@ -280,6 +287,8 @@ class Case:
         settings = _clean_settings({"title": title, "description": description, "scope": scope or [],
                                     "allow_external_llm": allow_external_llm})
         settings["created"] = time.time()
+        if settings["description"] and by_ai(actor):
+            settings[DESCRIPTION_BY] = actor
         # Built beside the final place and renamed when complete: nobody ever opens a half-made case,
         # and a full disk leaves nothing behind.
         tmp = Path(tempfile.mkdtemp(prefix=".new-", dir=root))
@@ -331,6 +340,8 @@ class Case:
     def settings(self) -> dict[str, Any]:
         raw = self.store.settings()
         return {"title": raw.get("title", ""), "description": raw.get("description", ""),
+                # the AI that wrote it, "" when the investigator did
+                DESCRIPTION_BY: by if by_ai(by := raw.get(DESCRIPTION_BY)) else "",
                 "scope": raw.get("scope", []),
                 "allow_external_llm": bool(raw.get("allow_external_llm", False)),
                 "ai_web": raw.get("ai_web") is True,    # an AI may open web pages without asking each time
@@ -357,6 +368,9 @@ class Case:
         if "ai_web" in clean:       # who is asked now is told of the pictures and of paid searches, too
             clean |= dict.fromkeys(("ai_web_pictures", "ai_web_search", "ai_web_search_openai"),
                                    clean["ai_web"])
+        now = self.settings
+        if now[DESCRIPTION_BY] and clean.get("description", now["description"]) != now["description"]:
+            clean[DESCRIPTION_BY] = ""
         self.store.set_settings(clean)
         self.store.audit_append(actor, "case.update_settings", clean)
 

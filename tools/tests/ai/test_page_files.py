@@ -288,10 +288,11 @@ async def test_what_does_not_fit_into_one_call_is_named(site, monkeypatch) -> No
         assert len(c.entities(type="image")) == 6
     again = (await _open(gw, urls=[x["url"] for x in left]))["data"]["pages"]
     assert all("file" in x for x in again)
-    monkeypatch.setattr(F, "MAX_CASE", 1)           # no room in the case: said for each, pages are read
+    monkeypatch.setattr(F, "MAX_CASE", 1)           # no room in the case: said for each, new pages, too
+    pages[f"{A}/fresh"] = _html("<p>another page</p>")
     pages[f"{A}/new.png"] = _file(png([RED * 90] * 90, 90))
-    bad, page = (await _open(gw, urls=[f"{A}/new.png", f"{A}/"]))["data"]["pages"]
-    assert "is the most" in bad["error"] and page["access"] == "ok"
+    for x in (await _open(gw, urls=[f"{A}/new.png", f"{A}/fresh"]))["data"]["pages"]:
+        assert "is the most" in x["error"]
 
 
 async def test_the_files_of_one_call_share_its_time(site, monkeypatch) -> None:
@@ -466,8 +467,10 @@ async def test_no_room(site, monkeypatch) -> None:
     monkeypatch.setattr(F.shutil, "disk_usage", lambda _p: type("D", (), {"free": 200 << 20}))
     res = await _open(gw, f"{B}/small.png")
     assert not res["ok"] and "not enough free disk space" in res["error"]
-    assert (await _open(gw, f"{A}/"))["ok"]                             # a page needs little
+    res = await _open(gw, f"{A}/")                                       # a page, too
+    assert not res["ok"] and "not enough free disk space" in res["error"]
     with opener() as c:
+        assert not [e for e in c.evidence() if e["url"] == f"{A}/"]
         assert [e["id"] for e in c.entities(type="image")] == ["image:cup.png"]
         assert SMALL not in [p.read_bytes() for p in c.path.rglob("*") if p.is_file()]
 

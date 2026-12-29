@@ -5,7 +5,8 @@ is unreachable.
 
 Env: ``OSINT_GATEWAY_SOCK`` (default /run/osint-gw/1000/gateway.sock),
 ``OSINT_MCP_CLIENT`` (``claude`` / ``codex``; only a label — the gateway derives the actor from
-the peer uid and ignores it).
+the peer uid and ignores it), ``OSINT_MCP_CASE`` (the case that ``ai/launch`` was given: the
+gateway then refuses every other one. The program hands it on, the model cannot change it).
 
 ``osint-mcp --web-allowed CASE`` starts no server: exit status 0 when the gateway says that an AI may open
 web pages in this case (``ai_web`` of ``case_list``, policy included), else 1, also after any error. It
@@ -25,6 +26,7 @@ from typing import Any
 from .client import GatewayClient, GatewayError, GatewayUnavailable, check_socket, socket_path, split_pictures
 from .guidance import GUIDE
 from .questions import QUESTIONS, question_text
+from .tools import CASE_RE
 
 SERVER_NAME = "osint"
 INSTRUCTIONS = GUIDE
@@ -34,6 +36,14 @@ WEB_SECONDS = 10.0
 def _client_label() -> str:
     c = os.environ.get("OSINT_MCP_CLIENT", "unknown").strip().lower()
     return c if re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", c) else "unknown"
+
+
+def _only_case() -> str:
+    """ValueError for something that is no name of a case: never start without the limit then."""
+    case = os.environ.get("OSINT_MCP_CASE", "")
+    if case and not re.fullmatch(CASE_RE, case):
+        raise ValueError("OSINT_MCP_CASE is no name of a case")
+    return case
 
 
 class Forwarder:
@@ -110,7 +120,7 @@ def build_server(fwd: Forwarder) -> Any:
 
 async def _run() -> None:
     from mcp.server.stdio import stdio_server
-    server = build_server(Forwarder(GatewayClient(client=_client_label())))
+    server = build_server(Forwarder(GatewayClient(client=_client_label(), only_case=_only_case())))
     async with stdio_server() as (read, write):
         await server.run(read, write, server.create_initialization_options())
 
@@ -139,8 +149,9 @@ def main(argv: list[str] | None = None) -> int:
     import anyio
     path = socket_path()
     try:
+        _only_case()
         check_socket(path)
-    except GatewayUnavailable as e:
+    except (GatewayUnavailable, ValueError) as e:
         print(f"osint-mcp: {e}", file=sys.stderr)
         return 2
     if os.geteuid() == 0:

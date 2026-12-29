@@ -69,10 +69,13 @@ def check_socket(path: Path) -> None:
 
 
 class GatewayClient:
-    def __init__(self, path: Path | None = None, *, client: str = "unknown", timeout: float = 1800.0) -> None:
+    def __init__(self, path: Path | None = None, *, client: str = "unknown", timeout: float = 1800.0,
+                 only_case: str = "") -> None:
         self.path = path or socket_path()
         self.client = client
         self.timeout = timeout
+        #: the case that this session was started for (``ai/launch``): the gateway refuses the others
+        self.bound = {"only_case": only_case} if only_case else {}
 
     async def request(self, method: str, params: dict[str, Any] | None = None) -> Any:
         check_socket(self.path)
@@ -105,12 +108,12 @@ class GatewayClient:
         return resp.get("result")
 
     async def list_tools(self) -> list[dict[str, Any]]:
-        res = await self.request("tools/list")
+        res = await self.request("tools/list", self.bound)
         return list(res.get("tools", [])) if isinstance(res, dict) else []
 
     async def call_tool(self, name: str, arguments: dict[str, Any] | None) -> dict[str, Any]:
         res = await self.request("tools/call", {"name": name, "arguments": arguments or {},
-                                                "client": self.client})
+                                                "client": self.client, **self.bound})
         if not isinstance(res, dict):
             raise GatewayError("malformed gateway response")
         return res

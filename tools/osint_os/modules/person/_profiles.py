@@ -109,7 +109,10 @@ def github(name: str) -> Profile:
 
 
 def _host(url: str) -> str:
-    return re.sub(r"^(?:www|m|mobile)\.", "", (urlsplit(url).hostname or "").lower())
+    try:
+        return re.sub(r"^(?:www|m|mobile)\.", "", (urlsplit(url).hostname or "").lower())
+    except ValueError:          # https://[x.example/a
+        return ""
 
 
 def on_platform(url: str) -> bool:

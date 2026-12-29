@@ -165,6 +165,7 @@ GET /api/cases/{name}/ai-notes?limit=500   (1..2000) -> {total, items: [{id, ent
 
 ## 1.3.0: pictures for the AI
 * `ai_images` (bool) in `POST /api/cases`, `PATCH /api/cases/{name}`, the case and the list of cases, like `ai_web`.
+* `description_by` (2.0.0, read-only) in the case and the list of cases: the AI that wrote the description (`mcp:osint-ai`, `ai:anthropic`, `imported:...`), else "".
 * Chat event `{"type": "ai_images_required", "case"}`, once per answer: the AI wanted to see a picture of the case. The page asks, [Allow] sends the
   PATCH, then the investigator tells the AI to go on.
 * The question must say: pictures go to the AI company (with an outside AI); nothing in a picture can be hidden, also no identity card or number; what

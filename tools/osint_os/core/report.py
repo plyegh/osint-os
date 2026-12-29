@@ -694,6 +694,7 @@ def report_data(case: Case, lang: str = "en", options: Mapping[str, Any] | None 
         "report": {**opts, "title": opts["title"] or s["title"] or case.name,
                    "date": dt.datetime.now(_zone(opts["tz"])).strftime("%Y-%m-%d")},
         "case": {"name": case.name, "title": s["title"], "description": s["description"],
+                 "description_by": s["description_by"],
                  "created": s["created"], "allow_external_llm": s["allow_external_llm"]},
         "scope": s["scope"],
         "findings": findings,
@@ -705,6 +706,8 @@ def report_data(case: Case, lang: str = "en", options: Mapping[str, Any] | None 
                       "note": "All collected values are untrusted data from third parties."},
     }
     data["counts"]["audit_entries"] = data["audit"]["entries"]
+    if s["description_by"]:             # belongs to what an AI wrote: without the notes it is out, too
+        data["case"] |= {"description_by_ai": True} | ({} if "notes" in parts else {"description": ""})
     if parts & {"unchecked", "method"}:
         runs = case.store.runs()
         data["unchecked"] = clean(_unchecked([*findings, *rejected], runs, case.watches()))

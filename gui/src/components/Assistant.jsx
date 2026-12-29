@@ -77,6 +77,7 @@ export function AssistantCard({ nodes, chosen, offer = false, caseInfo, hasPictu
             <li>{t('asst.sends', { name, company })}</li>
             <li>{t('asst.web')}</li>
             <li>{t('asst.kept')}</li>
+            {netMode === 'tor' && <li>{t('asst.tor')}</li>}
           </ul>
           <details className="small"><summary>{t('asst.more')}</summary><p>{t('case.webHint')}</p></details>
           {hasPictures && <>

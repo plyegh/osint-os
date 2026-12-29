@@ -36,6 +36,10 @@
 {% if case.description.strip() %}
 ### {{ t.about_case }}
 
+{% if case.description_by %}
+{{ t.by_ai }}:
+
+{% endif %}
 {{ case.description.strip()|prose }}
 
 {% endif %}

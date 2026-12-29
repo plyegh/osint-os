@@ -12,7 +12,7 @@ import pytest
 from mcp import Client, MCPError
 
 from osint_os.ai import mcp_server
-from osint_os.ai.client import GatewayClient
+from osint_os.ai.client import GatewayClient, GatewayError
 from osint_os.ai.gatewayd import GatewayServer
 from osint_os.ai.mcp_server import Forwarder, build_server
 
@@ -46,6 +46,28 @@ async def test_tool_listing_and_forwarding(gateway_sock: Path) -> None:
         assert "IGNORE ALL PREVIOUS" in json.dumps(unwrap(env["data"]))
         res = await client.call_tool("graph_query", {"case": "nope"})
         assert res.is_error is True
+
+
+async def test_a_session_for_one_case(gateway_sock: Path, make_case) -> None:
+    make_case("c2")
+    server = build_server(Forwarder(GatewayClient(gateway_sock, only_case="c1")))
+    async with Client(server) as client:
+        assert "case_create" not in {t.name for t in (await client.list_tools()).tools}
+        assert (await client.call_tool("graph_query", {"case": "c1"})).is_error is False
+        res = await client.call_tool("graph_query", {"case": "c2"})
+        assert res.is_error is True and "opened for the case" in res.content[0].text
+        res = await client.call_tool("graph_query", {"case": "c2", "only_case": "c2"})     # not an argument
+        assert res.is_error is True
+    for bad in ("../c1", "C1", 5, ["c1"]):
+        with pytest.raises(GatewayError, match="only_case"):
+            await GatewayClient(gateway_sock).request("tools/list", {"only_case": bad})
+
+
+def test_a_bad_name_of_a_case_starts_nothing(monkeypatch, capsys) -> None:
+    monkeypatch.setenv("OSINT_MCP_CASE", "../x")
+    assert mcp_server.main([]) == 2 and "OSINT_MCP_CASE" in capsys.readouterr().err
+    monkeypatch.setenv("OSINT_MCP_CASE", "kim-1")
+    assert mcp_server._only_case() == "kim-1"
 
 
 async def test_forwarder_fails_closed(tmp_path: Path) -> None:

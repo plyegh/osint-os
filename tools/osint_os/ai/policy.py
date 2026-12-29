@@ -34,6 +34,7 @@ import asyncio
 import collections
 import contextlib
 import dataclasses
+import fcntl
 import ipaddress
 import json
 import logging
@@ -42,7 +43,7 @@ import re
 import sqlite3
 import time
 import tomllib
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -53,7 +54,7 @@ from . import files as F
 from . import pictures as Pic
 from . import tools as T
 from .local_paths import hider
-from .pages import Pages, from_elsewhere, only_address
+from .pages import MAX_SHORT, Pages, from_elsewhere, only_address
 from .untrusted import clean_text, envelope
 
 log = logging.getLogger(__name__)
@@ -62,6 +63,7 @@ SYSTEM_POLICY = Path("/etc/osint-os/policy.toml")
 MAX_POLICY_BYTES = 200_000
 MAX_NOTES = 30
 MAX_AI_NOTES = 2000            # in one case
+MAX_AI_CASES = 20              # that AIs make in 24 hours
 LEVELS = ("passive", "direct", "active")
 LOCAL_PROVIDERS = frozenset({"ollama"})
 ALL_PROVIDERS = ("anthropic", "openai", "xai", "ollama")
@@ -255,14 +257,60 @@ class GatewayLog:
         try:
             from ..core.fsutil import ensure_private_dir
             ensure_private_dir(self.path.parent)
-            with contextlib.suppress(FileNotFoundError):
-                if self.path.stat().st_size > self.MAX_BYTES:
-                    os.replace(self.path, self.path.with_suffix(".jsonl.1"))
-            fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-            with os.fdopen(fd, "a", encoding="utf-8") as fh:
-                fh.write(line)
+            with self._alone():
+                with contextlib.suppress(FileNotFoundError):
+                    if self.path.stat().st_size > self.MAX_BYTES:
+                        os.replace(self.path, self._older)
+                fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+                with os.fdopen(fd, "a", encoding="utf-8") as fh:
+                    fh.write(line)
         except OSError as e:  # never let logging break the gateway
             log.warning("gateway log write failed: %s", e)
+
+    @property
+    def _older(self) -> Path:
+        return self.path.with_suffix(".jsonl.1")
+
+    @contextlib.contextmanager
+    def _alone(self) -> Iterator[None]:
+        """The gateway, Studio and the command line write to one log; ``forget`` puts a new file in its place.
+        A file of its own holds the lock, for the log itself is replaced."""
+        fd = os.open(self.path.with_suffix(".lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC,
+                     0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(fd)
+
+    def forget(self, case: str) -> bool:
+        """Take the lines about a deleted case out, also of the older file. False: that did not work."""
+        from ..core.fsutil import write_private
+        if not self.path.parent.is_dir():
+            return True
+        try:
+            with self._alone():
+                for path in (self.path, self._older):
+                    if path.is_symlink() or not path.is_file():
+                        continue
+                    lines = path.read_bytes().splitlines(keepends=True)
+                    keep = [x for x in lines if not _about_case(x, {case, mask_all(case)})]
+                    if len(keep) < len(lines):
+                        write_private(path, b"".join(keep))
+        except OSError as e:
+            log.warning("the lines about the deleted case are still in the gateway log: %s", e)
+            return False
+        return True
+
+
+def _about_case(line: bytes, names: set[str]) -> bool:
+    try:
+        rec = json.loads(line)
+        args = rec.get("args")
+        return rec.get("case") in names or (
+            rec.get("tool") == "case_create" and isinstance(args, dict) and args.get("name") in names)
+    except (ValueError, AttributeError, TypeError):         # a line that was cut
+        return any(f'"case": "{x}"'.encode() in line for x in names)
 
 
 def _short(value: Any) -> Any:
@@ -274,6 +322,18 @@ def _short(value: Any) -> Any:
     if isinstance(value, Mapping):
         return {k: _short(v) for k, v in value.items()}
     return [_short(v) for v in value] if isinstance(value, list | tuple) else value
+
+
+def _for_logs(tool: str, args: Mapping[str, Any]) -> dict[str, Any]:
+    """The arguments without what an AI wrote: neither log can be corrected when the investigator removes the
+    note, the summary or the item."""
+    def counted(a: Mapping[str, Any]) -> dict[str, Any]:
+        return {**{k: v for k, v in a.items() if k not in ("text", "sources", "description")},
+                **{name: len(a[k]) for k, name in (("text", "chars"), ("sources", "sources"),
+                                                   ("description", "chars")) if k in a}}
+    if tool == "record" and isinstance(args.get("facts"), list):
+        return {**args, "facts": [counted(f) for f in args["facts"]]}
+    return counted(args) if tool in ("write_summary", "case_create") else dict(args)
 
 
 def _consume_approval(case: Any, approval_id: str, actor: str) -> bool:
@@ -422,10 +482,11 @@ class PolicyGateway:
         self.pages = Pages()
 
     # ------------------------------------------------------------------ public
-    def tool_schemas(self) -> list[dict[str, Any]]:
-        return T.schemas(self.policy.tools)
+    def tool_schemas(self, only_case: str = "") -> list[dict[str, Any]]:
+        return T.schemas(tuple(x for x in self.policy.tools if not only_case or x != "case_create"))
 
-    async def call(self, actor: str, tool: str, args: Any) -> dict[str, Any]:
+    async def call(self, actor: str, tool: str, args: Any, *, only_case: str = "") -> dict[str, Any]:
+        """``only_case``: the case that this session was started for; it gets no other one."""
         p = self.policy
         if not isinstance(actor, str) or not ACTOR_RE.fullmatch(actor):
             self.log.write(actor=str(actor)[:64], tool=str(tool)[:64], result="denied: invalid actor")
@@ -449,6 +510,10 @@ class PolicyGateway:
             longest = max(longest, T.MAX_SUMMARY)
         try:
             try:
+                if only_case and (tool == "case_create" or clean.get("case", only_case) != only_case):
+                    raise Denied(f"this session was opened for the case {only_case!r} and works in no other "
+                                 "one. The investigator can open the other case in OSINT Studio and start "
+                                 "the AI there, or make a new one")
                 if tool in T.CASE_TOOLS:
                     # An outside model must not learn from the answer whether a case of that name exists.
                     closed = Denied(f"case {clean['case']!r} does not exist or does not allow external LLMs "
@@ -464,6 +529,8 @@ class PolicyGateway:
                 data = await getattr(self, f"_t_{tool}")(actor, clean, case)
                 if isinstance(data, Shown):
                     data, shown = data.data, data.picture
+                if only_case and tool == "case_list":
+                    data = [x for x in data if x["name"] == only_case]
             except Denied as e:
                 self._audit(case, actor, tool, clean, f"denied: {e}", e.code)
                 return self._err(tool, f"denied: {e}", case, e.code)
@@ -501,10 +568,7 @@ class PolicyGateway:
     def _audit(self, case: Any, actor: str, tool: str, args: Mapping[str, Any], result: str,
                code: str = "") -> None:
         result = clean_text(result, 1000)
-        if tool == "write_summary":             # neither log can be corrected when the summary is removed
-            args = {**{k: v for k, v in args.items() if k not in ("text", "sources")},
-                    **{name: len(args[k]) for k, name in (("text", "chars"), ("sources", "sources"))
-                       if k in args}}
+        args = _for_logs(tool, args)
         more = {"code": code} if code else {}
         self.log.write(actor=actor, tool=tool, case=args.get("case"), args=args, result=result, **more)
         if case is not None:
@@ -635,7 +699,10 @@ class PolicyGateway:
                          level: str) -> tuple[list[str] | None, dict[str, Any]]:
         """C7 gate for runs without approval -> (modules to run, note for the model)."""
         send, rest = self._name_senders(case, entity, modules, level)
-        if not send or self._web_covers(case, entity, level):
+        if not send:
+            return modules, {}
+        if self._web_covers(case, entity, level):
+            self._spend(case, entity)
             return modules, {}
         if self._name_known(case, entity):
             # the host is known, the rest of the address is not: it could carry out what the AI read
@@ -663,6 +730,14 @@ class PolicyGateway:
         from ..core.runtime import default_registry
         reg = case.registry if case.registry is not None else default_registry()
         return bool(reg[module].level != "passive")
+
+    def _spend(self, case: Any, entity: Any) -> None:
+        """Before a value goes out: each short one of the AI's own can carry a piece of the case."""
+        if not self.pages.spend(case, entity, self.clock()):
+            raise Denied(f"limit: in the last hour {MAX_SHORT} addresses and names went out from this case "
+                         "that neither the investigator nor a page gave. Go on with links of pages and items "
+                         "of the case (leads). Or look with suggest which sites fit, and ask the "
+                         "investigator to add the address to the case")
 
     def _web_covers(self, case: Any, entity: Any, level: str) -> bool:
         return level != "active" and self._web(case) and self.pages.allowed(case, entity)
@@ -794,17 +869,35 @@ class PolicyGateway:
                 continue
             if is_external(actor) and not allow:
                 continue
-            out.append({"name": c["name"], "description": c["description"], "entities": c["entities"],
+            by = {"description_by": x, "description_note": "written by an AI, not checked by a person"} \
+                if (x := c["description_by"]) else {}
+            out.append({"name": c["name"], "description": c["description"], **by, "entities": c["entities"],
                         "allow_external_llm": allow, "ai_web": web, "ai_images": images, **summary})
         return out
+
+    @staticmethod
+    def _made_by_ai() -> int:
+        """Cases of the last 24 hours that an AI made here and that are still there."""
+        from .. import api
+        n, since = 0, time.time() - 86400
+        for row in api.list_cases():
+            if row["created"] > since:
+                with contextlib.suppress(LookupError, ValueError, OSError), api.open_case(row["name"]) as c:
+                    n += not c.settings["imported"] and bool(c.store._q(
+                        "SELECT 1 FROM audit WHERE action = 'case.create' AND"
+                        " (instr(actor, 'mcp:') = 1 OR instr(actor, 'ai:') = 1) LIMIT 1"))
+        return n
 
     async def _t_case_create(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         from .. import api
         if any(sensitive_kind(str(a.get(k) or "")) for k in ("name", "description")):
             raise Denied("a case name or description must not hold an identity or payment number")
+        if self._made_by_ai() >= MAX_AI_CASES:
+            raise Denied(f"AIs made {MAX_AI_CASES} cases in the last 24 hours, and that is the most. Go on "
+                         "in one of them, or ask the investigator to make a case")
         allow = is_external(actor) and self.policy.ai_created_cases_allow_external_llm
         with api.create_case(a["name"], description=a.get("description", ""), scope=[],
-                             allow_external_llm=allow) as c:
+                             allow_external_llm=allow, actor=actor) as c:
             c.audit_event(actor, "ai.case_create", {"name": c.name, "allow_external_llm": allow})
             return {"name": c.name, "scope": [], "allow_external_llm": allow}
 
@@ -903,6 +996,7 @@ class PolicyGateway:
             raise Denied("this long address is neither a link on a page you opened, nor in the case, nor "
                          "entered by the investigator. Open the page that links to it first, or ask the "
                          "investigator to add it to the case")
+        self._spend(case, ent)
         more: dict[str, Any] = {}
         render, look, failed = None, None, list[str]()
         press = tuple(a.get("press", ()))

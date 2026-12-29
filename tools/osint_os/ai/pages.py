@@ -11,7 +11,8 @@ visits, so the rule only keeps the opening small. An address is allowed when
 
 What this does not stop: a short address carries up to about 240 characters, and the choice between many
 offered links says something too. It makes leaking slow and visible (every address is in the audit log), not
-impossible. Cases that must not leak at all: leave ``ai_web`` off.
+impossible. Cases that must not leak at all: leave ``ai_web`` off. ``Pages.spend`` allows ``MAX_SHORT``
+different ones in an hour and case.
 """
 from __future__ import annotations
 
@@ -31,6 +32,9 @@ MAX_HOST, MAX_PATH, MAX_QUERY, MAX_LABELS = 60, 100, 80, 5
 MAX_NAME = 64
 MAX_CASES, MAX_ADDRESSES, MAX_PAGES, KEEP_SECONDS = 16, 20_000, 16, 900.0
 MAX_OFFERS = 5000
+#: Addresses and names in an hour that are allowed only because they are short. A whole investigation of our
+#: tests opened fewer than 60 addresses, most of them links of pages, which do not count.
+MAX_SHORT, HOUR = 60, 3600.0
 MAX_SHOWN_ON = 20
 PER_PAGE = 40, 20               # links of a page to other sites, within the site: twice what ``leads`` shows
 #: github.com/name, //shop.example/x, shop.example, shop.example:8443: the host, and what follows it
@@ -92,7 +96,10 @@ def plain_host(host: str) -> bool:
 
 def plain(url: str) -> bool:
     """Short enough to type: ``https://github.com/name``, or a search page with a few words."""
-    u = urlsplit(url)
+    try:
+        u = urlsplit(url)
+    except ValueError:                  # https://[x.example/a: an account may have any value
+        return False
     return (plain_host(u.hostname or "") and len(unquote_plus(u.path)) <= MAX_PATH
             and len(unquote_plus(u.query)) <= MAX_QUERY)
 
@@ -110,6 +117,8 @@ class Pages:
         self._images: collections.OrderedDict[str, dict[str, list[str]]] = collections.OrderedDict()
         self._read: collections.OrderedDict[tuple[str, str, bool], tuple[float, dict[str, Any]]] = \
             collections.OrderedDict()
+        # short ones that nothing gave: id -> when it went out last. Other cases never push them out
+        self._short: dict[str, dict[str, float]] = {}
 
     def _case(self, case: Any) -> str:
         return f"{case.path}|{case.settings['created']}"
@@ -189,12 +198,28 @@ class Pages:
         links, theirs, more = self._offers.get(self._case(case), ({}, {}, {}))
         return list(links.values()), len(theirs.keys() - links.keys()), sum(more.values())
 
-    def allowed(self, case: Any, entity: Any) -> bool:
-        """May the AI send this value out (as an address, a host name or a user name)?"""
+    def known(self, case: Any, entity: Any) -> bool:
+        """Did the investigator, a source or a page give this value?"""
         if entity.type == "url" and entity.value in self._links.get(self._case(case), {}):
             return True
         row = case.store.get_entity(entity.id)
-        if row is not None and known_without_ai(row):
+        return row is not None and known_without_ai(row)
+
+    def spend(self, case: Any, entity: Any, now: float) -> bool:
+        """This value goes out now. False: it is only short, and there were ``MAX_SHORT`` others of that
+        kind in the last hour."""
+        if self.known(case, entity):
+            return True
+        key = self._case(case)
+        sent = self._short[key] = {k: at for k, at in self._short.get(key, {}).items() if now - at < HOUR}
+        if entity.id not in sent and len(sent) >= MAX_SHORT:
+            return False
+        sent[entity.id] = now
+        return True
+
+    def allowed(self, case: Any, entity: Any) -> bool:
+        """May the AI send this value out (as an address, a host name or a user name)?"""
+        if self.known(case, entity):
             return True
         if entity.type in ("url", "account") and "://" in entity.value:
             return plain(entity.value)

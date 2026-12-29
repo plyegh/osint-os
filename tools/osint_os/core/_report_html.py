@@ -1,6 +1,6 @@
 # ruff: noqa
 # Made by osint_os.core.report_made. Do not edit.
-MADE_FROM = 'd61ed382380066032ed4ac32a22ba7af0777b9b7c93b60a0bd64d13e47272247 jinja2 3.1.6'
+MADE_FROM = '6538eb4737a9a68aea48697bb1c0641e40d0bd735ff6420beffc3be38e82ff6e jinja2 3.1.6'
 from jinja2.runtime import LoopContext, Macro, Markup, Namespace, TemplateNotFound, TemplateReference, TemplateRuntimeError, Undefined, escape, identity, internalcode, markup_join, missing, str_join
 name = 'report.html.j2'
 
@@ -425,7 +425,13 @@ def root(context, missing=missing, environment=environment):
                 pass
                 yield '<h3>'
                 yield escape(environment.getattr((undefined(name='t') if l_0_t is missing else l_0_t), 'about_case'))
-                yield '</h3>\n<div class="text">'
+                yield '</h3>\n'
+                if environment.getattr((undefined(name='case') if l_0_case is missing else l_0_case), 'description_by'):
+                    pass
+                    yield '<p class="small">'
+                    yield escape(environment.getattr((undefined(name='t') if l_0_t is missing else l_0_t), 'by_ai'))
+                    yield '</p>\n'
+                yield '<div class="text">'
                 yield escape(context.call(environment.getattr(environment.getattr((undefined(name='case') if l_0_case is missing else l_0_case), 'description'), 'strip'), _loop_vars=_loop_vars))
                 yield '</div>\n'
         elif (l_1_part == 'findings'):
@@ -499,7 +505,7 @@ def root(context, missing=missing, environment=environment):
                         yield escape(context.call((undefined(name='why') if l_2_why is missing else l_2_why), l_2_u, _loop_vars=_loop_vars))
                         if environment.getattr(l_2_u, 'message'):
                             pass
-                            yield escape((': ' if context.call((undefined(name='why') if l_2_why is missing else l_2_why), l_2_u, _loop_vars=_loop_vars) else cond_expr_undefined("the inline if-expression on line 143 in 'report.html.j2' evaluated to false and no else section was defined.")))
+                            yield escape((': ' if context.call((undefined(name='why') if l_2_why is missing else l_2_why), l_2_u, _loop_vars=_loop_vars) else cond_expr_undefined("the inline if-expression on line 145 in 'report.html.j2' evaluated to false and no else section was defined.")))
                             yield escape(t_8(environment.getattr(l_2_u, 'message')))
                         if environment.getattr(l_2_u, 'left_out'):
                             pass
@@ -620,7 +626,7 @@ def root(context, missing=missing, environment=environment):
                     yield '</td><td>'
                     if (environment.getattr(l_2_c, 'kind') == 'changed'):
                         pass
-                        yield escape((markup_join((t_10(environment.getattr(l_2_c, 'subject')), ' · ', )) if (environment.getattr(l_2_c, 'subject') != environment.getattr(l_2_c, 'entity_id')) else cond_expr_undefined("the inline if-expression on line 171 in 'report.html.j2' evaluated to false and no else section was defined.")))
+                        yield escape((markup_join((t_10(environment.getattr(l_2_c, 'subject')), ' · ', )) if (environment.getattr(l_2_c, 'subject') != environment.getattr(l_2_c, 'entity_id')) else cond_expr_undefined("the inline if-expression on line 173 in 'report.html.j2' evaluated to false and no else section was defined.")))
                         yield escape(environment.getattr(l_2_c, 'attr'))
                         yield ': '
                         yield escape(t_8(environment.getattr(l_2_c, 'old')))
@@ -757,7 +763,7 @@ def root(context, missing=missing, environment=environment):
                 for (l_2_k, l_2_n), l_2_loop in LoopContext(context.call(environment.getattr(environment.getattr((undefined(name='method') if l_1_method is missing else l_1_method), 'network'), 'items'), _loop_vars=_loop_vars), undefined):
                     _loop_vars = {}
                     pass
-                    yield escape((', ' if (not environment.getattr(l_2_loop, 'first')) else cond_expr_undefined("the inline if-expression on line 206 in 'report.html.j2' evaluated to false and no else section was defined.")))
+                    yield escape((', ' if (not environment.getattr(l_2_loop, 'first')) else cond_expr_undefined("the inline if-expression on line 208 in 'report.html.j2' evaluated to false and no else section was defined.")))
                     yield escape(context.call((undefined(name='fill') if l_0_fill is missing else l_0_fill), markup_join(('net_', l_2_k, )), n=l_2_n, _loop_vars=_loop_vars))
                 l_2_loop = l_2_k = l_2_n = missing
                 yield '</td></tr>'
@@ -989,4 +995,4 @@ def root(context, missing=missing, environment=environment):
     yield '</body>\n</html>'
 
 blocks = {}
-debug_info = '2=87&8=89&60=91&61=109&62=140&63=146&64=151&65=153&66=157&67=164&68=170&69=185&70=187&71=191&73=225&74=237&78=263&80=301&81=312&83=319&87=333&89=339&91=341&93=349&94=353&97=357&98=360&100=365&101=369&102=372&104=381&106=402&107=404&108=408&109=410&111=421&112=424&113=426&115=428&116=430&117=433&118=435&119=437&120=440&122=442&123=445&124=447&125=449&127=451&128=454&130=456&131=458&132=461&133=463&135=466&139=479&141=482&143=488&148=514&150=516&151=518&152=521&153=523&154=535&155=550&158=557&159=561&160=579&162=585&165=591&166=593&167=596&169=602&171=608&175=644&177=646&178=648&179=651&180=653&181=656&184=659&186=667&190=708&192=710&193=713&195=715&197=721&201=735&204=738&205=742&206=751&208=762&209=766&210=770&211=774&213=787&215=790&217=796&221=814&226=818&228=826&229=828&230=830&231=833&232=838&234=842&236=850&240=894&242=897&243=899&244=901&247=909&249=917&253=954&256=958&258=961&260=967&264=982'
+debug_info = '2=87&8=89&60=91&61=109&62=140&63=146&64=151&65=153&66=157&67=164&68=170&69=185&70=187&71=191&73=225&74=237&78=263&80=301&81=312&83=319&87=333&89=339&91=341&93=349&94=353&97=357&98=360&100=365&101=369&102=372&104=381&106=402&107=404&108=408&109=410&111=421&112=424&113=426&115=432&117=434&118=436&119=439&120=441&121=443&122=446&124=448&125=451&126=453&127=455&129=457&130=460&132=462&133=464&134=467&135=469&137=472&141=485&143=488&145=494&150=520&152=522&153=524&154=527&155=529&156=541&157=556&160=563&161=567&162=585&164=591&167=597&168=599&169=602&171=608&173=614&177=650&179=652&180=654&181=657&182=659&183=662&186=665&188=673&192=714&194=716&195=719&197=721&199=727&203=741&206=744&207=748&208=757&210=768&211=772&212=776&213=780&215=793&217=796&219=802&223=820&228=824&230=832&231=834&232=836&233=839&234=844&236=848&238=856&242=900&244=903&245=905&246=907&249=915&251=923&255=960&258=964&260=967&262=973&266=988'
