@@ -930,6 +930,7 @@ const en = {
   'profile.less': 'Show less',
   'note.posts_opted_out': 'the owner does not want to be found by searches, so only the profile was read, not the posts',
   'note.posts_not_read': 'the server has suspended this account, so its posts were not read',
+  'note.shared_certificate': 'a certificate of this domain also names other sites. Few sites suggest one operator, many a hosting company',
   'note.copy_of_account': 'this is only a copy on another server, so posts can be missing. The account itself is under Connections',
 };
 
@@ -1824,6 +1825,7 @@ const ko = {
   'profile.less': '접기',
   'note.posts_opted_out': '계정 주인이 검색에 나오지 않기를 원해서 프로필만 읽고 게시물은 읽지 않았어요',
   'note.posts_not_read': '서버가 이 계정을 정지해서 게시물은 읽지 않았어요',
+  'note.shared_certificate': '이 도메인의 인증서에 다른 사이트도 적혀 있어요. 몇 개뿐이면 같은 곳이 운영할 수 있고, 많으면 호스팅 회사 인증서일 수 있어요',
   'note.copy_of_account': '다른 서버에 있는 사본이라 게시물이 빠져 있을 수 있어요. 원래 계정은 연결에 있어요',
 };
 
