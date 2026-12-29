@@ -172,7 +172,8 @@ async def test_a_business_number_is_not_searched_as_a_name(name, type_, value, w
     ctx = FakeContext(cls)
     r = await run_module(cls, ctx, Entity(type_, value))
     assert not ctx.http.calls and not r.entities
-    assert [x.code for x in r.logs] == ["not_a_name_there"] and words in r.logs[0].message
+    code = "business_not_asked" if type_ == "organization" else "business_invalid"
+    assert [x.code for x in r.logs] == [code] and words in r.logs[0].message
 
 
 async def test_a_domain_is_seldom_a_newspaper_or_a_handle():

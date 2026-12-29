@@ -103,9 +103,9 @@ def business_note(entity: Entity, what: str, more: str = "") -> LogEvent | None:
         return None
     if business_number(entity.value) is None:
         return info(f"{what}: this is no valid Korean business registration number (the check digit or the "
-                    "tax office code is wrong), so it was not looked up", "not_a_name_there")
+                    "tax office code is wrong), so it was not looked up", "business_invalid")
     return info(f"{what}: Korean business registration numbers are not known there, so it was not looked "
-                f"up{more}", "not_a_name_there")
+                f"up{more}", "business_not_asked")
 
 
 def opt(ctx: Context, module: str, key: str, default: Any) -> Any:

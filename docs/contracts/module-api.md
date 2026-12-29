@@ -113,5 +113,6 @@ from "could not ask" (`ModuleError`) all the same.
   a platform, not on a server of their owner.
 * `person.mastodon` (`direct`, `account` and `url`): asks only the server in the address, never the server a copy came from.
 * Codes of notes: `posts_opted_out` (the owner does not want to be found or indexed: profile only), `posts_not_read` (account suspended),
-  `copy_of_account` (this server has only a copy, posts can be missing), `shared_certificate` (1.5.0: a certificate also names other sites).
+  `copy_of_account` (this server has only a copy, posts can be missing), `shared_certificate` (1.5.0: a certificate also names other sites),
+  `business_invalid`, `business_not_asked` (1.5.0: Korean business registration numbers).
 * A list that shows an account at one time belongs into `_AS_READ` of `core/store.py`, or a merge keeps old entries beside new ones (entities.md).
