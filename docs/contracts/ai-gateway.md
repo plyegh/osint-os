@@ -11,7 +11,7 @@
   *stricter*). Defaults: `level_max = "passive"`, `allow_direct = false`,
   `allow_active = false`, `allow_ai_web = true`, `allow_ai_images = true`, `max_calls_per_minute = 60`, `max_run_modules = 20`.
 * Tools exposed: `detect`, `suggest`, `list_modules`, `case_list`, `case_create`,
-  `run_passive`, `pivot_passive`, `open_page`, `look`, `record`, `graph_query`, `entity_get`, `findings`, `changes`, `report`,
+  `run_passive`, `pivot_passive`, `open_page`, `look`, `record`, `graph_query`, `leads`, `entity_get`, `findings`, `changes`, `report`,
   `request_active`, `run_approved`. `case_list`: cases this AI may read, each with `ai_web` and `ai_images` (as in force: setting and policy).
   * `list_modules {type?}` -> `[{name, input, level, does, not_available?}]`. With `type` only the modules that take it, and `does` is the
     description; without it the title.
@@ -21,6 +21,8 @@
     When no module ran (`status: "nothing_to_run"`): `why`, and `modules_take: [{module, input: [types]}]` for the modules named.
   * `graph_query` has the same short form, and `notes: [{about, by, text}]` on the items shown: of the investigator and of AIs, the
     newest 60, 500 characters each. `entity_get` has everything about one item.
+  * `leads {case, limit?}` (1.4.0, read-only) -> `{total, leads: [{entity_id, why, from?, try, failed_before?, text?, not_in_case?}], left_out}`:
+    what nobody has looked at yet, best first; see "Leads".
   * `record {case, facts: [{about, type?, text, certainty, sources?}]}` writes conclusions into the case; see "Conclusions of an AI".
   * `findings` is read-only: the key findings of a case (0.4.0 C5), filtered by severity / status.
     No AI tool can confirm or reject a finding.
@@ -84,7 +86,25 @@
   * "Do not ask again" in Claude Code is kept in the home of `osint-ai` and then counts for every case.
   * Residual: injected text can make a model put case data into a search. The query goes to the AI company, which reads the case anyway,
     and from there to whoever answers the search.
-* `open_page {case, url | urls, render?, picture?, scroll?, find?, offset?}` reads public pages. Exactly one of `url` and `urls`. Answer for `url`:
+* **Web search in Studio's chat (1.4.0).** Anthropic runs a web search of its own beside our tools (`web_search_20250305`). The chat offers it
+  when `ai_web` is in force in the case (`allow_ai_web` included) and `allow_external_llm` is on. This is decided when a message is sent; a
+  change counts from the next message, *Stop* ends it at once.
+  * At most 8 searches for one message of the investigator, counted by the provider, failed ones too.
+  * Events: `tool_call` and `tool_result` with the name `web_search`; `args: {query}`; result `{results: [{title, url}]}` (at most 20, cleaned,
+    http(s) without credentials) or `ok: false` with `code` (`max_uses_exceeded`, `too_many_requests`, `unavailable` ...).
+    `sources {items: [{title, url}]}`: the pages that the text before it cites.
+  * Each search is written as `web_search` into the gateway log and the audit log of the case, redacted like other arguments. It does not
+    count for `max_calls_per_minute`. The gateway cannot refuse a single search: it learns of it when the provider runs it.
+  * The model gets the results from the provider, not through the gateway: no preamble, no masking. The system prompt calls them untrusted.
+    The provider's blocks go back unchanged within the turn; the next message starts without them.
+  * An address that was found may be opened with `open_page`, also a long one: the search engine knew it, so nothing of the case is in it.
+  * `pause_turn`: the answer is sent back unchanged and counts as a step of `chat_max_steps`.
+  * If the first request that offers the search is refused with 400, it is sent once more without it, and `web_search_refused` tells the
+    front end.
+  * OpenAI and xAI offer their search only in the Responses API, which Studio does not use. Ollama's is a service in its cloud with a key of
+    its own. `list_providers` says who can search: `web_search: bool`.
+  * Residual: as for the AI programs, injected text can make a model put case data into a search. Here the log shows it.
+* `open_page {case, url | urls, render?, press?, picture?, scroll?, find?, offset?}` reads public pages. Exactly one of `url` and `urls`. Answer for `url`:
   `{entity_id, url, status, access, rendered, evidence, frame?, frame_evidence?, title, description, text_length, warning?, note?, text, offset,
   next_offset?, emails, links: {outside: [{n, text, url, rel_me?}], same_site: [...]}, links_left_out?, page_cut?, render_note?, ties?, better?}`;
   with `find`: `{find, hits, passages: [{offset, text}]}` instead of the text, and only the links that match.
@@ -102,7 +122,31 @@
     only: words in a picture of the page are not looked at.
   * `scroll: 1..6` (1.3.0; runs the JavaScript, too): goes to the end of the page so many times, each time until a second passed without a request
     (at most 5 s), and stops when the page does not grow. The text is read after that. `scrolled: {times, end_reached}`. In a page that is one
-    program the largest box that scrolls is used. Buttons ("load more") are not pressed; a list that drops its first items shows the last ones.
+    program the largest box that scrolls is used. A list that drops its first items shows the last ones.
+  * `buttons` (1.4.0): when the page was rendered, the names of what can be pressed at the end: at most 30, 60 characters each, in the order of the
+    page, no duplicates. Names are text of the page: cleaned and masked like it, and `warning` covers them. In the first answer only (no `offset`, no `find`).
+  * `press: [names]` (1.4.0; 1 to 4, runs the JavaScript, too, not with `urls`): presses these buttons in this order when the page is loaded, then scrolls,
+    then takes the picture. Capitals and spaces do not matter; of several with one name the first. Answer
+    `pressed: [{name, ok, why?, address?}]`: `ok` is that it was pressed, `why` with `ok: true` what it wanted and did not get, `address` where to.
+    That address may be opened like a link of the page. `offset` and `find` with the same `press` use the page that was read.
+    * What may be pressed: visible (size, `visibility`, opacity, not outside the page) elements that are a `button`, a `summary` of `details`, have the
+      role button, tab or menuitem, or are an `<a>` without `href`, with `#...` or `javascript:`. An `<a>` with an address is a link: `open_page` with its
+      address. Never: anything in a `<form>` or belonging to one, `type` submit, reset, image or file, form fields and what holds or labels one,
+      `contenteditable`, `download`, disabled ones. Buttons inside a shadow root or a frame are not seen.
+    * By name, in English and Korean, never: log in, register, agree, send, post, buy, pay, vote, like, follow, share, report, delete, save, download and the
+      like (`forbidden` in `core/webkit_page.py`). Every name counts: text, `aria-label`, `aria-labelledby`, `title`, names of pictures in it; and words in its `id`,
+      `class`, `onclick` and `data-action`, for a button that shows only a number. "Reject all" and "only necessary cookies" may be pressed, "accept" not.
+    * The check and the press are one script in a world of its own, which the functions of the page cannot change; when the name or kind of the button changed
+      since it was chosen, it is not pressed. The page gets pointer and mouse events and a click at the element itself, so nothing that lies over it gets them.
+    * After the first press, until the end: no page or frame at another host (also by a redirect), none without TLS where there was TLS, no form that is sent, no new
+      window, no file. The page stays as it is then, and `why` says it. Within the host, also by script (`pushState`), it may move on; `url` is the final
+      address. WebKitGTK does not tell a frame from the page itself, so frames of other hosts, such as a map, do not load after a press either.
+    * The name that the AI gives is compared outside the page; the page learns at most which of its own buttons was pressed.
+    * No press begins later than 20 seconds before the end; what there was no time for says so. The time limits are those of `scroll`.
+    * `ai_web` is the condition. The names are in the gateway log, in the audit log of the case and in the note on the evidence.
+    * Residual: the rules for names are for honest pages. A hostile page can call its buttons what it likes, and its script can do at a press, as without one,
+      whatever a script can: send requests to any public host, also POST. It has no cookies, no login and no case data to send. An honest site that lets
+      visitors vote or report without a login behind an unusual name can get such a vote.
   * `picture: true` (1.3.0; runs the JavaScript, too): a picture of the page from its top, 1280 pixels wide and at most 4000 high. Only then the images
     of the page are loaded. `picture: {evidence, width, height}` is the full PNG in the evidence store; the model gets it at most 1000 pixels
     wide, see "Pictures". Not with `urls`, and none of a page with an `access` other than `ok`. `picture_note`: why there is none. When
@@ -149,6 +193,21 @@
   * Residual: **masking does not work on pictures.** An identity card, a payment card or a number plate in a photo is sent as it is, and so are faces. The
     question for `ai_images` must say so. The instructions forbid identifying or comparing people by face or body; nothing can enforce that.
   * Runs and `graph_query` have `look: {why, picture: [ids]}` (at most 5) when they show image items and `look` is allowed.
+* **Leads (1.4.0, `core/leads.py`).** Computed from the case, without a network and without a language model. It says what is there; the AI judges what is worth
+  following for the request.
+  * Items: `account`, `url`, `username`, `email`, `domain`, `image`, `file`. Looked at is an address where `open_page` read a page, an item with which a module that
+    asks somebody ended with `found` or `nothing` on this computer, a picture that `look` showed, and a profile that a module read by its interface. Modules that
+    only make links or hashes do not count.
+  * `try`: `open_page` when `ai_web` is in force, `look` with `ai_images`, and at most 5 modules of level passive that are installed, need no key and may run. Modules
+    that send the name to its DNS servers only with `ai_web` or for what the investigator entered. An item with nothing to try is no lead.
+  * Order: entered by the investigator (`entered`); named by the subject's own pages and accounts (`linked_from`, `both_ways`, `named_on_page`, `email_of`,
+    `account_of`, `name_of`, ...); further away, or it only names the subject itself (`links_to`, `names`); `same_name`; the rest (`in_case`, `page_of`, `subdomain_of`, ...); what
+    only an imported archive says. The subject is what the investigator entered, and what an AI recorded as `sure` or `likely`. `failed_before`: code of the last attempt; after its equals.
+  * `not_in_case: true`: a link on a page read since the gateway started (at most 20 to other sites and 10 within the site of each page); `text` is that of the link.
+    After a restart these are missing until the page is opened again.
+  * `left_out` counts: `login`, `captcha`, `blocked` (refused earlier), `someone_else` (last note of an AI), `rejected_by_investigator` (rejected finding of contacts),
+    `platform_pages` (pages of big sites about themselves, mail providers), `visitors` (links with `rel` `ugc` or `sponsored`), `more_links_on_pages`, `needs_ai_web`, `nothing_fits`.
+  * An AI that opens a link that visitors left gets the relation `links_to` with `via: "visitor_link"` and no `certainty`: it ties nothing.
 * Errors have `code` when a front end can act: `ai_web_off` (offer the case setting), `ai_web_forbidden` (administrator), and the same for `ai_images`.
   The audit entry `ai.tool` and the gateway log of a refused call carry the same `code` (1.3.0).
 * **Conclusions of an AI (1.2.0).** `record` takes 1 to 30 `facts`. Each becomes a note on the item it is about, under the actor of the AI:
@@ -283,3 +342,8 @@ async for ev in session.stream(messages: list[dict]):   # [{"role":"user"|"assis
 * ⑨: a `policy.toml` with a `tools` list of its own needs `look` in it (the same rule as for `record`) and `allow_ai_images`.
 * ②: `python3-gi-cairo` is in the package list. WebKit's picture cannot be read without it; until now it came with mat2.
 * ③: `osint-gatewayd.service` has `MemoryMax=60%` and `OOMPolicy=continue`.
+
+## 1.4.0: what changes for whom
+* ⑨: a `policy.toml` with a `tools` list of its own needs `leads` in it. It only reads the case: the same rule as for `graph_query`.
+* ⑫: `open_page` has `press`, and its answers `pressed` and `buttons`. The question for `ai_web` should say that the AI also presses buttons that show more
+  of a page, never those that send, agree or log in.

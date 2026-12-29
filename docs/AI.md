@@ -93,6 +93,18 @@ that is open when the program starts:
 - The search is not in the case and not in its log. Only pages that the AI then opens in the way above are kept.
 - If Claude Code offers not to ask again and you accept, that counts for every case from then on.
 
+### Web search in the chat of Studio
+
+In the AI panel, Claude with an API key can search the web, too. It uses the search of Anthropic, under the same setting **AI may open web pages**.
+
+- The setting counts from your next message. For one message the AI searches at most 8 times.
+- Each search is a step in the chat with the words it looked for and the pages it found. Below the answer are the pages it refers to.
+- The words of each search are in the log of the case. The pages found are not saved. Only pages that the AI then opens are kept.
+- The words go to Anthropic, and may go from there to a search service. This can be a name from the case.
+- **It costs extra.** Anthropic charges for each search, and the results count as text that the AI reads.
+- If Anthropic does not accept the search for your model or account, the chat says so and goes on without it.
+- OpenAI, xAI and Ollama have no web search in this chat. They can still open web pages.
+
 ## What the AI concludes
 
 The AI can write its conclusions into the case, each one on the item it is about. It says how sure it is (sure, likely, weak, or somebody
@@ -137,7 +149,7 @@ A page or document can hide instructions for an AI. This is what stands against 
 - Paths of folders on this computer are left out.
 
 This does not stop everything. A tricked AI can still send small pieces of a case in short addresses; the log shows them. It can also put them into its
-own web search, where that is on, and the log does not show that. For a case from which
+own web search, where that is on. The log shows the searches of Studio's chat, but not those of Claude Code and Codex. For a case from which
 nothing at all may leave, do not allow web pages, and use no outside AI. Better leave domains that the target runs itself out of the
 scope of the case: names below a domain in the scope can be looked up without an approval.
 

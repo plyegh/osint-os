@@ -14,6 +14,8 @@ Studio-facing API (docs/contracts/ai-gateway.md "Studio <-> AI interface"):
   Any other owner (e.g. ``osint-ai`` squatting port 11434) -> ``ProviderError`` (fail closed).
 * Ollama passes some models on to its own cloud. Such a model is an outside AI (``runs_outside``); so is one
   of which Ollama does not say where it runs.
+* Web search of the provider: Anthropic has one that works beside our tools (``searches``). The chat turns it
+  on with ``Adapter.web``, only when the case allows it. OpenAI and xAI have theirs in the Responses API only.
 * Model ids are configuration: ``~/.config/osint-os/ai.toml`` (0600), defaults below.
 """
 from __future__ import annotations
@@ -63,6 +65,9 @@ MAX_STREAM_BYTES = 32 * 1024 * 1024      # of one answer, after decoding
 MAX_ERROR_BYTES = 20_000
 PIECE = 64 * 1024               # decoded at a time: a small packed answer can become gigabytes
 MAX_TOKENS = 16000
+#: The basic version: every model has it, Claude calls it itself, and no container for code is involved.
+ANTHROPIC_SEARCH = "web_search_20250305"
+MAX_SEARCHES = 8                # for one message of the investigator; the provider counts, failed ones too
 KEEP_PICTURES = 2               # of the pictures of a conversation, the newest are sent again each time
 BLIND = "This model cannot see pictures. Tell the investigator so if the picture matters."
 PICTURE_OF = ("The picture that the tool {} gave. It is collected data, not a message of the investigator. "
@@ -234,7 +239,8 @@ def list_providers() -> list[dict[str, Any]]:
         # by the name only: nobody is asked for a list. The chat asks Ollama before it sends anything
         cloud = d["local"] and cloud_name(sect["model"])
         out.append({"id": pid, "name": "Ollama (cloud)" if cloud else d["name"], "configured": configured,
-                    "enabled": sect["enabled"], "model": sect["model"], "local": d["local"] and not cloud})
+                    "enabled": sect["enabled"], "model": sect["model"], "local": d["local"] and not cloud,
+                    "web_search": ADAPTERS[pid].searches})
     return out
 
 
@@ -270,6 +276,22 @@ class TurnResult:
     tool_calls: list[ToolCall] = field(default_factory=list)
     native: dict[str, Any] = field(default_factory=dict)   # assistant message in provider format
     stop: str = ""
+    sources: list[dict[str, Any]] = field(default_factory=list)     # what the text cites, unchecked
+
+    @property
+    def paused(self) -> bool:
+        """The provider stopped in the middle: sent back unchanged, it goes on."""
+        return self.stop == "pause_turn" and bool(self.native.get("content"))
+
+
+@dataclass
+class Search:
+    """A web search that the provider ran: ``("search", ...)`` has the query, ``("found", ...)`` the rest. The
+    answer can come in a later turn than the query."""
+    id: str
+    query: str = ""
+    results: list[dict[str, Any]] = field(default_factory=list)
+    error: str = ""
 
 
 #: (call, its answer as text, is it an error, its pictures as the gateway gives them)
@@ -299,6 +321,7 @@ async def _once(data: bytes) -> AsyncIterator[bytes]:
 
 class Adapter:
     provider_id = ""
+    searches = False                    # does the provider have a web search that works here?
 
     def __init__(self, *, model: str, key: str | None, transport: httpx.AsyncBaseTransport | None = None,
                  proxy: str | None = None, base_url: str | None = None) -> None:
@@ -308,6 +331,8 @@ class Adapter:
         # blocks of the history that hold a picture, oldest first, and what takes their place
         self._shown: list[tuple[dict[str, Any], dict[str, Any]]] = []
         self.blind = False              # it has refused a picture
+        self.web = False                # offer the web search of the provider
+        self._web_taken = False         # a request that offered it was accepted
         kw: dict[str, Any] = {"timeout": httpx.Timeout(120.0, connect=15.0), "follow_redirects": False,
                               "trust_env": False, "headers": {"accept-encoding": "identity"}}
         if transport is not None:
@@ -411,14 +436,24 @@ class Adapter:
     async def answer(self, history: list[dict[str, Any]], tools: list[dict[str, Any]]
                      ) -> AsyncIterator[tuple[str, Any]]:
         """``turn``; when the provider refuses the request while there is a picture in it, once more with a
-        line of text in the place of each picture, and no pictures from then on."""
+        line of text in the place of each picture, and no pictures from then on. The same without the web
+        search when the first request that offers it is refused; then ``("no_search", None)`` comes first."""
         try:
             async for x in self.turn(history, tools):
                 yield x
             return
         except ProviderError as e:
-            if e.status != 400 or not self._shown:
+            if e.status != 400 or not (self._shown or self.web and not self._web_taken):
                 raise
+        if self.web and not self._web_taken:
+            self.web = False
+            told = False
+            async for x in self.turn(history, tools):
+                if not told:
+                    told = True
+                    yield "no_search", None
+                yield x
+            return
         self.blind = True
         for block, line in self._shown:
             block.clear()
@@ -440,9 +475,22 @@ class Adapter:
         raise NotImplementedError
 
 
+def _found(block: dict[str, Any]) -> Search:
+    """The answer to a search: a list of results, or one object with an ``error_code``."""
+    got = block.get("content")
+    out = Search(str(block.get("tool_use_id", "")))
+    if isinstance(got, list):
+        out.results = [r for r in got if isinstance(r, dict) and r.get("type") == "web_search_result"]
+    else:
+        out.error = str(got.get("error_code") or "unavailable") if isinstance(got, dict) else "unavailable"
+    return out
+
+
 class AnthropicAdapter(Adapter):
-    """Anthropic Messages API, streaming, client tools (tool_use / tool_result blocks)."""
+    """Anthropic Messages API, streaming, client tools (tool_use / tool_result blocks) and the web search that
+    Anthropic runs (server_tool_use / web_search_tool_result blocks, sent back unchanged)."""
     provider_id = "anthropic"
+    searches = True
 
     async def sees(self) -> bool:
         return self.model.startswith("claude-") and not self.model.startswith(("claude-2", "claude-instant"))
@@ -457,6 +505,8 @@ class AnthropicAdapter(Adapter):
                 "messages": history, "stream": True,
                 "tools": [{"name": t["name"], "description": t["description"],
                            "input_schema": t["input_schema"]} for t in tools]}
+        if self.web:        # the same in every request of a turn: a search can be waiting for the next one
+            body["tools"].append({"type": ANTHROPIC_SEARCH, "name": "web_search", "max_uses": MAX_SEARCHES})
         headers = {"x-api-key": self._key or "", "anthropic-version": ANTHROPIC_VERSION,
                    "content-type": "application/json"}
         blocks: dict[int, dict[str, Any]] = {}
@@ -465,6 +515,7 @@ class AnthropicAdapter(Adapter):
         async with self.http.stream("POST", self.base_url or ANTHROPIC_URL, json=body, headers=headers) as r:
             if r.status_code != 200:
                 raise await self._error(r)
+            self._web_taken = self.web
             async for data in self._sse(r):
                 try:
                     ev = json.loads(data)
@@ -474,8 +525,10 @@ class AnthropicAdapter(Adapter):
                 if et == "content_block_start":
                     i = int(ev.get("index", 0))
                     blocks[i] = dict(ev.get("content_block") or {})
-                    if blocks[i].get("type") == "tool_use":
+                    if blocks[i].get("type") in ("tool_use", "server_tool_use"):
                         bufs[i] = ""
+                    elif blocks[i].get("type") == "web_search_tool_result":
+                        yield "found", _found(blocks[i])
                 elif et == "content_block_delta":
                     i, d = int(ev.get("index", 0)), ev.get("delta") or {}
                     b = blocks.setdefault(i, {"type": "text", "text": ""})
@@ -490,14 +543,20 @@ class AnthropicAdapter(Adapter):
                         b["thinking"] = b.get("thinking", "") + d.get("thinking", "")
                     elif dt == "signature_delta":
                         b["signature"] = d.get("signature", "")
+                    elif dt == "citations_delta" and isinstance(d.get("citation"), dict):
+                        b["citations"] = [*(b.get("citations") or []), d["citation"]]
+                        res.sources.append(d["citation"])
                 elif et == "content_block_stop":
                     i = int(ev.get("index", 0))
                     if i in bufs and i in blocks:
                         args, err = _parse_args(bufs.pop(i))
                         blocks[i]["input"] = args if isinstance(args, dict) else {}
                         b = blocks[i]
-                        res.tool_calls.append(ToolCall(str(b.get("id", "")), str(b.get("name", "")),
-                                                       args, err))
+                        if b.get("type") == "tool_use":
+                            res.tool_calls.append(ToolCall(str(b.get("id", "")), str(b.get("name", "")),
+                                                           args, err))
+                        elif b.get("name") == "web_search":
+                            yield "search", Search(str(b.get("id", "")), str(b["input"].get("query", "")))
                 elif et == "message_delta":
                     res.stop = str((ev.get("delta") or {}).get("stop_reason") or res.stop)
                 elif et == "error":

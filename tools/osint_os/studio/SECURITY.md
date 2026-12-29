@@ -205,6 +205,9 @@ Residual:
 * **The note about a refusal**: `ai-notes` has `refused`, the settings among `ai_web` and `ai_images` that are off and that a program beside the case
   (`mcp:*`) was refused for within the last hour, after the last decision of the investigator. It is read from the audit log; no text of the AI is shown. An AI
   can make the note appear by asking. It can neither change its words nor the setting, and × silences it for this window.
+* **Web search of the AI company in the chat** (`tool_call` / `tool_result` named `web_search`, `sources`): offered only with `ai_web` in force, `allow_ai_web` included.
+  Titles and addresses come from strangers: shown as text, http(s) addresses without credentials only, no live link, **Open** goes through the dialog like every
+  other address. The words are always in sight and in the audit log, identity and payment numbers left out there.
 * **What the AI has seen** (`tool_result.result.pictures`): the page takes `image/jpeg` and `image/png` only, checks base64, first bytes, size and hash format, and
   puts them into an `img` as a `data:` address (CSP `img-src 'self' data:`, unchanged). At most 4 for one call, the newest 20 of a chat. They are marked as
   collected data.

@@ -1489,7 +1489,7 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
     def ai_providers() -> list[dict[str, Any]]:
         mod = _ai("providers")
         # whitelist the fields we forward: never anything that could carry a key
-        keep = ("id", "name", "configured", "enabled", "model", "local")
+        keep = ("id", "name", "configured", "enabled", "model", "local", "web_search")
         return [{k: p.get(k) for k in keep} for p in mod.list_providers()]
 
     @app.put("/api/ai/providers/{provider}", dependencies=authed)
@@ -1497,7 +1497,7 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
         mod = _ai("providers")
         with _mapped_errors():
             res = mod.set_provider(_provider(provider), model=body.model, enabled=body.enabled)
-        keep = ("id", "name", "configured", "enabled", "model", "local")
+        keep = ("id", "name", "configured", "enabled", "model", "local", "web_search")
         return {k: res.get(k) for k in keep}
 
     @app.post("/api/ai/keys/{provider}", dependencies=authed, status_code=204)

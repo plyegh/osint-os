@@ -17,14 +17,19 @@ from __future__ import annotations
 
 import collections
 import re
-from typing import Any
+from collections.abc import Set
+from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote_plus, urlsplit
 
 from ..core.runtime import known_without_ai
 
+if TYPE_CHECKING:
+    from ..core.leads import Offer
+
 MAX_HOST, MAX_PATH, MAX_QUERY, MAX_LABELS = 60, 100, 80, 5
 MAX_NAME = 64
 MAX_CASES, MAX_ADDRESSES, MAX_PAGES, KEEP_SECONDS = 16, 20_000, 16, 900.0
+MAX_OFFERS = 5000
 _URL = re.compile(r"https?://[^\s<>\"'`\\]{3,4000}")
 
 
@@ -43,20 +48,25 @@ class Pages:
     """In memory only: after a restart the AI opens the page again that a link was on."""
 
     def __init__(self) -> None:
-        self._links: collections.OrderedDict[str, dict[str, str]] = collections.OrderedDict()
+        # address -> (the page it is on, whether only visitors link to it there)
+        self._links: collections.OrderedDict[str, dict[str, tuple[str, bool]]] = collections.OrderedDict()
+        self._offers: collections.OrderedDict[str, tuple[dict[str, Offer], set[str]]] = \
+            collections.OrderedDict()
         self._read: collections.OrderedDict[tuple[str, str, bool], tuple[float, dict[str, Any]]] = \
             collections.OrderedDict()
 
     def _case(self, case: Any) -> str:
         return f"{case.path}|{case.settings['created']}"
 
-    def offer(self, case: Any, urls: list[str], page: str = "") -> None:
-        """These addresses may be opened. ``page``: id of the entity of the page they are on."""
+    def offer(self, case: Any, urls: list[str], page: str = "", visitors: Set[str] = frozenset()) -> None:
+        """These addresses may be opened. ``page``: id of the entity of the page they are on. ``visitors``:
+        those that only visitors of the page left there."""
         key = self._case(case)
         links = self._links.setdefault(key, {})
         self._links.move_to_end(key)
         for url in urls:
-            links.setdefault(url, page)
+            if url not in links or links[url][1] and url not in visitors:
+                links[url] = page, url in visitors
         while len(links) > MAX_ADDRESSES:
             del links[next(iter(links))]
         while len(self._links) > MAX_CASES:
@@ -74,7 +84,27 @@ class Pages:
         self.offer(case, urls[:200])
 
     def came_from(self, case: Any, url: str) -> str:
-        return self._links.get(self._case(case), {}).get(url, "")
+        return self._links.get(self._case(case), {}).get(url, ("", False))[0]
+
+    def by_visitor(self, case: Any, url: str) -> bool:
+        return self._links.get(self._case(case), {}).get(url, ("", False))[1]
+
+    # -------------------------------------------------- links that nobody has followed yet, for ``leads``
+    def keep_offers(self, case: Any, offers: list[Offer], visitors: Set[str]) -> None:
+        key = self._case(case)
+        links, theirs = self._offers.setdefault(key, ({}, set()))
+        self._offers.move_to_end(key)
+        for o in offers:
+            if len(links) < MAX_OFFERS:
+                links.setdefault(o.url, o)
+        theirs |= set(list(visitors)[:max(0, MAX_OFFERS - len(theirs))])
+        while len(self._offers) > MAX_CASES:
+            self._offers.popitem(last=False)
+
+    def offers(self, case: Any) -> tuple[list[Offer], int]:
+        """(links on pages read since the gateway started, how many more only visitors left)"""
+        links, theirs = self._offers.get(self._case(case), ({}, set()))
+        return list(links.values()), len(theirs - links.keys())
 
     def allowed(self, case: Any, entity: Any) -> bool:
         """May the AI send this value out (as an address, a host name or a user name)?"""

@@ -12,6 +12,7 @@ namespaces, which ours forbids.
 
 What this cannot do: see inside TLS. A script of the page may send requests of its own (also POST) to any
 public host, as in every browser. It knows nothing but the page: no cookies, no credentials, no case data.
+A press gives it at most a choice among its own buttons: the page is never shown the name that was asked for.
 """
 from __future__ import annotations
 
@@ -25,7 +26,7 @@ import socket
 import struct
 import time
 from collections.abc import AsyncIterator
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -40,12 +41,12 @@ from .errors import SandboxUnavailable
 from .module import EgressDenied, HttpResponse, ModuleError
 from .netguard import GuardedBackend, Resolver, system_resolve
 from .sandbox import SandboxLimits, ToolLimits, _workdir, bwrap_path, find_binary, run_sandboxed
-from .webkit_page import STOPPED
+from .webkit_page import MAX_BUTTONS, NAME, STOPPED, clean_name, shown_name
 
 log = logging.getLogger(__name__)
 PROGRAM = "webkit_page.py"
 TIMEOUT = 50.0                  # the whole page, start of WebKit included (about 3 s)
-TIMEOUT_LOOK = 75.0             # with a picture of it, or after scrolling; a second try included
+TIMEOUT_LOOK = 75.0             # with a picture of it, or after pressing or scrolling; a second try included
 SPARE = 7.0                     # so long before the end the helper prints what it has, 4.0 without a picture
 AGAIN = 25.0                    # a second try, without images, needs so much time
 MAX_LINE = 65_536               # bytes: the short part of the answer of the helper,
@@ -64,10 +65,14 @@ _DROP = ("proxy-", "connection:", "keep-alive:", "upgrade:", "cookie:", "authori
 
 @dataclass(slots=True)
 class Look:
-    """What to do besides reading: ``scroll`` to the end so many times, take a ``picture`` of the top of the
-    page (only then its images are loaded). The answers are in the other fields."""
+    """What to do besides reading: ``press`` the buttons of these names, ``scroll`` to the end so many times,
+    take a ``picture`` of the top of the page (only then its images are loaded). The answers are in the other
+    fields."""
     scroll: int = 0
     picture: bool = False
+    press: tuple[str, ...] = ()
+    pressed: list[dict[str, Any]] = field(default_factory=list)     # name, ok, why?, address? (not opened)
+    buttons: list[str] = field(default_factory=list)                # what can be pressed at the end
     scrolled: int = 0
     end: bool = False           # the page did not grow any more
     png: bytes = b""
@@ -255,7 +260,7 @@ async def render(config: Config, url: str, policy: EgressPolicy, look: Look | No
     if why := unavailable(config):
         raise ModuleError(f"render is not available here: {why}", code="not_installed")
     policy.check_url(url)
-    ends = time.monotonic() + (TIMEOUT_LOOK if look.scroll or look.picture else TIMEOUT)
+    ends = time.monotonic() + (TIMEOUT_LOOK if look.scroll or look.picture or look.press else TIMEOUT)
     try:
         return await _once(config, url, policy, look, ends)
     except ModuleError as e:
@@ -268,7 +273,7 @@ async def render(config: Config, url: str, policy: EgressPolicy, look: Look | No
 async def _once(config: Config, url: str, policy: EgressPolicy, look: Look, ends: float) -> HttpResponse:
     program = resources.files(__package__).joinpath(PROGRAM).read_bytes()
     left = ends - time.monotonic()
-    seconds = left - (SPARE if look.scroll or look.picture else 4.0)
+    seconds = left - (SPARE if look.scroll or look.picture or look.press else 4.0)
     tmp = _workdir()
     try:
         sock = f"{tmp}/net.sock"
@@ -276,7 +281,7 @@ async def _once(config: Config, url: str, policy: EgressPolicy, look: Look, ends
         async with proxy.serve(sock):
             res = await run_sandboxed(
                 ["python3", "-I", PROGRAM, url, config.user_agent, str(MAX_HTML), f"{seconds:.1f}",
-                 str(int(look.scroll)), str(int(look.picture))],
+                 str(int(look.scroll)), str(int(look.picture)), json.dumps(list(look.press))],
                 allowed_bins=("python3",), network=False, timeout=left, workdir_files={PROGRAM: program},
                 sock=sock, tool=_LIMITS_PICTURE if look.picture else _LIMITS,
                 limits=SandboxLimits(max_stdout=MAX_LINE + 9 + MAX_HTML + (MAX_PNG if look.picture else 0),
@@ -332,6 +337,22 @@ def _picture(got: dict[str, Any], png: bytes, look: Look) -> None:
         look.error = str(got.get("picture_error") or got["error"] or "WebKit gave none")[:200]
 
 
+def _pressed(got: dict[str, Any], look: Look) -> None:
+    """``pressed`` and ``buttons`` as the helper says; the names are the page's own words."""
+    rows, names = got.get("pressed"), got.get("buttons")
+    rows = [x for x in rows if isinstance(x, dict)] if isinstance(rows, list) else []
+    look.pressed = []
+    for i, name in enumerate(look.press):
+        said = rows[i] if i < len(rows) else {"why": "there was no time left for it"}
+        row = {"name": shown_name([name]), "ok": said.get("ok") is True}
+        for key, most in (("why", 200), ("address", 2000)):
+            if isinstance(said.get(key), str) and (text := clean_name(said[key])[:most]):
+                row[key] = text
+        look.pressed.append(row)
+    names = names[:MAX_BUTTONS] if isinstance(names, list) else []
+    look.buttons = list(dict.fromkeys(clean_name(x)[:NAME] for x in names if isinstance(x, str) and x))
+
+
 def _answer(stdout: bytes, proxy: EgressProxy, look: Look) -> HttpResponse:
     try:
         got, html, cut, png = _frame(stdout)
@@ -350,6 +371,7 @@ def _answer(stdout: bytes, proxy: EgressProxy, look: Look) -> HttpResponse:
         done = got.get("scrolled")
         look.scrolled = min(max(done, 0), look.scroll) if isinstance(done, int) else 0
         look.end = got.get("end") is True
+    _pressed(got, look)
     if look.picture:
         _picture(got, png, look)
     # WebKit makes a document of everything it shows, also of plain text

@@ -285,12 +285,12 @@ def test_the_time_of_all_steps_fits() -> None:
 
 def test_the_helper_prints_what_it_has_when_the_time_is_over(tmp_path) -> None:
     code = ("import sys, time; sys.path.insert(0, sys.argv.pop(1)); import webkit_page as w\n"
-            "def slow(url, product, seconds, scroll, picture, known):\n"
+            "def slow(url, product, seconds, scroll, picture, press, known):\n"
             "    known.update(url=url, html='<p>there', status=200); time.sleep(30)\n"
             "w.open_page = slow; w.main(sys.argv[1:])")
     began = time.monotonic()
     out = subprocess.run([sys.executable, "-I", "-c", code, str(Path(webkit_page.__file__).parent),
-                          "https://example.org/", "x", "50", "0.3", "0", "1"],
+                          "https://example.org/", "x", "50", "0.3", "0", "1", "[]"],
                          capture_output=True, timeout=20)
     look = webrender.Look(picture=True)
     assert webrender._answer(out.stdout, Reached(), look).content == b"<p>there" and out.returncode == 0
@@ -322,9 +322,9 @@ def helper(monkeypatch):
     runs, now, took = [], [1000.0], [10.0]
 
     async def run(argv, **kw):
-        runs.append((argv[-3:], kw["timeout"], kw["tool"].data, kw["limits"].max_stdout > 16_000_000))
+        runs.append((argv[-4:-1], kw["timeout"], kw["tool"].data, kw["limits"].max_stdout > 16_000_000))
         now[0] += took[0]
-        crash = argv[-1] == "1"
+        crash = argv[-2] == "1"
         return BinResult(0, printed("" if crash else "<p>x", error=webkit_page.STOPPED), b"")
 
     @contextlib.asynccontextmanager
@@ -356,3 +356,103 @@ async def test_no_second_try_when_the_time_is_short(direct, helper) -> None:
     with pytest.raises(ModuleError, match="stopped WebKit"):
         await webrender.render(direct, "https://example.org/", POLICY, webrender.Look(picture=True))
     assert len(runs) == 1
+
+
+# ------------------------------------------------------------------ pressing buttons (1.4.0)
+@pytest.mark.parametrize("name", """Log in|LOG-IN|Lo\u200bg in|\uff2c\uff4f\uff47\uff49\uff4e|Sign up
+Sign in with Google|Join now|Subscribe|Accept|Accept all cookies|I agree|OK
+Got it|Yes, I am 18|Continue|Continue with Facebook|Allow all|Send|Submit
+Post|Reply|Like|\u2665 12|Follow|Report|Delete|Download|Buy now|Add to cart
+Pay|Donate|Share|Vote|Close and report|Save|로그인|회원가입|동의|모두 동의
+네, 동의합니다|확인|예|보내기|결제하기|구매하기|좋아요 12|공감 5|추천 3
+팔로우|구독|신고|삭제|다운로드|댓글 쓰기|댓글 달기|글쓰기|공유하기|문의하기
+등록|투표하기|저장|비밀번호 찾기""".replace("\n", "|").split("|"))
+def test_what_acts_on_others_is_never_pressed(name) -> None:
+    w = webkit_page
+    assert w.forbidden([name])
+    # each of its names counts, and so does what a button with only a number is called in the code
+    assert w.forbidden(["Show more", name]) and w.buttons([[["Show more", name], "", False]]) == []
+    assert w.button([[[name], "", False]], name)[2] == "a button of this kind is never pressed"
+
+
+@pytest.mark.parametrize("name", """더 보기|더보기|Show more|2|Next post|Posts|Replies|View all 12 comments
+Followers|Show post|More like this|댓글 더보기|댓글 12|추천순|추천 게시물
+저장소|구독자 보기|주문 내역|About|Page 2|동의어|사진 (12)|Reject all
+Decline|Reject all cookies|Only necessary cookies|Necessary cookies only
+Continue without accepting|모두 거부|거부|필수만 허용|필수 쿠키만
+동의하지 않음""".replace("\n", "|").split("|"))
+def test_what_only_shows_more_is_pressed(name) -> None:
+    assert not webkit_page.forbidden([name]) and webkit_page.buttons([[[name], "btn", False]]) == [name]
+
+
+@pytest.mark.parametrize(("code", "good"), [
+    ("btn like-button", False), ("icon Heart", False), ("fnDelete(3)", False), ("log-in", False),
+    ("javascript:fn_download('a')", False), ("page-link", True), ("goPage(2)", True), ("alike blogin", True)])
+def test_a_number_alone_says_nothing_but_the_code_does(code, good) -> None:
+    assert webkit_page.forbidden(["12", "", "", "", ""], code) is not good
+
+
+def test_names_to_choose_from() -> None:
+    w = webkit_page
+    long = "가" * 100
+    found = [[["더 보기", "", "", "", ""], "", False], [["더 보기"], "", False],
+             [["\u2715", "Close menu"], "", False], [["\ue001", "", "", "Next"], "", False],
+             [["To the notes"], "", True], [["", ""], "", False], [["\u202eab\u200b\nc"], "", False],
+             [[long], "", False], [["x" * 300], "", False], *([[f"n{i}"], "", False] for i in range(50))]
+    got = w.buttons(found)
+    assert got[:5] == ["더 보기", "Close menu", "Next", "ab c", "가" * 57 + "..."]
+    assert len(got) == 30
+    # what was named is found again; spaces, capitals and which of its names do not matter
+    for name, place in (("더보기", 0), ("NEXT", 3), ("close menu", 2), ("\u2715", 2), (got[4], 7),
+                        ("to the notes", 4)):
+        assert w.button(found, name)[0] == place
+    assert w.button(found, "nothing")[2] == "no visible button has this name" and w.button("x", "a")[0] == -1
+    assert w.button([[["12"], "like", False], [["12"], "page", False]], "12")[0] == 1
+
+
+def test_a_press_stays_on_the_host() -> None:
+    w, page = webkit_page, "https://example.org/a"
+    assert not w.leaves("https://example.org/b?c", page)
+    assert not w.leaves("https://example.org/", "http://example.org/")
+    for url in ("https://www.example.org/", "http://example.org/", "https://example.org:444/", "https://[::1/",
+                "https://example.org@evil.example/", "https://example.org.evil.example/"):
+        assert w.leaves(url, page), url
+
+
+def test_presses_come_first_and_end_in_time() -> None:
+    w = webkit_page
+    todo = w.steps(1, True, ["a", "b"])
+    assert todo == ["html", ("press", "a"), ("press", "b"), "html", "end", "html", 1600, 2400, 0, "picture"]
+    _, last_scroll, _ = w.last_steps(68)
+    assert w.next_step(todo[1:], last_scroll + 1, True, 68) == "html"
+    assert last_scroll + w.LOAD + 2 * w.STEP <= 68          # the page behind the last press is still read
+
+
+def test_the_script_checks_again_when_it_presses() -> None:
+    w = webkit_page
+    script = w.PRESS % (w.FOUND, 3, '[["Next", ""], "", false]')
+    assert "found[3]" in script and script.index("if (!same())") < script.index("e.click()")
+    for what in ("form", "[type=submit i]", "[contenteditable]", "[form]", "input", "label", "[download]"):
+        assert what in w.FOUND
+
+
+def test_pressed_and_buttons_from_the_helper_are_checked() -> None:
+    look = webrender.Look(press=("더 보기", "b", "c"))
+    names = ["더 보기", 5, "x" * 500, "더 보기", "a\u200b\x1b[1m", *map(str, range(40))]
+    address = "https://e.example/" + "x" * 9999
+    rows = [{"name": "lie", "ok": True, "why": "", "address": address},
+            {"ok": "yes", "why": ["x"], "more": 1}]
+    out = printed(limit=50, buttons=names, pressed=rows)
+    webrender._answer(out, Reached(), look)
+    assert look.pressed == [{"name": "더 보기", "ok": True, "address": address[:2000]},
+                            {"name": "b", "ok": False},
+                            {"name": "c", "ok": False, "why": "there was no time left for it"}]
+    assert look.buttons[:3] == ["더 보기", "x" * 60, "a [1m"] and len(look.buttons) <= 30
+    for bad in ({"pressed": 5, "buttons": {"a": 1}}, {"pressed": [5], "buttons": None}):
+        webrender._answer(printed(**bad), Reached(), look)
+        assert look.buttons == [] and not any(x["ok"] for x in look.pressed)
+    # the longest answer that the helper gives fits into the line
+    row = {"name": "\U0001f600" * 60, "ok": True, "why": "x" * 80, "address": "x" * 1500}
+    most = {"url": "x" * 4000, "error": "\U0001f600" * 300, "html": "", "scrolled": 6,
+            "buttons": ["\U0001f600" * 60] * 30, "pressed": [row] * 4}
+    assert len(webkit_page.frame(most, 5)) < 65_536

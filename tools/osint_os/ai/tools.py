@@ -109,6 +109,10 @@ TOOLS: dict[str, dict[str, Any]] = {
                                        "images. Not with urls. Small print: look at picture.evidence."},
             "scroll": {"type": "integer", "minimum": 1, "maximum": 6,
                        "description": "Go to the end of the page so many times first."},
+            "press": {"type": "array", "minItems": 1, "maxItems": 4,
+                      "items": {"type": "string", "minLength": 1, "maxLength": 100},
+                      "description": "Names of buttons or tabs to press in this order first (\"더 보기\", "
+                                     "\"2\"). Not with urls. 'buttons' of a rendered page names them."},
             "find": {"type": "string", "minLength": 1, "maxLength": 100,
                      "description": "Only the passages and links that contain this text."},
             "offset": {"type": "integer", "minimum": 0, "maximum": 1_000_000},
@@ -158,6 +162,13 @@ TOOLS: dict[str, dict[str, Any]] = {
             "q": {"type": "string", "maxLength": 200},
             "limit": {"type": "integer", "minimum": 1, "maximum": 500},
         }, ["case"]),
+    },
+    "leads": {
+        "description": ("What in the case nobody has looked at yet, best first: 'why' and 'from' say how it "
+                        "is tied, 'try' what can look at it. 'left_out' counts what is no lead and why. "
+                        "You judge what is worth following."),
+        "input_schema": _obj({"case": _case, "limit": {"type": "integer", "minimum": 1, "maximum": 100}},
+                             ["case"]),
     },
     "entity_get": {
         "description": ("Get one entity with its relations, evidence and notes. 'gone' lists what no source "

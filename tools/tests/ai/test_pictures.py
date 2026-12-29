@@ -446,7 +446,7 @@ async def test_no_picture_of_a_login_page_and_reasons(web, rendered) -> None:  #
         res = await _open(gw, f"https://kim.example.org/{path}", picture=True)
         assert "pictures" not in res and why in res["data"]["picture_note"], res
     d = (await _open(gw, "https://kim.example.org/", render=True))["data"]
-    assert "picture: true" in d["note"] and rendered[-1] is None
+    assert "picture: true" in d["note"] and rendered[-1] == (0, False)
     res = await gw.call(
         "mcp:claude", "open_page", {"case": "c1", "urls": ["https://kim.example.org/"], "picture": True}
     )

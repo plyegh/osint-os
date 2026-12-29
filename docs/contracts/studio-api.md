@@ -108,12 +108,12 @@ POST /api/cases/import (raw archive, <= 512 MiB) -> 201 {name, imported, before}
 GET  /api/prefs | PUT /api/prefs {lang: en|ko, theme: dark|light, reduceMotion, tz, ceilings}   (theme: default dark)
 GET  /api/approvals?case= | POST /api/approvals/{id}/approve | /deny
      `level` is the level that will run; a stored request whose `level` and `level_max` differ is refused (409)
-GET  /api/ai/providers | PUT /api/ai/providers/{p} {model, enabled} (keys via POST /api/ai/keys/{p} -> libsecret)
+GET  /api/ai/providers (each with `web_search: bool`, 1.4.0) | PUT /api/ai/providers/{p} {model, enabled} (keys via POST /api/ai/keys/{p} -> libsecret)
 GET    /api/sources/keys                -> [{name, description, set: true|false|null}]  (never values)
 PUT    /api/sources/keys/{name} {value} -> 204 (name must be in core.secrets_store.SOURCE_KEYS; 400/404/503)
 DELETE /api/sources/keys/{name}         -> 204
 (A 422 never echoes the rejected input.)
-POST /api/ai/chat {case, provider, messages[]}              -> text/event-stream (assistant deltas, tool_call, approval_required, ai_web_required, ai_images_required)
+POST /api/ai/chat {case, provider, messages[]}              -> text/event-stream (assistant deltas, tool_call, approval_required, ai_web_required, ai_images_required; 1.4.0: sources, web_search_refused)
 ```
 
 ## 0.9.0: remove, and look at a report (docs/releases/0.9.0.md, A3 and A4)

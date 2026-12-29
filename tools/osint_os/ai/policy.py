@@ -323,6 +323,30 @@ def brief_relation(row: Mapping[str, Any]) -> dict[str, Any]:
                if attrs.get(k)}}
 
 
+def _offers(page: Mapping[str, Any], here: str) -> tuple[list[Any], set[str]]:
+    """(links that the owner of this page made, addresses of those that visitors left). ``nofollow`` tells
+    them apart where the site uses it for visitors only: profile sites put it on every link."""
+    from ..core.leads import Offer
+    from ..core.webrender import host_of
+    from ..modules.person._profiles import on_platform
+    home, everywhere = host_of(page["url"]).removeprefix("www."), on_platform(page["url"])
+    own = [x for x in page["page"].links.values() if x.rel != "ugc" and (not x.rel or everywhere)]
+    same = {x.url for x in own if host_of(x.url).removeprefix("www.") == home}
+    offers = [Offer(x.url, here, x.text, x.me, x.url in same) for x in own
+              if not (everywhere and x.url in same)]        # the menu of a big site
+    return offers, {x.url for x in page["page"].links.values() if x.rel == "ugc"}
+
+
+def _led_to(page: Mapping[str, Any]) -> list[str]:
+    """Where the buttons that were pressed lead to, if that was not opened: as good as links of the page."""
+    from ..core.entities import InvalidEntity, normalize
+    out = []
+    for x in page.get("pressed", ()):
+        with contextlib.suppress(InvalidEntity):
+            out.append(normalize("url", x.get("address", "")))
+    return out
+
+
 # --------------------------------------------------------------------------- gateway
 class PolicyGateway:
     def __init__(self, policy: Policy | None = None, *, clock: Callable[[], float] = time.time,
@@ -711,8 +735,9 @@ class PolicyGateway:
     async def _t_open_page(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         if bool(a.get("url")) == bool(a.get("urls")):
             raise ValueError("give either url or urls")
-        if a.get("urls") and a.get("picture"):
-            raise ValueError("picture works with url, not with urls: one page at a time")
+        for what in ("picture", "press"):
+            if a.get("urls") and a.get(what):
+                raise ValueError(f"{what} works with url, not with urls: one page at a time")
         if a.get("url"):
             return await self._visit(actor, a, case, self.policy.max_page_chars)
         if not self._web(case):
@@ -755,23 +780,24 @@ class PolicyGateway:
                          "investigator to add it to the case")
         render, more = None, {}
         look = None
-        if a.get("render") or a.get("picture") or a.get("scroll"):
+        press = tuple(a.get("press", ()))
+        if a.get("render") or a.get("picture") or a.get("scroll") or press:
             from ..core import webrender
             if why := webrender.unavailable(case.config):
                 more["render_note"] = f"render is not available here ({why}): page without JavaScript"
             else:
-                render = partial(webrender.render, case.config)
-                if a.get("picture") or a.get("scroll"):
-                    look = webrender.Look(a.get("scroll", 0), a.get("picture", False))
-                    render = partial(render, look=look)
+                look = webrender.Look(a.get("scroll", 0), a.get("picture", False), press)
+                render = partial(webrender.render, case.config, look=look)
         now, rendered = self.clock(), render is not None
         page = self.pages.recall(case, ent.value, rendered, now) if a.get("offset") or a.get("find") else None
         if page is not None and look and (look.picture and "picture" not in page
-                                          or look.scroll > page.get("asked_scroll", 0)):
+                                          or look.scroll > page.get("asked_scroll", 0)
+                                          or press and press != page.get("asked_press")):
             page = None                                     # that one was read without
         if page is None:
             page = {}
-            cls = reader(page, render=render, came_from=self.pages.came_from(case, ent.value), look=look)
+            cls = reader(page, render=render, came_from=self.pages.came_from(case, ent.value),
+                         by_visitor=self.pages.by_visitor(case, ent.value), look=look)
             runtime = Runtime(case_name=case.name, store=case.store, files=case.files, config=case.config,
                               case_settings=case.settings, registry={cls.name: cls}, transport=case.transport)
             gen = runtime.run(ent, input_text=ent.value, modules=[cls.name], level_max="direct", actor=actor,
@@ -782,12 +808,14 @@ class PolicyGateway:
             if not page:
                 raise RuntimeError("; ".join(str(e["message"]) for e in done["errors"]) or "nothing was read")
             if look:
-                page["asked_scroll"] = look.scroll
+                page |= {"asked_scroll": look.scroll, "asked_press": look.press}
             self.pages.remember(case, ent.value, rendered, now, page)
             here = Entity("url", page["url"]).id if page["access"] == "ok" else ""
-            self.pages.offer(case, [page["url"], *page["page"].links] if here else [], here)
             if here:
                 links = page["page"].links.values()
+                offers, visitors = _offers(page, here)
+                self.pages.offer(case, [page["url"], *page["page"].links, *_led_to(page)], here, visitors)
+                self.pages.keep_offers(case, offers, visitors)
                 # on a server of many people the frame can be somebody else's page
                 name = page["url"].partition("://")[2].partition("/")[2].partition("/")[0]
                 frame = page.get("frame", "")
@@ -901,6 +929,14 @@ class PolicyGateway:
                           for n in case.store.notes() if n["entity_id"] in ids][-MAX_NOTES * 2:],
                 "gone": [{"id": k, **v} for k, v in case.gone().items() if k in shown],
                 **self._look_hint(case, ents)}
+
+    async def _t_leads(self, actor: str, a: dict[str, Any], case: Any) -> Any:
+        """What is left to look at. Facts for a choice: nothing is run."""
+        from ..core.leads import leads
+        web, tools = self._web(case), self.policy.tools
+        offers, visitors = self.pages.offers(case)
+        return leads(case, web=web and "open_page" in tools, images=self._images(case) and "look" in tools,
+                     limit=min(a.get("limit", 30), self.policy.max_items), offers=offers, visitors=visitors)
 
     async def _t_entity_get(self, actor: str, a: dict[str, Any], case: Any) -> Any:
         ent = case.entity(a["entity_id"])

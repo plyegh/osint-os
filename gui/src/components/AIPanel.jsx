@@ -4,7 +4,7 @@ import { chats, draftKey, useDraftOf } from '../lib/drafts.js';
 import { problem } from '../lib/errors.js';
 import { useT } from '../lib/i18n.js';
 import { keepNewest, takePictures } from '../lib/pictures.js';
-import { jsonText, visible } from '../lib/safe.js';
+import { externalUrl, jsonText, middle, visible } from '../lib/safe.js';
 import { ApprovalQueue } from './Approval.jsx';
 import { AiConsent, AssistantCard } from './Assistant.jsx';
 import { LevelBadge, Zoomable } from './common.jsx';
@@ -61,6 +61,41 @@ export function MarkdownLite({ text, onOpen }) {
   return <div className="md">{blocks}</div>;
 }
 
+/** Pages that a web search found or an answer cites. The text comes from strangers: never a live link. */
+function PageList({ pages, onOpen }) {
+  const { t } = useT();
+  return (
+    <ul className="web-pages small">
+      {pages.filter((p) => externalUrl(p?.url).ok).slice(0, 20).map((p) => (
+        <li key={p.url}>
+          {p.title && <>{visible(p.title)} </>}<span className="mono muted wrap">{middle(p.url, 80)}</span>
+          <button type="button" className="btn ghost small" onClick={() => onOpen(p.url)}>{t('common.open')}</button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const SEARCH_ERRORS = new Map([['max_uses_exceeded', 'ai.searchLimit'], ['too_many_requests', 'ai.searchBusy']]);
+
+/** The web search of the AI company itself: what it looked for, always in sight, and what it found. */
+function SearchCard({ c, onOpen }) {
+  const { t } = useT();
+  const [open, setOpen] = useState(false);
+  const r = c.result;
+  const pages = Array.isArray(r?.data?.results) ? r.data.results : [];
+  return (
+    <div className={`toolcall ${c.status}`}>
+      <button type="button" className="toolcall-head" aria-expanded={open} disabled={!pages.length} onClick={() => setOpen(!open)}>
+        <span>{t('ai.search')}</span> <span className="wrap">{visible(c.args?.query)}</span>
+        <span className="muted"> · {!r ? t('ai.running') : r.ok ? t('ai.searchFound', { n: pages.length }) : t(SEARCH_ERRORS.get(r.code) || 'ai.searchFailed')}</span>
+        {pages.length > 0 && <span aria-hidden="true">{open ? '▾' : '▸'}</span>}
+      </button>
+      {open && <div className="toolcall-body"><p className="muted small">{t('ai.untrusted')}</p><PageList pages={pages} onOpen={onOpen} /></div>}
+    </div>
+  );
+}
+
 function ToolCallCard({ c }) {
   const { t } = useT();
   const [open, setOpen] = useState(false);
@@ -91,6 +126,12 @@ function ToolCallCard({ c }) {
       {c.dropped && <p className="seen muted small">{t('ai.seenDropped')}</p>}
     </div>
   );
+}
+
+/** What an answer cites, each address once. */
+export function addPages(had, more) {
+  const all = [...(had || []), ...(Array.isArray(more) ? more : [])].filter((p) => typeof p?.url === 'string');
+  return all.filter((p, i) => all.findIndex((q) => q.url === p.url) === i).slice(0, 20);
 }
 
 export function AIPanel({ caseInfo, hasPictures, onOpenExternal, onOpenSettings, approvals, approvalsError, receipts, netMode,
@@ -151,6 +192,8 @@ export function AIPanel({ caseInfo, hasPictures, onOpenExternal, onOpenSettings,
             const got = takePictures(ev.result);
             setItems((xs) => keepNewest(xs.map((x) => (x.tool && x.tool.id === ev.id ? { tool: { ...x.tool, status: 'done', ...got } } : x))));
           }
+          else if (ev.type === 'sources') patchLast((m) => ({ ...m, sources: addPages(m.sources, ev.items) }));
+          else if (ev.type === 'web_search_refused') setItems((xs) => (xs.some((x) => x.note === 'ai.searchRefused') ? xs : [...xs, { note: 'ai.searchRefused' }]));
           else if (ev.type === 'approval_required') onApprovalHint();
           else if (ev.type === 'ai_web_required') setItems((xs) => [...xs, { consent: 'ai_web' }]);
           else if (ev.type === 'ai_images_required') setItems((xs) => [...xs, { consent: 'ai_images' }]);
@@ -202,17 +245,22 @@ export function AIPanel({ caseInfo, hasPictures, onOpenExternal, onOpenSettings,
       {external && caseInfo?.allow_external_llm && (
         <p className="banner info small">{t('ai.extNotice', { provider: PROVIDER_NAMES[prov.id] || visible(prov.name) })}</p>
       )}
+      {!blocked && caseInfo.ai_web && prov.web_search === false && <p className="muted small">{t('ai.noSearch')}</p>}
       {external && caseInfo && !caseInfo.allow_external_llm && <p className="banner warn small">{t('ai.extOff')}</p>}
       {queue}
       <div className="messages" ref={listRef} aria-live="off">
         {!caseInfo && <p className="muted">{t('ai.noCase')}</p>}
         {items.map((it, i) => {
+          if (it.tool?.name === 'web_search') return <SearchCard key={`t${i}`} c={it.tool} onOpen={onOpenExternal} />;
+          if (it.note) return <p key={`n${i}`} className="muted small">{t(it.note)}</p>;
           if (it.tool) return <ToolCallCard key={`t${i}`} c={it.tool} />;
           if (it.consent) return <AiConsent key={`w${i}`} kind={it.consent} caseInfo={caseInfo} onCaseSaved={onCaseSaved} />;
           if (it.error) return <p key={`e${i}`} className="inline-error small">{visible(it.error)}</p>;
           return it.role === 'user'
             ? <div key={i} className="msg user"><p className="wrap">{visible(it.text)}</p></div>
-            : <div key={i} className="msg assistant">{it.text ? <MarkdownLite text={it.text} onOpen={onOpenExternal} /> : busy && <span className="caret" aria-label="…" />}</div>;
+            : <div key={i} className="msg assistant">{it.text ? <MarkdownLite text={it.text} onOpen={onOpenExternal} /> : busy && <span className="caret" aria-label="…" />}
+              {it.sources?.length > 0 && <div className="cited"><p className="muted small">{t('ai.sources')}</p><PageList pages={it.sources} onOpen={onOpenExternal} /></div>}
+            </div>;
         })}
       </div>
       <form className="composer" onSubmit={send}>
