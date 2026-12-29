@@ -9,11 +9,11 @@ import { formatTs, middle, visible } from '../lib/safe.js';
 import { typeLabel } from '../lib/visual.js';
 import { EntityIcon, LoadError } from './common.jsx';
 
-const NONE = { items: [], total: 0, others: new Set(), error: null };
+const NONE = { items: [], total: 0, others: new Set(), refused: [], error: null };
 const LOOK_EVERY = 10_000;
 const rows = (v) => (Array.isArray(v) ? v : []);
 
-/** AI notes of the case: {items, total, others, error, retry}; `others`: items that an AI last judged to be somebody else.
+/** AI notes of the case: {items, total, others, refused, error, retry}; `refused`: settings that the program beside the case was missing; `others`: items that an AI last judged to be somebody else.
  *  An AI beside the window writes without a word to this page, so the number is looked at again; `onNew`: it is another one. */
 export function useAiNotes(caseName, version, onNew) {
   const [st, setSt] = useState(NONE);
@@ -28,7 +28,7 @@ export function useAiNotes(caseName, version, onNew) {
     api.get(path.aiNotes(caseName), { signal: ctl.signal })
       .then((d) => {
         known.current = Number(d?.total) || 0;
-        setSt({ items: rows(d?.items), total: known.current, others: new Set(rows(d?.someone_else)), error: null });
+        setSt({ items: rows(d?.items), total: known.current, others: new Set(rows(d?.someone_else)), refused: rows(d?.refused), error: null });
       })
       .catch((e) => { if (e.name !== 'AbortError') setSt((s) => ({ ...s, error: e })); });
     return () => ctl.abort();
@@ -40,6 +40,8 @@ export function useAiNotes(caseName, version, onNew) {
       if (document.hidden || known.current === null) return;
       api.get(`${path.aiNotes(caseName)}?limit=1`, { signal: ctl.signal }).then((d) => {
         const now = Number(d?.total) || 0;
+        const refused = rows(d?.refused);
+        setSt((s) => (s.refused.join() === refused.join() ? s : { ...s, refused }));
         if (now === known.current) return;
         known.current = now;
         tell.current?.();

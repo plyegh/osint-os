@@ -1,9 +1,12 @@
 """1.2.0: the conclusions of an AI, read in one place."""
 from __future__ import annotations
 
+import asyncio
+
 from fastapi.testclient import TestClient
 
 from osint_os import api
+from osint_os.ai.policy import Policy, PolicyGateway
 
 from .test_server import AUTH, make_case
 from .test_server import client as client  # a fixture
@@ -16,7 +19,8 @@ def test_ai_notes(client: TestClient) -> None:
     make_case(client)
     for value in ("a.example", "b.example", "c.example"):
         client.post("/api/cases/acme/entities", headers=AUTH, json={"type": "domain", "value": value})
-    assert client.get(URL, headers=AUTH).json() == {"total": 0, "items": [], "someone_else": []}
+    nothing = {"total": 0, "items": [], "someone_else": [], "refused": []}
+    assert client.get(URL, headers=AUTH).json() == nothing
     case = api.open_case("acme")
     try:
         for about, text, actor in (("a", "[someone_else] x", "gui"), ("a", "[someone_else] 1", "mcp:claude"),
@@ -42,3 +46,49 @@ def test_ai_notes_limits(client: TestClient) -> None:
         assert client.get(f"{URL}?limit={limit}", headers=AUTH).status_code == 422
     assert client.get("/api/cases/none/ai-notes", headers=AUTH).status_code == 404
     assert client.post(URL, headers=AUTH, json={}).status_code == 404
+
+
+def ask(tool: str, actor: str = "mcp:claude", policy: Policy | None = None, **args: object) -> str:
+    """A real call through the gateway: the words of its refusal are what ``refused`` looks for."""
+    gate = PolicyGateway(policy or Policy(), case_opener=api.open_case)
+    return asyncio.run(gate.call(actor, tool, {"case": "acme", **args})).get("code", "")
+
+
+def refused(client: TestClient) -> list[str]:
+    return client.get(URL + "?limit=1", headers=AUTH).json()["refused"]
+
+
+def allow(client: TestClient, **settings: bool) -> None:
+    assert client.patch("/api/cases/acme", headers=AUTH, json=settings).status_code == 200
+
+
+def test_refused_settings(client: TestClient) -> None:
+    make_case(client)
+    allow(client, allow_external_llm=True)
+    assert refused(client) == []
+    assert ask("look", "ai:xai", picture="image:x.png") == "ai_images_off"
+    assert refused(client) == []                    # the chat of Studio asks by itself
+    assert ask("look", picture="image:x.png") == "ai_images_off"
+    assert refused(client) == ["ai_images"]
+    assert ask("open_page", urls=["https://a.example/"]) == "ai_web_off"
+    assert refused(client) == ["ai_images", "ai_web"]
+    allow(client, ai_images=True)
+    assert refused(client) == ["ai_web"]
+    allow(client, ai_images=False)                  # turned off on purpose: not asked again for the old call
+    assert refused(client) == ["ai_web"]
+    with api.open_case("acme") as case:             # an AI cannot clear the note
+        try:
+            case.update_settings(actor="mcp:claude", ai_web=True)
+        except PermissionError:
+            pass
+    assert refused(client) == ["ai_web"]
+
+
+def test_refused_by_the_administrator_or_long_ago_is_not_offered(client: TestClient, monkeypatch) -> None:
+    make_case(client)
+    allow(client, allow_external_llm=True)
+    assert ask("look", policy=Policy(allow_ai_images=False), picture="image:x.png") == "ai_images_forbidden"
+    assert refused(client) == []
+    assert ask("look", picture="image:x.png") == "ai_images_off"
+    monkeypatch.setattr("osint_os.studio.server.REFUSED_FOR", 0.0)
+    assert refused(client) == []

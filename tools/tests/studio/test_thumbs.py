@@ -10,8 +10,14 @@ from pathlib import Path
 
 import pytest
 
+from osint_os import api
+from osint_os.core.entities import Evidence
 from osint_os.core.module import BinResult
 from osint_os.studio import thumbs
+
+from .test_server import AUTH, make_case
+from .test_server import client as client  # a fixture
+from .test_server import static_dir as static_dir
 
 
 def png(w: int, h: int) -> bytes:
@@ -88,3 +94,51 @@ def test_cache(root: Path, monkeypatch) -> None:
 def test_real_ffmpeg(root: Path) -> None:
     out = get(root, root / "a.png")
     assert thumbs.image_size(out) == (320, 160)
+
+
+def test_preview_of_evidence(client, monkeypatch) -> None:
+    """The picture of a web page has no item of its own: the evidence shows it."""
+    boxes = []
+
+    async def fake(argv, **kw):
+        boxes.append(argv[argv.index("-vf") + 1])
+        return BinResult(0, png(800, 2500), b"", False)
+    monkeypatch.setattr(thumbs, "run_sandboxed", fake)
+    make_case(client)
+    with api.open_case("acme") as case:
+        shas = []
+        for data in (png(1280, 4000), b"<svg onload=alert(1)>"):
+            sha, size = case.files.put(data)
+            case.store.add_evidence(Evidence(sha256=sha, module="web.page", url="https://a.example/",
+                                             content_type="image/png", size=size, entity_ids=[]))
+            shas.append(sha)
+        loose, _ = case.files.put(png(2, 2))
+        file = case.files.path_for(shas[0])
+
+    def ask(sha: str, **kw):
+        return client.get(f"/api/cases/acme/evidence/{sha}/preview", **({"headers": AUTH} | kw))
+    r = ask(shas[0])
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+    assert thumbs.image_size(r.content) == (800, 2500) and "min(800,iw)" in boxes[0]
+    assert ask(shas[0], headers={}).status_code == 401
+    # no picture, not in the list of evidence, not there, no hash
+    assert [ask(x).status_code for x in (shas[1], loose, "a" * 64, "zz")] == [404, 404, 404, 400]
+    file.chmod(0o600)
+    file.write_bytes(png(1280, 3999))               # replaced on the disk
+    assert ask(shas[0]).status_code == 404
+    assert len(boxes) == 1
+
+
+def test_previews_in_memory_are_limited(root: Path, monkeypatch) -> None:
+    async def fake(argv, **kw):
+        return BinResult(0, png(9, 9) + b"x" * 1000, b"", False)
+    monkeypatch.setattr(thumbs, "run_sandboxed", fake)
+    monkeypatch.setattr(thumbs, "CACHE_BYTES", 3000)
+
+    async def go() -> None:
+        t = thumbs.Thumbnails()
+        for i in range(5):
+            (root / f"{i}.png").write_bytes(png(8, 8 + i))
+            await t.get(root, str(root / f"{i}.png"))
+        assert 0 < sum(map(len, t._cache.values())) <= 3000
+    asyncio.run(go())

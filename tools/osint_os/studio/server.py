@@ -66,7 +66,7 @@ from ..core.store import IMPORTED
 from . import system
 from .security import COOKIE_NAME, CSRF_HEADER, Auth, GuardMiddleware, parse_cookie, read_token_fd
 from .streams import RunManager, RunState, sse_relay
-from .thumbs import NoThumbnail, Thumbnails
+from .thumbs import PREVIEW, NoThumbnail, Thumbnails
 
 log = logging.getLogger("osint_os.studio")
 
@@ -85,6 +85,10 @@ MAX_BODY = 1 << 20
 MAX_UPLOAD = 512 << 20     # an added case file or a case archive; streamed to disk, never held in memory
 UPLOAD_PATH = re.compile(r"/api/cases/(?:import|[^/]{1,64}/files)")
 IMPORT_PREFIX = ".tmp-import-"
+# how the gateway writes these refusals into the audit log (ai/policy.py, `_web_off` and `_images_off`)
+REFUSED = {"ai_web": "this case does not let an AI visit web pages",
+           "ai_images": "this case does not let an AI see its pictures"}
+REFUSED_FOR = 3600.0
 MAX_AI_NOTE = 8000        # text and ten addresses (ai/policy.py)
 UPLOAD_IDLE = 60.0         # seconds without a single byte: an upload that stalled is given up
 IMPORT_STALE = 6 * 3600.0  # seconds; an archive this old was left by a Studio that was killed
@@ -603,6 +607,24 @@ def drop_stale_imports(root: Path) -> None:
                 p.unlink()
 
 
+def refused_settings(case: Case) -> list[str]:
+    """Settings of this case that are off and that the AI program beside it was refused for a short time ago.
+    The chat of Studio asks by itself, and a refusal from before the investigator last decided does not
+    count."""
+    open_ = {k for k in REFUSED if not case.settings[k]}
+    found, since = [], time.time() - REFUSED_FOR
+    for row in reversed(case.audit(limit=1000) if open_ else []):
+        if not open_ or row["ts"] < since:
+            break
+        if row["action"] == "case.update_settings" and row["result"] == "ok":
+            open_ -= row["params"].keys()
+        elif row["action"] == "ai.tool" and row["actor"].startswith("mcp:"):
+            hit = {k for k in open_ if row["result"].startswith("denied: ") and REFUSED[k] in row["result"]}
+            open_ -= hit
+            found += hit
+    return sorted(found)
+
+
 # --------------------------------------------------------------------------- app factory
 def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, Any] | None = None,
                native_confirm: str = "active", static_dir: Path = STATIC_DIR,
@@ -941,15 +963,17 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
     @app.get("/api/cases/{name}/ai-notes", dependencies=authed)
     def ai_notes(name: str, limit: int = Query(500, ge=1, le=2000)) -> dict[str, Any]:
         """What an AI wrote into the case, the newest first. ``someone_else``: the items that an AI here (not
-        the sender of an imported case) last judged to be somebody else."""
+        the sender of an imported case) last judged to be somebody else. ``refused``: ``refused_settings``."""
         with _mapped_errors(), studio.case(name) as case:
             notes = case.store.notes()
+            refused = refused_settings(case)
         by_ai = [n for n in notes if n["actor"].removeprefix(IMPORTED).startswith(("ai:", "mcp:"))]
         keep = ("id", "entity_id", "ts", "actor")
         return {"total": len(by_ai),
                 "items": [{**{k: n[k] for k in keep}, "text": n["text"][:MAX_AI_NOTE]}
                           for n in by_ai[::-1][:limit]],
-                "someone_else": [k for k, v in verdicts(notes).items() if v == "someone_else"]}
+                "someone_else": [k for k, v in verdicts(notes).items() if v == "someone_else"],
+                "refused": refused}
 
     @app.get("/api/cases/{name}/findings", dependencies=authed)
     def get_findings(name: str) -> list[dict[str, Any]]:
@@ -1006,6 +1030,24 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
             case.audit_event(ACTOR, "evidence.download", {"sha256": sha256})
         return FileResponse(path, media_type="application/octet-stream",
                             filename=f"{sha256}.bin", content_disposition_type="attachment")
+
+    @app.get("/api/cases/{name}/evidence/{sha256}/preview", dependencies=authed)
+    async def evidence_preview(name: str, sha256: str) -> Response:
+        """A JPEG or PNG of the evidence, decoded and re-encoded in the sandbox; never the file itself."""
+        def find() -> Path:
+            with studio.case(name) as case:
+                path = _evidence_file(case, sha256).resolve()
+                if case.store.get_evidence(sha256.lower()) is None or not case.files.unchanged(sha256):
+                    raise NoThumbnail("not the evidence that was saved")
+                return path
+
+        with _mapped_errors():
+            path = await asyncio.to_thread(find)
+            try:
+                png = await studio.thumbs.get(path.parent, str(path), box=PREVIEW)
+            except (OSError, RuntimeError) as e:        # no ffmpeg, no bubblewrap, disk full
+                raise _err(404, "no preview") from e
+        return Response(png, media_type="image/png")
 
     @app.get("/api/cases/{name}/evidence/{sha256}/verify", dependencies=authed)
     def evidence_verify(name: str, sha256: str) -> dict[str, Any]:

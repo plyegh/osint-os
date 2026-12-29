@@ -3,10 +3,11 @@ import { api, streamSSE } from '../lib/api.js';
 import { chats, draftKey, useDraftOf } from '../lib/drafts.js';
 import { problem } from '../lib/errors.js';
 import { useT } from '../lib/i18n.js';
+import { keepNewest, takePictures } from '../lib/pictures.js';
 import { jsonText, visible } from '../lib/safe.js';
 import { ApprovalQueue } from './Approval.jsx';
-import { AssistantCard, WebConsent } from './Assistant.jsx';
-import { LevelBadge } from './common.jsx';
+import { AiConsent, AssistantCard } from './Assistant.jsx';
+import { LevelBadge, Zoomable } from './common.jsx';
 
 const PROVIDER_NAMES = { anthropic: 'Anthropic (Claude)', openai: 'OpenAI', xai: 'xAI (Grok)', ollama: 'Ollama' };
 
@@ -81,11 +82,18 @@ function ToolCallCard({ c }) {
           )}
         </div>
       )}
+      {c.pictures?.map((p) => (
+        <figure key={p.sha256} className="seen">
+          <Zoomable src={p.src} title={t('ai.seen')} />
+          <figcaption className="muted small"><strong>{t('ai.seen')}</strong> · {p.width}×{p.height} · {t('ai.untrusted')}</figcaption>
+        </figure>
+      ))}
+      {c.dropped && <p className="seen muted small">{t('ai.seenDropped')}</p>}
     </div>
   );
 }
 
-export function AIPanel({ caseInfo, onOpenExternal, onOpenSettings, approvals, approvalsError, receipts, netMode,
+export function AIPanel({ caseInfo, hasPictures, onOpenExternal, onOpenSettings, approvals, approvalsError, receipts, netMode,
   onResolve, reduceMotion, tz, queueRef, onApprovalHint, composerRef, active, pane, paneTitle, onCaseSaved, onAssistantOpened }) {
   const { t } = useT();
   const [providers, setProviders] = useState(null);
@@ -139,9 +147,13 @@ export function AIPanel({ caseInfo, onOpenExternal, onOpenSettings, approvals, a
         onEvent: (_name, ev) => {
           if (ev.type === 'delta') patchLast((m) => ({ ...m, text: (m.text + String(ev.text || '')).slice(0, 200_000) }));
           else if (ev.type === 'tool_call') setItems((xs) => [...xs, { tool: { id: ev.id, name: ev.name, args: ev.args, status: 'running' } }]);
-          else if (ev.type === 'tool_result') setItems((xs) => xs.map((x) => (x.tool && x.tool.id === ev.id ? { tool: { ...x.tool, status: 'done', result: ev.result } } : x)));
+          else if (ev.type === 'tool_result') {
+            const got = takePictures(ev.result);
+            setItems((xs) => keepNewest(xs.map((x) => (x.tool && x.tool.id === ev.id ? { tool: { ...x.tool, status: 'done', ...got } } : x))));
+          }
           else if (ev.type === 'approval_required') onApprovalHint();
-          else if (ev.type === 'ai_web_required') setItems((xs) => [...xs, { web: true }]);
+          else if (ev.type === 'ai_web_required') setItems((xs) => [...xs, { consent: 'ai_web' }]);
+          else if (ev.type === 'ai_images_required') setItems((xs) => [...xs, { consent: 'ai_images' }]);
           else if (ev.type === 'error') setItems((xs) => [...xs, { error: String(ev.message || 'error') }]);
         },
       });
@@ -157,7 +169,7 @@ export function AIPanel({ caseInfo, onOpenExternal, onOpenSettings, approvals, a
     <ApprovalQueue approvals={caseApprovals} error={approvalsError} receipts={receipts} netMode={netMode}
       onResolve={onResolve} reduceMotion={reduceMotion} tz={tz} queueRef={queueRef} />
   );
-  const beside = <AssistantCard caseInfo={caseInfo} netMode={netMode} pane={pane} paneTitle={paneTitle} onCaseSaved={onCaseSaved} onOpened={onAssistantOpened} />;
+  const beside = <AssistantCard caseInfo={caseInfo} hasPictures={hasPictures} netMode={netMode} pane={pane} paneTitle={paneTitle} onCaseSaved={onCaseSaved} onOpened={onAssistantOpened} />;
   if (!perr && !providers) return <div className="ai-panel">{beside}{queue}</div>;      // nothing that moves away a moment later
   if (perr || !usableProviders.length) {
     return (
@@ -196,7 +208,7 @@ export function AIPanel({ caseInfo, onOpenExternal, onOpenSettings, approvals, a
         {!caseInfo && <p className="muted">{t('ai.noCase')}</p>}
         {items.map((it, i) => {
           if (it.tool) return <ToolCallCard key={`t${i}`} c={it.tool} />;
-          if (it.web) return <WebConsent key={`w${i}`} caseInfo={caseInfo} onCaseSaved={onCaseSaved} />;
+          if (it.consent) return <AiConsent key={`w${i}`} kind={it.consent} caseInfo={caseInfo} onCaseSaved={onCaseSaved} />;
           if (it.error) return <p key={`e${i}`} className="inline-error small">{visible(it.error)}</p>;
           return it.role === 'user'
             ? <div key={i} className="msg user"><p className="wrap">{visible(it.text)}</p></div>

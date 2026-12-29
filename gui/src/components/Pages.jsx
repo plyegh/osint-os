@@ -6,7 +6,7 @@ import { useT } from '../lib/i18n.js';
 import { useLoad } from '../lib/load.js';
 import { moduleTitle } from '../lib/modules.js';
 import { formatSize, formatTs, middle, shortHash, visible } from '../lib/safe.js';
-import { ActorBadge, EmptyState, LoadError, EntityChip, EntityIcon, ImportedNote } from './common.jsx';
+import { ActorBadge, EmptyState, LoadError, EntityChip, EntityIcon, ImportedNote, Zoomable } from './common.jsx';
 import { RunHistory } from './RunLog.jsx';
 import { ChangesView } from './Watch.jsx';
 
@@ -93,6 +93,7 @@ export function EvidencePage({ caseName, version, focusSha, onFocus, modules, on
             {verify[cur.sha256] === 'ok' && <p className="ok-text" role="status">{t('ev.verifyOk')}</p>}
             {verify[cur.sha256] === 'bad' && <p className="inline-error" role="status">{t('ev.verifyBad')}</p>}
             {!['ok', 'bad', 'busy', undefined].includes(verify[cur.sha256]) && <p className="inline-error" role="alert">{t('ev.verifyFailed')} {verify[cur.sha256]}</p>}
+            {/^image\/(png|jpeg)$/i.test(cur.content_type || '') && <Zoomable key={cur.sha256} src={`${path.evidence(caseName, cur.sha256)}/preview`} title={t('ev.preview')} className="ev-picture" />}
             <h3>{t('ev.linked')}</h3>
             <ul className="plain">
               {(cur.entity_ids || []).map((id) => {

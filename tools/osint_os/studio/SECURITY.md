@@ -46,8 +46,8 @@ page:   /auth (static, own JS file): read fragment, history.replaceState('/auth'
 
 ## Pictures, self-test file, file dialog (0.4.0)
 
-* `GET /api/cases/{name}/thumbnails/{entity_id}` is the only place where collected pictures reach
-  the page. Only regular JPEG/PNG files directly in `<case>/files` (no symlinks, at most 64 MiB and
+* `GET /api/cases/{name}/thumbnails/{entity_id}` is where collected pictures reach
+  the page (since 1.3.0 also the two ways under "Pictures and the AI"). Only regular JPEG/PNG files directly in `<case>/files` (no symlinks, at most 64 MiB and
   60 megapixels), decoded by ffmpeg with a fixed demuxer and decoder in the bubblewrap sandbox
   without network, re-encoded to a PNG of at most 320 px. The original bytes never reach WebKit;
   if anything fails there is no preview. CSP `img-src` is unchanged.
@@ -179,6 +179,7 @@ Claude Code or Codex, unmodified, in a terminal (VTE) that the shell puts beside
   without `allow_external_llm` the gateway shows it nothing of the case.
 * **Consent**: the page asks for `allow_external_llm` and `ai_web` in one question, before the first start in a case. Both are ordinary case settings: changed as
   actor `gui`, in the audit log, never by an AI. The question about web pages in the chat (`ai_web_required`) changes the same setting.
+  Pictures (`ai_images`, 1.3.0) are a question of their own, see "Pictures and the AI".
 * **Text in the terminal is untrusted.** Links hidden behind other text (OSC 8) are off. Only a visible http(s) address can be clicked; it is put
   together over broken lines, checked by `external_ok`, and opens after the native question like every other link; with `tor-strict` it is not opened.
   Copy and paste happen only on Ctrl+Shift+C and Ctrl+Shift+V.
@@ -193,3 +194,22 @@ Residual:
 * VTE parses what the program prints, in the process of the shell. The program shows collected text, so an error in VTE would be reached by it.
 * Text on a page can still mislead the model. The limits for that are in ai-gateway.md ("What an AI may put into an address or name").
 * On a system without `gir1.2-vte-2.91` the handler does not exist, and the page shows the command for a terminal.
+
+## Pictures and the AI (1.3.0)
+
+* **Consent**: `ai_images` is off until the investigator turns it on: a box in the first question (never ticked in advance, shown only when the case has a
+  picture or a file), a switch in the AI panel and in the case settings, the question in the chat (`ai_images_required`), or the note about a refusal. Each of
+  them shows the same words before the change: with an outside AI the pictures go to its company; nothing in a picture can be hidden, so an identity card, a card
+  number or a face is seen as it is; place and time stored in the file are not sent. "Allow both" in the first question never means pictures. An ordinary case
+  setting: actor `gui`, audit log, never by an AI, never by an import.
+* **The note about a refusal**: `ai-notes` has `refused`, the settings among `ai_web` and `ai_images` that are off and that a program beside the case
+  (`mcp:*`) was refused for within the last hour, after the last decision of the investigator. It is read from the audit log; no text of the AI is shown. An AI
+  can make the note appear by asking. It can neither change its words nor the setting, and × silences it for this window.
+* **What the AI has seen** (`tool_result.result.pictures`): the page takes `image/jpeg` and `image/png` only, checks base64, first bytes, size and hash format, and
+  puts them into an `img` as a `data:` address (CSP `img-src 'self' data:`, unchanged). At most 4 for one call, the newest 20 of a chat. They are marked as
+  collected data.
+* **Evidence that is a picture** (`GET …/evidence/{sha256}/preview`): only evidence of this case whose hash is still right, by the rules of the previews
+  above, as a new PNG of at most 800x2500 px and 8 MB. The original file never reaches WebKit. All previews in memory together: 32 MB.
+
+Residual: a picture that was sent cannot be taken back; turning the setting off counts from the next call. A picture can show text that looks like a message
+of Studio; it stays in its frame, under "What the AI has seen" or "Preview of the evidence".

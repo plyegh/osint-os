@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { addAll, AddFilesButton } from './components/AddFiles.jsx';
 import { AiNotesPanel, useAiNotes } from './components/AiNotes.jsx';
 import { AIPanel } from './components/AIPanel.jsx';
-import { useAssistant } from './components/Assistant.jsx';
+import { AiRefused, useAssistant } from './components/Assistant.jsx';
 import { caseLabel, CasesPage, NewCaseDialog } from './components/Cases.jsx';
 import { DeleteCaseDialog, RemoveItemDialog } from './components/Remove.jsx';
 import { Dialog, ExternalLinkDialog, ImportedNote, LiveNote, LoadError, openInShell, Toasts } from './components/common.jsx';
@@ -138,6 +138,8 @@ export default function App() {
   const findings = useFindings(caseName, dataVersion);
   const watches = useWatches(caseName, dataVersion);
   const aiNotes = useAiNotes(caseName, dataVersion, () => changed());
+  // not all items are loaded in a large case: then there may be some
+  const hasPictures = useMemo(() => graph.total > graph.nodes.size || [...graph.nodes.values()].some((n) => n.type === 'image' || n.type === 'file'), [graph.nodes, graph.total]);
   // what the investigator added stays as it is, whatever an AI says about it
   const others = useMemo(() => new Set([...aiNotes.others].filter((id) => graph.nodes.get(id)?.trust !== 'analyst')), [aiNotes.others, graph.nodes]);
   useEffect(() => {
@@ -621,6 +623,7 @@ export default function App() {
     if (caseRef.current === c.name) { setCaseName(null); setPrefs({ lastCase: null }); window.location.hash = '#/cases'; }
     loadCases();
   };
+  const caseSaved = (info) => { setCaseInfo(info); loadCases(); };
   const changed = () => { loadGraph(caseName, false); setDataVersion((v) => v + 1); };
 
   // ------------------------------------------------------------------ render
@@ -661,6 +664,7 @@ export default function App() {
             onAction={() => { note(caseName, { left: undefined }); enqueue(caseName, notice.left.jobs); }} />}
           {notice.files && <LeftNotice danger text={t('files.notAnalysed', { names: someNames(notice.files.names, t) })} action={t('common.retry')} onClose={() => note(caseName, { files: undefined })}
             onAction={() => { note(caseName, { files: undefined }); addFiles(notice.files.files); }} />}
+          <AiRefused key={`refused ${caseName || ''}`} refused={aiNotes.refused} caseInfo={caseInfo} onCaseSaved={caseSaved} />
           {guide && route !== 'guides' && (
             <div className="guide-line"><span className="guide-line-title">{t('guide.following', { title: guide.title })}</span>
               <button type="button" className="btn secondary small" onClick={() => go('guides', guide.id)}>{t('guide.back')}</button>
@@ -728,7 +732,7 @@ export default function App() {
             onFindings={() => openView('findings')} imported={caseInfo?.imported} hasPlaces={hasPlaces} tz={tz} />}
           {route === 'settings' && <SettingsPage section={loc.sub} setSection={(s) => go('settings', s)} system={system} net={net}
             systemError={systemError} refreshSystem={loadSystem} caseInfo={caseInfo}
-            onCaseSaved={(info) => { setCaseInfo(info); loadCases(); }} prefs={prefs} setPrefs={setPrefs} ceiling={ceiling}
+            onCaseSaved={caseSaved} prefs={prefs} setPrefs={setPrefs} ceiling={ceiling}
             setCeiling={(l) => setPrefs({ ceilings: { ...prefs.ceilings, [caseName]: l } })} running={live}
             version={version} tz={tz} onOpenExternal={openExternal} onKeys={() => setShowKeys(true)} onDelete={() => setDeleting(caseInfo)} />}
           </div>
@@ -753,11 +757,11 @@ export default function App() {
                 onOcrLangs={ocrLangs} onShowEvidence={(sha) => { setEvidenceFocus(sha); go('evidence'); }} tz={tz} />
             </div>
             <div className="dock-body" hidden={dock.tab !== 'ai'}>
-              <AIPanel key={caseName || ''} caseInfo={caseInfo} onOpenExternal={openExternal} onOpenSettings={() => go('settings', 'ai')}
+              <AIPanel key={caseName || ''} caseInfo={caseInfo} hasPictures={hasPictures} onOpenExternal={openExternal} onOpenSettings={() => go('settings', 'ai')}
                 approvals={approvals} approvalsError={approvalsError} receipts={receipts} netMode={netMode}
                 onResolve={resolveApproval} reduceMotion={prefs.reduceMotion} tz={tz} queueRef={queueRef}
                 onApprovalHint={loadApprovals} composerRef={composerRef} active={dock.tab === 'ai'}
-                pane={pane} paneTitle={pane.case ? caseTitleOf(pane.case) : ''} onCaseSaved={(info) => { setCaseInfo(info); loadCases(); }}
+                pane={pane} paneTitle={pane.case ? caseTitleOf(pane.case) : ''} onCaseSaved={caseSaved}
                 onAssistantOpened={() => setDock((d) => ({ ...d, open: false }))} />
             </div>
           </aside>
