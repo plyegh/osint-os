@@ -21,6 +21,7 @@ from ._textscan import TYPES, findings, left_out, look
 
 DEFAULT_MAX = 256 * 1024**2
 MAX_TEXT_FILE = 10 * 1024**2
+MAX_WEB_TEXT = 4_000_000        # characters: a page of the web can name a small PDF that unpacks to very much
 EXCERPT = 2000
 TEXT_SUFFIXES = frozenset({".txt", ".md", ".csv", ".tsv", ".log", ".json", ".xml",
                            ".srt", ".vtt", ".ics"})   # .eml: media.email_file
@@ -87,6 +88,10 @@ class DocumentText(Module):
             yield warn("no text in this document; if it is a scan, export the pages as images "
                        "and run media.ocr on them")
             return
+        if entity.attrs.get("url") and len(text) > MAX_WEB_TEXT:
+            text = text[:MAX_WEB_TEXT]
+            yield warn(f"a very long text from a web file: only the first {MAX_WEB_TEXT} characters are kept",
+                       "partial")
         ev = await ctx.save_evidence(text.encode("utf-8"), content_type="text/plain",
                                      note=f"{n}: extracted text", entity_ids=[entity.id])
         yield ev

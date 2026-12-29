@@ -35,3 +35,8 @@ external tool no longer needs (apply.sh uninstalls what is not in the new lock o
                          when that release has no tag vX.Y.Z.
   <version>/reviewed     fingerprint of the build inputs that migrate.sh was written for. build-update.sh stops
                          when they changed again, and prints the new value. Update it only after reading the diff.
+
+A bundle that starts from an older release than the one before has the migrations of all releases in between
+(../join.py): every phase runs in the order of the versions, "undo" the other way round; of two lines about one package
+the newer counts. So a migration may not take for granted that its own release was ever installed, and "files" names
+paths of a system on which the steps before it have not run yet.

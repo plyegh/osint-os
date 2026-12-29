@@ -33,6 +33,8 @@ upstream commit SHA it parsed. Output `data/catalog/catalog.json`:
 * "free" and "no sign-up" only mean that upstream does not mark the item otherwise; the page must say so.
 * `suggest` ranking: input-type match, not dead, integrated first, hidden gems boosted,
   then GitHub activity.
+* `api.suggest` with a text that could only be a name or a keyword: words that `browse` understands (1.5.0) get its list, a sentence that it does not
+  understand (more than three words, or three in small letters) only items with all of its words, often none. Everything else goes by type.
 
 ## Python API (`osint_os.catalog`) — used by `osint_os.api.suggest`
 ```python

@@ -13,6 +13,7 @@ from urllib.parse import urlencode
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
+from ._certs import on_certificate, others, sites, told
 from ._common import as_dict, as_list, fetch_json, first, info, is_subdomain, mk, opt_int, rel, s, warn
 
 API = "https://api.certspotter.com/v1/issuances"
@@ -38,6 +39,16 @@ class CertSpotter(Module):
     probe = ("domain", "iana.org")  # always has a valid certificate, which every CT log shows
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
+        certs: dict[str, set[str]] = {}
+        async for x in self._read(ctx, entity, certs):
+            yield x
+        if found := others(certs, entity.value):
+            if dom := mk("domain", entity.value, self.name, certspotter=found):
+                yield dom
+            yield told("certspotter", found)
+
+    async def _read(self, ctx: Context, entity: Entity, certs: dict[str, set[str]]) -> AsyncIterator[Finding]:
+        """``certs`` is filled with the sites on each certificate."""
         n = self.name
         dom = entity.value
         pages = opt_int(ctx, n, "max_pages", 3, 1, 20)
@@ -79,7 +90,8 @@ class CertSpotter(Module):
                 if iid and iid.isdigit():
                     after = iid
                 names = []
-                for raw in as_list(it.get("dns_names"), 1000):
+                listed = as_list(it.get("dns_names"), 1000)
+                for raw in listed:
                     d = mk("domain", raw, n, evidence=ev) if isinstance(raw, str) else None
                     if d is None or not is_subdomain(d.value, dom):
                         continue
@@ -102,12 +114,13 @@ class CertSpotter(Module):
                     not_before=s(it.get("not_before"), 40),
                     not_after=s(it.get("not_after"), 40),
                     revoked=it.get("revoked") if isinstance(it.get("revoked"), bool) else None,
-                    names=first(sorted({d.value for d in names}), 100),
+                    **on_certificate(listed, n),
                     url=f"https://crt.sh/?sha256={fp.lower()}",
                 )
                 if cert is None or cert.value in seen_certs:
                     continue
                 seen_certs.add(cert.value)
+                certs[cert.value] = sites(cert.attrs["names"], n)
                 yield cert
                 for d in first(names, 100):
                     yield rel(cert, d, "issued_for", n)

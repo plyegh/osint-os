@@ -17,14 +17,29 @@
 | 대상에 접속하는 조사를 허락할 때 | 대상 | 요청 내용과 내 IP 주소 |
 | 반복 확인 (기본은 꺼짐) | 같은 출처 | 정한 시간마다 같은 내용 |
 | 업데이트와 매일 하는 보안 점검 | Kali, Debian, CISA, FIRST(EPSS), OSV | 내 IP 주소. OSV와 EPSS에는 확인할 패키지 이름과 취약점 번호도 보냅니다 |
-| 케이스에 외부 AI를 허용할 때 | 직접 고른 AI 회사 | 질문과 AI가 읽은 케이스의 결과 |
+| 케이스에 외부 AI를 허용할 때 | 직접 고른 AI 회사 | 질문과 AI가 읽은 케이스의 결과. 허용했다면 케이스의 사진도 보냅니다 |
 | Claude Code나 Codex를 시작할 때 | npm (처음 한 번 내려받기), 그다음 Anthropic이나 OpenAI | npm에는 내 IP 주소. AI 회사에는 내 계정과 실제 IP 주소. "Tor"를 골라도 AI 회사에는 실제 주소가 보입니다 |
-| 케이스에서 AI가 웹페이지를 열도록 허용할 때 | AI가 여는 사이트와 그 페이지가 자료를 불러오는 서버 | 페이지 주소와 내 IP 주소. Tor를 쓰면 Tor 출구의 주소 |
+| Claude Code나 Codex가 자체 웹 검색을 쓸 때. AI가 웹페이지를 열도록 허용한 케이스에서만 묻지 않고 씁니다. 그 밖에는 Claude Code가 먼저 묻고, Codex는 검색하지 못합니다 | Anthropic이나 OpenAI, 그리고 그 회사가 쓰는 검색 서비스일 수 있음 | 검색어. 케이스에 있는 이름이 들어갈 수 있습니다 |
+| API 키로 쓰는 Claude나 OpenAI가 Studio 대화에서 웹을 검색할 때. AI가 웹페이지를 열도록 허용한 케이스에서만 검색합니다 | Anthropic이나 OpenAI, 그리고 그 회사가 쓰는 검색 서비스일 수 있음 | 검색어. 케이스에 있는 이름이 들어갈 수 있습니다. 케이스의 기록에도 남습니다 |
+| 케이스에서 AI가 웹페이지를 열도록 허용할 때 | AI가 여는 사이트와 그 페이지가 자료를 불러오는 서버 | 페이지 주소와 내 IP 주소. Tor를 쓰면 Tor 출구의 주소. AI는 페이지에 있는 사진과 문서도 케이스로 가져올 수 있고, 거기서 읽은 내용은 그 AI 회사로 갑니다 |
 | 가상 머신에서 복사 붙여넣기 공유를 켤 때 | 내 컴퓨터(호스트) | OSINT OS에서 복사한 내용. OSINT OS의 프로그램도 호스트에서 복사한 내용을 읽을 수 있습니다 |
 | Firefox로 페이지를 열 때 | 그 웹사이트 | 모든 브라우저가 보내는 정보. "Tor 전용"이 아니면 Firefox는 Tor를 쓰지 않습니다 |
 | 시계를 맞출 때 | 네트워크나 Debian의 시간 서버 | 내 IP 주소 |
 
 출처마다 개인정보 처리방침이 다릅니다. 이 프로젝트는 그 요청을 볼 수 없고, 그곳에 남은 내용을 지울 수도 없습니다.
+
+## Claude Code와 Codex의 대화
+
+두 프로그램은 모든 케이스의 대화를 이 컴퓨터의 `/var/lib/osint-ai/.claude`와 `/var/lib/osint-ai/.codex`에 직접
+보관합니다. 케이스의 내용이 들어 있을 수 있고, 케이스나 항목을 지워도 남습니다. 모두 지우려면 프로그램을 닫고 터미널에서
+이 명령을 실행하세요. 로그인은 그대로 남습니다.
+
+```
+sudo find /var/lib/osint-ai/.claude /var/lib/osint-ai/.codex -mindepth 1 -maxdepth 1 ! -name .credentials.json ! -name settings.json ! -name auth.json ! -name config.toml -exec rm -rf {} +
+```
+
+AI가 스스로 만든 파일이 있으면 `/var/lib/osint-ai/work`에 있습니다. Anthropic이나 OpenAI에 저장된 내용은 이 명령으로
+지워지지 않으니 그 회사의 계정에서 확인하세요.
 
 ## 케이스에 나오는 사람들
 

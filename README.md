@@ -18,7 +18,7 @@
 ![Start screen of OSINT Studio: pick what you have, such as a photo, a username or a website](docs/design/screenshots/start-en.png)
 
 OSINT OS is based on Kali Linux. Paste a link, a name or an address, or add a file. It looks up public
-sources, keeps the evidence and helps you write the report.
+sources, keeps the evidence and helps you write the report. If you like, Claude Code or Codex investigates beside you in the open case.
 
 ## What you get
 
@@ -27,7 +27,7 @@ sources, keeps the evidence and helps you write the report.
 | **OSINT Studio** | Desktop app with cases, findings, graph, map, step-by-step guides and reports. English and Korean. |
 | **`osint` command** | The same engine in the terminal: `osint run --case demo example.com`. [All commands](docs/contracts/cli.md) |
 | **Tools** | Maigret, theHarvester, ExifTool and others, in fixed and checked versions. A searchable catalog lists about 1,960 more. |
-| **AI, if you want it** | Claude Code or Codex works beside your case, signed in with your own account, or use your own provider. It opens web pages only in cases where you allow it; scans always need your approval. [How it works](docs/AI.md) |
+| **AI, if you want it** | Claude Code or Codex, with your own account: it follows a user name, a shop or a picture through public pages and writes its conclusions, with sources, into the case. It opens web pages only in cases where you allow it; scans always need your approval. [How to start](docs/AI.md) |
 
 ![Graph of a case: domains, addresses and how they are connected](docs/design/screenshots/graph-en.png)
 
@@ -49,7 +49,7 @@ sources, keeps the evidence and helps you write the report.
 
    This shows that the file is complete. [How to check who built it](SECURITY.md#verifying-a-release)
 
-3. **Create a virtual machine**: Debian 64-bit, 2 CPUs, 4 GB of memory, a 30 GB disk, network **NAT**.
+3. **Create a virtual machine**: Debian 64-bit, 2 CPUs, 4 GB of memory (8 GB with AI), a 30 GB disk, network **NAT**.
 4. **Start it from the ISO** and choose one:
    - **Install OSINT OS (easy)**: asks three questions and encrypts the disk.
    - **Live system**: to try it out. User and password are `osint`. Everything is gone at shutdown.

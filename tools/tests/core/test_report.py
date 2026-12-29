@@ -45,6 +45,17 @@ def test_html_escapes_everything(case: Case) -> None:
     assert "complete and unchanged" in html
 
 
+@pytest.mark.parametrize("lang, name", [("en", "written by an AI"), ("ko", "AI가 적음")])
+def test_what_an_ai_typed_in_names_its_source(case: Case, lang: str, name: str) -> None:
+    case.store.upsert_entity(Entity("domain", "from-ai.example", sources=["ai", "ai.other"]))
+    for fmt in ("html", "md"):
+        row = next(x for x in render(case, fmt, lang, ALL).decode().splitlines() if "from-ai.example" in x)
+        assert name in row and "ai.other" in row
+    data = json.loads(render(case, "json", lang, ALL))
+    assert [e["sources"] for e in data["entities_by_type"]["domain"] if e["value"] == "from-ai.example"] == [
+        ["ai", "ai.other"]]
+
+
 def _outside_code_spans(md: str) -> str:
     return re.sub(r"(`+) .*? \1", "", md)
 
@@ -223,12 +234,12 @@ def test_order_and_numbers(case: Case) -> None:
     page = case.report("html", options={"summary": "My conclusion", "author": "Me"}).read_text()
     marks = ["Me</dd>", "1. Summary and conclusion", "My conclusion", "2. Key findings", "Confirmed by",
              "does not match its name", "Not confirmed</h3>", "made by AI", "3. What could not",
-             "4. Analyst notes",
+             "4. Notes",
              "5. What changed", "6. Evidence", "Files examined", "7. Method", "no network used (1)"]
     at = [page.index(m) for m in marks]
     assert at == sorted(at)
     assert re.search(r"made by AI.*?<td>(E\d)</td>", page, re.DOTALL)
-    cut = page[page.index("3. What could not"):page.index("4. Analyst")]
+    cut = page[page.index("3. What could not"):page.index("4. Notes")]
     assert "took too long" in cut and "needs an access key" in cut and "a.png" in cut
     assert "Appendix" not in page and "/home/me" not in page
     n = next(e["number"] for e in json.loads(case.report("json").read_text())["evidence"]

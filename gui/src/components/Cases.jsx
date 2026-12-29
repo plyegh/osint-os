@@ -46,6 +46,7 @@ function CaseCard({ c, cases, onOpen, onDelete, onRetry, tz }) {
     <><button type="button" className="card case-card" onClick={() => onOpen(c.name)} aria-label={t('cases.open', { name: label })}>
       <span className="case-name">{label}</span>
       <span className="case-desc">{visible(c.description) || ' '}</span>
+      {c.description && c.description_by && <span className="actor-badge actor-ai">{t('ainote.by')}</span>}
       <span className="muted">{t('cases.entities', { n: c.entities })} · {t('cases.runs', { n: c.runs })}</span>
       {((c.scope || []).length > 0 || c.allow_external_llm) && (
         <span className="muted">{[(c.scope || []).length ? t('cases.scope', { n: c.scope.length }) : '', c.allow_external_llm ? t('cases.ext.on') : ''].filter(Boolean).join(' · ')}</span>

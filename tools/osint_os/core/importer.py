@@ -10,8 +10,8 @@ The archive is hostile input. Nothing in it is trusted:
 
 Not taken over: the permission for outside AI services, approvals (an approved one would open a door on
 this computer), the scope, the "analyst" mark (it lets an AI client send the name to DNS servers), local
-paths, reports (web pages; make them again) and the draft of the next one, the ticks in the guides, the
-schedule of watches. Notes are marked as the sender's
+paths, reports (web pages; make them again) and the draft of the next one, earlier versions of the summary of
+an AI, the ticks in the guides, the schedule of watches. Notes and that summary are marked as the sender's
 (``imported:`` before the author, and before the note of evidence), results about files and pictures too
 (``from_sender``, store.py), until the module that makes them runs here. The audit log is taken over as it is,
 its chain would break otherwise; the chain proves that nothing was changed after the fact, not who wrote it.
@@ -36,15 +36,28 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import IO, Any
 
-from . import audit, ocr_langs
-from .case import MAX_NOTE, Case, clean_title, looks_like_local_path, validate_name
+from . import ai_notes, ai_summary, audit, ocr_langs
+from .case import DESCRIPTION_BY, MAX_NOTE, Case, by_ai, clean_title, looks_like_local_path, validate_name
 from .entities import LEVEL_ORDER, Entity, InvalidEntity, Relation, entity_id
 from .errors import CaseDamaged, InvalidCaseName
 from .export import allowed_name
 from .findings import SEEN_KEY, STATUS_KEY, STATUSES
 from .fsutil import ensure_private_dir, held_dir, private_umask, remove_old
 from .schema import MIGRATIONS, _split, migrate
-from .store import _JSON_LIMIT, CHECKED_HERE, FILE_FACTS, FROM_SENDER, IMPORTED, PARTS, Store, _dumps
+from .store import (
+    _JSON_LIMIT,
+    CERTIFICATE,
+    CHECKED_HERE,
+    FILE_FACTS,
+    FROM_SENDER,
+    IMPORTED,
+    LAST_NOTE,
+    OTHERS,
+    PARTS,
+    Store,
+    _dumps,
+    sender_sightings,
+)
 
 MAX_TOTAL = 16 << 30            # unpacked
 MAX_FILE = 2 << 30
@@ -370,7 +383,7 @@ def _text(v: Any, limit: int = 4096, *, empty: bool = True) -> str:
 def _time(v: Any) -> float:
     if not isinstance(v, int | float) or not 0 <= v < _END_OF_TIME:
         raise _Bad("an impossible time")
-    return float(v)
+    return min(float(v), time.time())       # nothing of the sender is newer than the import
 
 
 def _count(v: Any) -> int:
@@ -429,15 +442,18 @@ def _results(rows: Any) -> None:
 _MARKED = frozenset({*PARTS, "exif", "ai_generated", "ocr_text", "hidden_text", "frame_times", "source_url"})
 
 
-def _sent(attrs: dict[str, Any], is_file: bool) -> dict[str, Any]:
-    """The attributes of an item, the results of the sender about a file or picture marked (store.py)."""
+def _sent(attrs: dict[str, Any], type_: str) -> dict[str, Any]:
+    """The attributes of an item, the results of the sender about a file, picture or certificate
+    marked (store.py)."""
     a = {k: v for k, v in attrs.items() if k not in (FROM_SENDER, CHECKED_HERE)}
     for part in PARTS:
         if isinstance(v := a.get(part), dict):
             a[part] = {**v, CHECKED_HERE: False}
         elif isinstance(v, list):
             a[part] = [{**x, CHECKED_HERE: False} if isinstance(x, dict) else x for x in v]
-    if names := sorted(a.keys() - (FILE_FACTS - {"source_url"}) if is_file else a.keys() & _MARKED):
+    marked = a.keys() - (FILE_FACTS - {"source_url"}) if type_ in ("file", "image") else \
+        a.keys() & (_MARKED | CERTIFICATE if type_ == "certificate" else _MARKED)
+    if names := sorted(marked):
         a |= {FROM_SENDER: names, CHECKED_HERE: False}
     return a
 
@@ -512,7 +528,7 @@ class _Rows:
             is_file = a.pop("path", None) is not None and type_ in ("file", "image")
             if is_file and (sha := a.get("sha256")) and isinstance(sha, str) and sha in self.added:
                 a["path"] = self.added[sha]
-            a = _sent(a, type_ in ("file", "image"))
+            a = _sent(a, type_)
             ent = Entity(type_, value)
             self.names[eid] = ent.value if type_ in ("file", "image") else ""
             self.insert("entities", eid, type_, ent.value, _dumps(a), _dumps(_texts(sources)),
@@ -524,6 +540,8 @@ class _Rows:
             rel = Relation(_text(src), _text(dst), _text(kind, 40), _text(source, 200), _json(attrs, dict),
                            _time(ts))
             rel.attrs.pop(CHECKED_HERE, None)
+            if theirs := sender_sightings({OTHERS: rel.attrs.pop(OTHERS, None)}):
+                rel.attrs[OTHERS] = theirs
             if rel.attrs.get("role") == "looks_alike" or kind == "located_at" and self.names.get(src):
                 rel.attrs[CHECKED_HERE] = False
             if rel.id != rid or src not in self.names or dst not in self.names:
@@ -591,6 +609,17 @@ class _Rows:
             elif key == ocr_langs.KEY:              # left out in a strange form: the default holds then
                 with contextlib.suppress(ValueError, TypeError):
                     keep[key] = ocr_langs.well_formed(v)
+            elif key == ai_summary.KEY:             # marked as the sender's, like the notes
+                if (theirs := ai_summary.imported(v, time.time())) is not None:
+                    keep[key] = theirs
+            elif key == DESCRIPTION_BY:             # an AI wrote the description: still so, says the sender
+                if by_ai(v):
+                    keep[key] = IMPORTED + v.removeprefix(IMPORTED)
+            elif kind + ":" == ai_notes.WAS and fid.isdecimal() and len(fid) < 16:
+                if (was := ai_notes.imported_text(v)) is not None:
+                    keep[key] = was
+            elif key == LAST_NOTE:
+                keep[key] = _count(v)
             elif key in ("report", "guides"):       # the sender's text and author, the sender's work steps
                 continue
             elif kind + ":" in (STATUS_KEY, SEEN_KEY):
@@ -762,8 +791,9 @@ def _rebuild(fh: IO[bytes], size: int, tmp: Path, name: str | None, root: Path |
         store.audit_append(actor, "case.import", {
             "name": name, "from_case": top, "files": len(files), "database_sha256": files["case.db"],
             "archive_sha256": archive_sha256, "missing_evidence": missing,
-            "not_taken_over": ["allow_external_llm", "ai_web", "approvals", "scope", "trust", "local paths",
-                               "reports", "report draft", "guide ticks", "watch schedule"]})
+            "not_taken_over": ["allow_external_llm", "ai_web", "ai_images", "approvals", "scope", "trust",
+                               "local paths", "reports", "report draft", "earlier AI summaries",
+                               "guide ticks", "watch schedule"]})
     finally:
         store.close()
     _check_usable(case_dir)

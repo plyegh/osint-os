@@ -14,6 +14,36 @@ Top-level domains (osint_os/core/_tlds.py)
   Names from the ICANN section of the Public Suffix List, https://publicsuffix.org/
   Mozilla Public License 2.0, https://www.mozilla.org/MPL/2.0/
 
+Towns of the world, to name the nearest one of a position (osint_os/data/places.bin)
+  GeoNames, https://www.geonames.org/
+  Creative Commons Attribution 4.0 International, https://creativecommons.org/licenses/by/4.0/
+  Provided "as is" without warranty or any representation of accuracy, timeliness or completeness.
+  Changed: coordinates rounded, second-level regions left out, regions of South Korea and some names of its
+  towns replaced, packed in another form. Taken out of two packages of PyPI, whose programs are not contained:
+  reverse_geocoder 1.5.1, Ajay Thampi, LGPL (https://github.com/thampiman/reverse-geocoder), the world in 2015;
+  geonamescache 3.0.2, MIT, text below, South Korea in 2026.
+  Hashes and the way it is made: tools/scripts/make_places.py in the source of OSINT OS.
+  Licence of geonamescache:
+
+    Copyright (C) 2021 by Ramiro Gómez (https://ramiro.org/)
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy of
+    this software and associated documentation files (the "Software"), to deal in
+    the Software without restriction, including without limitation the rights to
+    use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+    the Software, and to permit persons to whom the Software is furnished to do so,
+    subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+    FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+    COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+    IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+    CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 Outlines of the world map in OSINT Studio
   Natural Earth 1:110m, https://www.naturalearthdata.com/. Public domain.
 

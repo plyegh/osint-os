@@ -44,7 +44,7 @@ gh attestation verify osint-os-<버전>-arm64.iso --repo plyegh/osint-os \
 
 1. **+**, **Virtualize**, **Linux** 순서로 고릅니다. Emulate가 아닙니다.
 2. **Use Apple Virtualization**은 끄고, arm64 ISO를 Boot ISO Image로 고릅니다.
-3. 메모리 4096MB 이상, CPU 4개, 저장 공간 40GB로 정합니다.
+3. 메모리 4096MB 이상(AI까지 쓰면 8192MB), CPU 4개, 저장 공간 40GB로 정합니다.
 4. 공유 폴더는 고르지 않습니다.
 5. 시작하기 전에 설정에서 Network를 **Shared Network**로 바꿉니다. Sharing의 디렉터리 공유는 **없음**으로 둡니다.
 6. Mac과 복사해서 붙여넣고 싶으면 Sharing의 클립보드 공유를 **켭니다** ([아래](#내-컴퓨터와-복사-붙여넣기)). 아니면 끕니다.
@@ -119,7 +119,9 @@ Mac에서는 Cmd+C, Cmd+V, OSINT OS에서는 Ctrl+C, Ctrl+V입니다. 터미널�
 
 ## 4. 처음 켰을 때
 
-처음 설정 창이 언어와 연결 방식을 묻고, 끝나면 OSINT Studio가 열립니다. UTM과 virt-manager에서는 복사 붙여넣기를 함께 쓸지도 묻습니다. 한국어를 고르면 한글 입력도 켜집니다. 사용법은 메뉴의 **사용 설명서**에 있습니다. Studio의 **설정**에서 **정보**를 눌러도 볼 수 있습니다.
+처음 설정 창이 언어와 연결 방식을 묻고, 끝나면 OSINT Studio가 열립니다. UTM과 virt-manager에서는 복사 붙여넣기를 함께 쓸지도 묻습니다. 사용법은 메뉴의 **사용 설명서**에 있습니다. Studio의 **설정**에서 **정보**를 눌러도 볼 수 있습니다.
+
+한국어를 고르면 **오른쪽 Alt**(Mac은 오른쪽 Option), 한/영 키, **Shift+Space**로 한글과 영어를 바꿉니다. Mac의 Caps Lock이나 지구본 키로는 바뀌지 않습니다.
 
 터미널에서는 이렇게 시작합니다.
 
@@ -130,7 +132,7 @@ osint run example.com                       # 공개된 출처에서 조사
 osint report --lang ko                      # 보고서 만들기
 ```
 
-AI를 쓰려면 Studio에서 케이스를 열고 **AI**를 눌러 Claude Code나 Codex를 고르세요. 터미널에서는 `osint ai claude`입니다. 처음 시작할 때 내려받습니다. 자세한 내용은 [AI가 작동하는 방식](AI.ko.md)에 있습니다.
+AI를 쓰려면 Studio에서 케이스를 열고 **AI**를 눌러 Claude Code나 Codex를 고르세요. 터미널에서는 `osint ai claude`입니다. 처음 시작할 때 내려받습니다. Claude Code는 유료 요금제나 Anthropic Console 계정이 있어야 하고, 두 프로그램 모두 **Tor 전용**에서는 쓸 수 없습니다. 자세한 내용은 [케이스에서 AI 쓰기](AI.ko.md)에 있습니다.
 
 설치한 시스템은 매일 보안 업데이트를 확인합니다. 메뉴의 **업데이트**나 `osint update`로 설치하고, `osint update --check`로 미리 볼 수 있습니다. `osint security`는 설치된 패키지의 알려진 취약점을 급한 순서로 보여 줍니다.
 
@@ -138,15 +140,15 @@ AI를 쓰려면 Studio에서 케이스를 열고 **AI**를 눌러 Claude Code나
 
 ## 5. 새 버전으로 업데이트하기
 
-케이스, 설정, API 키는 그대로 남습니다. 업데이트 파일 하나는 바로 다음 버전으로만 올립니다. 1.1.0 파일은 1.0.1에서만 쓸 수 있습니다. 여러 버전을 건너뛰었다면 파일을 차례로 설치합니다.
+케이스, 설정, API 키는 그대로 남습니다. 업데이트 파일은 만들 때 기준으로 삼은 버전 하나에서만 쓸 수 있습니다. 어떤 버전인지는 릴리스 페이지에 적혀 있습니다. 2.0.0 파일은 1.0.1에서 쓰고, 그 사이 버전에서 바뀐 내용이 모두 들어 있어서 하나씩 설치하지 않습니다. 1.1.0부터 1.7.0까지는 쓰고 있는 버전을 기준으로 만든 파일이 필요합니다. 다른 버전에서 실행하면 아무것도 바꾸지 않고 멈추면서 어떤 버전이 필요한지 알려 줍니다. 더 오래된 버전이라면 파일을 차례로 설치합니다.
 
 1. 가능하면 가상 머신의 스냅샷을 만듭니다.
-2. 가상 머신 안에서 릴리스 페이지의 `osint-os-update-1.1.0.tar.gz`를 받고, 그 페이지에 적힌 SHA-256을 복사합니다.
+2. 가상 머신 안에서 릴리스 페이지의 `osint-os-update-2.0.0.tar.gz`를 받고, 그 페이지에 적힌 SHA-256을 복사합니다.
 3. OSINT Studio를 닫습니다. 0.3.0에서 올릴 때는 연결 방식이 **직접 연결**이어야 합니다.
 4. 터미널에서 아래 명령 전체를 한 번에 실행합니다. 맨 끝은 복사한 SHA-256으로 바꿉니다.
 
    ```sh
-   sudo bash -c 'set -eu; d=$(mktemp -d /root/osint-update.XXXXXX); trap "rm -rf $d" EXIT; cp -- "$1" "$d/b.tgz"; echo "$2  $d/b.tgz" | sha256sum -c --quiet -; tar -C "$d" --no-same-owner -xzf "$d/b.tgz"; bash "$d"/osint-os-update-*/apply.sh ${3:-}' update ~/Downloads/osint-os-update-1.1.0.tar.gz PUT-THE-PUBLISHED-SHA256-HERE
+   sudo bash -c 'set -eu; d=$(mktemp -d /root/osint-update.XXXXXX); trap "rm -rf $d" EXIT; cp -- "$1" "$d/b.tgz"; echo "$2  $d/b.tgz" | sha256sum -c --quiet -; tar -C "$d" --no-same-owner -xzf "$d/b.tgz"; bash "$d"/osint-os-update-*/apply.sh ${3:-}' update ~/Downloads/osint-os-update-2.0.0.tar.gz PUT-THE-PUBLISHED-SHA256-HERE
    ```
 
    맨 끝에 ` --check`를 붙이면 바뀔 내용만 보여 주고 아무것도 바꾸지 않습니다.
@@ -157,7 +159,7 @@ AI를 쓰려면 Studio에서 케이스를 열고 **AI**를 눌러 Claude Code나
 
 업데이트는 이렇게 진행됩니다.
 
-- 필요한 새 패키지는 서명된 Kali 저장소에서 받습니다. 1.1.0으로 업데이트할 때는 작은 패키지 몇 개를 받으므로 네트워크가 필요합니다. 새 패키지가 없는 업데이트는 네트워크가 없어도 됩니다.
+- 필요한 새 패키지는 서명된 Kali 저장소에서 받습니다. 1.1.0으로 업데이트할 때는 작은 패키지 몇 개를 받으므로 네트워크가 필요합니다. 1.0.1에서 그 뒤의 버전으로 바로 올릴 때도 같습니다. 새 패키지가 없는 업데이트는 네트워크가 없어도 됩니다.
 - 직접 고친 `/etc`의 설정 파일은 그대로 두고, 새 버전을 옆에 `*.dpkg-dist`로 놓습니다.
 - 더 쓰지 않는 패키지는 지웁니다. 직접 설치한 프로그램까지 지워야 한다면 아무것도 바꾸지 않고 멈춥니다. 사용 중이라 남겨 둔 프로그램은 `/var/lib/osint-os/kept-packages`에 적습니다.
 - 버전을 고정해 둔 패키지는 건드리지 않습니다.

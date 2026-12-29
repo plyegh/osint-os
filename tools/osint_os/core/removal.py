@@ -1,10 +1,11 @@
 """Taking an item out of a case, and deleting a case (docs/releases/0.9.0.md, A3).
 
-Only the investigator can do either. The audit log is never touched: it keeps that the item was there, and
-the hash chain stays whole. Besides that the value of a removed item can still be in what belongs to something
+Only the investigator can do either. The audit log is never touched: it keeps that the item was there and what
+was asked about it, and the hash chain stays whole. It has no text that an AI wrote about the item, except in
+entries from before 2.0.0. Besides that the value of a removed item can still be in what belongs to something
 else: texts, attributes, notes, evidence and changes of other items, notes of their runs, title, description,
-scope and report draft of the case, and reports and exports made before. Nothing here is a secure erase of the
-disk.
+scope, report draft and AI summary of the case, and reports and exports made before. Nothing here is a secure
+erase of the disk.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import audit
+from . import ai_notes, audit
 from .detect import detect
 from .errors import CaseBusy, CaseDamaged, CaseNotFound
 from .findings import SEEN_KEY, STATUS_KEY, findings
@@ -139,6 +140,7 @@ def _forget(c: sqlite3.Connection, entity_id: str) -> None:
             if _names(json.loads(args), entity_id)
         ],
     )
+    ai_notes.forget(c, entity_id)
     for key, value in c.execute(
         "SELECT key, value_json FROM settings WHERE instr(key, ?) = 1", (SEEN_KEY,)
     ).fetchall():
@@ -188,6 +190,8 @@ def remove_entity(case: Case, entity_id: str, actor: str) -> dict[str, Any]:
         before = {f["id"] for f in findings(case)} if judged else set()
         relations, notes = store.relations(entity_id), store.notes(entity_id)
         copy = _own_copy(case, ent["attrs"])
+        if notes:
+            store.keep_note_numbers()
         # its relations, notes and watches go with it
         c.execute("DELETE FROM entities WHERE id = ?", (entity_id,))
         if (

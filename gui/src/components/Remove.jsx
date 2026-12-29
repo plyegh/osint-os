@@ -5,7 +5,7 @@ import { useT } from '../lib/i18n.js';
 import { useLoad } from '../lib/load.js';
 import { hasInvisible, middle, visible } from '../lib/safe.js';
 import { caseTitle } from './Cases.jsx';
-import { Dialog } from './common.jsx';
+import { CommandLine, Dialog } from './common.jsx';
 
 function Failed({ text }) {
   return text ? <p className="inline-error" role="alert">{text}</p> : null;
@@ -56,6 +56,9 @@ export function wordToType(c) {
 }
 const same = (a, b) => a.trim().normalize('NFC') === b.normalize('NFC');
 
+/** Claude Code and Codex keep their conversations in the home of osint-ai, those of all cases together. Sign-in and settings stay. */
+export const FORGET_CONVERSATIONS = 'sudo find /var/lib/osint-ai/.claude /var/lib/osint-ai/.codex -mindepth 1 -maxdepth 1 ! -name .credentials.json ! -name settings.json ! -name auth.json ! -name config.toml -exec rm -rf {} +';
+
 /** Delete a case (contract A3): its name is typed, so that it cannot happen by a slip. */
 export function DeleteCaseDialog({ c, label, onClose, onDone }) {
   const { t } = useT();
@@ -86,6 +89,7 @@ export function DeleteCaseDialog({ c, label, onClose, onDone }) {
       <p><strong className="wrap">{middle(label || caseTitle(c), 160)}</strong>{c.entities > 0 && <span className="muted"> · {t('cases.entities', { n: c.entities })}</span>}</p>
       <p>{t('delCase.what')}</p>
       <p className="warn-text">{t('delCase.notErase')}</p>
+      <details className="small"><summary>{t('delCase.ai')}</summary><p>{t('delCase.aiHow')}</p><CommandLine command={FORGET_CONVERSATIONS} /></details>
       <form id="delete-case" className="form" onSubmit={remove}>
         <label htmlFor="delete-word">{t('delCase.type')} <strong className="mono wrap">{visible(word)}</strong></label>
         <input id="delete-word" className="input" value={typed} data-autofocus autoComplete="off" spellCheck={false} maxLength={200} onChange={(e) => setTyped(e.target.value)} />

@@ -28,6 +28,7 @@ import httpx
 from ..config import read_net_mode
 from . import providers as P
 from .client import gateway_problem
+from .client import say as _t
 from .gatewayd import default_socket_path
 
 SUDO = "/usr/bin/sudo"   # absolute: never resolve sudo through $PATH
@@ -36,6 +37,7 @@ LOCKS = Path(os.environ.get("OSINT_AI_CLI_LOCKS", "/usr/share/osint-os/ai-clis")
 CLI_ROOT = Path("/opt/osint-os/ai-clis")
 INSTALL_HELPER = "/usr/lib/osint-os/ai/install-cli"
 NET_MODE_FILE = "/run/osint-os/net-mode"
+PENDING = Path("/run/osint-os/initial-password-pending")   # no password chosen yet: sudo refuses all
 TARGETS = {
     "claude": {"provider": "anthropic", "cli": "claude", "package": "@anthropic-ai/claude-code",
                "login": "inside Claude Code type /login (or use an Anthropic Console API key)"},
@@ -44,17 +46,12 @@ TARGETS = {
     "grok": {"provider": "xai", "cli": None},
     "ollama": {"provider": "ollama", "cli": None},
 }
+CLI_NAMES = {"claude": "Claude Code", "codex": "Codex"}
 EXIT_OK, EXIT_USAGE, EXIT_FAIL = 0, 2, 1
 
 
 def _say(msg: str) -> None:
     print(msg, file=sys.stderr)
-
-
-def _t(en: str, ko: str) -> str:
-    """The sentences a first start depends on, in the language of the system."""
-    lang = os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or ""
-    return ko if lang.startswith("ko") else en
 
 
 def tor_only(cli: str) -> bool:
@@ -98,28 +95,57 @@ def cli_installed(cli: str) -> bool:
 
 def install_cli(cli: str) -> bool:
     if cli_installed(cli):
-        _say(f"{cli}: pinned version {pinned_version(cli)} already installed.")
+        _say(_t(f"{cli} {pinned_version(cli)} is already installed.",
+                f"{cli} {pinned_version(cli)}가 이미 설치되어 있습니다."))
         return True
     if not (LOCKS / cli / "package-lock.json").is_file():
-        _say(f"{cli}: lockfile missing in {LOCKS / cli} (image incomplete)")
+        _say(_t(f"{cli} cannot be installed: this copy of OSINT OS is incomplete ({LOCKS / cli} is missing).",
+                f"{cli}를 설치할 수 없습니다. OSINT OS에 필요한 파일이 없습니다({LOCKS / cli})."))
+        return False
+    if PENDING.exists():
+        _say(_t(f"Choose your own password first; without it {cli} cannot be installed.\n"
+                "Menu OSINT OS > Set OSINT OS password. Then start again.",
+                f"먼저 비밀번호를 정하세요. 정하기 전에는 {cli}를 설치할 수 없습니다.\n"
+                "메뉴 OSINT OS > 비밀번호 설정에서 정한 뒤 다시 시작하세요."))
         return False
     sudo = SUDO
     if not Path(sudo).is_file() or not Path(INSTALL_HELPER).is_file():
-        _say(f"{cli}: cannot install (sudo or {INSTALL_HELPER} missing)")
+        _say(_t(f"{cli} cannot be installed: this copy of OSINT OS is incomplete "
+                f"(sudo or {INSTALL_HELPER} is missing).",
+                f"{cli}를 설치할 수 없습니다. OSINT OS에 필요한 파일이 없습니다(sudo나 {INSTALL_HELPER})."))
         return False
     if not sys.stdin.isatty():
-        _say(f"{cli}: installation needs your password; run `osint ai setup {cli}` in a terminal")
+        _say(_t(f"The installation needs your password. Run this in a terminal: osint ai setup {cli}",
+                f"설치하려면 비밀번호가 필요합니다. 터미널에서 실행하세요: osint ai setup {cli}"))
         return False
     package = f"{TARGETS[cli]['package']}@{pinned_version(cli)}"
     _say(_t(f"Installing {package} (about 100 MB, checked against its pinned hash). "
-            "sudo will ask for your password.",
-            f"{package}를 설치합니다. 약 100MB를 내려받고 해시를 확인합니다. 로그인 비밀번호를 입력하세요."))
+            "Type your login password, not the one of the disk. It is not shown while you type.",
+            f"{package}를 설치합니다. 약 100MB를 내려받고 해시를 확인합니다.\n"
+            "로그인 비밀번호를 입력하세요. 디스크 암호가 아닙니다. 입력하는 글자는 화면에 보이지 않습니다."))
     rc = subprocess.run([sudo, INSTALL_HELPER, cli], check=False).returncode  # nosec B603
     if rc != 0 or not cli_installed(cli):
-        _say(_t(f"{cli} was not installed (exit {rc}). The reason is in the lines above.",
-                f"{cli}를 설치하지 못했습니다(종료 코드 {rc}). 이유는 바로 위에 나와 있습니다."))
+        _say(_t(f"{cli} was not installed. ", f"{cli}를 설치하지 못했습니다. ") + _why(rc))
         return False
+    _say(_t(f"{cli} is installed.", f"{cli}를 설치했습니다."))
     return True
+
+
+def _why(rc: int) -> str:
+    """The exit status of install-cli (1: also that of sudo) as a sentence."""
+    if rc == 75:
+        return _t("The download failed. Check the connection and start again.",
+                  "내려받지 못했습니다. 인터넷 연결을 확인하고 다시 시작하세요.")
+    if rc == 65:
+        return _t("The file that came is not the expected one, so it was thrown away. Start again; if that "
+                  "does not help, try another network.",
+                  "받은 파일이 정해 둔 것과 달라서 버렸습니다. "
+                  "다시 시작해 보고, 그래도 안 되면 다른 네트워크에서 해 보세요.")
+    if rc == 1:
+        return _t("The password was wrong, or the installation was stopped. See the lines above.",
+                  "비밀번호가 틀렸거나 설치가 중단됐습니다. 위에 나온 내용을 확인하세요.")
+    return _t(f"The reason is in the lines above (exit {rc}).",
+              f"이유는 바로 위에 나와 있습니다(종료 코드 {rc}).")
 
 
 def ask_key(provider_id: str, *, optional: bool) -> bool:
@@ -127,7 +153,7 @@ def ask_key(provider_id: str, *, optional: bool) -> bool:
     if not sys.stdin.isatty():
         _say("No terminal: add the key in OSINT Studio -> Settings -> AI instead.")
         return False
-    hint = " (Enter to skip)" if optional else ""
+    hint = _t(" (Enter to skip)", "(건너뛰려면 Enter)") if optional else ""
     try:
         key = getpass.getpass(f"{name} API key{hint}: ")
     except (EOFError, KeyboardInterrupt):
@@ -189,6 +215,11 @@ def main(argv: list[str] | None = None) -> int:
         has_key = bool(P.lookup_key(pid))
         if has_key:
             _say(f"A {P.PROVIDERS[pid]['name']} key is already in the keyring.")
+        if t["cli"]:
+            _say(_t(f"{CLI_NAMES[target]} does not need an API key, it uses your own account: "
+                    "press Enter to skip. A key is only for the chat in Studio.",
+                    f"{CLI_NAMES[target]}에는 API 키가 필요 없습니다. 내 계정으로 로그인합니다. "
+                    "Enter를 눌러 건너뛰세요.\nAPI 키는 Studio 대화에서만 씁니다."))
         stored = ask_key(pid, optional=bool(t["cli"]) or has_key)
         if stored or has_key:
             P.set_provider(pid, enabled=True)
@@ -198,7 +229,8 @@ def main(argv: list[str] | None = None) -> int:
             ok = False
     problem = gateway_problem(default_socket_path()) if t["cli"] and ok else None
     if problem:
-        _say(f"\nPROBLEM: {problem}\nThen run `osint ai {target}`.")
+        _say(_t(f"\nPROBLEM: {problem}\nThen run `osint ai {target}`.",
+                f"\n문제: {problem}\n그다음 실행하세요: osint ai {target}"))
         return EXIT_FAIL
     if t["cli"] and ok:
         _say(f"\nStart it with `osint ai {target}` (runs as the separate user osint-ai, tools via the "

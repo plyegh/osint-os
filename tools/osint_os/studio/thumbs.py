@@ -15,11 +15,14 @@ from pathlib import Path
 from ..core.sandbox import run_sandboxed
 
 EDGE = 320
+PREVIEW = (800, 2500)         # of evidence: large enough to read the picture of a web page
 MAX_INPUT = 64 << 20
 MAX_PIXELS = 60_000_000
-MAX_OUTPUT = 1 << 20
+MAX_OUTPUT = 8 << 20
 CACHE = 64
+CACHE_BYTES = 32 << 20
 
+Box = tuple[int, int]
 Key = tuple[str, int, int]
 
 
@@ -57,25 +60,26 @@ def read_picture(root: Path, raw: str) -> tuple[Key, bytes]:
 
 class Thumbnails:
     def __init__(self) -> None:
-        self._cache: OrderedDict[Key, bytes] = OrderedDict()
+        self._cache: OrderedDict[tuple[Key, Box], bytes] = OrderedDict()
         self._slots = asyncio.Semaphore(2)
 
     def forget(self) -> None:
         """Something was deleted: no picture of it stays in memory."""
         self._cache.clear()
 
-    async def get(self, root: Path, raw: str) -> bytes:
+    async def get(self, root: Path, raw: str, *, box: Box = (EDGE, EDGE)) -> bytes:
         async with self._slots:
-            key, data = await asyncio.to_thread(read_picture, root, raw)
+            file, data = await asyncio.to_thread(read_picture, root, raw)
+            key = (file, box)
             if key not in self._cache:
-                self._cache[key] = await self._render(data)
-                while len(self._cache) > CACHE:
+                self._cache[key] = await self._render(data, box)
+                while len(self._cache) > CACHE or sum(map(len, self._cache.values())) > CACHE_BYTES:
                     self._cache.popitem(last=False)
             self._cache.move_to_end(key)
             return self._cache[key]
 
     @staticmethod
-    async def _render(data: bytes) -> bytes:
+    async def _render(data: bytes, box: Box) -> bytes:
         from ..modules.media._picture import TooBig, check_size, one_at_a_time
         png = data.startswith(b"\x89PNG")
         demuxer, decoder = ("png_pipe", "png") if png else ("jpeg_pipe", "mjpeg")
@@ -89,11 +93,11 @@ class Thumbnails:
                  "-protocol_whitelist", "file,pipe", "-max_pixels", str(MAX_PIXELS),
                  "-f", demuxer, "-c:v", decoder, "-i", "input", "-frames:v", "1", "-map_metadata", "-1",
                  "-vf",
-                 f"scale='min({EDGE},iw)':'min({EDGE},ih)':force_original_aspect_ratio=decrease:flags=area",
+                 f"scale='min({box[0]},iw)':'min({box[1]},ih)':force_original_aspect_ratio=decrease:flags=area",
                  "-pix_fmt", "rgb24", "-f", "image2pipe", "-c:v", "png", "pipe:1"],
                 allowed_bins=("ffmpeg",), timeout=20.0, network=False, workdir_files={"input": data})
         size = image_size(res.stdout) if res.stdout.startswith(b"\x89PNG") else None
-        if res.timed_out or res.returncode != 0 or size is None or max(size) > EDGE \
-                or len(res.stdout) > MAX_OUTPUT:
+        if res.timed_out or res.returncode != 0 or size is None \
+                or size[0] > box[0] or size[1] > box[1] or len(res.stdout) > MAX_OUTPUT:
             raise NoThumbnail("the picture could not be decoded")
         return res.stdout

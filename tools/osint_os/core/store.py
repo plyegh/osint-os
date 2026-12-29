@@ -8,15 +8,16 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import secrets
 import sqlite3
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from . import audit
+from . import ai_notes, audit
 from .entities import Entity, Evidence, Relation
 from .errors import CaseDamaged, CaseUnavailable
 from .fsutil import boot_and_start, pid_namespace, private_umask, process_alive
@@ -44,6 +45,11 @@ PARTS = ("c2pa", "codes")
 FILE_FACTS = frozenset({"path", "sha256", "size", "source_url"})        # known without any check
 #: Before the note of evidence, and the author of a note, that came with an archive. Nothing here writes it.
 IMPORTED = "imported:"
+#: setting: the highest number that a note had when notes were deleted
+LAST_NOTE = "last_note"
+#: note on the evidence of ``web.page`` (core/webpage.py) for an answer that was no page: not found, blocked
+_MISSING = re.compile(r"web\.page: (?:There is no page at this address\. )?HTTP (404|410)(?:, not_found|$)")
+_NOT_READ = re.compile(r"web\.page: HTTP [^,]{0,40}, (?!ok\b|frame\b)")
 
 
 def from_sender(attrs: dict[str, Any]) -> frozenset[str]:
@@ -66,6 +72,16 @@ def _made_here(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _of_certificate(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
+    """``old`` without its names when ``new`` has all of them (it counted them), or when they came with an
+    archive. crt.sh alone gives only some names: those of two answers add up."""
+    if "names" not in new:
+        return old
+    if "san_dns_count" in new:
+        old = {k: v for k, v in old.items() if k not in CERTIFICATE}
+    return _made_here(old, {**dict.fromkeys(CERTIFICATE), **new})
+
+
 def _union(a: list[Any], b: list[Any]) -> list[Any]:
     out, seen = [], set()
     for item in [*a, *b]:
@@ -76,15 +92,97 @@ def _union(a: list[Any], b: list[Any]) -> list[Any]:
     return out
 
 
+_AS_READ = frozenset({"repos", "languages", "posts", "fields"})
+#: A text while one says so, a list of texts when several do: who comes later does not replace the first.
+_SEVERAL = frozenset({"claimed_by"})
+#: What several sources report of the same two things, each at its own time and in its own way. The relations
+#: between profiles are not among them: there, two reports together say more than each (core/backlinks.py).
+SIGHTINGS = frozenset({"resolves_to", "subdomain_of", "hosted_on", "belongs_to", "uses_technology",
+                       "name_server", "mail_handled_by", "registered_by", "issued_for", "has_email"})
+OTHERS = "other_sightings"
+_ITSELF = 2
+#: what ``via`` says -> the module that reports it, in the infrastructure of a domain
+_VIA = {"urlscan": "infra.urlscan", "otx-pdns": "infra.otx_pdns", "ptr": "infra.ptr", "rdap": "infra.rdap",
+        "internetdb": "infra.internetdb", "shodan": "infra.shodan_host", "dnsrecon": "infra.dnsrecon",
+        "theharvester": "infra.theharvester", "wayback": "infra.wayback", "waymore": "infra.waymore",
+        "ripestat": "infra.ripestat", "team-cymru": "infra.asn"}
+#: What a source read of a certificate belongs together: names of one and a count of another say nothing.
+CERTIFICATE = frozenset({"names", "san_dns_count", "site_count"})
+
+
+def _listed(v: Any) -> list[Any]:
+    return v if isinstance(v, list) else [v]
+
+
 def merge_attrs(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
-    """Shallow merge: new keys win, lists are unioned (order preserved, de-duplicated)."""
+    """Shallow merge: new keys win, lists are unioned (order preserved, de-duplicated). Lists that show an
+    account at one time (``_AS_READ``) are replaced: a repository with a new star is no second one."""
     out = dict(old)
     for k, v in new.items():
-        if isinstance(v, list) and isinstance(out.get(k), list):
+        if k in _SEVERAL and v and out.get(k):
+            both = _union(_listed(out[k]), _listed(v))
+            out[k] = both if len(both) > 1 else both[0]
+        elif k not in _AS_READ and isinstance(v, list) and isinstance(out.get(k), list):
             out[k] = _union(out[k], v)
         else:
             out[k] = v
     return out
+
+
+def _currency(attrs: Mapping[str, Any]) -> tuple[int, str]:
+    """How well a report says what is so now: a record of the past (it names its date) comes after the word
+    of a third party (``via``), and that after what the source itself answered."""
+    when = attrs.get("seen") or attrs.get("last_seen")
+    return (0, str(when)[:19]) if when else (1 if attrs.get("via") else _ITSELF, "")
+
+
+def merge_sighting(source: str, old: dict[str, Any], by: str,
+                   new: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """(source, attributes) of a relation that ``source`` and now ``by`` report. The attributes belong to one
+    source: those of the most current one stand in front, the others below their source in ``OTHERS``. So the
+    date of an old scan is never read as the date of what the DNS says today, whoever came first."""
+    kept = old.get(OTHERS)              # of an imported case, it can be anything
+    others = {k: v for k, v in kept.items() if isinstance(v, dict)} if isinstance(kept, dict) else {}
+    old, new = {k: v for k, v in old.items() if k != OTHERS}, {k: v for k, v in new.items() if k != OTHERS}
+    source = source or by
+    a, b = _currency(old), _currency(new)
+
+    def keep(who: str, said: dict[str, Any]) -> None:
+        """What the same source said before gives way unless it is more current."""
+        if said:
+            others[who] = max(said, others.pop(who, said), key=_currency)
+    if a == b and (by == source or a[0] == _ITSELF):
+        old = merge_attrs(old, new)         # nothing in them names a time or a third party: they add up
+    elif by == source:
+        old, less = (new, old) if b > a else (old, new)
+        # Before 1.5.0 all reports were one, below the name of the first: this one is somebody else's.
+        if (who := _VIA.get(str(less.get("via")), source)) != source or a[0] != b[0]:
+            keep(who, less)
+    else:
+        if by in others:
+            new = max(new, others.pop(by), key=_currency)
+        if _currency(new) >= _currency(old):
+            source, old, by, new = by, new, source, old
+        keep(by, new)
+    return source, {**old, **({OTHERS: others} if others else {})}
+
+
+def sender_sightings(attrs: Mapping[str, Any], source: str | None = None) -> dict[str, dict[str, Any]]:
+    """``OTHERS`` of a relation that came with an archive, each below ``IMPORTED`` and its source. With
+    ``source``: what stood in front is one of them."""
+    kept = attrs.get(OTHERS)
+    said = sorted(((k, v) for k, v in kept.items() if isinstance(v, dict)),     # the last sender's word wins
+                  key=lambda x: not x[0].startswith(IMPORTED)) if isinstance(kept, dict) else []
+    if source is not None and (front := {k: v for k, v in attrs.items() if k != OTHERS}):
+        said.append((source, front))
+    return {IMPORTED + k.removeprefix(IMPORTED): v for k, v in said}
+
+
+def _first_here(source: str, old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
+    """Attributes of a relation that an archive brought and that is now reported here for the first time: ours
+    in front, the sender's below their own names. One check does not make the rest of it true."""
+    theirs = sender_sightings(old, source)
+    return {**{k: v for k, v in new.items() if k != OTHERS}, **({OTHERS: theirs} if theirs else {})}
 
 
 def _each(rows: list[sqlite3.Row]) -> Iterator[sqlite3.Row]:
@@ -347,6 +445,8 @@ class Store:
             d = ent.to_dict()
         else:
             old = _entity_row(row)
+            if ent.type == "certificate":
+                old["attrs"] = _of_certificate(old["attrs"], ent.attrs)
             d = {"id": eid, "type": ent.type, "value": old["value"],
                  "attrs": merge_attrs(_made_here(old["attrs"], ent.attrs), dict(ent.attrs)),
                  "sources": _union(old["sources"], list(ent.sources)),
@@ -376,6 +476,13 @@ class Store:
         return [_entity_row(r) for r in _each(self._q(
             f"SELECT * FROM entities{where} ORDER BY type, value, id LIMIT ? OFFSET ?",  # nosec B608
             (*args, *(max(0, min(int(n), 1_000_000)) for n in (limit, offset)))))]
+
+    def newest(self, items: int, relations: int) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
+        """At most so many (entities by id, relations): what the investigator entered, then the newest."""
+        found = self._q("SELECT * FROM entities ORDER BY trust = 'analyst' DESC, last_seen DESC, id LIMIT ?",
+                        (items,))
+        links = self._q("SELECT * FROM relations ORDER BY ts DESC, id LIMIT ?", (relations,))
+        return {r["id"]: _entity_row(r) for r in _each(found)}, [_relation_row(r) for r in _each(links)]
 
     def count_entities(self, q: str | None = None, type: str | None = None) -> int:
         """How many ``list_entities`` would give without a limit."""
@@ -416,14 +523,27 @@ class Store:
             if row is not None:
                 old = _relation_row(row)
                 old["attrs"].pop(CHECKED_HERE, None)
-                d.update(source=old["source"] or rel.source,
-                         attrs=merge_attrs(old["attrs"], dict(rel.attrs)), ts=max(old["ts"], rel.ts))
+                source, attrs = old["source"] or rel.source, old["attrs"]
+                if rel.kind in SIGHTINGS and old["ts"] <= self._came_at(c):
+                    source, attrs = rel.source, _first_here(source, attrs, dict(rel.attrs))
+                elif rel.kind in SIGHTINGS:
+                    source, attrs = merge_sighting(source, attrs, rel.source, dict(rel.attrs))
+                else:
+                    attrs = merge_attrs(attrs, dict(rel.attrs))
+                d.update(source=source, attrs=attrs, ts=max(old["ts"], rel.ts))
             c.execute(
                 "INSERT INTO relations(id, src, dst, kind, source, attrs_json, ts)"
                 " VALUES (?,?,?,?,?,?,?) ON CONFLICT(src, kind, dst) DO UPDATE SET"
                 " source=excluded.source, attrs_json=excluded.attrs_json, ts=excluded.ts",
                 (d["id"], d["src"], d["dst"], d["kind"], d["source"], _dumps(d["attrs"]), d["ts"]))
             return d
+
+    @staticmethod
+    def _came_at(c: sqlite3.Connection) -> float:
+        """When this case was imported, 0.0 when it was made here. No time in an archive is later."""
+        row = c.execute("SELECT json_extract(value_json, '$.at') FROM settings"
+                        " WHERE key = 'imported'").fetchone()
+        return float(row[0] or 0.0) if row else 0.0
 
     def relations(self, entity_id: str | None = None) -> list[dict[str, Any]]:
         if entity_id is None:
@@ -556,30 +676,92 @@ class Store:
             "SELECT params_json FROM audit WHERE action = 'run.start'"))
         return [n for n in nets if n in ("direct", "tor", "proxy")]
 
-    def failed_modules(self) -> dict[tuple[str, str], dict[str, Any]]:
-        """(entity id, module) -> the error of its last run, unless a later run succeeded."""
+    def came_until(self) -> int:
+        """The entry of the audit log with which this case was imported, 0 when it was made here. What comes
+        after it happened on this computer, whatever the times in the archive say."""
+        if not self.settings().get("imported"):
+            return 0
+        return int(self._q("SELECT COALESCE(MAX(seq), 0) FROM audit WHERE action = 'case.import'")[0][0])
+
+    def failed_modules(self, after: int = 0) -> dict[tuple[str, str], dict[str, Any]]:
+        """(entity id, module) -> the error of its last run, unless a later run succeeded. ``after``: only
+        what the audit log says behind this entry. A program that is missing here says nothing about an item
+        that the module has read in another way, before or after."""
         entity = {r["id"]: r["entity_id"] for r in self._q("SELECT id, entity_id FROM runs")}
         out: dict[tuple[str, str], dict[str, Any]] = {}
+        done: set[tuple[str, str]] = set()
         for r in self._q("SELECT action, params_json FROM audit WHERE action IN"
-                         " ('module.error', 'module.finish') ORDER BY seq"):
+                         " ('module.error', 'module.finish') AND seq > ? ORDER BY seq", (after,)):
             p = json.loads(r["params_json"])
             key = (entity.get(p.get("run_id")) or "", str(p.get("module", "")))
             out.pop(key, None)
-            if r["action"] == "module.error":
+            if r["action"] != "module.error":
+                done.add(key)
+            elif key not in done or p.get("code") != "not_installed":
                 out[key] = p
         return out
 
     def add_note(self, entity_id: str, text: str, actor: str) -> int:
         with self.tx() as c:
-            cur = c.execute("INSERT INTO notes(entity_id, ts, actor, text) VALUES (?,?,?,?)",
-                            (entity_id, time.time(), actor, text))
-            return int(cur.lastrowid or 0)
+            last = max(c.execute("SELECT COALESCE(MAX(id), 0) FROM notes").fetchone()[0], self._last_note(c))
+            c.execute("INSERT INTO notes(id, entity_id, ts, actor, text) VALUES (?,?,?,?,?)",
+                      (last + 1, entity_id, time.time(), actor, text))
+            return int(last + 1)
+
+    @staticmethod
+    def _last_note(c: sqlite3.Connection) -> int:
+        row = c.execute("SELECT value_json FROM settings WHERE key = ?", (LAST_NOTE,)).fetchone()
+        return int(row[0]) if row else 0
+
+    def keep_note_numbers(self) -> None:
+        """Before notes are deleted: their numbers are not given to others, for an AI and the audit log name
+        notes by them. A setting, so that older versions can read the case."""
+        with self.tx() as c:
+            last = c.execute("SELECT COALESCE(MAX(id), 0) FROM notes").fetchone()[0]
+            if last > self._last_note(c):
+                self.set_settings({LAST_NOTE: last})
+
+    def has_address(self, urls: Sequence[str], *, below: bool = False) -> bool:
+        """Was one of these addresses read, or does an attribute of something that was found hold it? A page
+        that did not answer as one (not found, blocked) was not read. ``below``: only whether a page was read
+        whose address begins with one of them."""
+        marks = " OR ".join(["substr(url, 1, length(?)) = ?" if below else "url = ?"] * len(urls))
+        args = [x for u in urls for x in ([u, u] if below else [u])]
+        if any(not _NOT_READ.match(r[0].removeprefix(IMPORTED)) for r in
+               self._q(f"SELECT note FROM evidence WHERE {marks}", tuple(args))):  # nosec B608
+            return True
+        if below:
+            return False
+        some = " OR ".join(["instr(attrs_json, ?)"] * len(urls))
+        return bool(self._q(  # what an AI typed itself is no find
+            f"SELECT 1 FROM entities WHERE ({some}) AND instr(attrs_json, ?) = 0 LIMIT 1",  # nosec B608
+            (*(json.dumps(x, ensure_ascii=False) for x in urls), f'"{AI_INPUT}"')))
+
+    def missing_page(self, urls: Sequence[str]) -> int:
+        """404 or 410 when one of these addresses was opened and that was the answer, else 0. The runs know
+        the address that was asked, the evidence the one that answered (one row for equal pages).
+        What only an imported archive says does not count: nobody opened it here."""
+        marks = ", ".join("?" * len(urls))
+        came, rows = self.came_until(), self._q(
+            f"SELECT note FROM evidence WHERE url IN ({marks})", tuple(urls))  # nosec B608
+        # a case that an older version has imported does not mark what is the sender's
+        said = [] if came and not self.settings().get("evidence_marked") else [r[0] for r in rows]
+        for r in self._q(f"SELECT stats_json FROM runs WHERE entity_id IN ({marks}) AND (? = 0 OR id IN"  # nosec B608
+                         " (SELECT json_extract(params_json, '$.run_id') FROM audit WHERE action ="
+                         " 'run.start' AND seq > ?))",
+                         (*(f"url:{x}" for x in urls), came, came)):
+            said += [f"web.page: {n.get('message')}" for x in json.loads(r[0]).get("results") or ()
+                     if x.get("module") == "web.page" and x.get("outcome") == "nothing"
+                     for n in x.get("notes") or ()]
+        return next((int(m[1]) for x in said if (m := _MISSING.match(x))), 0)
 
     def notes(self, entity_id: str | None = None) -> list[dict[str, Any]]:
-        if entity_id:
-            return [dict(r) for r in self._q("SELECT * FROM notes WHERE entity_id = ? ORDER BY ts",
-                                             (entity_id,))]
-        return [dict(r) for r in self._q("SELECT * FROM notes ORDER BY ts")]
+        """``source_not_seen`` (1.7.0): the sources that an AI named without having opened or seen them."""
+        rows = self._q("SELECT * FROM notes WHERE entity_id = ? ORDER BY ts", (entity_id,)) if entity_id \
+            else self._q("SELECT * FROM notes ORDER BY ts")
+        return [{**dict(r), **({"source_not_seen": some} if (some := ai_notes.not_seen(r["text"])) and
+                               r["actor"].removeprefix(IMPORTED).startswith(("ai:", "mcp:")) else {})}
+                for r in rows]
 
     # ------------------------------------------------------------------ settings
     def settings(self) -> dict[str, Any]:
@@ -653,10 +835,10 @@ class Store:
 
     def audit_rows(self, limit: int = 500) -> list[dict[str, Any]]:
         rows = self._q("SELECT * FROM audit ORDER BY seq DESC LIMIT ?", (max(0, int(limit)),))
-        out = []
+        out, texts = [], ai_notes.old_texts(self)
         for r in reversed(rows):
             d = dict(r)
-            d["params"] = json.loads(d.pop("params_json"))
+            d["params"] = json.loads(d.pop("params_json")) | texts.get(r["seq"], {})
             out.append(d)
         return out
 

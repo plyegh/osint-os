@@ -233,7 +233,13 @@ def test_case_crud(client: TestClient) -> None:
     assert client.patch("/api/cases/acme", headers=AUTH, json={"ai_web": True}).json()["ai_web"] is True
     assert client.get("/api/cases", headers=AUTH).json()[0]["ai_web"] is True
     r = client.post("/api/cases", headers=AUTH, json={"name": "web", "ai_web": True})
-    assert r.status_code == 201 and r.json()["ai_web"] is True
+    assert r.status_code == 201 and r.json()["ai_web"] is True and r.json()["ai_images"] is False
+    assert client.patch("/api/cases/web", headers=AUTH, json={"ai_images": True}).json()["ai_images"] is True
+    r = client.post("/api/cases", headers=AUTH, json={"name": "pics", "ai_images": True})
+    assert r.json()["ai_images"] is True and r.json()["ai_web"] is False
+    rows = {c["name"]: c["ai_images"] for c in client.get("/api/cases", headers=AUTH).json()}
+    assert rows["web"] and rows["pics"] and not rows["acme"]
+    assert client.patch("/api/cases/web", headers=AUTH, json={"ai_images": "x"}).status_code == 422
     assert client.patch("/api/cases/acme", headers=AUTH, json={"scope": ["not a scope!"]}).status_code == 400
     assert client.get("/api/cases/nope", headers=AUTH).status_code == 404
     with api.open_case("acme") as c:

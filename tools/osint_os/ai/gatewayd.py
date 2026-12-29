@@ -22,7 +22,9 @@ Access control (defence in depth):
    only. Approval resolution is NOT exposed (it needs uid ``osint`` via Studio / ``osint
    approvals`` and a GUI/TTY confirmation). The audit actor is derived from ``SO_PEERCRED``
    only (review M-5): uid ``osint-ai`` -> ``mcp:osint-ai``, the investigator's own uid ->
-   ``mcp:local``. Client-supplied ``actor`` / ``client`` values are ignored.
+   ``mcp:local``. Client-supplied ``actor`` / ``client`` values are ignored. ``only_case`` (the case of the
+   session, from ``ai/launch``) is believed, for it only takes rights away: it holds against a model that was
+   tricked, not against a program that was taken over and connects without it.
 4. Limits: request line size, connections, per-connection request rate, idle and call timeouts,
    plus the PolicyGateway's per-actor rate limit.
 """
@@ -36,6 +38,7 @@ import json
 import logging
 import os
 import pwd
+import re
 import signal
 import socket
 import stat
@@ -46,6 +49,7 @@ from pathlib import Path
 from typing import Any
 
 from .policy import PolicyGateway
+from .tools import CASE_RE
 
 log = logging.getLogger("osint-gatewayd")
 
@@ -379,15 +383,19 @@ class GatewayServer:
         method = req["method"]
         if method == "ping":
             return _resp(rid, {"pong": True})
+        only = params.get("only_case", "")      # only takes rights away
+        if not isinstance(only, str) or only and not re.fullmatch(CASE_RE, only):
+            return _resp(rid, error=(-32602, "bad only_case"))
         if method == "tools/list":
-            return _resp(rid, {"tools": self.gateway.tool_schemas()})
+            return _resp(rid, {"tools": self.gateway.tool_schemas(only)})
         if method == "tools/call":
             name, args = params.get("name"), params.get("arguments", {})
             if not isinstance(name, str):
                 return _resp(rid, error=(-32602, "name required"))
             actor = self._actor(uid)      # params "actor"/"client" are deliberately ignored
             try:
-                res = await asyncio.wait_for(self.gateway.call(actor, name, args), self.call_timeout)
+                res = await asyncio.wait_for(self.gateway.call(actor, name, args, only_case=only),
+                                             self.call_timeout)
             except TimeoutError:
                 return _resp(rid, error=(-32001, "tool call timed out"))
             return _resp(rid, res)

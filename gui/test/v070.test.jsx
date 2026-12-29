@@ -176,6 +176,9 @@ describe('guides', () => {
   it('offers what the investigator added first', () => {
     const nodes = new Map([['a', { id: 'a', type: 'hash' }], ['b', { id: 'b', type: 'ip', trust: 'untrusted' }], ['c', { id: 'c', type: 'domain', trust: 'analyst' }]]);
     expect(noteItems(nodes).map((n) => n.id)).toEqual(['c', 'b']);
+    // typed in, but by an AI
+    const typed = new Map([['x', { id: 'x', type: 'ip', trust: 'untrusted', sources: ['input'] }], ['y', { id: 'y', type: 'ip', trust: 'untrusted', sources: ['ai'] }], ...nodes]);
+    expect(noteItems(typed).map((n) => n.id)).toEqual(['c', 'x', 'y', 'b']);
   });
   it('the start screen leads to the guides that fit the tile', async () => {
     serve({ 'GET /api/guides': [GUIDE, { ...GUIDE, id: 'contact', title: 'Phone guide', start_types: ['phone'] }] });

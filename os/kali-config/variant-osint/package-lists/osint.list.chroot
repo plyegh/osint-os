@@ -34,6 +34,8 @@ gir1.2-webkit2-4.1
 gir1.2-vte-2.91
 # broadwayd: the display of the page renderer (core/webrender.py), inside its sandbox
 libgtk-3-bin
+# WebKit's picture of a page comes as a cairo surface (core/webkit_page.py)
+python3-gi-cairo
 zenity
 firefox-esr
 

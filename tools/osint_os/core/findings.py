@@ -13,11 +13,15 @@ import datetime as dt
 import hashlib
 import re
 from collections import defaultdict
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from itertools import count
 from typing import TYPE_CHECKING, Any
 
 from ._report_modules import REASONS, SECRETS
+from .ai_notes import NOT_SEEN
+from .hosts import maybe_role_mailbox, role_mailbox
+from .kr_numbers import business_number
+from .site_findings import site_facts
 from .store import CHECKED_HERE, from_sender
 
 if TYPE_CHECKING:
@@ -142,6 +146,38 @@ def _fid(kind: str, about: str, key: str) -> str:
     return hashlib.sha256(f"{kind}\0{about}\0{key}".encode()).hexdigest()[:16]
 
 
+_VERDICT = re.compile(r"\[(sure|likely|weak|someone_else)\] ")
+
+
+def verdicts(notes: Iterable[dict[str, Any]]) -> dict[str, str]:
+    """Entity -> what an AI said last about it (tool ``record``): sure, likely, weak or someone_else."""
+    said: dict[str, str] = {}
+    for n in notes:
+        if n["actor"].startswith(("ai:", "mcp:")) and (m := _VERDICT.match(n["text"])):
+            said[n["entity_id"]] = m[1]
+    return said
+
+
+#: verdict -> words, for a note that an AI wrote (reports; Studio has its own)
+SAID: dict[str, tuple[str, str]] = {
+    "sure": ("sure", "확실"), "likely": ("likely", "유력"), "weak": ("weak", "약함"),
+    "someone_else": ("somebody else", "다른 사람")}
+
+
+_NOT_SEEN = ("(this address was not opened or seen in this case)", "(이 케이스에서 열거나 본 적이 없는 주소)")
+
+
+def said_by_ai(note: dict[str, Any], ko: bool) -> dict[str, Any]:
+    """The note for a report: ``by_ai`` and its verdict in words when an AI wrote it."""
+    if not note["actor"].removeprefix("imported:").startswith(("ai:", "mcp:")):
+        return {**note, "by_ai": False, "said": ""}
+    text = note["text"]
+    m = _VERDICT.match(text)
+    for source in note.get("source_not_seen", ()):
+        text = text.replace(f"\n{source}{NOT_SEEN}", f"\n{source} {_NOT_SEEN[ko]}")
+    return {**note, "by_ai": True, "said": SAID[m[1]][ko] if m else "", "text": text[m.end():] if m else text}
+
+
 def _contact_lists(type_: str, group: list[dict[str, Any]],
                    seen: dict[str, Any]) -> Iterator[tuple[str, list[dict[str, Any]]]]:
     """(key, contacts) for one type: the lists the investigator has judged, then what came since."""
@@ -170,10 +206,14 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
     entities = {e["id"]: e for e in store.list_entities(limit=1_000_000)}
     saved: dict[tuple[str, str], list[str]] = defaultdict(list)     # (entity, module) -> sha256
     sent: dict[tuple[str, str], list[str]] = defaultdict(list)
+    looked: dict[str, list[float]] = defaultdict(list)              # domain -> when RDAP was asked about it
+    since = float(_dict(settings.get("imported")).get("at") or 0.0)
     is_sent = case.sent_evidence()
     for ev in store.evidence():
         for eid in ev["entity_ids"]:
             (sent if is_sent(ev) else saved)[eid, ev["module"]].append(ev["sha256"])
+            if ev["module"] == "infra.rdap":
+                looked[eid].append(ev["retrieved_at"])
     for key, shas in sent.items():      # of an imported case; once a module ran here, its own evidence counts
         saved.setdefault(key, shas)
     out: list[dict[str, Any]] = []
@@ -209,7 +249,9 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
         a, name = e["attrs"], _clip(e["value"])
         if e["type"] not in ("file", "image"):      # no module looks into another item: an import says so
             a = {k: v for k, v in a.items() if k not in OF_FILES}
-        if e["trust"] != "analyst" and e["type"] in CONTACT_TYPES and not a.get("match"):  # D2: a candidate
+        found = set(e["sources"]) - {"input", "ai"}     # not only typed in, by an AI
+        if e["trust"] != "analyst" and found and e["type"] in CONTACT_TYPES and not a.get("match") \
+                and not (e["type"] == "organization" and business_number(e["value"])):      # D2
             groups[e["type"]].append(e)
         text_module = "media.ocr" if a.get("ocr_text") else "media.document_text"
         text_ev = [a["text_evidence"]] if isinstance(a.get("text_evidence"), str) else None
@@ -280,6 +322,12 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
                 "file": name, "tool": _clip(tool, 200),
                 **({"date": _clip(exif["ModifyDate"], 80)} if exif.get("ModifyDate") else {})})
 
+    facts = list(site_facts(entities, relations, looked, since))
+    told: dict[str, set[int]] = defaultdict(set)            # picture -> findings that say already where it is
+    for n, x in enumerate(facts):
+        if x.kind == "same_picture":
+            for i in x.pages:
+                told[i].add(n)
     alike: dict[tuple[str, str, bool], list[dict[str, Any]]] = defaultdict(list)
     for r in relations:
         src, dst = entities.get(r["src"]), entities.get(r["dst"])
@@ -298,7 +346,8 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
                 "input": _clip(src["value"]), "score": m.get("score"), **p, "candidate_id": dst["id"]},
                 key=key,
                 evidence=[sha] if isinstance(sha, str) else [])
-        if r["kind"] == "links_to" and r["attrs"].get("role") == "looks_alike":
+        if r["kind"] == "links_to" and r["attrs"].get("role") == "looks_alike" \
+                and not told.get(src["id"], set()) & told.get(dst["id"], set()):
             far = r["attrs"].get("distance")
             one, two = sorted(video_of.get(i, i) for i in (src["id"], dst["id"]))
             alike[one, two, r["attrs"].get(CHECKED_HERE) is not False].append(
@@ -326,12 +375,23 @@ def _collect(case: Case) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
             "distance": best["distance"], **({"more": len(pairs) - 1} if len(pairs) > 1 else {}),
             **({} if here else {"checked_here": False})}, **framed,
             evidence=[x for i in (src["id"], dst["id"]) for x in saved[i, "media.frames"]])
+    for x in facts:
+        add(x.kind, x.severity, x.entity_id, x.module, x.params, key=x.key,
+            subject=None if x.kind == "young_domain" else "",
+            evidence=x.evidence + [sha for i in x.pages for sha in saved[i, x.module]] or None)
+    said = verdicts(store.notes())
+    # the mailboxes of registrars and hosts come last
+    groups["email"].sort(key=lambda e: role_mailbox(e["value"]) + maybe_role_mailbox(e["value"]))
     for type_, group in groups.items():
         for key, some in _contact_lists(type_, group, seen):
             if some:
                 first = some[0]
+                left = [e for e in some if said.get(e["id"]) != "someone_else"]
+                other = [_clip(e["value"], 200) for e in some if said.get(e["id"]) == "someone_else"][:5]
                 fid = add("contacts", "info", first["id"], (first["sources"] or [""])[0], {
-                    "type": type_, "count": len(some), "values": [_clip(e["value"], 200) for e in some[:5]]},
+                    "type": type_, "count": len(left or some),
+                    "values": [_clip(e["value"], 200) for e in (left or some)[:5]],
+                    **({"someone_else": other} if other else {})},      # what an AI said, still to be seen
                     key=key, subject="")
                 members[fid] = [e["id"] for e in some]
     order = {k: i for i, k in enumerate(KINDS)}
@@ -435,6 +495,22 @@ KINDS: dict[str, tuple[str, str]] = {       # in display order: kind -> (en, ko)
                     "나머지는 사진에서 확인할 것"),
     "ai_generated": ("{file} says it was made by AI ({tool}{signature_words})",
                      "{file}: AI로 만든 이미지로 표시돼 있음 ({tool}{signature_words})"),
+    "same_business_number": (
+        "The Korean business registration number {number} is named on pages of {domains}{rest_words}. It can "
+        "be one company, or one copied the number of another: compare with the public register",
+        "사업자등록번호 {number}이(가) 여러 사이트에 적혀 있음: {domains}{rest_words}. 같은 회사일 "
+        "수도 있고, 한쪽이 다른 회사의 번호를 베꼈을 수도 있음. "
+        "국세청이나 공정거래위원회의 공개 조회와 비교할 것"),
+    "shared_certificate": (
+        "One certificate{since_words} names {domains}. Whoever asked for it controlled all of them then: one "
+        "operator, or a service that did it for several customers",
+        "인증서 하나에 여러 사이트가 함께 적혀 있음{since_words}: {domains}. 신청한 쪽이 "
+        "그때 모두 관리했다는 뜻으로, 한 운영자일 수도 있고 여러 고객을 대신한 업체일 수도 있음"),
+    "young_domain": (
+        "{domain} was registered on {registered}, {days} days before it was looked at. It has little history "
+        "to go by; honest new sites start like this, too",
+        "{domain}: {registered}에 등록된 도메인으로, 조회할 때 {days}일째였음. 참고할 이력이 짧다는 "
+        "뜻이고, 정상적인 새 사이트도 이렇게 시작함"),
     "type_mismatch": ("{file}: the file type does not match its name ({detail})",
                       "{file}: 파일 형식이 이름과 다름 ({detail})"),
     "hidden_text": ("{value} contains invisible characters {characters} {text}",
@@ -460,6 +536,23 @@ KINDS: dict[str, tuple[str, str]] = {       # in display order: kind -> (en, ko)
                     "yourself",
                     "{file}: {other}와(과) 비슷해 보임 (차이 64 중 {distance}){more_words}. "
                     "두 사진을 직접 비교할 것"),
+    "shared_ip": (
+        "{domains} were seen at the same address {ips}, not always at the same time. One operator can run "
+        "them, or a host has put its customers on one server. Anybody can also "
+        "point a domain at the address of somebody else",
+        "같은 IP 주소({ips})에서 확인된 사이트: {domains}. 시기는 다를 수 있음. 한 운영자일 수도 있고, "
+        "호스팅 업체가 여러 고객을 한 서버에 둔 것일 수도 있음. 누구나 자기 도메인을 "
+        "남의 IP 주소로 연결해 둘 수도 있음"),
+    "same_picture": (
+        "{same_words} was taken from pages of {domains}: {file}{near_words}. Sites often share the press "
+        "photo of a maker, pictures of a supplier or those of a template, and one can have copied another",
+        "여러 사이트의 페이지에 {same_words}이 있음: {domains} ({file}{near_words}). 제조사 홍보 사진이나 "
+        "공급업체 사진, 쇼핑몰 템플릿의 사진을 함께 쓰는 일도 흔하고, 한쪽이 가져다 썼을 수도 있음"),
+    "same_favicon": (
+        "{domains} use the same site icon (favicon): one operator, a copied site, or the standard icon of a "
+        "shop program",
+        "사이트 아이콘(파비콘)이 같음: {domains}. 운영자가 같거나, 사이트를 베꼈거나, "
+        "쇼핑몰 프로그램의 기본 아이콘일 수 있음"),
     "location": ("{file} was taken at {lat}, {lon} according to its metadata",
                  "{file}: 메타데이터에 적힌 촬영 위치 {lat}, {lon}"),
     "taken": ("{file} was taken at {value} by the camera's clock, according to its metadata",
@@ -467,7 +560,8 @@ KINDS: dict[str, tuple[str, str]] = {       # in display order: kind -> (en, ko)
     "document_field": ("{label}: {value} ({file})", "{label}: {value} ({file})"),
     "ocr_text": ("Text in the picture {file}: {text}", "사진 속 글자 ({file}): {text}"),
     "date": ("Date {date} {readings} ({file})", "날짜 {date} {readings} ({file})"),
-    "contacts": ("Found: {count} × {type}: {values}", "찾음: {type} {count}개: {values}"),
+    "contacts": ("Found: {count} × {type}: {values}{else_words}",
+                 "찾음: {type} {count}개: {values}{else_words}"),
     "list_outdated": ("{input} was checked against an old {list} list: {age_words} ({list_date})",
                       "{input}: 오래된 {list} 명단으로 확인함: {age_words} ({list_date})"),
     "edited_with": ("{file} was saved with {tool} {date}", "{file}: {tool}로 저장됨 {date}"),
@@ -535,9 +629,18 @@ def describe(f: dict[str, Any], lang: str = "en") -> str:
     p = dict(f["params"])
     p["tool"] = p.get("tool") or ("unknown tool" if lang != "ko" else "도구 알 수 없음")
     p["readings"] = "(= " + " / ".join(p["readings"]) + ")" if len(p.get("readings") or []) > 1 else ""
-    for k in ("characters", "values", "lists", "times"):
+    for k in ("characters", "values", "lists", "times", "domains", "ips"):
         p[k] = ", ".join(p.get(k) or [])
     ko = lang == "ko"
+    p["since_words"] = "" if not p.get("since") else (
+        f" ({p['since']}부터 유효)" if ko else f" (valid from {p['since']})")
+    rest = p["count"] - len(f["params"].get("domains") or ()) if isinstance(p.get("count"), int) else 0
+    p["rest_words"] = "" if rest < 1 else f" 외 {rest}곳" if ko else f" and {rest} more"
+    if f["kind"] == "same_picture":
+        far = p.get("distance")
+        p["same_words"] = (("The same picture", "같은 사진"), ("Nearly the same picture", "거의 같은 사진"))[
+            far is not None][ko]
+        p["near_words"] = "" if far is None else f", 차이 64 중 {far}" if ko else f" (distance {far} of 64)"
     p["reason_words"] = LIST_REASONS.get(p.get("reason", ""), ("", ""))[ko]
     p["date_words"] = (f"{'발행일' if ko else 'published'} {p['published']}" if p.get("published")
                        else f"{'받은 날' if ko else 'downloaded'} {p.get('list_date') or '?'}")
@@ -554,6 +657,9 @@ def describe(f: dict[str, Any], lang: str = "en") -> str:
     p["more_words"] = "" if not more else (
         f", 같은 동영상의 다른 장면 {more}개도 비슷함" if ko
         else f", and so do{'es' if more == 1 else ''} {more} more of the same video")
+    other = ", ".join(map(str, p.get("someone_else") or []))
+    p["else_words"] = "" if not other else (f" (AI가 다른 사람으로 본 것: {other})" if ko else
+                                            f" (somebody else, says an AI: {other})")
     p["signer_words"] = REASONS.get(p.get("reason", ""), REASONS["not_listed"])[ko]
     unsigned = ("; signature not checked", ", 서명은 확인하지 않음")
     p["signature_words"] = "" if p.get("signature") else unsigned[ko]

@@ -164,6 +164,25 @@ export function Dialog({ title, onClose, children, footer, className = '', label
   );
 }
 
+/** A small picture; a click shows it large. Nothing is shown when it cannot be read. */
+export function Zoomable({ src, title, className = '' }) {
+  const { t } = useT();
+  const [ok, setOk] = useState(true);
+  const [large, setLarge] = useState(false);
+  useEffect(() => setOk(true), [src]);
+  if (!ok) return null;
+  return <>
+    <button type="button" className={`zoomable ${className}`} title={t('common.enlarge')} onClick={() => setLarge(true)}>
+      <img src={src} alt={title} onError={() => setOk(false)} /><span>{t('common.enlarge')}</span></button>
+    {large && (
+      <Dialog title={title} className="picture" onClose={() => setLarge(false)}
+        footer={<button type="button" className="btn secondary" data-autofocus onClick={() => setLarge(false)}>{t('common.close')}</button>}>
+        <div className="picture-box" tabIndex={0} role="group" aria-label={title}><img src={src} alt={title} /></div>
+      </Dialog>
+    )}
+  </>;
+}
+
 export function ConfirmDialog({ title, message, confirmLabel, danger, onConfirm, onCancel }) {
   const { t } = useT();
   const cancelRef = useRef(null);

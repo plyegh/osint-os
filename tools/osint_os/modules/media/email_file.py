@@ -38,7 +38,7 @@ from ...core.detect import file_extension, known_tld, mask_all
 from ...core.entities import Entity, Finding, InvalidEntity, normalize
 from ...core.module import Context, Module, ModuleError
 from ...core.sandbox import run_worker
-from ._common import clip, dedupe, info, is_subdomain, mk, opt, rel, warn
+from ._common import clip, dedupe, info, is_subdomain, mk, opt, rel, site_of, warn
 from ._files import input_path, read_all, safe_suffix
 from ._textscan import TYPES, Left, findings, left_out, look
 
@@ -80,7 +80,6 @@ _DOUBLE_EXT = re.compile(r"\.(?:pdf|docx?|xlsx?|pptx?|hwpx?|txt|jpe?g|png|gif|zi
                          re.IGNORECASE)
 _PROGRAM = re.compile(r"\.(?:exe|scr|com|pif|bat|cmd|ps1|vbs|vbe|js|jse|wsf|hta|lnk|msi|jar|iso|img|vhdx?|"
                       r"apk|chm|cpl|dll|url)$", re.IGNORECASE)
-_SECOND_LEVEL = frozenset("co com or go ac ne re pe net org gov edu mil gob".split())
 _BASIC = ("From", "Sender", "To", "Cc", "Reply-To", "Return-Path", "Subject", "Date", "Message-ID",
           "X-Mailer", "User-Agent", "X-Originating-IP")
 _ADDRESS_HEADERS = ("From", "Sender", "Reply-To", "Return-Path", "To", "Cc")
@@ -351,13 +350,6 @@ def _from_signs(sender: list[str], text: str, readable: bool) -> list[dict[str, 
     return out
 
 
-def _site(host: str) -> str:
-    """Rough registrable name: enough to tell shop.co.kr from evil.co.kr."""
-    labels = host.lower().rstrip(".").split(".")
-    second = len(labels) > 2 and len(labels[-1]) == 2 and labels[-2] in _SECOND_LEVEL
-    return ".".join(labels[-3 if second else -2:])
-
-
 def _reply_signs(addresses: dict[str, list[str]]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     sender = addresses.get("From") or []
@@ -366,7 +358,7 @@ def _reply_signs(addresses: dict[str, list[str]]) -> list[dict[str, Any]]:
     first, domain = sender[0], sender[0].rpartition("@")[2]
     reply = addresses.get("Reply-To") or []
     if reply and first not in reply:
-        other = _site(reply[0].rpartition("@")[2]) != _site(domain)
+        other = site_of(reply[0].rpartition("@")[2]) != site_of(domain)
         out.append(_sign("reply_to", reply[0], first, weak=not other))
     back = addresses.get("Return-Path") or []
     path = back[0].rpartition("@")[2] if back else ""
@@ -405,7 +397,7 @@ def link_signs(source: str) -> list[dict[str, Any]]:
         except ValueError:
             continue
         if named and target and known_tld(named[1]) and not file_extension(named[1]) \
-                and _site(named[1]) != _site(target):
+                and site_of(named[1]) != site_of(target):
             out.setdefault((named[1].lower(), target), _sign("link_text", named[1].lower(), target))
     return list(out.values())
 

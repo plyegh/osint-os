@@ -48,6 +48,22 @@ def test_password_window(tmp_path, lang, title):
     assert f"--title={title}" in p.stdout.splitlines()
 
 
+@pytest.mark.parametrize("stored, lang, uid, ui", [
+    ("ko_KR.UTF-8\n", "en_US.UTF-8", 1000, "ko"), ("en_US.UTF-8\n", "ko_KR.UTF-8", 1000, "en"), ("ko_KR.UTF-8", "C.UTF-8", 1000, "ko"),
+    ("ko; id\n", "en_US.UTF-8", 1000, "en"), ("", "ko_KR.UTF-8", 1000, "ko"), (None, "ko_KR.UTF-8", 1000, "ko"), ("ko_KR.UTF-8\n", "en_US.UTF-8", 0, "en")])
+@pytest.mark.parametrize("shell", ["bash", "dash"])
+def test_the_language_chosen_in_the_first_setup_wins(tmp_path, shell, stored, lang, uid, ui):
+    """In a terminal that was open before; root goes by the environment that sudo and pkexec keep."""
+    (tmp_path / "id").write_text(f"#!/bin/sh\necho {uid}\n")
+    (tmp_path / "id").chmod(0o755)
+    (tmp_path / ".config/osint-os").mkdir(parents=True)
+    if stored is not None:
+        (tmp_path / ".config/osint-os/locale").write_text(stored)
+    p = subprocess.run([shell, "-euc", f'. {LIB}/lang.sh; t "$OSINT_UI" "$OSINT_UI"'], text=True, capture_output=True, timeout=30,
+                       env={"PATH": f"{tmp_path}:/usr/bin:/bin", "HOME": str(tmp_path), "LANG": lang})
+    assert (p.returncode, p.stdout, p.stderr) == (0, ui, "")
+
+
 DOCTOR = "printf 'PASS a.b fine\\nFAIL c.d broken thing\\nWARN e.f old\\nSKIP g.h needs root\\nOSINT-SELFTEST: FAIL 1/2\\n'; exit 1"
 
 
@@ -120,7 +136,10 @@ def test_wizard_says_that_a_live_session_forgets(tmp_path, live, mount, warned):
     args = (tmp_path / "home/net").read_text().split("\0")
     text = next(a for a in args if a.startswith("--text="))
     assert "인터넷에 어떻게 연결할까요?" in text and ("컴퓨터를 끄면 케이스가 모두 사라져요" in text) == warned
-    assert "연결 방식" in " ".join(args) and any(a.startswith("Tor 전용") for a in args)
+    assert "연결 방식" in " ".join(args) and "Tor 전용" in args
+    # each choice says what it is for, none is "recommended"; the one that blocks the AI says so
+    assert "권장" not in " ".join(args) and "AI 프로그램(Claude Code, Codex)과 Firefox는 막혀요" in args[args.index("Tor 전용") + 1]
+    assert args[args.index("직접 연결") + 1].startswith("AI와 모든 기능")
 
 
 # ------------------------------------------------------------------------------ clipboard with the host
@@ -160,6 +179,7 @@ def clip(tmp_path, name, *args, ui="ko", port=True, pending=False, yes=0, **env)
 @pytest.mark.parametrize("port, pending, steps", [(True, True, 4), (True, False, 3), (False, True, 3), (False, False, 2)])
 def test_wizard_asks_for_the_clipboard_only_with_a_port(tmp_path, ui, port, pending, steps):
     log = clip(tmp_path, "firstboot", "--again", ui=ui, port=port, pending=pending, yes=1)
+    assert "오른쪽 Option(Mac), 한/영 키, Shift+Space" in log[0]
     titles = [re.search(r"--title=.*?\((\d/\d)\)", line)[1] for line in log if "--title=" in line]
     assert titles == [f"{n}/{steps}" for n in range(1, steps + 1)]
     asked = [line for line in log if "--question|" in line]

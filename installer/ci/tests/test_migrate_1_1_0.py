@@ -17,12 +17,12 @@ PATH_FORM = re.compile(r"^(etc|usr|var/lib/osint-os)/[A-Za-z0-9._/@+-]+$")
 
 
 class Machine:
-    def __init__(self, base: Path):
+    def __init__(self, base: Path, migrate: Path = MIGRATE):
         self.root, self.bin, self.log = base / "root", base / "bin", base / "log"
         (self.root / "etc/systemd/system").mkdir(parents=True)
         self.bin.mkdir()
         self.enabled = False
-        text = MIGRATE.read_text()
+        text = migrate.read_text()
         text = re.sub(r"(?<![\w}*])/(?=etc/)", f"{self.root}/", text)
         text = re.sub(r'"/\$(f|FOLDERS)"', lambda m: f'"{self.root}/${m[1]}"', text)
         text = re.sub(r"\$\{(f|POLICY)#/\}", lambda m: f"${{{m[1]}#{self.root}/}}", text)
@@ -34,7 +34,7 @@ class Machine:
             (self.bin / name).write_text(f'#!/bin/bash\necho "{name} $*" >>"{self.log}"\n'
                                          f'[ "$1" != is-enabled ] || exit {0 if self.enabled else 1}\nexit 1\n')
             (self.bin / name).chmod(0o755)
-        for name, body in (("apt-mark", f'echo "apt-mark $*" >>"{self.log}"'), ("dpkg-query", 'case "$4" in fcitx5-*) echo installed ;; *) exit 1 ;; esac')):
+        for name, body in (("apt-mark", f'echo "apt-mark $*" >>"{self.log}"'), ("dpkg-query", 'case "$4" in fcitx5-*|python3-gi-cairo) echo installed ;; *) exit 1 ;; esac')):
             (self.bin / name).write_text(f"#!/bin/bash\n{body}\n")
             (self.bin / name).chmod(0o755)
         r = subprocess.run(["bash", str(self.script), phase], env={"PATH": f"{self.bin}:/usr/bin:/bin"}, capture_output=True,
@@ -143,7 +143,12 @@ def test_folders_are_shown_in_the_language_they_were_made_in(tmp_path, made, boo
 
 # ------------------------------------------------------------------------------ policy.toml
 POLICY = "etc/osint-os/policy.toml"
-NOW = (CHROOT / POLICY).read_text()
+TODAY = (CHROOT / POLICY).read_text()
+IMAGES = re.search(r'(?m)^# The case setting "AI may see pictures".*\n(?:#.*\n)*allow_ai_images = true\n', TODAY)[0]
+AS_1_5_0 = TODAY.replace('"write_summary", ', "")        # 1.4.0 had the same
+AS_1_3_0 = AS_1_5_0.replace('"leads", ', "")
+AS_1_2_0 = AS_1_3_0.replace('"look", ', "").replace(IMAGES, "")
+NOW = AS_1_2_0.replace('"record", ', "")        # as 1.1.0 had it; "record" came with 1.2.0
 # as 1.0.0 and 1.0.1 had it
 OLD = """# OSINT OS — AI gateway policy (role 11). Safest defaults. Read by osint-gatewayd and Studio.
 [gateway]

@@ -1,11 +1,12 @@
 // Helpers for showing UNTRUSTED collected data. Everything here returns plain strings that
 // are rendered as React text nodes — never markup (ux.md §8.3).
 
-// C0/C1 controls (except tab/newline), zero-width chars, line/paragraph separators,
-// bidi embeddings/overrides/isolates, BOM.
+// C0/C1 controls (except tab/newline), zero-width chars, line/paragraph separators, bidi embeddings/overrides/isolates,
+// BOM, interlinear annotations, Unicode tag characters (text that only a program reads), more variation selectors.
+// The same as _RANGES in tools/osint_os/ai/untrusted.py, but for \r (a test compares them).
 const INVISIBLE = new RegExp(
   '[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F\\u00AD\\u061C\\u180E' +
-  '\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u2069\\uFEFF]', 'g');
+  '\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\uFEFF\\uFFF9-\\uFFFB\\u{E0000}-\\u{E007F}\\u{E0100}-\\u{E01EF}]', 'gu');
 
 /** Replace invisible / bidi / control characters by a visible escape like ⟨U+202E⟩. */
 export function visible(value) {

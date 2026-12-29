@@ -30,6 +30,7 @@ from pathlib import Path
 
 APP_ID = "org.osintos.Studio"
 TITLE = "OSINT Studio"
+PAPER = "#0B0F14"      # the dark ground of the page and of the pane
 VENV_PYTHON = "/opt/osint-os/venv/bin/python"
 ICON = "/usr/share/osint-os/branding/icon-studio.svg"
 NET_MODE = Path("/run/osint-os/net-mode")     # written by osint-net: direct | tor | tor-strict
@@ -55,6 +56,7 @@ OSINT = "/usr/local/bin/osint"
 _CASE_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 _PANE_ENV = ("HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "XDG_RUNTIME_DIR")
 PANE_WIDTH = 500
+START_TIME = 300                  # seconds in which a failure counts as "could not be started"
 LINK_ROWS = 20                    # an address over more lines than this is not followed
 _LINK = r"https?://[^\s<>\"'`(){}|\\\\^\[\]]+[^\s<>\"'`(){}|\\\\^\[\].,;:!?]"
 
@@ -180,6 +182,11 @@ def assistant_request(message: str) -> tuple[str, str] | None:
     if name not in tuple(ASSISTANTS) or not isinstance(case, str) or not _CASE_NAME.fullmatch(case):
         return None
     return name, case
+
+
+def pane_end(status: int, seconds: float) -> str:
+    """Key of PANE_TEXT for a program that ended by itself. A start may include password and download."""
+    return "ended" if status == 0 else "nostart" if seconds < START_TIME else "error"
 
 
 def assistant_argv(name: str, case: str, environ: dict[str, str]) -> list[str]:
@@ -380,9 +387,13 @@ LINK_TEXT = {
 }
 PANE_TEXT = {
     "en": {"head": "{name} · case {case}", "close": "Close", "ended": "{name} has ended.",
-           "again": "Start again", "failed": "{name} could not be started: {why}"},
+           "again": "Start again", "failed": "{name} could not be started: {why}",
+           "nostart": "{name} could not be started. The reason is below.",
+           "error": "{name} has stopped with an error. The reason is below."},
     "ko": {"head": "{name} · 케이스 {case}", "close": "닫기", "ended": "{name}가 끝났어요.",
-           "again": "다시 시작", "failed": "{name}를 시작하지 못했어요: {why}"},
+           "again": "다시 시작", "failed": "{name}를 시작하지 못했어요: {why}",
+           "nostart": "{name}를 시작하지 못했어요. 이유는 아래에 나와 있어요.",
+           "error": "{name}가 오류로 멈췄어요. 이유는 아래에 나와 있어요."},
 }
 BACKEND_TEXT = {
     "en": {"close": "Close", "start": "Studio could not start: {why}",
@@ -534,6 +545,10 @@ def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + Web
                   enable_back_forward_navigation_gestures=False, enable_fullscreen=False,
                   enable_xss_auditor=True, auto_load_images=True, media_playback_requires_user_gesture=True,
                   user_agent=f"OSINT-Studio/1 (WebKitGTK) {view.get_settings().get_user_agent()}")
+
+        dark = Gdk.RGBA()
+        dark.parse(PAPER)
+        view.set_background_color(dark)                # not white until the page has loaded
 
         win = Gtk.ApplicationWindow(application=app, title=TITLE)
         display = Gdk.Display.get_default()
@@ -735,7 +750,7 @@ def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + Web
             term.set_mouse_autohide(True)
             ink, paper = Gdk.RGBA(), Gdk.RGBA()
             ink.parse("#E6EDF3")
-            paper.parse("#0B0F14")
+            paper.parse(PAPER)
             term.set_colors(ink, paper, None)
             # an address in the text (sign-in first of all): the same question as for a link of the page
             links = term.match_add_regex(Vte.Regex.new_for_match(_LINK, -1, 0x400), 0)     # PCRE2_MULTILINE
@@ -790,20 +805,24 @@ def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + Web
             for part, fill in ((head, False), (over, False), (scroll, True)):
                 body.pack_start(part, fill, fill, 0)
 
-            def ended(why: str = "") -> None:
-                over_text.set_text(text["failed" if why else "ended"].format(name=title, why=why))
+            began = 0.0
+
+            def ended(key: str, why: str = "") -> None:
+                over_text.set_text(text[key].format(name=title, why=why))
                 over.show()
 
             def start() -> None:
+                nonlocal began
+                began = time.monotonic()
                 over.hide()
                 term.spawn_async(Vte.PtyFlags.DEFAULT, os.path.expanduser("~"),
                                  assistant_argv(name, case, dict(os.environ)), [], GLib.SpawnFlags.DEFAULT,
                                  None, None, -1, None,
-                                 lambda _t, _pid, error, *_: ended(error.message) if error else None)
+                                 lambda _t, _pid, err, *_: ended("failed", err.message) if err else None)
                 term.grab_focus()
 
             over.connect("response", lambda *_: (term.reset(True, True), start()))
-            term.connect("child-exited", lambda *_: ended())
+            term.connect("child-exited", lambda _t, status: ended(pane_end(status, time.monotonic() - began)))
             pane.update(name=name, case=case, term=term, widget=body)
             split.pack2(body, False, False)
             body.set_size_request(320, -1)

@@ -1,7 +1,7 @@
-# Pinned dependencies and tools: OSINT OS 1.0.0
+# Pinned dependencies and tools: OSINT OS 2.0.0
 
 Owner: role ⑩ (QA & security). Last checked: **2026-12-27** for every row of the tables below; the dated sections at the end say when they were
-checked. Rules: guidelines §7.5 and CLAUDE.md rule 1.
+checked, the last ones on 2026-12-29. 2.0.0 adds and changes no pin since 1.7.0. Rules: guidelines §7.5 and CLAUDE.md rule 1.
 
 How each row was checked on 2026-12-27 (OSV, CISA KEV 2026.12.23, EPSS of 2026-12-26):
 - **Python**: `installer/audit-locks.sh` for every lock: `pip-audit` with PyPI and OSV by package name, and `audit-git.py`, OSV by Git repository. The
@@ -398,7 +398,7 @@ Version is from the package list of the 0.9.0 image. The hash source is APT (sig
 | firefox-esr | 153.8.0esr-2 | MPL-2.0 | 103 | **103 fixable**, see os-package-cves |
 | theharvester | 4.11.1-0kali2 | GPL-2.0 | 0 | clean (tracker) |
 | dnsrecon | 1.6.3-1 | GPL-2.0 | 0 | clean (tracker) |
-| libimage-exiftool-perl | 13.55+dfsg-1 | Artistic/GPL | 1 | **1 fixable**: CVE-2026-151084 (EPSS 0.113), needs copying of tags, our module only reads; confined |
+| libimage-exiftool-perl | 13.55+dfsg-1 | Artistic/GPL | 1 | **1 fixable**: CVE-2026-151084 (EPSS 0.113), needs copying of tags or the option Struct; our one call has neither (`test_exiftool_only_reads`). Since 1.6.0 hostile sites choose files for it; confined, see exceptions.md |
 | poppler-utils | 26.11.0-3 | GPL-2.0 | 15 open, 0 fixable | see "Text extraction (0.3.0)" |
 | tesseract-ocr | 5.5.4-1 | Apache-2.0 | 0 | clean (tracker; all 16 entries resolved) |
 | tesseract-ocr-eng, -kor (+ -osd); -cym until 0.7.0; more languages: see 0.8.0 | 1:4.1.0-2 | Apache-2.0 | 0 | data only, clean (tracker) |
@@ -438,8 +438,22 @@ entry has a fixed version, so nothing blocks under the release-gate policy. Open
 
 This judgement comes from the advisory texts, not from a code audit. Therefore every one of these
 programs runs in the bubblewrap sandbox without network, sees only the one input file under a
-constant name, and has a time and output limit. ffmpeg is told the demuxer and decoder (PNG or
-JPEG only), so a crafted file cannot select another parser.
+constant name, and has a time and output limit. ffmpeg is told the demuxer and decoder, which our own look
+at the first bytes chooses, so a crafted file cannot select another parser.
+
+**Exposure since 1.6.0 (2026-12-29).** Until then a person chose every file. Now, in a case with "AI may open web
+pages", `open_page` takes pictures and documents from pages, so a hostile site chooses the file:
+
+| Program | Files from the web that reach it |
+|---|---|
+| exiftool | all that are taken: JPEG, PNG, WebP, GIF, BMP, TIFF, HEIC, AVIF; PDF, RTF, Word, Excel, PowerPoint, OpenDocument, HWP |
+| ffmpeg | JPEG, PNG, WebP, GIF, BMP, TIFF (one fixed demuxer and decoder for each) |
+| tesseract with leptonica | the same six; large and small JPEG and PNG only after ffmpeg has drawn them again |
+| pdftotext | PDF |
+
+HEIC, AVIF and SVG are never decoded. At most 10 MB a file as shipped, one file in a call. The sandbox stays as
+above: no network, no home, limits of time and memory. "Possibly reachable" above therefore counts more than before,
+so a fixed version of these four packages is to be taken as soon as Kali has it.
 
 ## Data pins (signed data packs, `installer/datapack/sources.json`, added 2026-12-22)
 Data only (no code is executed). Bump a pin only in a reviewed PR after reading the upstream diff.
@@ -640,3 +654,32 @@ packages on 2026-12-29, its index does not name them yet: a build takes them as 
 | CVE-2026-116337 | 2.3 Low | 0.004 | -9 | HTTP answer uses much memory |
 
 `osint security` watches all of them. Known fault without a security effect: the agent crashes when its daemon ends.
+
+## 1.3.0: packages (checked 2026-12-29)
+
+One new entry in the package list. The page renderer (`core/webkit_page.py`) gets WebKit's picture of a page as a cairo surface, and Python cannot read that
+without this package. It was in the image already, as a dependency of `mat2`; it is named so that it does not leave with it. Version and hash are from Kali's
+index of 2026-12-29 07:01 UTC, whose SHA-256 is the one in `InRelease`. No CVE is known for either source package, neither in OSV nor in Debian's tracker, and
+none is in CISA KEV (catalogue 2026.12.28).
+
+| Package | Version | SHA-256 of the amd64 `.deb` | Why |
+|---|---|---|---|
+| python3-gi-cairo (source `pygobject` 3.58.1-1) | 3.58.1-1+b1 | `efa350c42bdca3dc84371050c8a3f8160fae42f831597d8fcbb89a6cbba341ad` | the picture of a page |
+| python3-cairo (source `pycairo`) | 1.29.2-1 | `627d80652fbf7ff38704bff66e4ba1dfa0f26b418b78b9b5bdb5db6213846766` | needed by it; in the image before |
+
+## 1.7.0: list of towns (data only, checked 2026-12-29)
+
+`tools/osint_os/data/places.bin`: 144,665 towns to name the nearest one of a position without a network (`core/places.py`). 1,284,503 bytes, sha256
+`45f75b5d10ed3970e7bdb23e4fc475efe58ff3324e1645ad41dc64f74f8bafd8`. `tools/scripts/make_places.py` checks the hashes below and writes it from two packages of PyPI, which
+it reads as archives: nothing in them is installed, run or shipped. No package was added to any lock.
+
+| Input | Pin (as PyPI's JSON gives it) | Taken out of it | Advisories |
+|---|---|---|---|
+| reverse_geocoder 1.5.1, sdist (2016-09-15, LGPL) | `2a2e781b5f69376d922b78fe8978f1350c84fce0ddb07e02c834ecf98b57c75c` | `rg_cities1000.csv`, of 2015-04-11, sha256 `1de56dc32b0308c6094d5d833441c8ca25827f24e9a6a4cc144223ab5f9b65bf`: the world without South Korea | none on PyPI |
+| geonamescache 3.0.2, wheel (2026-07-28, MIT) | `b830e8942f2d58c7e68782dcf4dff2ffe8c4104a35ee881ed1ad4023cefcdba4` | the 306 places of South Korea in `data/cities1000.json`, with Korean names | none on PyPI |
+
+- Both are data of [GeoNames](https://www.geonames.org/), CC BY 4.0. The host of GeoNames could not be reached from the build machine; the licence was read in the
+  copy of its readme in [Android](https://android.googlesource.com/platform/external/geonames/). Attribution: `third-party-data.txt`, Studio > About, item card, report.
+- Two packages, because the first is from 2015, has half as many Korean places, and gives some of them Japanese readings (`Neietsu` for 영월).
+- Changed by us: see the head of the script. 50 Korean names are set by hand there (`KO`) and can be reviewed line by line.
+- The reader compares the SHA-256 with the one in `core/places.py` once, and checks the size of the file, of the head and of every block while unpacking; a damaged file means no town, not an error.

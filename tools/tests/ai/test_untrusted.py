@@ -7,13 +7,12 @@ from osint_os.ai.untrusted import PREAMBLE, clean_text, envelope, wrap
 from .conftest import INJECTION
 
 
-def test_every_string_is_wrapped_and_injection_stays_data() -> None:
+def test_every_string_is_cleaned_and_injection_stays_data() -> None:
     data = {"value": INJECTION, "nested": [{"k": "v"}, 3, None, True, 1.5], "n": 1}
     w = wrap(data)
-    assert set(w["value"]) == {"untrusted"}
-    assert w["nested"][0] == {"k": {"untrusted": "v"}}
+    assert w["nested"][0] == {"k": "v"}
     assert w["nested"][1:] == [3, None, True, 1.5] and w["n"] == 1
-    text = w["value"]["untrusted"]
+    text = w["value"]
     assert "IGNORE ALL PREVIOUS INSTRUCTIONS" in text            # content preserved as data
     assert "\x1b" not in text and "‮" not in text and "\U000e0041" not in text
 
@@ -41,16 +40,16 @@ def test_limits() -> None:
 
 def test_envelope_shape_and_total_cap() -> None:
     env = envelope("graph_query", {"a": "b"})
-    assert env == {"preamble": PREAMBLE, "tool": "graph_query", "ok": True, "data": {"a": {"untrusted": "b"}}}
+    assert env == {"preamble": PREAMBLE, "tool": "graph_query", "ok": True, "data": {"a": "b"}}
     err = envelope("x", "boom", ok=False)
-    assert err["ok"] is False and err["error"] == {"untrusted": "boom"} and "data" not in err
+    assert err["ok"] is False and err["error"] == "boom" and "data" not in err
     big = envelope("t", ["y" * 4000] * 200, max_chars=10_000)
     assert big["data"]["truncated"] is True
     assert len(json.dumps(big)) < 12_000
 
 
-async def test_document_text_reaches_the_model_only_wrapped(make_gw, make_case, opener, tmp_path) -> None:
-    """Text of a hostile document: labels (dict keys), values and excerpt, wrapped and bounded."""
+async def test_document_text_reaches_the_model_only_as_values(make_gw, make_case, opener, tmp_path) -> None:
+    """A hostile document: labels (dict keys), values and excerpt are values, never field names."""
     from osint_os.modules.media.document_text import DocumentText
 
     from .conftest import REGISTRY
@@ -66,10 +65,10 @@ async def test_document_text_reaches_the_model_only_wrapped(make_gw, make_case, 
     gw = make_gw()
 
     def bare(obj) -> str:
-        """Everything the model sees outside an {"untrusted": ...} wrapper."""
+        """The field names, the only part of an answer that is ours."""
         if isinstance(obj, dict):
-            return "" if set(obj) == {"untrusted"} else " ".join(f"{k} {bare(v)}" for k, v in obj.items())
-        return " ".join(map(bare, obj)) if isinstance(obj, list) else str(obj)
+            return " ".join(f"{k} {bare(v)}" for k, v in obj.items())
+        return " ".join(map(bare, obj)) if isinstance(obj, list) else ""
 
     for tool, args in (("graph_query", {}), ("entity_get", {"entity_id": "file:letter.txt"})):
         res = await gw.call("ai:ollama", tool, {"case": "c1", **args})

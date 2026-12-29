@@ -56,6 +56,7 @@ FACTS: dict[str, tuple[str, str, str]] = {
     'person.keybase': ('passive', 'Keybase proofs', 'Keybase 계정 증명'),
     'person.keyword_links': ('local', 'Keyword search links', '키워드 검색 링크'),
     'person.maigret': ('passive', 'Maigret username search', 'Maigret 사용자 이름 검색'),
+    'person.mastodon': ('direct', 'Mastodon profile and posts (direct)', 'Mastodon 프로필과 글 (직접 방문)'),
     'person.page_links': ('direct', 'Links on a web page (direct)', '웹페이지에 걸린 프로필 링크 (직접 방문)'),
     'person.pgp': ('passive', 'OpenPGP key (keys.openpgp.org)', 'OpenPGP 키 (keys.openpgp.org)'),
     'person.phone': ('local', 'Phone number (offline)', '전화번호 (오프라인)'),

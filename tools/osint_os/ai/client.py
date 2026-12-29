@@ -3,6 +3,8 @@ which runs as ``osint-ai`` and has no direct access to cases)."""
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import itertools
 import json
 import os
@@ -15,7 +17,32 @@ START_CMD = "systemctl --user restart osint-gatewayd"
 NOT_RUNNING = ("the AI gateway is not running, so AI agents have no tools. "
                f"Start it as the investigator: {START_CMD}")
 MAX_RESPONSE = 4 * 1024 * 1024
+MAX_PICTURE = 700_000           # bytes, one in an answer
 _ids = itertools.count(1)
+
+
+def split_pictures(answer: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """(the answer with size and sha256 of its picture but without its bytes, the picture as the gateway gave
+    it). More than one, another format or a larger one is left out."""
+    given = answer.get("pictures")
+    if not isinstance(given, list):
+        return {k: v for k, v in answer.items() if k != "pictures"}, []
+    good = []
+    for p in given[:1]:
+        try:
+            data = p["data"]
+            if p["mime"] in ("image/jpeg", "image/png") and len(data) <= MAX_PICTURE * 4 // 3 + 4 \
+                    and base64.b64decode(data, validate=True):
+                good.append({k: p[k] for k in ("mime", "width", "height", "sha256", "data")})
+        except (KeyError, TypeError, ValueError, binascii.Error):
+            continue
+    return {**answer, "pictures": [{k: v for k, v in p.items() if k != "data"} for p in good]}, good
+
+
+def say(en: str, ko: str) -> str:
+    """For sentences that a first start depends on: the one in the language of the system."""
+    lang = os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or ""
+    return ko if lang.startswith("ko") else en
 
 
 class GatewayUnavailable(RuntimeError):
@@ -42,10 +69,13 @@ def check_socket(path: Path) -> None:
 
 
 class GatewayClient:
-    def __init__(self, path: Path | None = None, *, client: str = "unknown", timeout: float = 1800.0) -> None:
+    def __init__(self, path: Path | None = None, *, client: str = "unknown", timeout: float = 1800.0,
+                 only_case: str = "") -> None:
         self.path = path or socket_path()
         self.client = client
         self.timeout = timeout
+        #: the case that this session was started for (``ai/launch``): the gateway refuses the others
+        self.bound = {"only_case": only_case} if only_case else {}
 
     async def request(self, method: str, params: dict[str, Any] | None = None) -> Any:
         check_socket(self.path)
@@ -78,23 +108,25 @@ class GatewayClient:
         return resp.get("result")
 
     async def list_tools(self) -> list[dict[str, Any]]:
-        res = await self.request("tools/list")
+        res = await self.request("tools/list", self.bound)
         return list(res.get("tools", [])) if isinstance(res, dict) else []
 
     async def call_tool(self, name: str, arguments: dict[str, Any] | None) -> dict[str, Any]:
         res = await self.request("tools/call", {"name": name, "arguments": arguments or {},
-                                                "client": self.client})
+                                                "client": self.client, **self.bound})
         if not isinstance(res, dict):
             raise GatewayError("malformed gateway response")
         return res
 
 
 def gateway_problem(path: Path | None = None) -> str | None:
-    """None if the gateway answers, else one sentence for the user (setup, launch, Studio)."""
+    """None if the gateway answers, else what the user can do, ending in the command (setup, launch)."""
     try:
         asyncio.run(GatewayClient(path, timeout=5.0).request("ping"))
-    except GatewayUnavailable as e:
-        return str(e)
-    except (GatewayError, ValueError) as e:
-        return f"the AI gateway does not answer ({e}). Restart it: {START_CMD}"
+    except (GatewayUnavailable, GatewayError, ValueError) as e:
+        why = "" if str(e) == NOT_RUNNING else f" ({e})"
+        return say(f"the AI gateway is not running{why}. It connects the AI to your cases. "
+                   f"Start it in a terminal: {START_CMD}",
+                   f"AI와 케이스를 이어 주는 프로그램(게이트웨이)이 꺼져 있습니다{why}. "
+                   f"터미널에서 이렇게 켜세요: {START_CMD}")
     return None

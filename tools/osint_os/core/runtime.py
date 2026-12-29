@@ -18,6 +18,7 @@ import httpx
 
 from ..config import Config
 from . import cuts
+from .backlinks import agree
 from .context import RunContext
 from .egress import LOCAL_SUFFIXES, EgressPolicy, is_public_ip, parse_ip_literal
 from .entities import LEVEL_ORDER, Entity, Evidence, InvalidEntity, Level, LogEvent, Relation
@@ -106,7 +107,7 @@ def _end_later(path: Path, run_id: str, end: Callable[[Store], None]) -> None:
 
 def known_without_ai(row: Mapping[str, Any]) -> bool:
     """The investigator entered it, or a module found it in something that was not an AI's own words."""
-    found = bool(set(row["sources"]) - {"input"}) and not row["attrs"].get(AI_INPUT)
+    found = bool(set(row["sources"]) - {"input", "ai"}) and not row["attrs"].get(AI_INPUT)
     return found or row["trust"] == "analyst"
 
 
@@ -482,7 +483,7 @@ class Runtime:
             self._gave.setdefault(module, set()).add("more")
             if self._given is not None:
                 self._given.relation(module, f)
-            return self._ev("relation", run_id, module, self.store.upsert_relation(f))
+            return self._ev("relation", run_id, module, agree(self.store, self.store.upsert_relation(f)))
         if isinstance(f, Evidence):
             if not self.files.path_for(f.sha256).is_file():
                 raise ValueError("evidence must be stored with ctx.save_evidence() first")

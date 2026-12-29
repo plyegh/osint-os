@@ -190,3 +190,29 @@ def test_a_password_is_no_address():
     got = _hits("https://kim:hunter2pass@a.example.com/x kim:hunter2@b.example.com ftp://x:p@ss@c.example.com\n"
                 "Email:kim@d.example.com https://e.example.com/kim@f.example.com")
     assert {v for t, v in got if t == "email"} == {"kim@d.example.com", "kim@f.example.com"}
+
+
+@pytest.mark.parametrize(("written", "e164", "line"), [
+    ("15880000", "+8215880000", "nationwide service"), ("16600000", "+8216600000", "nationwide service"),
+    ("18000000", "+8218000000", "nationwide service"), ("020000000", "+8220000000", "Seoul"),
+    ("0310000000", "+82310000000", "outside Seoul"), ("07000000000", "+827000000000", "070"),
+    ("0800000000", "+82800000000", "080"), ("050300000000", "+8250300000000", "050x"),
+])
+async def test_korean_numbers(monkeypatch, written, e164, line):
+    r = await _phone(written, {"phone_country": "KR"})
+    got = r.get("phone", e164).attrs["phone"]
+    assert got["valid"] is True and got["countries"] == ["KR"] and line in got["line_type"]
+    for k in ("LC_ALL", "LC_MESSAGES"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("LANG", "ko_KR.UTF-8")
+    assert e164 in (await _phone(written)).values("phone")
+    monkeypatch.setenv("LANG", "en_US.UTF-8")
+    assert (await _phone(written)).values("phone") == {written}
+
+
+@pytest.mark.parametrize("value", ["00000000", "00000000000"])
+async def test_a_number_of_a_template_has_no_country_prefix(value):
+    r = await _phone(value, {"phone_country": "KR"})
+    got = r.get("phone", value).attrs["phone"]
+    assert got["valid"] is False and "input_format" not in got and "000" in got["reason"]
+    assert r.values("phone") == {value}

@@ -3,6 +3,10 @@
 ``GET https://crt.sh/?q=%.<domain>&output=json`` returns a JSON array of log entries.
 Popular domains produce very large answers; when the body hits ``max_bytes`` we salvage the
 complete objects at the start of the (truncated) array instead of failing.
+
+An entry lists only the names below the domain that was asked, and the common name, which can be another
+site. So other sites on a certificate can show up here, but their number is not known: ``infra.certspotter``
+and ``infra.crtsh_cert`` see all names.
 """
 
 from __future__ import annotations
@@ -14,6 +18,7 @@ from typing import Any
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
 from ._busy import fetch
+from ._certs import others, sites, told
 from ._common import first, info, is_subdomain, mk, opt_int, rel, s, warn
 
 URL = "https://crt.sh/"
@@ -89,6 +94,7 @@ class CrtSh(Module):
         subs: dict[str, set[str]] = {}  # name -> cert ids
         certs: dict[str, dict[str, Any]] = {}
         left_out: set[str] = set()
+        on: dict[str, set[str]] = {}
         for it in items:
             if not isinstance(it, dict):
                 continue
@@ -97,21 +103,27 @@ class CrtSh(Module):
                 continue
             cid = str(cid)
             names: set[str] = set()
+            strange: set[str] = set()
             raw = " ".join(x for x in (it.get("name_value"), it.get("common_name")) if isinstance(x, str))
             for token in first(raw.split(), 1000):
                 if "@" in token:
                     continue
                 wildcard = token.startswith("*.")
                 d = mk("domain", token, n)
-                if d is None or not is_subdomain(d.value, dom):
+                if d is None:
                     continue
-                names.add(d.value)
+                if not is_subdomain(d.value, dom):
+                    strange.add(token.lower())
+                    continue
+                names.add(token.lower())
                 if len(subs) < max_subs or d.value in subs:
                     subs.setdefault(d.value, set()).add(cid)
                 else:
                     left_out.add(d.value)
                 if wildcard and d.value in subs:
                     subs.setdefault(d.value, set()).add("wildcard")
+            if names and strange:
+                on[cid] = sites(strange, n)
             if names and cid not in certs:
                 certs[cid] = {
                     "issuer": s(it.get("issuer_name"), 300),
@@ -119,7 +131,7 @@ class CrtSh(Module):
                     "not_after": s(it.get("not_after"), 40),
                     "serial": s(it.get("serial_number"), 100),
                     "logged_at": s(it.get("entry_timestamp"), 40),
-                    "names": first(sorted(names), 100),
+                    "names": first(sorted(names | strange), 100),
                 }
 
         if left_out:
@@ -147,9 +159,16 @@ class CrtSh(Module):
             if ce is None:
                 continue
             yield ce
+            tied: set[str] = set()
             for name in c["names"]:
-                d = mk("domain", name, n) if name in subs else None
-                if d:
+                d = mk("domain", name, n)
+                if d and d.value in subs and d.id not in tied:
+                    tied.add(d.id)
                     yield rel(ce, d, "issued_for", n)
         if len(certs) > max_certs:
             yield warn(f"crt.sh: {len(certs)} certificates found, emitted the {max_certs} newest", "partial")
+        if found := others(on, dom):
+            if me := mk("domain", dom, n, evidence=ev, crtsh={"other_sites": found["other_sites"]}):
+                yield me
+            yield told("crt.sh", found, ". This list is not complete: infra.crtsh_cert reads all names of a "
+                       "certificate")

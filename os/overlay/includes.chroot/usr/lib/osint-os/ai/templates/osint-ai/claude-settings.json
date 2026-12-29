@@ -9,8 +9,7 @@
       "Bash",
       "Edit",
       "Write",
-      "NotebookEdit",
-      "WebSearch"
+      "NotebookEdit"
     ],
     "deny": [
       "WebFetch",

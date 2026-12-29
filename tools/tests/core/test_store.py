@@ -195,3 +195,77 @@ def test_graph_without_reading_the_attributes(tmp_path, cfg) -> None:
         assert [e["data"].get("role") for e in roles["edges"] if e["data"]["id"] == with_role.id] == [
             ("registrant" * 30)[:200]]
         assert sum("role" in e["data"] for e in roles["edges"]) == 1
+
+
+def test_what_shows_an_account_at_one_time_is_replaced() -> None:
+    from osint_os.core.store import merge_attrs
+    old = {"repos": [{"name": "a", "stars": 1}], "urls": ["x"]}
+    assert merge_attrs(old, {"repos": [{"name": "a", "stars": 2}], "urls": ["y"]}) == {
+        "repos": [{"name": "a", "stars": 2}], "urls": ["x", "y"]}
+
+
+URLSCAN = {"via": "urlscan", "seen": "2026-12-06T14:21:00.000Z"}
+
+
+@pytest.mark.parametrize("dns_first", [True, False])
+def test_an_old_sighting_does_not_date_a_current_fact(case: Case, dns_first: bool) -> None:
+    s = case.store
+    a, b = Entity("domain", "example.com"), Entity("ip", "192.0.2.1")
+    s.upsert_entity(a)
+    s.upsert_entity(b)
+    says = [("infra.dns", {"rdtype": "A"}), ("infra.urlscan", dict(URLSCAN)),
+            ("infra.urlscan", {"via": "urlscan", "seen": "2024-01-01T00:00:00.000Z"}),
+            ("infra.internetdb", {"via": "internetdb", "observed": True})]
+    for source, attrs in says if dns_first else says[::-1]:
+        s.upsert_relation(Relation(a.id, b.id, "resolves_to", source=source, attrs=attrs))
+    [r] = s.relations()
+    assert r["source"] == "infra.dns"
+    assert r["attrs"] == {"rdtype": "A", "other_sightings": {
+        "infra.urlscan": URLSCAN, "infra.internetdb": {"via": "internetdb", "observed": True}}}
+
+
+def test_a_mixed_relation_of_an_older_version_is_put_right(case: Case) -> None:
+    s = case.store
+    a, b = Entity("domain", "example.com"), Entity("ip", "192.0.2.1")
+    s.upsert_entity(a)
+    s.upsert_entity(b)
+    s.upsert_relation(Relation(a.id, b.id, "resolves_to", source="infra.dns",
+                               attrs={"rdtype": "A", **URLSCAN, "other_sightings": {"x": "damaged"}}))
+    d = s.upsert_relation(Relation(a.id, b.id, "resolves_to", source="infra.dns", attrs={"rdtype": "A"}))
+    mixed = {"rdtype": "A", **URLSCAN}
+    assert d["source"] == "infra.dns"
+    assert d["attrs"] == {"rdtype": "A", "other_sightings": {"infra.urlscan": mixed}}
+    # a newer scan takes that place, and the past of the same source is not kept
+    newer = {"via": "urlscan", "seen": "2026-12-20T00:00:00.000Z"}
+    for attrs in (newer, URLSCAN):
+        d = s.upsert_relation(Relation(a.id, b.id, "resolves_to", source="infra.urlscan", attrs=dict(attrs)))
+    assert d["attrs"] == {"rdtype": "A", "other_sightings": {"infra.urlscan": newer}}
+
+
+def test_the_names_of_a_certificate_and_their_count_belong_together(case: Case) -> None:
+    def seen(**attrs) -> dict:
+        return case.store.upsert_entity(Entity("certificate", "crt.sh:1", attrs=attrs))["attrs"]
+    seen(names=["a.example"])
+    assert seen(names=["b.example"]) == {"names": ["a.example", "b.example"]}       # crt.sh: some of them
+    whole = {"names": ["b.example", "c.example"], "san_dns_count": 2, "site_count": 2}
+    assert seen(**whole) == whole
+    assert seen(names=["b.example"], evidence="x") == {**whole, "evidence": "x"}
+
+
+def test_links_between_profiles_are_still_put_together(case: Case) -> None:
+    s = case.store
+    a, b = Entity("url", "https://a.example/"), Entity("url", "https://b.example/")
+    s.upsert_entity(a)
+    s.upsert_entity(b)
+    s.upsert_relation(Relation(a.id, b.id, "links_to", source="m1", attrs={"via": "link"}))
+    d = s.upsert_relation(Relation(a.id, b.id, "links_to", source="m2", attrs={"certainty": "both_ways"}))
+    assert d["source"] == "m1" and d["attrs"] == {"via": "link", "certainty": "both_ways"}
+
+
+def test_every_site_that_claims_an_account_stays(case: Case) -> None:
+    def claim(by: str) -> object:
+        return case.store.upsert_entity(Entity("account", "https://social.example/shop",
+                                               attrs={"claimed_by": by}))["attrs"]["claimed_by"]
+    assert claim("https://real.example/") == "https://real.example/" == claim("https://real.example/")
+    both = ["https://real.example/", "https://fake.example/"]
+    assert claim("https://fake.example/") == both == claim("https://real.example/")

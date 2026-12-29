@@ -109,7 +109,10 @@ def github(name: str) -> Profile:
 
 
 def _host(url: str) -> str:
-    return re.sub(r"^(?:www|m|mobile)\.", "", (urlsplit(url).hostname or "").lower())
+    try:
+        return re.sub(r"^(?:www|m|mobile)\.", "", (urlsplit(url).hostname or "").lower())
+    except ValueError:          # https://[x.example/a
+        return ""
 
 
 def on_platform(url: str) -> bool:
@@ -144,6 +147,7 @@ def profile_of(url: str, me: bool = False) -> Profile | None:
         ok = name not in _NOT_A_HOST and path in ("", "/")
         return Profile(_HOSTED[parent], name, f"https://{host}/", hosted=True) if ok else None
     if me and (m := re.fullmatch(r"/@([A-Za-z0-9_]+(?:[.-]+[A-Za-z0-9_]+)*)/?", path[:100])):
+        host = (u.hostname or "").lower()       # m.example.org is a server of its own, no mobile version
         return Profile(host, m[1].lower(), f"https://{host}/@{m[1]}")
     return None
 

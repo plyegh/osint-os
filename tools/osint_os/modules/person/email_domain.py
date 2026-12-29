@@ -126,6 +126,8 @@ FREEMAIL = frozenset(
         "naver.com",
         "daum.net",
         "hanmail.net",
+        "nate.com",
+        "kakao.com",
         "zoho.com",
         "tutanota.com",
         "tuta.io",

@@ -11,6 +11,7 @@ import contextlib
 import re
 import struct
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping
+from itertools import islice
 from weakref import WeakKeyDictionary
 
 from ...core.entities import Entity, Finding
@@ -21,6 +22,7 @@ from ._notes import say, text
 MAX_BYTES = 256 * 1024**2
 MAX_PIXELS = 200_000_000
 MAX_TIFF_PAGES = 20
+MAX_BLOCKS = 10_000             # blocks of a GIF, chunks of a WebP: with more of them the size is not known
 MAX_DECODED = 768 << 20         # width x height x bytes per pixel of a picture; the decoder needs a bit more
 SMALL = 48 << 20                # decoded pictures up to this size do not wait for each other
 #: format -> (demuxer, decoder) of ffmpeg
@@ -83,10 +85,19 @@ def _total(pages: list[tuple[int, int]]) -> tuple[int, int] | None:
     return width, -(-sum(w * h for w, h in pages) // width)
 
 
+class _TooMany(ValueError):
+    pass
+
+
 def _gif_sizes(data: bytes) -> Iterator[tuple[int, int]]:
-    """The size of each frame of a GIF; a frame may be larger than the logical screen in the file header."""
+    """The size of each frame of a GIF; a frame may be larger than the logical screen in the file header.
+    ``_TooMany``: more than ``MAX_BLOCKS`` blocks, or far more pieces of data than the file needs."""
+    blocks, pieces = 0, MAX_BLOCKS + len(data) // 128       # a piece holds 255 bytes, and encoders fill it
     pos = 13 + (3 << (data[10] & 7) + 1 if data[10] & 0x80 else 0)
     while pos + 10 <= len(data) and data[pos] in (0x21, 0x2C):
+        blocks += 1
+        if blocks > MAX_BLOCKS:
+            raise _TooMany
         if data[pos] == 0x2C:
             w, h, flags = struct.unpack("<HHB", data[pos + 5:pos + 10])
             yield w, h
@@ -95,15 +106,20 @@ def _gif_sizes(data: bytes) -> Iterator[tuple[int, int]]:
             pos += 2
         while pos < len(data) and data[pos]:        # sub-blocks up to the terminator
             pos += 1 + data[pos]
+            pieces -= 1
+            if pieces < 0:
+                raise _TooMany
         pos += 1
 
 
 def _webp_size(data: bytes) -> tuple[int, int] | None:
     """The largest width and height that a WebP names: of the canvas, or of any picture in it. The decoder
-    goes by the picture, whatever the canvas says."""
+    goes by the picture, whatever the canvas says. None as well with more than ``MAX_BLOCKS`` chunks."""
     sizes: list[tuple[int, int]] = []
     pos = 12
-    while pos + 13 <= len(data):
+    for _ in range(MAX_BLOCKS):
+        if pos + 13 > len(data):
+            break
         kind, size = data[pos:pos + 4], int.from_bytes(data[pos + 4:pos + 8], "little")
         body = data[pos + 8:pos + 24]
         pos += 8 + size + (size & 1)
@@ -118,6 +134,8 @@ def _webp_size(data: bytes) -> tuple[int, int] | None:
         elif kind == b"VP8L" and body[:1] == b"\x2f" and len(body) >= 5:
             bits = int.from_bytes(body[1:5], "little")
             sizes.append((1 + (bits & 0x3FFF), 1 + (bits >> 14 & 0x3FFF)))
+    else:
+        return None
     return (max(w for w, _ in sizes), max(h for _, h in sizes)) if sizes else None
 
 
@@ -154,11 +172,13 @@ def fixed_size(data: bytes, only_first: bool = False) -> tuple[int, int] | None:
     """(width, height) of a GIF, BMP, WebP or TIFF from its header; None when it cannot be read. All pages and
     frames together, for a program that reads them all; ``only_first``: of what our ffmpeg decodes."""
     if data[:6] in (b"GIF87a", b"GIF89a") and len(data) >= 13:
+        try:
+            frames = list(islice(_gif_sizes(data), 1 if only_first else None))
+        except _TooMany:
+            return None
         if only_first:
-            first = next(_gif_sizes(data), None)
-            screen = struct.unpack("<HH", data[6:10])
-            return (max(first[0], screen[0]), max(first[1], screen[1])) if first and all(first) else None
-        frames = list(_gif_sizes(data))
+            (w, h), screen = (frames or [(0, 0)])[0], struct.unpack("<HH", data[6:10])
+            return (max(w, screen[0]), max(h, screen[1])) if w and h else None
         return _total(frames) if all(w and h for w, h in frames) else None
     if data[:2] == b"BM" and len(data) >= 26 and data[14:18] != b"\x0c\0\0\0":
         w, h = struct.unpack("<ii", data[18:26])
@@ -221,10 +241,16 @@ def _progressive(data: bytes) -> bool:
     return True
 
 
-def check_size(data: bytes, kind: str) -> int:
-    """Bytes of the decoded (first) picture going by its head, or ``TooBig``. A head that cannot be read
-    counts as ``MAX_DECODED``; the memory limit of the sandbox holds in any case."""
-    size = image_size(data) or fixed_size(data, only_first=True)
+def first_size(data: bytes) -> tuple[int, int] | None:
+    """(width, height) of what our ffmpeg decodes, from the head of the file."""
+    return image_size(data) or fixed_size(data, only_first=True)
+
+
+def check_size(data: bytes, kind: str, size: tuple[int, int] | None = None) -> int:
+    """Bytes of the decoded (first) picture going by its head (``size``: ``first_size``, when it is known),
+    or ``TooBig``. A head that cannot be read counts as ``MAX_DECODED``; the memory limit of the sandbox holds
+    in any case."""
+    size = size or first_size(data)
     if size is None:
         return MAX_DECODED
     need = size[0] * size[1] * _pixel_bytes(data, kind)

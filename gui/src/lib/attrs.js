@@ -62,12 +62,28 @@ function regionNames(codes, lang) {
   }).join(', ');
 }
 
+/** The nearest town of a place (`near`, core/places.py), one line for each, or ''. The list is part of the system, no request is made. */
+function nearTowns(near, t, lang) {
+  if (!isObj(near)) return '';
+  if (near.none_within_km) return t('near.none', { km: text(near.none_within_km) });
+  const one = (p) => {
+    const ko = lang === 'ko';
+    const name = (ko && text(p.name_ko)) || text(p.name);
+    const region = text(p.region) === text(p.name) ? '' : (ko && text(p.region_ko)) || text(p.region);
+    const where = [region, regionNames(p.country, lang)].filter(Boolean).join(', ');
+    return DIRS.includes(p.direction) ? t('near.town', { name, where, km: Math.round(Number(p.km)), dir: t(`near.dir.${p.direction}`) }) : t('near.close', { name, where });
+  };
+  const towns = [near, ...(Array.isArray(near.also) ? near.also.filter(isObj).slice(0, 2) : [])].filter((p) => text(p.name)).map(one);
+  return towns.length ? [...towns, near.country_unclear === true ? t('near.border') : '', t('near.note')].filter(Boolean).join('\n') : '';
+}
+
 /** [{key, value}] with a `fact.<key>` string; {label, value} for labels found in a document. */
 export function facts(ent, t, lang) {
   const a = ent.attrs || {};
   const out = [];
   const add = (key, value) => { const v = text(value); if (v) out.push({ key, value: v }); };
   const yes = (v) => (v === true ? t('fact.yes') : v === false ? t('fact.no') : '');
+  add('near', ent.type === 'geo' ? nearTowns(ent.near, t, lang) : '');
   if (ent.type === 'file' || ent.type === 'image') {
     const x = isObj(a.exif) ? a.exif : {};
     const dim = x.ImageWidth && x.ImageHeight ? `${text(x.ImageWidth)} × ${text(x.ImageHeight)}` : '';
@@ -235,6 +251,21 @@ export function nextLinks(attrs) {
   const links = out.length;
   if (Array.isArray(attrs?.catalog_tools)) attrs.catalog_tools.forEach((x) => isObj(x) && add(x.name || x.url, x.url));
   return { links: out.slice(0, links).slice(0, 40), tools: out.slice(links, links + 20) };
+}
+
+const objects = (v, max) => (Array.isArray(v) ? v : []).filter(isObj).slice(0, max);
+const web = (v) => (/^https?:\/\/\S+$/i.test(text(v)) ? text(v) : '');
+/** What an account shows of itself: {fields, repos, languages, posts, readme}, plain strings; empty where there is nothing. */
+export function profileOf(attrs) {
+  const a = attrs || {};
+  return {
+    fields: objects(a.fields, 50).map((f) => ({ name: text(f.name), value: text(f.value), url: web(f.value), verified: text(f.verified_at) })).filter((f) => f.name || f.value),
+    repos: objects(a.repos, 100).map((r) => ({ name: text(r.name) || '?', description: text(r.description), homepage: web(r.homepage), language: text(r.language),
+      stars: Number(r.stars) || 0, pushed: text(r.pushed), fork: r.fork === true })),
+    languages: Array.isArray(a.languages) ? list(a.languages) : '',
+    posts: objects(a.posts, 100).map((p) => ({ date: text(p.date), text: text(p.text), url: web(p.url) })).filter((p) => p.text || p.url),
+    readme: text(a.readme),
+  };
 }
 
 export const fingerprints = (attrs) => ['sha256', 'sha1', 'md5'].filter((k) => typeof attrs?.[k] === 'string')

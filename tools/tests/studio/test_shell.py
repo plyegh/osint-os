@@ -241,3 +241,11 @@ def test_an_address_that_goes_on_in_the_next_line_of_the_terminal_is_whole():
     assert link_at(lines, 1, 2, 80) == url[:30]          # ends before the edge: nothing to join
     assert link_at([url[:30], " text"], 0, 2, 30) == url[:30]
     assert [link_at(lines, *at, 30) for at in ((0, 1), (3, 0), (9, 0), (2, 99), (4, 0))] == [""] * 5
+
+
+def test_a_program_that_did_not_start_is_not_said_to_have_ended():
+    assert shell.pane_end(0, 1) == shell.pane_end(0, 9000) == "ended"
+    assert shell.pane_end(256, 5) == "nostart" and shell.pane_end(256, 9000) == "error"
+    en, ko = shell.PANE_TEXT["en"], shell.PANE_TEXT["ko"]
+    assert set(en) == set(ko)
+    assert "below" in en["nostart"] and "아래" in ko["nostart"]      # the bar is above the text

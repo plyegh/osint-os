@@ -44,7 +44,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validat
 
 from .. import __version__, api, catalog
 from ..config import user_config_dir
-from ..core import guides, ocr_langs
+from ..core import ai_summary, guides, ocr_langs
 from ..core import sources as source_check
 from ..core.case import (
     Case,
@@ -58,14 +58,15 @@ from ..core.case import (
 from ..core.detect import INVISIBLE, mask_sensitive, sensitive_kind
 from ..core.entities import ENTITY_TYPES, LEVEL_ORDER, Entity, InvalidEntity, normalize
 from ..core.errors import CaseBusy, CaseDamaged, CaseNotFound, CaseUnavailable, InvalidCaseName, MaskTimeout
-from ..core.findings import findings, set_status
+from ..core.findings import findings, set_status, verdicts
 from ..core.fsutil import ensure_private_dir, private_umask, write_private
 from ..core.registry import entity_from_id
 from ..core.scope import in_scope
+from ..core.store import IMPORTED
 from . import system
 from .security import COOKIE_NAME, CSRF_HEADER, Auth, GuardMiddleware, parse_cookie, read_token_fd
 from .streams import RunManager, RunState, sse_relay
-from .thumbs import NoThumbnail, Thumbnails
+from .thumbs import PREVIEW, NoThumbnail, Thumbnails
 
 log = logging.getLogger("osint_os.studio")
 
@@ -84,6 +85,11 @@ MAX_BODY = 1 << 20
 MAX_UPLOAD = 512 << 20     # an added case file or a case archive; streamed to disk, never held in memory
 UPLOAD_PATH = re.compile(r"/api/cases/(?:import|[^/]{1,64}/files)")
 IMPORT_PREFIX = ".tmp-import-"
+# These refusals in the audit log have the code `<setting>_off` (ai/policy.py). Before 1.3.0: only the words
+REFUSED = {"ai_web": "this case does not let an AI visit web pages",
+           "ai_images": "this case does not let an AI see its pictures"}
+REFUSED_FOR = 3600.0
+MAX_AI_NOTE = 8000        # text and ten addresses (ai/policy.py)
 UPLOAD_IDLE = 60.0         # seconds without a single byte: an upload that stalled is given up
 IMPORT_STALE = 6 * 3600.0  # seconds; an archive this old was left by a Studio that was killed
 VIEW_PATH = re.compile(r"/api/(?:cases/[^/]{1,64}/reports/[^/]{1,128}|docs/[A-Z_]{1,20})/view")
@@ -124,6 +130,7 @@ class CaseCreate(_Model):
     scope: list[Annotated[str, Field(max_length=300)]] = Field(default_factory=list, max_length=500)
     allow_external_llm: bool = False
     ai_web: bool = False
+    ai_images: bool = False
 
 
 class CasePatch(_Model):
@@ -132,6 +139,7 @@ class CasePatch(_Model):
     scope: list[Annotated[str, Field(max_length=300)]] | None = Field(default=None, max_length=500)
     allow_external_llm: bool | None = None
     ai_web: bool | None = None          # an AI may open web pages without asking each time
+    ai_images: bool | None = None       # an AI may see the pictures of the case
     ocr_langs: list[Annotated[str, Field(max_length=20)]] | None = Field(default=None, max_length=20)
 
 
@@ -599,6 +607,26 @@ def drop_stale_imports(root: Path) -> None:
                 p.unlink()
 
 
+def refused_settings(case: Case) -> list[str]:
+    """Settings of this case that are off and that the AI program beside it was refused for a short time ago.
+    The chat of Studio asks by itself, and a refusal from before the investigator last decided does not
+    count."""
+    open_ = {k for k in REFUSED if not case.settings[k]}
+    found, since = [], time.time() - REFUSED_FOR
+    for row in reversed(case.audit(limit=1000) if open_ else []):
+        if not open_ or row["ts"] < since:
+            break
+        if row["action"] == "case.update_settings" and row["result"] == "ok":
+            open_ -= row["params"].keys()
+        elif row["action"] == "ai.tool" and row["actor"].startswith("mcp:"):
+            code = row["params"].get("code")
+            hit = {k for k in open_ if (code == f"{k}_off" if code else
+                                        row["result"].startswith("denied: ") and REFUSED[k] in row["result"])}
+            open_ -= hit
+            found += hit
+    return sorted(found)
+
+
 # --------------------------------------------------------------------------- app factory
 def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, Any] | None = None,
                native_confirm: str = "active", static_dir: Path = STATIC_DIR,
@@ -733,7 +761,9 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
             s = case.settings
             runs = case.store.runs()
             return {**c, "title": s.get("title") or c["name"], "scope": s["scope"],
-                    "allow_external_llm": s["allow_external_llm"], "ai_web": s["ai_web"], "runs": len(runs),
+                    "allow_external_llm": s["allow_external_llm"], "ai_web": s["ai_web"],
+                    "ai_web_search": s["ai_web_search"], "ai_web_search_openai": s["ai_web_search_openai"],
+                    "ai_images": s["ai_images"], "runs": len(runs),
                     "imported": s.get("imported"),
                     "updated": max([c["created"]] + [r["started"] for r in runs]),
                     "pending_approvals": len(case.approvals("pending"))}
@@ -776,8 +806,8 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
                                    scope=body.scope, allow_external_llm=body.allow_external_llm)
             try:
                 case.audit_event(ACTOR, "case.create.gui", {"name": case.name})
-                if body.ai_web:
-                    case.update_settings(actor=ACTOR, ai_web=True)
+                if on := {k: True for k in ("ai_web", "ai_images") if getattr(body, k)}:
+                    case.update_settings(actor=ACTOR, **on)
                 return {"name": case.name, **case.settings}
             finally:
                 case.close()
@@ -933,6 +963,43 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
             case.add_note(entity_id[:4200], body.text, ACTOR)
             return {"ok": True}
 
+    @app.get("/api/cases/{name}/ai-notes", dependencies=authed)
+    def ai_notes(name: str, limit: int = Query(500, ge=1, le=2000)) -> dict[str, Any]:
+        """What an AI wrote into the case, the newest first. ``someone_else``: the items that an AI here (not
+        the sender of an imported case) last judged to be somebody else. ``refused``: ``refused_settings``."""
+        with _mapped_errors(), studio.case(name) as case:
+            notes = case.store.notes()
+            refused = refused_settings(case)
+            summary = case.ai_summary()
+        by_ai = [n for n in notes if n["actor"].removeprefix(IMPORTED).startswith(("ai:", "mcp:"))]
+        keep = ("id", "entity_id", "ts", "actor")
+        return {"total": len(by_ai),
+                "items": [{**{k: n[k] for k in keep}, "text": n["text"][:MAX_AI_NOTE]}
+                          for n in by_ai[::-1][:limit]],
+                "someone_else": [k for k, v in verdicts(notes).items() if v == "someone_else"],
+                "refused": refused, "summary_at": summary["ts"] if summary else 0}
+
+    @app.get("/api/cases/{name}/ai-summary", dependencies=authed)
+    def get_ai_summary(name: str, earlier: bool = False) -> dict[str, Any]:
+        """Where an AI says the investigation stands, in pieces that hold no markup (core/ai_summary.py). Of
+        the ones that it has replaced only who and when; their texts with ``earlier``."""
+        with _mapped_errors(), studio.case(name) as case:
+            now = case.ai_summary(earlier=True)
+
+        def shown(s: dict[str, Any]) -> dict[str, Any]:
+            return {k: s[k] for k in ("actor", "ts", "sources")} | {"blocks": ai_summary.blocks(s["text"])}
+
+        def named(s: dict[str, Any]) -> dict[str, Any]:
+            return shown(s) if earlier else {k: s[k] for k in ("actor", "ts")}
+        return {"summary": shown(now) if now else None,
+                "earlier": [named(x) for x in now["earlier"]] if now else []}
+
+    @app.delete("/api/cases/{name}/ai-summary", dependencies=authed, status_code=204)
+    def remove_ai_summary(name: str) -> Response:
+        with _mapped_errors(), studio.case(name) as case:
+            case.remove_ai_summary(actor=ACTOR)
+        return Response(status_code=204)
+
     @app.get("/api/cases/{name}/findings", dependencies=authed)
     def get_findings(name: str) -> list[dict[str, Any]]:
         with _mapped_errors(), studio.case(name) as case:
@@ -988,6 +1055,24 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
             case.audit_event(ACTOR, "evidence.download", {"sha256": sha256})
         return FileResponse(path, media_type="application/octet-stream",
                             filename=f"{sha256}.bin", content_disposition_type="attachment")
+
+    @app.get("/api/cases/{name}/evidence/{sha256}/preview", dependencies=authed)
+    async def evidence_preview(name: str, sha256: str) -> Response:
+        """A JPEG or PNG of the evidence, decoded and re-encoded in the sandbox; never the file itself."""
+        def find() -> Path:
+            with studio.case(name) as case:
+                path = _evidence_file(case, sha256).resolve()
+                if case.store.get_evidence(sha256.lower()) is None or not case.files.unchanged(sha256):
+                    raise NoThumbnail("not the evidence that was saved")
+                return path
+
+        with _mapped_errors():
+            path = await asyncio.to_thread(find)
+            try:
+                png = await studio.thumbs.get(path.parent, str(path), box=PREVIEW)
+            except (OSError, RuntimeError) as e:        # no ffmpeg, no bubblewrap, disk full
+                raise _err(404, "no preview") from e
+        return Response(png, media_type="image/png")
 
     @app.get("/api/cases/{name}/evidence/{sha256}/verify", dependencies=authed)
     def evidence_verify(name: str, sha256: str) -> dict[str, Any]:
@@ -1427,7 +1512,7 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
     def ai_providers() -> list[dict[str, Any]]:
         mod = _ai("providers")
         # whitelist the fields we forward: never anything that could carry a key
-        keep = ("id", "name", "configured", "enabled", "model", "local")
+        keep = ("id", "name", "configured", "enabled", "model", "local", "web_search")
         return [{k: p.get(k) for k in keep} for p in mod.list_providers()]
 
     @app.put("/api/ai/providers/{provider}", dependencies=authed)
@@ -1435,7 +1520,7 @@ def create_app(auth: Auth, *, host: str | None = None, registry: Mapping[str, An
         mod = _ai("providers")
         with _mapped_errors():
             res = mod.set_provider(_provider(provider), model=body.model, enabled=body.enabled)
-        keep = ("id", "name", "configured", "enabled", "model", "local")
+        keep = ("id", "name", "configured", "enabled", "model", "local", "web_search")
         return {k: res.get(k) for k in keep}
 
     @app.post("/api/ai/keys/{provider}", dependencies=authed, status_code=204)
