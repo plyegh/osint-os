@@ -22,6 +22,7 @@ for u in "${UNITS[@]}"; do
 		osint-clipboard)      # it needs two devices and looks up whose session an agent is in
 			for w in PrivateNetwork=yes RestrictAddressFamilies=AF_UNIX DevicePolicy=closed; do grep -qxF -- "$w" <<<"$now" || bad+=("not $w"); done
 			dev="$(sed -n 's/^DeviceAllow=//p' <<<"$now" | sort | tr '\n' ',')"
+			dev="${dev/char-rtc r,/}"      # ProtectClock adds it: the clock can be read, not set
 			[ "$dev" = "/dev/uinput rw,/dev/virtio-ports/com.redhat.spice.0 rw," ] || bad+=("devices: ${dev:-none}") ;;
 		*) for w in PrivateDevices=yes ProtectProc=invisible; do grep -qxF -- "$w" <<<"$now" || bad+=("not $w"); done ;;
 	esac

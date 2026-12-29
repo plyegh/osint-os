@@ -189,7 +189,7 @@ Claude Code or Codex, unmodified, in a terminal (VTE) that the shell puts beside
 Residual:
 
 * A fully compromised page could turn the two case settings on and open the program, which it can do through the API anyway. It still cannot give the
-  program a task.
+  program a task. It could also open the pane or take the keyboard focus from it while you type (accepted: low).
 * VTE parses what the program prints, in the process of the shell. The program shows collected text, so an error in VTE would be reached by it.
 * Text on a page can still mislead the model. The limits for that are in ai-gateway.md ("What an AI may put into an address or name").
 * On a system without `gir1.2-vte-2.91` the handler does not exist, and the page shows the command for a terminal.

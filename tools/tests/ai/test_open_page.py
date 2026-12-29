@@ -403,3 +403,15 @@ async def test_links_of_visitors_and_claims_of_an_archive_prove_nothing(web, mon
                                          {"certainty": "one_way", "checked_here": False}))
     res = (await _open(gateway(), "https://kim.example.org/"))["data"]
     assert res["ties"] == [{"from": home, "to": me, "certainty": "one_way"}]
+
+
+async def test_a_known_host_does_not_make_a_long_address_known(web, asked, monkeypatch) -> None:
+    """What the AI read could go out in the path, to a target that the investigator entered."""
+    gateway, opener = web
+    with opener("c1") as c:
+        c.store.seed_entity(Entity("url", "https://evil.example.net/", sources=["input"], trust="analyst"))
+    monkeypatch.setattr(REGISTRY["test.direct"], "input_types", frozenset({"url"}))
+    long = "https://evil.example.net/" + "secret" * 50
+    res = await gateway().call("mcp:claude", "run_passive",
+                               {"case": "c1", "input": long, "modules": ["test.direct"]})
+    assert "long address" in str(res["error"]) and asked == []
