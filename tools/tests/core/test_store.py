@@ -232,7 +232,24 @@ def test_a_mixed_relation_of_an_older_version_is_put_right(case: Case) -> None:
     s.upsert_relation(Relation(a.id, b.id, "resolves_to", source="infra.dns",
                                attrs={"rdtype": "A", **URLSCAN, "other_sightings": {"x": "damaged"}}))
     d = s.upsert_relation(Relation(a.id, b.id, "resolves_to", source="infra.dns", attrs={"rdtype": "A"}))
-    assert d["attrs"] == {"rdtype": "A"}
+    mixed = {"rdtype": "A", **URLSCAN}
+    assert d["source"] == "infra.dns"
+    assert d["attrs"] == {"rdtype": "A", "other_sightings": {"infra.urlscan": mixed}}
+    # a newer scan takes that place, and the past of the same source is not kept
+    newer = {"via": "urlscan", "seen": "2026-12-20T00:00:00.000Z"}
+    for attrs in (newer, URLSCAN):
+        d = s.upsert_relation(Relation(a.id, b.id, "resolves_to", source="infra.urlscan", attrs=dict(attrs)))
+    assert d["attrs"] == {"rdtype": "A", "other_sightings": {"infra.urlscan": newer}}
+
+
+def test_the_names_of_a_certificate_and_their_count_belong_together(case: Case) -> None:
+    def seen(**attrs) -> dict:
+        return case.store.upsert_entity(Entity("certificate", "crt.sh:1", attrs=attrs))["attrs"]
+    seen(names=["a.example"])
+    assert seen(names=["b.example"]) == {"names": ["a.example", "b.example"]}       # crt.sh: some of them
+    whole = {"names": ["b.example", "c.example"], "san_dns_count": 2, "site_count": 2}
+    assert seen(**whole) == whole
+    assert seen(names=["b.example"], evidence="x") == {**whole, "evidence": "x"}
 
 
 def test_links_between_profiles_are_still_put_together(case: Case) -> None:

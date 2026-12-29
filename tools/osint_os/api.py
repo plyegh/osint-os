@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import pathlib
+import re
 from typing import Any
 
 from .config import user_config_dir
@@ -42,6 +43,24 @@ def list_modules() -> list[dict[str, Any]]:
     return out
 
 
+#: what every text could be when it is nothing else
+_NAMES = frozenset({"keyword", "person", "organization", "username"})
+_COMPANY = re.compile(r"주식회사|유한회사|㈜|\(주\)")
+
+
+def _for_question(text: str) -> list[dict[str, Any]] | None:
+    """Catalog items for words that say what is asked for (a fake shop, a phone number), as on the tools page;
+    None when it can be a name. Of a sentence that is not understood only what has all of its words."""
+    from .catalog import browse, search
+    if _COMPANY.search(text):
+        return None
+    found = browse(text, limit=200)
+    if found["types"] or found["none"]:
+        return list(found["items"])
+    words = len(text.split())
+    return search(text, limit=200) if words > 3 or words == 3 and text.islower() else None
+
+
 def suggest(text_or_type: str, *, limit: int = 15, category: str | None = None) -> list[dict[str, Any]]:
     """Catalog items ranked for the detected input type (delegates to osint_os.catalog)."""
     try:
@@ -54,6 +73,8 @@ def suggest(text_or_type: str, *, limit: int = 15, category: str | None = None) 
     types = [t] if t in ENTITY_TYPES else [c["type"] for c in _detect(t)]
     if not types:
         return []
+    if t not in ENTITY_TYPES and _NAMES.issuperset(types) and (found := _for_question(t)) is not None:
+        return [x for x in found if not category or x["category"].lower() == category.strip().lower()][:limit]
     return list(suggest_for_types(types, limit=limit, category=category))
 
 

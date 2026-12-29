@@ -28,7 +28,12 @@ Same id → `attrs` shallow-merged (new keys win, lists unioned), `sources`/`tag
 Relations that several sources report (1.5.0; `resolves_to subdomain_of hosted_on belongs_to uses_technology name_server mail_handled_by
 registered_by issued_for has_email`): `source` and the attributes are those of the most current report. In front is what a source itself answered,
 then the word of a third party (`via`), last a record of the past (it has `seen` or `last_seen`; of two the newer one). Reports with neither are merged.
+Of one module only the most current report is kept; a relation that an older version had mixed from several is taken apart by its `via`
+(`urlscan` -> `infra.urlscan`).
 The others are kept as `other_sightings: {module: attrs}`. So a module that passes on an old observation must set `seen` or `last_seen`.
+Of a relation that came with an imported archive, `other_sightings` has the names `imported:<module>`. The first report from this computer takes the front, whatever
+the archive says, and what stood there goes below `imported:<module>`, too. While `ts` is not later than the import, all of it is the sender's. Who counts sources leaves
+the `imported:` ones out (`leads`), or says that they are the sender's (`findings`).
 Exception (1.5.0): `claimed_by` of an account (the page or account that says it is theirs) is a text while one says so and a **list** when several
 do. Whoever reads it must take both forms.
 Exception (1.2.0): the lists `repos`, `languages`, `posts` and `fields` are replaced, not unioned; see "What an account shows of itself".
@@ -65,6 +70,8 @@ left out because they look like those of other people.
 ## Names on a certificate (1.5.0)
 `certificate`: `names` (as written, `*.` kept, at most 100), `san_dns_count` (all of them), `site_count` (registrable domains, roughly).
 `infra.crtsh` leaves the two counts out: crt.sh lists only the names below the domain asked, and the common name.
+On merge the three belong together: a report with `san_dns_count` has read the whole certificate and replaces them, reports without it add their names up. Those that came
+with an imported archive are replaced by the first report that has names.
 `domain`: `certspotter: {other_sites, other_site_count, fewest_on_one}` and `crtsh: {other_sites}`: at most 10 sites that share a certificate with this
 domain, those on the certificates with the fewest first. Few suggest one operator, many a hosting company or CDN; the note `shared_certificate` says so.
 These other sites do not become entities on their own (`infra.crtsh_cert` adds them, when somebody looks at the certificate).

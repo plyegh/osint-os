@@ -149,6 +149,8 @@ async def test_not_available(direct, monkeypatch) -> None:
 
 class Reached:
     """Stands for the proxy after a visit."""
+    connections = 1
+
     def __init__(self, refused: str = "", *hosts: str) -> None:
         self.refused, self.hosts = refused, set(hosts or ("example.org",))
 
@@ -489,3 +491,16 @@ def test_pressed_and_buttons_from_the_helper_are_checked() -> None:
     most = {"url": "x" * 4000, "error": "\U0001f600" * 300, "html": "", "scrolled": 6,
             "buttons": ["\U0001f600" * 60] * 30, "pressed": [row] * 4}
     assert len(webkit_page.frame(most, 5)) < 65_536
+
+
+@pytest.mark.parametrize(("error", "connections", "reached", "code"), [
+    ("ImportError: cannot import name '_gi'", 0, False, "not_installed"),
+    ("ValueError: Namespace WebKit2 not available", 0, False, "not_installed"),
+    ("RuntimeError: no display", 0, False, "error"), ("the connection was closed", 3, False, "offline"),
+    ("the certificate is not valid", 3, True, "error"), ("", 3, True, "timeout")])
+def test_only_a_site_that_does_not_answer_is_offline(error, connections, reached, code) -> None:
+    proxy = Reached()
+    proxy.connections, proxy.hosts = connections, proxy.hosts if reached else set()
+    with pytest.raises(ModuleError) as e:
+        webrender._answer(printed("", "", 0, error), proxy, webrender.Look())
+    assert e.value.code == code

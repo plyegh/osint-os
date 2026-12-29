@@ -21,6 +21,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import shutil
 import socket
 import struct
@@ -60,6 +61,7 @@ _LIMITS = ToolLimits(data=3 << 30, file_size=64 << 20, processes=400, tmpfs=128 
 # A hostile page with images: what they take when unpacked counts here, and one page gets less than ever.
 _LIMITS_PICTURE = replace(_LIMITS, data=2 << 30)
 _TYPELIB = "girepository-1.0/WebKit2-4.1.typelib"
+_NOT_THERE = re.compile(r"(?:Import|ModuleNotFound)Error: |ValueError: Namespace ")     # WebKit never began
 _DROP = ("proxy-", "connection:", "keep-alive:", "upgrade:", "cookie:", "authorization:")
 
 
@@ -362,8 +364,11 @@ def _answer(stdout: bytes, proxy: EgressProxy, look: Look) -> HttpResponse:
     if not html and proxy.refused:
         raise EgressDenied(f"web.page: {proxy.refused}")
     if not html or not final.startswith(("http://", "https://")):
+        # "offline" is about the site: only when the browser asked for it and nobody answered
+        code = "timeout" if not error else "offline" if proxy.connections and not proxy.hosts else \
+            "not_installed" if not proxy.connections and _NOT_THERE.match(error) else "error"
         raise ModuleError(f"the page could not be rendered: {error[:300] or 'it was not ready in time'}",
-                          code="offline" if error else "timeout")
+                          code=code)
     if host_of(final) not in proxy.hosts:       # it can say what it likes, but not whose page this is
         raise ModuleError("the page could not be rendered: the browser named an address that it never "
                           "connected to")

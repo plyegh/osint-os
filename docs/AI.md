@@ -45,6 +45,8 @@ When it is on, the AI does these things without asking:
 - It reads public web pages, up to eight in one step. Each one is saved as evidence and is in the log.
 - When it opens a page, the system compares the links with the accounts and pages of the case and notes whether both sides link to each other. Links in comments of
   visitors do not count, nor does what somebody else's archive says.
+- When a page gives up to three e-mail addresses or Korean business numbers as its own, they go into the case. What stands in comments, in forums or on lists of staff
+  is left out. This is a rule of thumb. Bank accounts and phone numbers are never picked out.
 - It reads blogs at Naver, which put the text into a frame, and the profile and latest posts of a Mastodon account. It does not read the posts of people
   who opted out of search there.
 - A page that is put together by JavaScript first runs in an isolated browser. This browser has no network and none of your
@@ -80,13 +82,22 @@ Some pages show a part of their text only after a press on a tab, "more" or "nex
 
 ### What is left to look at
 
-The AI can ask for a list of what in the case nobody has looked at yet: accounts, pages, user names, e-mail addresses, domains, pictures and files. What the subject's own
+The AI can ask for a list of what in the case nobody has looked at yet: accounts, pages, user names, e-mail addresses, domains, organizations,
+certificates, IP addresses, pictures, files and hashes. What the subject's own
 pages and accounts name comes before what only has the same name.
 
 - For each item the list says how it is tied to the case and what can look at it. The list itself opens nothing and sends no requests. The AI decides what is worth following.
 - It also has links that the AI saw on pages, but not those that visitors left there, if the site marks them. After a restart these links are missing until the page is opened again.
-- The list says how many items were left out and why, for example pages behind a login and accounts judged to be somebody else.
+- The list says how many items were left out and why, for example pages behind a login, accounts judged to be somebody else and mailboxes of registrars.
 - It works in cases without web pages, too. Then it has only what can be looked at without them.
+
+### Checking a shop
+
+You can ask the AI, for example: "What is known about example.com? When was the domain registered, who is named as the operator, and which other sites have something in common with it?"
+
+- Studio shows what several sites have in common among the key findings: a certificate, an IP address, the icon or a Korean business number. A new domain is there, too.
+- These are hints, no proof. A host can put strangers on one server, anybody can point a domain at the address of somebody else, and a copied shop shows the number of the real one.
+- The AI cannot look up a Korean business number. Ask Hometax of the National Tax Service or the Fair Trade Commission yourself.
 
 ### An AI that sees your pictures
 

@@ -17,7 +17,7 @@ from osint_os.ai.policy import GatewayLog, Policy, PolicyGateway
 from osint_os.ai.tools import TOOLS
 from osint_os.core import webrender
 from osint_os.core.case import Case
-from osint_os.core.entities import Entity
+from osint_os.core.entities import Entity, Relation
 from osint_os.core.leads import Offer
 from osint_os.core.module import HttpResponse
 
@@ -580,3 +580,31 @@ async def test_leads_shows_what_is_left_without_a_visit(web, asked) -> None:
     with open_case("c1") as c:
         c.update_settings(ai_web=False, actor="gui")
     assert (await left())["leads"] == []
+
+
+async def test_a_number_of_which_only_an_archive_says_so_is_not_also_on(web) -> None:
+    from osint_os.ai.policy import _also_on
+    _, open_case = web
+    with open_case("c1") as c:
+        for e in (Entity("url", "https://a.example/"), Entity("organization", "124-81-00998")):
+            c.store.upsert_entity(e)
+        c.store.upsert_relation(Relation("url:https://a.example/", "organization:124-81-00998", "mentions",
+                                         "web.page", {"role": "business_number"}))
+        [r] = c.store.relations()
+        assert _also_on(c, ["124-81-00998"], "https://b.example/")[0]["also_on"] == ["https://a.example/"]
+        c.store.set_settings({"imported": {"at": r["ts"]}})
+        assert _also_on(c, ["124-81-00998"], "https://b.example/") == [{"number": "124-81-00998"}]
+
+
+async def test_what_a_page_of_the_archive_links_to(web, monkeypatch) -> None:
+    gateway, _ = web
+    old = "https://web.archive.org/web/20250101000000/https://one.example/"
+    body = "<a href='/about'>About us</a><a href='https://archive.org/web/'>Wayback</a>"
+    monkeypatch.setitem(SITE, old, (200, {"content-type": "text/html"}, body))
+    gw = gateway()
+    d = unwrap((await _open(gw, old))["data"])
+    assert [x["url"] for x in d["links"]["same_site"]] == ["https://one.example/about"]
+    assert not d["links"]["outside"]
+    got = unwrap((await gw.call("mcp:claude", "leads", {"case": "c1"}))["data"])["leads"]
+    ids = [x["entity_id"] for x in got]
+    assert "url:https://one.example/about" in ids and not any("archive.org/" in x for x in ids)

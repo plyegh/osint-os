@@ -66,6 +66,16 @@ def _made_here(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _of_certificate(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
+    """``old`` without its names when ``new`` has all of them (it counted them), or when they came with an
+    archive. crt.sh alone gives only some names: those of two answers add up."""
+    if "names" not in new:
+        return old
+    if "san_dns_count" in new:
+        old = {k: v for k, v in old.items() if k not in CERTIFICATE}
+    return _made_here(old, {**dict.fromkeys(CERTIFICATE), **new})
+
+
 def _union(a: list[Any], b: list[Any]) -> list[Any]:
     out, seen = [], set()
     for item in [*a, *b]:
@@ -81,10 +91,17 @@ _AS_READ = frozenset({"repos", "languages", "posts", "fields"})
 _SEVERAL = frozenset({"claimed_by"})
 #: What several sources report of the same two things, each at its own time and in its own way. The relations
 #: between profiles are not among them: there, two reports together say more than each (core/backlinks.py).
-_SIGHTINGS = frozenset({"resolves_to", "subdomain_of", "hosted_on", "belongs_to", "uses_technology",
-                        "name_server", "mail_handled_by", "registered_by", "issued_for", "has_email"})
+SIGHTINGS = frozenset({"resolves_to", "subdomain_of", "hosted_on", "belongs_to", "uses_technology",
+                       "name_server", "mail_handled_by", "registered_by", "issued_for", "has_email"})
 OTHERS = "other_sightings"
 _ITSELF = 2
+#: what ``via`` says -> the module that reports it, in the infrastructure of a domain
+_VIA = {"urlscan": "infra.urlscan", "otx-pdns": "infra.otx_pdns", "ptr": "infra.ptr", "rdap": "infra.rdap",
+        "internetdb": "infra.internetdb", "shodan": "infra.shodan_host", "dnsrecon": "infra.dnsrecon",
+        "theharvester": "infra.theharvester", "wayback": "infra.wayback", "waymore": "infra.waymore",
+        "ripestat": "infra.ripestat", "team-cymru": "infra.asn"}
+#: What a source read of a certificate belongs together: names of one and a count of another say nothing.
+CERTIFICATE = frozenset({"names", "san_dns_count", "site_count"})
 
 
 def _listed(v: Any) -> list[Any]:
@@ -123,18 +140,43 @@ def merge_sighting(source: str, old: dict[str, Any], by: str,
     old, new = {k: v for k, v in old.items() if k != OTHERS}, {k: v for k, v in new.items() if k != OTHERS}
     source = source or by
     a, b = _currency(old), _currency(new)
+
+    def keep(who: str, said: dict[str, Any]) -> None:
+        """What the same source said before gives way unless it is more current."""
+        if said:
+            others[who] = max(said, others.pop(who, said), key=_currency)
     if a == b and (by == source or a[0] == _ITSELF):
         old = merge_attrs(old, new)         # nothing in them names a time or a third party: they add up
     elif by == source:
-        old = max(old, new, key=_currency)
+        old, less = (new, old) if b > a else (old, new)
+        # Before 1.5.0 all reports were one, below the name of the first: this one is somebody else's.
+        if (who := _VIA.get(str(less.get("via")), source)) != source or a[0] != b[0]:
+            keep(who, less)
     else:
-        if by in others:            # what the same source said before gives way unless it is more current
+        if by in others:
             new = max(new, others.pop(by), key=_currency)
         if _currency(new) >= _currency(old):
             source, old, by, new = by, new, source, old
-        if new:
-            others[by] = new
+        keep(by, new)
     return source, {**old, **({OTHERS: others} if others else {})}
+
+
+def sender_sightings(attrs: Mapping[str, Any], source: str | None = None) -> dict[str, dict[str, Any]]:
+    """``OTHERS`` of a relation that came with an archive, each below ``IMPORTED`` and its source. With
+    ``source``: what stood in front is one of them."""
+    kept = attrs.get(OTHERS)
+    said = sorted(((k, v) for k, v in kept.items() if isinstance(v, dict)),     # the last sender's word wins
+                  key=lambda x: not x[0].startswith(IMPORTED)) if isinstance(kept, dict) else []
+    if source is not None and (front := {k: v for k, v in attrs.items() if k != OTHERS}):
+        said.append((source, front))
+    return {IMPORTED + k.removeprefix(IMPORTED): v for k, v in said}
+
+
+def _first_here(source: str, old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
+    """Attributes of a relation that an archive brought and that is now reported here for the first time: ours
+    in front, the sender's below their own names. One check does not make the rest of it true."""
+    theirs = sender_sightings(old, source)
+    return {**{k: v for k, v in new.items() if k != OTHERS}, **({OTHERS: theirs} if theirs else {})}
 
 
 def _each(rows: list[sqlite3.Row]) -> Iterator[sqlite3.Row]:
@@ -397,6 +439,8 @@ class Store:
             d = ent.to_dict()
         else:
             old = _entity_row(row)
+            if ent.type == "certificate":
+                old["attrs"] = _of_certificate(old["attrs"], ent.attrs)
             d = {"id": eid, "type": ent.type, "value": old["value"],
                  "attrs": merge_attrs(_made_here(old["attrs"], ent.attrs), dict(ent.attrs)),
                  "sources": _union(old["sources"], list(ent.sources)),
@@ -474,7 +518,9 @@ class Store:
                 old = _relation_row(row)
                 old["attrs"].pop(CHECKED_HERE, None)
                 source, attrs = old["source"] or rel.source, old["attrs"]
-                if rel.kind in _SIGHTINGS:
+                if rel.kind in SIGHTINGS and old["ts"] <= self._came_at(c):
+                    source, attrs = rel.source, _first_here(source, attrs, dict(rel.attrs))
+                elif rel.kind in SIGHTINGS:
                     source, attrs = merge_sighting(source, attrs, rel.source, dict(rel.attrs))
                 else:
                     attrs = merge_attrs(attrs, dict(rel.attrs))
@@ -485,6 +531,13 @@ class Store:
                 " source=excluded.source, attrs_json=excluded.attrs_json, ts=excluded.ts",
                 (d["id"], d["src"], d["dst"], d["kind"], d["source"], _dumps(d["attrs"]), d["ts"]))
             return d
+
+    @staticmethod
+    def _came_at(c: sqlite3.Connection) -> float:
+        """When this case was imported, 0.0 when it was made here. No time in an archive is later."""
+        row = c.execute("SELECT json_extract(value_json, '$.at') FROM settings"
+                        " WHERE key = 'imported'").fetchone()
+        return float(row[0] or 0.0) if row else 0.0
 
     def relations(self, entity_id: str | None = None) -> list[dict[str, Any]]:
         if entity_id is None:
@@ -626,15 +679,19 @@ class Store:
 
     def failed_modules(self, after: int = 0) -> dict[tuple[str, str], dict[str, Any]]:
         """(entity id, module) -> the error of its last run, unless a later run succeeded. ``after``: only
-        what the audit log says behind this entry."""
+        what the audit log says behind this entry. A program that is missing here says nothing about an item
+        that the module has read in another way, before or after."""
         entity = {r["id"]: r["entity_id"] for r in self._q("SELECT id, entity_id FROM runs")}
         out: dict[tuple[str, str], dict[str, Any]] = {}
+        done: set[tuple[str, str]] = set()
         for r in self._q("SELECT action, params_json FROM audit WHERE action IN"
                          " ('module.error', 'module.finish') AND seq > ? ORDER BY seq", (after,)):
             p = json.loads(r["params_json"])
             key = (entity.get(p.get("run_id")) or "", str(p.get("module", "")))
             out.pop(key, None)
-            if r["action"] == "module.error":
+            if r["action"] != "module.error":
+                done.add(key)
+            elif key not in done or p.get("code") != "not_installed":
                 out[key] = p
         return out
 

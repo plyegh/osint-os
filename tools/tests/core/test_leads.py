@@ -454,3 +454,24 @@ def test_five_thousand_items_and_the_real_modules(case) -> None:
     took = time.perf_counter() - began
     assert got["total"] >= 5000 and got["leads"][0]["entity_id"] == "username:kim" and took < 3, took
     assert "person.github" in got["leads"][0]["try"] and "person.keyword_links" not in got["leads"][0]["try"]
+
+
+def test_a_link_that_is_not_in_the_case_has_its_older_copy(shop) -> None:
+    live = "https://other.example/contact"
+    old = f"https://web.archive.org/web/20250101000000/{live}"
+    put(shop, f"url:{old}")
+    got = leads(shop, web=True, offers=[Offer(live, "url:https://shop.example/")])["leads"]
+    [row] = [x for x in got if "other.example" in x["entity_id"]]
+    assert (row["entity_id"], row["older_copy"], row["not_in_case"]) == (f"url:{live}", old, True)
+    # also when that copy was read: the page of today is still left to look at
+    ran(shop, f"url:{old}", "web.page")
+    link(shop, f"url:{live}", "archived_as", f"url:{old}")
+    [row] = [x for x in leads(shop, web=True)["leads"] if "other.example" in x["entity_id"]]
+    assert row["older_copy"] == old and row["older_copy_read"] is True
+
+
+def test_a_sender_does_not_decide_what_only_keeps_a_domain_running() -> None:
+    from osint_os.core.leads import _of_sender, _service
+    r = {"src": "domain:a.example", "dst": "email:x@b.example", "kind": "has_email",
+         "attrs": {"via": "soa", "other_sightings": {"imported:t": {"via": "page"}}}}
+    assert _service(r) and not _service(_of_sender(r))

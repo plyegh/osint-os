@@ -364,3 +364,23 @@ def test_notes_of_an_ai_are_marked_in_the_report(case) -> None:
     html = case.report("html").read_text()
     assert "written by an AI, not checked by a person: somebody else" in html and "[someone_else]" not in html
     assert "[sure] mine" in html and "somebody else, says an AI" in html
+
+
+def test_a_picture_that_cannot_be_made_here_is_nothing_to_check_once_the_page_was_read(case) -> None:
+    def ran(action: str, **more) -> None:
+        n = case.store.count("audit")
+        case.store.start_run(f"r{n}", "mcp:x", "u", "url:https://a.example/", "direct", ["web.page"])
+        case.store.audit_append("mcp:x", action, {"run_id": f"r{n}", "module": "web.page", **more})
+    case.store.upsert_entity(Entity("url", "https://a.example/"))
+
+    def failed() -> list[str]:
+        return [f["params"]["code"] for f in findings(case)
+                if f["kind"] == "module_failed" and f["module"] == "web.page"]
+    ran("module.error", code="not_installed", message="no WebKit")
+    assert failed() == ["not_installed"]
+    ran("module.finish")
+    assert failed() == []
+    ran("module.error", code="not_installed", message="no WebKit")
+    assert failed() == []
+    ran("module.error", code="blocked", message="refused")
+    assert failed() == ["blocked"]

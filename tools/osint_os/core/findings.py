@@ -525,9 +525,11 @@ KINDS: dict[str, tuple[str, str]] = {       # in display order: kind -> (en, ko)
                     "두 사진을 직접 비교할 것"),
     "shared_ip": (
         "{domains} were seen at the same address {ips}, not always at the same time. One operator can run "
-        "them, or a host has put its customers on one server",
+        "them, or a host has put its customers on one server. Anybody can also "
+        "point a domain at the address of somebody else",
         "같은 IP 주소({ips})에서 확인된 사이트: {domains}. 시기는 다를 수 있음. 한 운영자일 수도 있고, "
-        "호스팅 업체가 여러 고객을 한 서버에 둔 것일 수도 있음"),
+        "호스팅 업체가 여러 고객을 한 서버에 둔 것일 수도 있음. 누구나 자기 도메인을 "
+        "남의 IP 주소로 연결해 둘 수도 있음"),
     "same_favicon": (
         "{domains} use the same site icon (favicon): one operator, a copied site, or the standard icon of a "
         "shop program",

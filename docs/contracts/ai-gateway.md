@@ -21,7 +21,7 @@
     When no module ran (`status: "nothing_to_run"`): `why`, and `modules_take: [{module, input: [types]}]` for the modules named.
   * `graph_query` has the same short form, and `notes: [{about, by, text}]` on the items shown: of the investigator and of AIs, the
     newest 60, 500 characters each. `entity_get` has everything about one item.
-  * `leads {case, limit?}` (1.4.0, read-only) -> `{total, leads: [{entity_id, why, from?, try, older_copy?, failed_before?, text?, not_in_case?}], left_out}`:
+  * `leads {case, limit?}` (1.4.0, read-only) -> `{total, leads: [{entity_id, why, from?, try, older_copy?, older_copy_read?, failed_before?, text?, not_in_case?}], left_out}`:
     what nobody has looked at yet, best first; see "Leads".
   * `record {case, facts: [{about, type?, text, certainty, sources?}]}` writes conclusions into the case; see "Conclusions of an AI".
   * `findings` is read-only: the key findings of a case (0.4.0 C5), filtered by severity / status.
@@ -109,12 +109,16 @@
   * Residual: as for the AI programs, injected text can make a model put case data into a search. Here the log shows it.
 * `open_page {case, url | urls, render?, press?, picture?, scroll?, find?, offset?}` reads public pages. Exactly one of `url` and `urls`. Answer for `url`:
   `{entity_id, url, status, access, rendered, evidence, frame?, frame_evidence?, title, description, text_length, warning?, note?, text, offset,
-  next_offset?, emails, business_numbers?, links: {outside: [{n, text, url, rel_me?}], same_site: [...]}, links_left_out?, page_cut?, render_note?, ties?, better?}`;
+  next_offset?, emails, business_numbers?, links: {outside: [{n, text, url, rel_me?}], same_site: [...]}, links_note?, links_left_out?, page_cut?, render_note?, ties?, better?}`;
   with `find`: `{find, hits, passages: [{offset, text}]}` instead of the text, and only the links that match.
   * `urls`: 1 to 8 addresses, at most 3 are read at a time. Answer `{pages: [...]}` in the same order, each an answer as above or
     `{url, error}`. Every page counts as a call for `max_calls_per_minute`, and a refused or failed one is in the audit log. The texts are shorter: twice `max_page_chars` divided by the
     number of pages, at least 1,500 characters. `render`, `find` and `offset` hold for all of them.
   * `entity_id`: the item of the page, for `record` and `pivot_passive`.
+  * A copy at web.archive.org (1.5.0): `links` has the original addresses, so `leads` and `ties` have them, too. What the archive adds itself is left out. `links_note`
+    says what to put in front of an address to get its copy; those copies may be opened like links of the page.
+  * When a page cannot be rendered, the error in the case has the code `not_installed` (WebKit is missing or did not start), `offline` (the browser asked, nobody
+    answered), `timeout` or `error` (1.5.0). `not_installed` is no finding when the page itself was read, before or after.
   * `ties: [{from, to, certainty}]`: items of the case that the page links to, at most 30, stored as relations (`core/backlinks.py`).
     `both_ways` when the item was seen to link here too. Not counted: links that visitors left or that are paid for (`rel` `ugc`, `sponsored`), `nofollow` links
     except on a profile, and what an imported archive says about the other side. A link within the same site counts only then. Only at a new visit.
@@ -126,7 +130,7 @@
       page that hides its comments well can still get the address of a bystander stored, at most 3.
     * A number counts only near the word 사업자, with a right check digit and a tax office from 101 on (`core/kr_numbers.py`), so the 000-00-00000 of templates
       does not. Korean law makes shops publish it. Bank accounts and telephone numbers are never picked out of a page, and the answer has no field for them.
-    * `business_numbers: [{number, also_on?}]`: `also_on` has up to 5 pages of other sites in the case that name the same one. A copied page has the number of
+    * `business_numbers: [{number, also_on?}]`: `also_on` has up to 5 pages of other sites in the case that name the same one, not those of which only an imported archive says so. A copied page has the number of
       the shop it copies: the same number does not say that one company runs both.
   * `frame`: the page was only a shell around one frame of the same site (blogs of Naver). The text and the links are those of the frame at
     this address; `frame_evidence` is its evidence. Not with `render`.
@@ -229,7 +233,7 @@
   * Mailboxes of registrars, hosts and roles are no leads (1.5.0): `abuse@`, `hostmaster@`, `postmaster@`, `dns-admin@` ... wherever they are from; what RDAP says
     of a network, or of a domain with another role than registrant; SOA and DMARC addresses at another domain or with a name such as `admin@`. An address that a page names
     or that the investigator entered stays.
-  * A page and its copies at web.archive.org are one lead (1.5.0): the live address, with the newest copy in `older_copy`. When the live page was read and no copy was, the copy is
+  * A page and its copies at web.archive.org are one lead (1.5.0): the live address, with the newest copy in `older_copy` (and `older_copy_read: true` when that one was read), also for a link that is not in the case. When the live page was read and no copy was, the copy is
     the lead (`older_copy_of`, `from` the live page), after the others. When the site refused us, neither is.
   * Pages of a domain that is the subject, and their archived copies, belong to the subject: what they name comes first.
   * `not_in_case: true`: a link on a page read since the gateway started (at most 20 to other sites and 10 within the site of each page; twice as many are kept, `rel="me"` first, 5,000 for a case, the oldest go); `text` is that of the link.
@@ -239,13 +243,13 @@
     since 1.5.0 `service_contacts`, `more_certificates`, `more_hashes`, `shared_addresses` (CDN), `site_icons`, `more_of_one_kind` (over the number for one answer; `total` is without them).
   * An AI that opens a link that visitors left gets the relation `links_to` with `via: "visitor_link"` and no `certainty`: it ties nothing.
 * **Findings about sites (1.5.0, `core/site_findings.py`).** Facts, each with a text that names its harmless explanations; none says that a site is a fraud. "Sites" are
-  registered domains (`core/hosts.py`, a rough list of suffixes); `shop.com` and `shop.co.kr` count as one. A finding whose facts all came with an imported case has `checked_here: false`.
+  registered domains (`core/hosts.py`, a rough list of suffixes); `shop.com` and `shop.co.kr` count as one. In an imported case a finding has `checked_here: false` until one thing (certificate, address, icon, number) was seen here at two of its sites.
   | Kind | Severity | `params` | When |
   |---|---|---|---|
   | `young_domain` | check | `domain, registered, days` | RDAP names a registration less than 90 days before the first look |
   | `shared_certificate` | check | `domains, certificate, since?` | one certificate names 2 to 10 sites; renewals are one finding, with the newest |
   | `same_business_number` | check | `number, domains, count` | pages of two sites give the same Korean business registration number as their own |
-  | `shared_ip` | info | `domains, ips` | 2 to 10 sites were seen at one address; not at a CDN, not name or mail servers, not the host's own name for the machine |
+  | `shared_ip` | info | `domains, ips` | 2 to 10 sites were seen at one address, each by an answer to its name (DNS, passive DNS, urlscan, PTR that the name confirms; not a mere PTR, InternetDB or Shodan, which whoever has the address can make up); not at a CDN, not name or mail servers, not the host's own name for the machine |
   | `same_favicon` | info | `domains` | 2 to 10 sites have the same icon |
   * Another set of sites is a new finding with an open status, as with contacts.
 * An error in the gateway itself is an answer, too: `unexpected error in this tool`, its kind only in the logs.

@@ -10,7 +10,7 @@ from __future__ import annotations
 import collections
 import ipaddress
 import re
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Iterable, Mapping, Set
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
@@ -214,10 +214,18 @@ def _key(url: str) -> str:
 
 
 def _said(r: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    """The attributes of a relation as each of its sources gives them."""
+    """The attributes of a relation as each of its sources gives them, not what only an archive says."""
     others = r["attrs"].get(OTHERS)
-    return [r["attrs"], *(v for v in others.values() if isinstance(v, dict))] if isinstance(others, dict) \
-        else [r["attrs"]]
+    here = [v for k, v in others.items() if isinstance(v, dict) and not k.startswith(IMPORTED)] \
+        if isinstance(others, dict) else []
+    return [r["attrs"], *here]
+
+
+def _of_sender(r: dict[str, Any]) -> dict[str, Any]:
+    """A relation that nobody checked here: all of its sources are the sender's, and count alike."""
+    others = r["attrs"].get(OTHERS)
+    return {**r, "attrs": {**r["attrs"], OTHERS: {k.removeprefix(IMPORTED): v for k, v in others.items()}}} \
+        if isinstance(others, dict) else r
 
 
 def _service(r: Mapping[str, Any]) -> bool:
@@ -274,8 +282,13 @@ class _Behind:
                 if seen.at(e):
                     read.add(live)
                 self.copies[live] = max(self.copies.get(live, ("", "")), (copy[1], e["value"]))
-        for live in read:
-            self.copies.pop(live, None)
+        self.read = read                                # live addresses of which a copy was read
+
+    def copy_of(self, url: str) -> dict[str, Any]:
+        if (live := _key(url)) not in self.copies:
+            return {}
+        read = {"older_copy_read": True} if live in self.read else {}
+        return {"older_copy": self.copies[live][1], **read}
 
     def why_not(self, e: Mapping[str, Any]) -> str:
         """The name in ``left_out`` for an item that is no lead."""
@@ -303,7 +316,7 @@ class _Behind:
             or not _mail_host(host) and site_of(host) != site_of(r["src"].partition(":")[2])) for r in to)
 
 
-def _near(ids: Collection[str], relations: Iterable[Mapping[str, Any]], stop: set[str]) -> dict[str, int]:
+def _near(ids: Set[str], relations: Iterable[Mapping[str, Any]], stop: set[str]) -> dict[str, int]:
     """Steps from the subject to each item that is tied to it. Both sides say so: no step."""
     out: dict[str, list[tuple[str, int]]] = collections.defaultdict(list)
     for r in relations:
@@ -321,7 +334,7 @@ def _near(ids: Collection[str], relations: Iterable[Mapping[str, Any]], stop: se
             out[src].append((dst, 0 if sure else 1))
         if sure or name:
             out[dst].append((src, 0 if sure else 1))
-    steps, todo = {}, collections.deque((i, 0) for i in ids)
+    steps, todo = {}, collections.deque((i, 0) for i in sorted(ids))
     while todo:
         eid, n = todo.popleft()
         if eid in stop or n >= steps.get(eid, 1000):
@@ -384,6 +397,7 @@ def leads(case: Case, *, web: bool, images: bool = False, limit: int = 30, offer
     modules = _Modules(registry, web, case.config.tor_strict)
     entities, relations = store.newest(MAX_ITEMS, MAX_RELATIONS)
     relations = [r for r in relations if r["attrs"].get("via") != VISITOR or r["attrs"].get("certainty")]
+    relations = [r if r["ts"] > since else _of_sender(r) for r in relations]
     # what an archive says proves nothing: as in backlinks.py
     ours = [r for r in relations if r["attrs"].get(CHECKED_HERE) is not False and r["ts"] > since]
     said = verdicts(n for n in store.notes() if not n["actor"].startswith(IMPORTED))
@@ -396,7 +410,7 @@ def leads(case: Case, *, web: bool, images: bool = False, limit: int = 30, offer
     roots = {i for i, e in entities.items() if e["trust"] == "analyst"} \
         or {i for i, e in entities.items() if "input" in e["sources"]}
     roots |= {k for k, v in said.items() if v in ("sure", "likely")}
-    near = _near(sorted(roots), ours, stop)
+    near = _near(roots, ours, stop)
     why, whose = _reasons(ours, near, stop), _reasons(relations, near, stop) if since else {}
     seen = _Seen(case, came, since, modules.asks)
     behind = _Behind(entities, relations, seen)
@@ -421,7 +435,7 @@ def leads(case: Case, *, web: bool, images: bool = False, limit: int = 30, offer
         copy = ""                               # this is an older copy of that address
         if kind == "url" and (old := snapshot_of(value)):
             live = _key(old[0])
-            if behind.copies.get(live, ("", ""))[1] != value or f"url:{old[0]}" in entities \
+            if behind.copies[live][1] != value or live in behind.read or f"url:{old[0]}" in entities \
                     and live not in seen.pages or live in seen.refused:
                 continue
             copy = old[0]
@@ -450,12 +464,13 @@ def leads(case: Case, *, web: bool, images: bool = False, limit: int = 30, offer
         elif since and (e["attrs"].get(CHECKED_HERE) is False or e["first_seen"] <= since) and eid not in why:
             tier, (_, steps, reason, other) = SENT, whose.get(eid, (0, 99, "in_archive", ""))
         row = {"entity_id": eid, "why": reason, **({"from": other} if other else {}), "try": attempts}
-        if kind in ("url", "account") and not copy and (old := behind.copies.get(_key(url))):
-            row["older_copy"] = old[1]
+        if kind in ("url", "account") and not copy:
+            row |= behind.copy_of(url)
         if eid in seen.failed:
             row["failed_before"] = seen.failed[eid]
         rows.append(((tier, eid in seen.failed, steps, TYPES.index(kind), e["first_seen"], eid), row))
 
+    offered: set[str] = set()           # with its older copy: that one is no lead of its own then
     of_page: collections.Counter[tuple[str, bool]] = collections.Counter()
     for o in offers if web else ():
         eid, k = f"url:{o.url}", _key(o.url)
@@ -472,7 +487,10 @@ def leads(case: Case, *, web: bool, images: bool = False, limit: int = 30, offer
         tier = LOOSE if steps == 99 else TIED if steps <= 1 and not o.same_site else FAR
         rows.append(((tier, False, steps, not o.me, o.same_site, len(rows)), {
             "entity_id": eid, "why": "linked_from", "from": o.page, "try": ["open_page"],
-            **({"text": o.text[:80]} if o.text else {}), "not_in_case": True}))
+            **({"text": o.text[:80]} if o.text else {}), **behind.copy_of(o.url), "not_in_case": True}))
+        offered.add(k)
+    rows = [x for x in rows
+            if x[1]["why"] != "older_copy_of" or _key(x[1]["from"].partition(":")[2]) not in offered]
     rows.sort(key=lambda x: x[0])
     shown, of_kind = [], collections.Counter[str]()
     for _, row in rows:

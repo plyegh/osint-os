@@ -5,16 +5,18 @@ from __future__ import annotations
 import datetime as dt
 import re
 from collections import defaultdict
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Set
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
-from .hosts import shared_address, shared_network, site_of, snapshot_of, unrelated
+from .hosts import live_address, provider_name, shared_address, shared_network, site_of, unrelated
 from .kr_numbers import BUSINESS
+from .store import IMPORTED, OTHERS
 
 YOUNG = 90              # days
 FEW = 10                # more sites than this on one certificate or address: a host or CDN, not one operator
+_ASKED_BY_NAME = frozenset({"urlscan", "otx-pdns", "dnsrecon"})      # ``via``; infra.dns gives ``rdtype``
 _DAY = re.compile(r"(\d{4})-(\d\d)-(\d\d)")
 
 Rows = Mapping[str, Mapping[str, Any]]
@@ -37,9 +39,27 @@ def _evidence(e: Mapping[str, Any]) -> list[str]:
     return [sha] if isinstance(sha, str) else []
 
 
-def _sent(relations: Iterable[Mapping[str, Any]], since: float) -> dict[str, Any]:
-    """Of an imported case, when nothing of it was seen here after ``since``."""
-    return {"checked_here": False} if since and all(r["ts"] <= since for r in relations) else {}
+def _sent(seen: Iterable[Set[str]], since: float) -> dict[str, Any]:
+    """Of an imported case, unless one thing was seen here at two of the sites at least. ``seen``: for each
+    certificate, address ... the sites that a relation from this computer ties to it."""
+    return {"checked_here": False} if since and all(len(x) < 2 for x in seen) else {}
+
+
+def _forward(said: Mapping[str, Any]) -> bool:
+    """Did somebody ask for the name and get this address? What the address says of itself (PTR) and the names
+    that scanners put next to it, often taken from there, can be made up by whoever has the address."""
+    return bool("rdtype" in said or said.get("forward_confirmed") is True
+                or not said.get("via") or said["via"] in _ASKED_BY_NAME)
+
+
+def _reports(r: Mapping[str, Any], since: float) -> tuple[list[Any], list[Any]]:
+    """(what was reported here, what an archive says) of a relation with several sources."""
+    kept = r["attrs"].get(OTHERS)
+    others = {k: v for k, v in kept.items() if isinstance(v, dict)} if isinstance(kept, dict) else {}
+    if since and r["ts"] <= since:
+        return [], [r["attrs"], *others.values()]
+    return ([r["attrs"], *(v for k, v in others.items() if not k.startswith(IMPORTED))],
+            [v for k, v in others.items() if k.startswith(IMPORTED)])
 
 
 def site_facts(entities: Rows, relations: Iterable[Mapping[str, Any]],
@@ -92,7 +112,7 @@ def _certificates(entities: Rows, issued: list[Mapping[str, Any]], since: float)
         names, count = a.get("names"), a.get("site_count")
         hosts = [entities[r["dst"]]["value"] for r in some] + [
             x for x in (names if isinstance(names, list) else ()) if isinstance(x, str) and "." in x]
-        sites = unrelated(h for h in hosts if not shared_network(h))
+        sites = unrelated(h for h in hosts if not provider_name(h))
         if sites and len(sites) <= FEW and not (isinstance(count, int) and count > FEW):
             groups[tuple(sites)].append(eid)
     for sites, certs in groups.items():
@@ -101,7 +121,9 @@ def _certificates(entities: Rows, issued: list[Mapping[str, Any]], since: float)
         m = _DAY.match(str(e["attrs"].get("not_before")))
         yield Fact("shared_certificate", "check", newest, (e["sources"] or [""])[0], {
             "domains": list(sites), "certificate": e["value"], **({"since": m[0]} if m else {}),
-            **_sent((r for x in certs for r in of[x]), since)}, "\0".join(sites), _evidence(e))
+            **_sent((set(sites) if entities[x]["first_seen"] > since else
+                     {site_of(entities[r["dst"]]["value"]) for r in of[x] if r["ts"] > since}
+                     for x in certs), since)}, "\0".join(sites), _evidence(e))
 
 
 def _addresses(entities: Rows, of: Mapping[str, list[Mapping[str, Any]]], since: float) -> Iterator[Fact]:
@@ -110,13 +132,26 @@ def _addresses(entities: Rows, of: Mapping[str, list[Mapping[str, Any]]], since:
     there: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
     for r in of["resolves_to"]:
         there[r["dst"]].append(r)
+    here: dict[str, set[str]] = defaultdict(set)        # address -> sites that were seen there from here
     groups: dict[tuple[str, ...], list[str]] = defaultdict(list)
     for ip, some in there.items():
         if ip in cdn or shared_address(entities[ip]["value"]):
             continue
-        hosts = {entities[r["src"]]["value"] for r in some if r["src"] not in servers}
+        # every name that somebody puts there, for they show a server of many; those with a forward answer
+        hosts: set[str] = set()
+        asked: set[str] = set()
+        for r in some:
+            if r["src"] in servers:
+                continue
+            host, (ours, theirs) = entities[r["src"]]["value"], _reports(r, since)
+            hosts.add(host)
+            if any(map(_forward, ours)):
+                here[ip].add(site_of(host))
+                asked.add(host)
+            elif any(map(_forward, theirs)):
+                asked.add(host)
         # the host's own name for the machine (vps77.host.example) is no customer
-        sites = unrelated(h for h in hosts if h.removeprefix("www.") == (s := site_of(h))
+        sites = unrelated(h for h in asked if h.removeprefix("www.") == (s := site_of(h))
                           or f"domain:{s}" in entities)
         if sites and len({site_of(h) for h in hosts}) <= FEW:
             groups[tuple(sites)].append(ip)
@@ -124,7 +159,7 @@ def _addresses(entities: Rows, of: Mapping[str, list[Mapping[str, Any]]], since:
         e = entities[ips[0]]
         yield Fact("shared_ip", "info", ips[0], (e["sources"] or [""])[0], {
             "domains": list(sites), "ips": [entities[x]["value"] for x in ips[:5]],
-            **_sent((r for x in ips for r in there[x]), since)}, "\0".join(sites), _evidence(e))
+            **_sent((here[x] & set(sites) for x in ips), since)}, "\0".join(sites), _evidence(e))
 
 
 def _icons(entities: Rows, derived: list[Mapping[str, Any]], since: float) -> Iterator[Fact]:
@@ -136,7 +171,8 @@ def _icons(entities: Rows, derived: list[Mapping[str, Any]], since: float) -> It
         sites = unrelated(h for r in some if (h := _host(entities[r["dst"]]["value"])))
         if sites and len(sites) <= FEW:             # on more of them it is the icon of a program
             yield Fact("same_favicon", "info", eid, some[0]["source"],
-                       {"domains": sites, **_sent(some, since)}, "\0".join(sites), _evidence(entities[eid]))
+                       {"domains": sites, **_sent([_seen_here(entities, some, "dst", since)], since)},
+                       "\0".join(sites), _evidence(entities[eid]))
 
 
 def _numbers(entities: Rows, named: list[Mapping[str, Any]], since: float) -> Iterator[Fact]:
@@ -148,13 +184,17 @@ def _numbers(entities: Rows, named: list[Mapping[str, Any]], since: float) -> It
         if len(sites) > 1:
             yield Fact("same_business_number", "check", eid, some[0]["source"], {
                 "number": entities[eid]["value"], "domains": sites[:FEW], "count": len(sites),
-                **_sent(some, since)},
+                **_sent([_seen_here(entities, some, "src", since)], since)},
                 "\0".join((eid, *sites)), pages=[r["src"] for r in some])
+
+
+def _seen_here(entities: Rows, relations: Iterable[Mapping[str, Any]], end: str, since: float) -> set[str]:
+    return {site_of(h) for r in relations if r["ts"] > since and (h := _host(entities[r[end]]["value"]))}
 
 
 def _host(url: str) -> str:
     """The host of a page, also of a copy of it at web.archive.org."""
     try:
-        return urlsplit((snapshot_of(url) or (url,))[0]).hostname or ""
+        return urlsplit(live_address(url)).hostname or ""
     except ValueError:
         return ""

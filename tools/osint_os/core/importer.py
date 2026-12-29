@@ -44,7 +44,19 @@ from .export import allowed_name
 from .findings import SEEN_KEY, STATUS_KEY, STATUSES
 from .fsutil import ensure_private_dir, held_dir, private_umask, remove_old
 from .schema import MIGRATIONS, _split, migrate
-from .store import _JSON_LIMIT, CHECKED_HERE, FILE_FACTS, FROM_SENDER, IMPORTED, PARTS, Store, _dumps
+from .store import (
+    _JSON_LIMIT,
+    CERTIFICATE,
+    CHECKED_HERE,
+    FILE_FACTS,
+    FROM_SENDER,
+    IMPORTED,
+    OTHERS,
+    PARTS,
+    Store,
+    _dumps,
+    sender_sightings,
+)
 
 MAX_TOTAL = 16 << 30            # unpacked
 MAX_FILE = 2 << 30
@@ -429,15 +441,18 @@ def _results(rows: Any) -> None:
 _MARKED = frozenset({*PARTS, "exif", "ai_generated", "ocr_text", "hidden_text", "frame_times", "source_url"})
 
 
-def _sent(attrs: dict[str, Any], is_file: bool) -> dict[str, Any]:
-    """The attributes of an item, the results of the sender about a file or picture marked (store.py)."""
+def _sent(attrs: dict[str, Any], type_: str) -> dict[str, Any]:
+    """The attributes of an item, the results of the sender about a file, picture or certificate
+    marked (store.py)."""
     a = {k: v for k, v in attrs.items() if k not in (FROM_SENDER, CHECKED_HERE)}
     for part in PARTS:
         if isinstance(v := a.get(part), dict):
             a[part] = {**v, CHECKED_HERE: False}
         elif isinstance(v, list):
             a[part] = [{**x, CHECKED_HERE: False} if isinstance(x, dict) else x for x in v]
-    if names := sorted(a.keys() - (FILE_FACTS - {"source_url"}) if is_file else a.keys() & _MARKED):
+    marked = a.keys() - (FILE_FACTS - {"source_url"}) if type_ in ("file", "image") else \
+        a.keys() & (_MARKED | CERTIFICATE if type_ == "certificate" else _MARKED)
+    if names := sorted(marked):
         a |= {FROM_SENDER: names, CHECKED_HERE: False}
     return a
 
@@ -512,7 +527,7 @@ class _Rows:
             is_file = a.pop("path", None) is not None and type_ in ("file", "image")
             if is_file and (sha := a.get("sha256")) and isinstance(sha, str) and sha in self.added:
                 a["path"] = self.added[sha]
-            a = _sent(a, type_ in ("file", "image"))
+            a = _sent(a, type_)
             ent = Entity(type_, value)
             self.names[eid] = ent.value if type_ in ("file", "image") else ""
             self.insert("entities", eid, type_, ent.value, _dumps(a), _dumps(_texts(sources)),
@@ -524,6 +539,8 @@ class _Rows:
             rel = Relation(_text(src), _text(dst), _text(kind, 40), _text(source, 200), _json(attrs, dict),
                            _time(ts))
             rel.attrs.pop(CHECKED_HERE, None)
+            if theirs := sender_sightings({OTHERS: rel.attrs.pop(OTHERS, None)}):
+                rel.attrs[OTHERS] = theirs
             if rel.attrs.get("role") == "looks_alike" or kind == "located_at" and self.names.get(src):
                 rel.attrs[CHECKED_HERE] = False
             if rel.id != rid or src not in self.names or dst not in self.names:

@@ -7,7 +7,7 @@ import pytest
 
 from osint_os.core import webpage
 from osint_os.core.module import ModuleError
-from osint_os.core.webpage import MAX_LINKS, WebPage, access, read_page, view
+from osint_os.core.webpage import MAX_LINKS, WebPage, _only_frame, access, read_page, view
 from osint_os.modules import REGISTRY
 
 URL = "https://kim.example.org/a/"
@@ -157,3 +157,40 @@ def test_finding_the_owner_s_contacts_is_fast() -> None:
     owner("<div class=comments>" * 40_000 + "사업자 " * 60_000 + "a@b.example " * 20_000)
     owner("<p>" + "사업자" * 100_000 + "\n댓글" * 50_000)
     assert time.monotonic() - began < 8
+
+
+VISITOR_PLACES = (
+    "<section id='bo_vc'>{}</section>", "<div class='cmt_list'>{}</div>",
+    "<div class='view_cmt'>{}</div>", "<div class='postComments'>{}</div>",
+    "<div class='u_cbox_area'>{}</div>", "<ul class='reple_list'>{}</ul>",
+    "<p class='comment'>{}</p>", "<shreddit-comment>{}</shreddit-comment>",
+    "<h2>2 thoughts on “Post”</h2>{}", "<h2>One thought on Post</h2>{}")
+
+
+@pytest.mark.parametrize("place", VISITOR_PLACES)
+def test_more_places_where_visitors_write(place) -> None:
+    html = "<p>shop@a.example</p>" + place.format("me@b.example")
+    assert read_page(html.encode(), "text/html", "https://a.example/x").contacts == ["shop@a.example"]
+
+
+def test_what_only_looks_like_comments() -> None:
+    html = ("<h1>My thoughts on tea</h1><div class='replenish'>a@a.example</div><p class='comment'>x"
+            "<p>b@a.example<div>c@a.example</div>")
+    assert read_page(html.encode(), "text/html", "https://a.example/x").contacts == [
+        "a@a.example", "b@a.example", "c@a.example"]
+
+
+def test_links_on_a_copy_of_the_archive() -> None:
+    url = "https://web.archive.org/web/20160101000000/https://a.example/shop/"
+    html = (b"<div id=wm-ipp><a href='https://archive.org/donate'>D</a><a href='/web/2016*/x'>all</a></div>"
+            b"<base href='/en/'><a href=about>1</a><a href='/web/20160101000000/https://b.example/z'>2</a>"
+            b"<a href='mailto:x@a.example'>m</a>")
+    page = read_page(html, "text/html", url)
+    assert list(page.links) == ["https://a.example/en/about", "https://b.example/z"]
+    got = view({"page": page, "url": url, "status": 200, "access": "ok", "rendered": False, "evidence": "",
+                "type": "text/html"})
+    assert [x["url"] for x in got["links"]["same_site"]] == ["https://a.example/en/about"]
+    assert "https://web.archive.org/web/20160101000000/" in got["links_note"]
+    frame = b"<iframe src='/web/20160101000000if_/https://a.example/in'></iframe>"
+    shell = read_page(frame, "text/html", url)
+    assert _only_frame(shell, url) == "https://web.archive.org/web/20160101000000/https://a.example/in"

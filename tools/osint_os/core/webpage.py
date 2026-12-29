@@ -16,12 +16,12 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import asdict, dataclass, field
 from html.parser import HTMLParser
 from typing import Any, ClassVar
-from urllib.parse import unquote, urljoin, urlsplit
+from urllib.parse import unquote, urlsplit
 
 from .detect import mask_sensitive
 from .egress import EgressPolicy
 from .entities import Entity, Evidence, Finding, InvalidEntity, LogEvent, Relation, normalize
-from .hosts import snapshot_of
+from .hosts import copy_like, link_on, live_address
 from .kr_numbers import BUSINESS, business_number
 from .module import Context, EgressDenied, HttpResponse, Module, ModuleError
 from .sandbox import run_worker
@@ -76,10 +76,13 @@ MAX_OWN = 3                     # more addresses or numbers than this are a list
 # is a list of staff: their addresses are in the answer, but never become items of the case.
 _COMMENTS = re.compile(r"(?im)^(?:# .{0,20})?(?:댓글|덧글|답글|후기|리뷰|구매평|상품평|방명록"
                        r"|comments?|reviews?|replies|responses|guestbook|testimonials)"
-                       r"[ \d()\[\]:개건]{0,12}$")
-_VISITORS = re.compile(r"(?i)(?:^|[\s_-])(?:comments?|comment-?list|replies|reply|reviews?|guestbook"
-                       r"|testimonials?|disqus_thread|respond|forum|thread|bbs)(?:$|[\s_-]|s|list|area|wrap|box)")
-_CONTAINERS = frozenset("div section article ul ol li dl table form aside".split())
+                       r"[ \d()\[\]:개건]{0,12}$"
+                       r"|^(?:# )?(?:\d[\d,]{0,8}|one) thoughts? on\b")
+_VISITORS = re.compile(r"(?i)(?:^|[\s_-])(?:(?:comments?|comment-?list|replies|reply|reviews?|guestbook"
+                       r"|testimonials?|disqus_thread|respond|forum|thread|bbs)(?:$|[\s_-]|s|list|area|wrap|box)"
+                       r"|bo_vc|cmt|u_cbox|reple(?!n))")            # gnuboard, dcinside, Naver
+_CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])")
+_CONTAINERS = frozenset("div section article ul ol li dl table form aside p".split())
 _FORUM = re.compile(r"(?i)//(?:[^/]*\.)?(?:forum|community|board|bbs|cafe|gall)\.[^/]+/"
                     r"|/(?:board|bbs|forums?|threads?|topics?|community|communities|qna|questions?|answers?|comments?"
                     r"|reviews?|guestbook)(?:[/._?-]|$)|[?&](?:bo_table|bbs_?id|board_?(?:id|no))=")
@@ -135,7 +138,7 @@ def _add_link(page: Page, base: str, href: str, text: str, me: bool,
             page.emails.append(address)
         return None
     try:
-        full = urljoin(base, href)
+        full = link_on(base, href)
         if href.startswith("#") or not full.lower().startswith(("http://", "https://")):
             return None
         url = normalize("url", full)
@@ -196,7 +199,8 @@ class _Html(HTMLParser):
             self.titles = []
         elif tag == "base" and a.get("href"):
             with contextlib.suppress(ValueError):
-                self.base = urljoin(self.base, a["href"][:4000])
+                there = link_on(self.base, a["href"][:4000])
+                self.base = copy_like(self.base, there) or there or self.base
         elif tag == "meta" and not page.description and (a.get("name") or a.get("property", "")).lower() in (
                 "description", "og:description"):
             page.description = _one_line(a.get("content", ""), 1000)
@@ -206,9 +210,12 @@ class _Html(HTMLParser):
             page.password = True
         elif tag in ("iframe", "frame") and a.get("src"):
             _add_link(page, self.base, a["src"], "[frame] " + a.get("title", ""), False)
+        if self.visitors[0] == "p" and tag in _BLOCKS:      # ends a paragraph, also without its end tag
+            self.visitors = ["", 0]
         if self.visitors[1]:
             self.visitors[1] += tag == self.visitors[0]
-        elif tag in _CONTAINERS and _VISITORS.search(f"{a.get('class', '')} {a.get('id', '')}"[:500]):
+        elif "-" in tag and "comment" in tag or tag in _CONTAINERS and _VISITORS.search(
+                _CAMEL.sub(" ", f"{a.get('class', '')} {a.get('id', '')}"[:500])):
             self.visitors = [tag, 1]
         page.scripts = page.scripts or tag == "script"
         if tag in _NOT_TEXT and tag not in self.skip:   # its first end tag ends it: each name once
@@ -267,8 +274,7 @@ def _clean(text: str) -> str:
 def _of_the_owner(url: str, title: str, main: str, aside: str) -> tuple[list[str], list[str]]:
     """(mail addresses, Korean business numbers) that the page gives as those of whoever runs it: at most
     ``MAX_OWN`` of each, none when there are more. Account and phone numbers are never picked out."""
-    if (copy := snapshot_of(url)) is not None:
-        url = copy[0]
+    url = live_address(url)
     if _FORUM.search(url):
         return [], []
     if m := _COMMENTS.search(main):
@@ -426,7 +432,10 @@ def view(result: Mapping[str, Any], *, offset: int = 0, find: str = "", size: in
             out["business_numbers"] = page.businesses
         if offset:          # the links were in the first answer
             return out
-    home = _host(result["url"])
+    home = _host(live_address(result["url"]))
+    if copy_like(result["url"], "x"):
+        out["links_note"] = ("This is a copy at web.archive.org, its links are the original addresses. "
+                             "For the copy of one put this in front: " + copy_like(result["url"], ""))
     same = [x for x in links if (h := _host(x.url)) == home or h.endswith("." + home)]
     known = {x.n for x in same}
     outside = sorted((x for x in links if x.n not in known), key=lambda x: not x.me)
@@ -559,9 +568,10 @@ def _after(look: Look | None) -> str:
 
 
 def _only_frame(page: Page, url: str) -> str:
-    """A page that is only a shell around one frame of the same site (blogs of Naver): the frame's address."""
-    frames = [x.url for x in page.links.values()
-              if x.text.startswith("[frame]") and _host(x.url) == _host(url)]
+    """A page that is only a shell around one frame of the same site (blogs of Naver): the frame's address.
+    Of a copy at web.archive.org it is the copy of the frame."""
+    frames = [copy_like(url, x.url) or x.url for x in page.links.values()
+              if x.text.startswith("[frame]") and _host(x.url) == _host(live_address(url))]
     return frames[0] if len(frames) == 1 and len(page.text) < 40 else ""
 
 

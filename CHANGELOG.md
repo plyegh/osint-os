@@ -2,6 +2,40 @@
 
 What changed in each version, newest first. [한국어](CHANGELOG.ko.md). Details and decisions are in [docs/releases](docs/releases).
 
+## 1.5.0 (2026-12-31)
+
+This version is about shops and companies: who may be behind a site, and what several sites have in common.
+
+### New
+
+- **Other sites on the same certificate.** The checks of a domain's certificates now say which other sites are on them. Few sites suggest one operator, many a hosting company.
+- **Korean business registration numbers.** Type one in, with or without dashes. A number with a wrong check digit is not accepted. When the AI opens a page that states its number, the number goes into the case. If pages of another site in the case name it too, the AI is told.
+- **The contacts of a page stay in the case.** When the AI opens a page, it keeps up to three e-mail addresses that the page gives as its own. Addresses in comments, in forums and on lists of staff are left out.
+- **Five new key findings about sites:**
+  - a domain was registered less than 90 days before it was looked at
+  - one certificate names several sites
+  - several sites were seen at the same IP address
+  - several sites have the same icon
+  - several sites name the same Korean business number
+
+  Each one states a fact and names harmless explanations. None says that a site is a fraud.
+- **More in the list of what is left to look at.** It now also has certificates, IP addresses, organizations and hashes of files. The newest certificate stands for all of a site. Mailboxes of registrars and addresses of large CDNs are left out and counted.
+- **Korean service numbers.** The phone check knows numbers such as 1588-0000, 02, 070, 080 and 050 without a country code when the system language is Korean. It says what kind of line it is.
+
+### Fixed
+
+- **An older and a newer sighting of the same fact are no longer mixed.** When an old scan and the DNS of today named the same address, the date of the old scan could end up on the answer of today. Now the most current report stands in front, and the others are kept beside it with their source.
+- **When several pages claim the same account, the case keeps all of them.** Before, only the last one stayed. The check of a Mastodon account could then miss that an earlier page and the account link to each other.
+- **Links on an old copy at web.archive.org count as links of the original site.** The AI gets the original addresses, and links that the archive itself adds are left out.
+
+### Good to know
+
+- **OSINT OS does not look up business numbers.** Hometax of the National Tax Service and the Fair Trade Commission offer that as web forms. Ask there yourself whether the business is active and whose number it is. A right check digit does not prove that a number was ever given out, and a copied shop shows the number of the real one.
+- Numbers and contacts of pages come only from pages that the AI opens. Bank accounts and phone numbers are not picked out of pages.
+- Which contact belongs to the page is a rule of thumb. The address of somebody else can still get into the case, for example when a site does not mark its comments.
+- The age of a domain is known only when its registry gives the date. Without a date there is no such finding.
+- Old cases need no change. Some of the new findings can appear in them at once, from what is already there. Sightings that were mixed are put right when the check runs again.
+
 ## 1.4.0 (2026-12-31)
 
 ### New

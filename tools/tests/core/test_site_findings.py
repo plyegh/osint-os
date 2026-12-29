@@ -166,9 +166,70 @@ def test_of_an_imported_case_it_says_so(case, tmp_path) -> None:
     with Case.open(tmp_path / "cases", name, config=case.config) as c:
         rows = [f for f in findings(c) if f["kind"] in KINDS]
         assert len(rows) == 5 and all(f["params"]["checked_here"] is False for f in rows)
-        put(c, "certificate:x")
-        link(c, "domain:a.example", "resolves_to", "ip:93.184.216.34")
+        icon, number = "hash:" + "ab" * 32, "organization:124-81-00998"
+        for d in ("a", "b"):                # one side alone proves nothing about the other
+            rows = [f for f in findings(c) if f["kind"] in KINDS]
+            assert len(rows) == 5 and all(f["params"]["checked_here"] is False for f in rows)
+            link(c, "certificate:x", "issued_for", f"domain:{d}.example")
+            link(c, f"domain:{d}.example", "resolves_to", "ip:93.184.216.34", rdtype="A")
+            link(c, icon, "derived_from", f"url:https://{d}.example/favicon.ico")
+            link(c, f"url:https://{d}.example/", "mentions", number, role="business_number")
+        ours = {f["kind"] for f in findings(c) if "checked_here" not in f["params"]}
+        assert ours & KINDS == KINDS - {"young_domain"}
+
+
+def _imported(case: Case, tmp_path) -> Case:
+    name = import_case(tmp_path / "cases", export_case(case, tmp_path / "y.tar.zst"), name="y", actor="gui")
+    return Case.open(tmp_path / "cases", name, config=case.config)
+
+
+def test_what_a_sender_says_of_an_address_stays_the_sender_s(case, tmp_path) -> None:
+    ip = "ip:93.184.216.34"
+    link(case, "domain:a.example", "resolves_to", ip, rdtype="A",
+         other_sightings={"infra.x": {"made": "up"}, "y": 5})
+    link(case, "domain:b.example", "resolves_to", ip, via="urlscan", seen="2026-01-01")
+    with _imported(case, tmp_path) as c:
+        link(c, "domain:a.example", "resolves_to", ip, via="urlscan", seen="2015-01-01")
+        link(c, "domain:b.example", "resolves_to", ip, via="internetdb", observed=True)
+        by = {r["src"]: r["attrs"] for r in c.store.relations()}
+        assert by["domain:a.example"] == {"via": "urlscan", "seen": "2015-01-01", "other_sightings": {
+            "imported:t": {"rdtype": "A"}, "imported:infra.x": {"made": "up"}}}
+        assert of(c, "shared_ip")[0]["params"]["checked_here"] is False
+        link(c, "domain:b.example", "resolves_to", ip, rdtype="A")
         assert "checked_here" not in of(c, "shared_ip")[0]["params"]
+        with _imported(c, tmp_path / "again") as again:         # everything is the last sender's now
+            assert of(again, "shared_ip")[0]["params"]["checked_here"] is False
+
+
+def test_the_names_of_a_sender_s_certificate_go_when_it_was_read_here(case, tmp_path) -> None:
+    put(case, "certificate:x", names=["a.example", "b.example"], site_count=40, san_dns_count=2)
+    link(case, "certificate:x", "issued_for", "domain:a.example")
+    with _imported(case, tmp_path) as c:
+        put(c, "certificate:x", names=["a.example"])
+        a = c.store.get_entity("certificate:x")["attrs"]
+        assert a == {"names": ["a.example"]}
+
+
+def test_a_name_that_only_the_address_says_does_not_count(case) -> None:
+    ip = "ip:93.184.216.34"
+    link(case, "domain:evil.example", "resolves_to", ip, rdtype="A")
+    for says in ({"via": "ptr", "forward_confirmed": False}, {"via": "ptr"},
+                 {"via": "internetdb", "observed": True}, {"via": "shodan", "observed": True}):
+        link(case, "domain:shop.example", "resolves_to", ip, **says)
+        assert of(case, "shared_ip") == []
+    # an older answer to the name, behind the others
+    case.store.upsert_relation(Relation("domain:shop.example", ip, "resolves_to", "infra.otx_pdns",
+                                        {"via": "otx-pdns", "rdtype": "A", "last_seen": "2025-01-01"}))
+    assert of(case, "shared_ip")[0]["params"]["domains"] == ["evil.example", "shop.example"]
+    link(case, "domain:c.example", "resolves_to", "ip:93.184.216.35", via="ptr", forward_confirmed=True)
+    link(case, "domain:d.example", "resolves_to", "ip:93.184.216.35", via="urlscan", seen="2025-01-01")
+    assert len(of(case, "shared_ip")) == 2
+
+
+def test_a_site_whose_name_only_sounds_like_a_cdn_is_shown(case) -> None:
+    put(case, "certificate:x", names=["shop.com", "bunnyshop.com", "sni.cloudflaressl.com"])
+    link(case, "certificate:x", "issued_for", "domain:shop.com")
+    assert of(case, "shared_certificate")[0]["params"]["domains"] == ["bunnyshop.com", "shop.com"]
 
 
 def test_mailboxes_of_hosts_come_last_among_the_contacts(case) -> None:

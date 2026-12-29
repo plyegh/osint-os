@@ -326,10 +326,12 @@ def brief_relation(row: Mapping[str, Any]) -> dict[str, Any]:
 def _offers(page: Mapping[str, Any], here: str) -> tuple[list[Any], set[str]]:
     """(links that the owner of this page made, addresses of those that visitors left). ``nofollow`` tells
     them apart where the site uses it for visitors only: profile sites put it on every link."""
+    from ..core.hosts import live_address
     from ..core.leads import Offer
     from ..core.webrender import host_of
     from ..modules.person._profiles import on_platform
-    home, everywhere = host_of(page["url"]).removeprefix("www."), on_platform(page["url"])
+    live = live_address(page["url"])            # the links of a copy are those of the original
+    home, everywhere = host_of(live).removeprefix("www."), on_platform(live)
     own = [x for x in page["page"].links.values() if x.rel != "ugc" and (not x.rel or everywhere)]
     same = {x.url for x in own if host_of(x.url).removeprefix("www.") == home}
     offers = [Offer(x.url, here, x.text, x.me, x.url in same) for x in own
@@ -338,20 +340,22 @@ def _offers(page: Mapping[str, Any], here: str) -> tuple[list[Any], set[str]]:
 
 
 def _also_on(case: Any, numbers: list[str], url: str) -> list[dict[str, Any]]:
-    """The Korean business registration numbers of a page, each with other sites whose pages name it."""
-    from ..core.hosts import site_of, snapshot_of
+    """The Korean business registration numbers of a page, each with other sites whose pages name it.
+    Pages of which only an imported archive says so do not count."""
+    from ..core.hosts import live_address, site_of
     from ..core.kr_numbers import BUSINESS
     from ..core.webrender import host_of
 
     def site(u: str) -> str:
-        return site_of(host_of((snapshot_of(u) or (u,))[0]))
+        return site_of(host_of(live_address(u)))
+    came = float((case.settings.get("imported") or {}).get("at") or 0.0)
     out = []
     for n in numbers:
         pages: dict[str, str] = {}
         for r in case.store.relations(f"organization:{n}"):
             kind, _, u = r["src"].partition(":")
-            if r["attrs"].get("role") == BUSINESS and kind == "url" and u.startswith("http") \
-                    and site(u) != site(url):
+            if r["ts"] > came and r["attrs"].get("role") == BUSINESS and kind == "url" \
+                    and u.startswith("http") and site(u) != site(url):
                 pages.setdefault(site(u), u)
         out.append({"number": n, **({"also_on": list(pages.values())[:5]} if pages else {})})
     return out
@@ -790,6 +794,7 @@ class PolicyGateway:
         from ..core.backlinks import tie
         from ..core.egress import EgressPolicy
         from ..core.entities import Entity
+        from ..core.hosts import copy_like
         from ..core.runtime import Runtime
         from ..core.webpage import reader, view
         from ..modules.person._profiles import on_platform
@@ -845,6 +850,8 @@ class PolicyGateway:
                 links = page["page"].links.values()
                 offers, visitors = _offers(page, here)
                 self.pages.offer(case, [page["url"], *page["page"].links, *_led_to(page)], here, visitors)
+                copies = {x: copy_like(page["url"], x) for x in page["page"].links}
+                self.pages.offer(case, [y for y in copies.values() if y], here, {copies[x] for x in visitors})
                 self.pages.keep_offers(case, offers, visitors)
                 # on a server of many people the frame can be somebody else's page
                 name = page["url"].partition("://")[2].partition("/")[2].partition("/")[0]
