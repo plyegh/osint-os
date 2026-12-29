@@ -128,21 +128,23 @@ def open_page(url: str, product: str, limit: int) -> dict[str, object]:  # pragm
     window.add(view)
     window.show_all()
 
-    seen = {"finished": None, "last": time.monotonic(), "error": "", "html": "", "asked": False}
+    seen = {"finished": None, "last": time.monotonic(), "error": "", "html": "", "url": "", "status": 0,
+            "asked": False}
     begin = time.monotonic()
 
     def got_html(v: object, res: object) -> None:
         try:
-            seen["html"] = v.evaluate_javascript_finish(res).to_string()
-        except GLib.Error as e:
-            seen["error"] = seen["error"] or e.message
+            seen["url"], seen["html"] = json.loads(v.evaluate_javascript_finish(res).to_string())
+        except (GLib.Error, ValueError, TypeError) as e:
+            seen["error"] = seen["error"] or str(getattr(e, "message", e))
         Gtk.main_quit()
 
     def tick() -> bool:
         now = time.monotonic()
         if not seen["asked"] and (settled(now, seen["finished"], seen["last"]) or now - begin > LAST):
             seen["asked"] = True
-            view.evaluate_javascript("document.documentElement.outerHTML", -1, "osint", None, None, got_html)
+            view.evaluate_javascript("JSON.stringify([location.href, document.documentElement.outerHTML])",
+                                     -1, "osint", None, None, got_html)
             GLib.timeout_add_seconds(5, Gtk.main_quit)      # a page whose script never ends
         return True
 
@@ -159,6 +161,8 @@ def open_page(url: str, product: str, limit: int) -> dict[str, object]:  # pragm
 
     def decide(_v: object, decision: object, kind: object) -> bool:
         if kind == WebKit2.PolicyDecisionType.RESPONSE:
+            if decision.is_main_frame_main_resource():
+                seen["status"] = decision.get_response().get_status_code()
             if decision.is_mime_type_supported():
                 return False
             seen["error"] = "a file, not a page"
@@ -192,11 +196,8 @@ def open_page(url: str, product: str, limit: int) -> dict[str, object]:  # pragm
     view.load_uri(url)
     GLib.timeout_add(250, tick)
     Gtk.main()
-    main = view.get_main_resource()
-    answer = main.get_response() if main else None
     display.kill()
-    return result(str(seen["html"]), view.get_uri() or "", answer.get_status_code() if answer else 0,
-                  str(seen["error"]), limit)
+    return result(str(seen["html"]), str(seen["url"]), int(seen["status"]), str(seen["error"]), limit)
 
 
 def main(argv: list[str]) -> int:  # pragma: no cover - needs WebKitGTK

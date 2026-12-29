@@ -1,8 +1,12 @@
 """Reading a page: text, links and whether the site lets us in."""
 from __future__ import annotations
 
+import time
+
 import pytest
 
+from osint_os.core import webpage
+from osint_os.core.module import ModuleError
 from osint_os.core.webpage import MAX_LINKS, WebPage, access, read_page, view
 from osint_os.modules import REGISTRY
 
@@ -79,3 +83,20 @@ def test_access(html, status, extra, want) -> None:
 def test_no_module_may_contact_every_host() -> None:
     assert WebPage.name not in REGISTRY
     assert [n for n, m in REGISTRY.items() if "*" in m.hosts] == []
+
+
+def test_many_open_elements_cost_little() -> None:
+    begin = time.monotonic()
+    for one in ("<svg>", "<nav>"):
+        read(one * 60_000 + "</x>" * 60_000 + "</p>" * 60_000)
+    assert time.monotonic() - begin < 8
+    page = read("<p>a<svg><style/>x</svg>b<nav><nav>c</nav>d")
+    assert page.text.startswith("ab") and "x" not in page.text
+
+
+async def test_a_page_is_read_in_a_process_that_can_be_stopped(monkeypatch) -> None:
+    page = await webpage.read_apart("<title>한글</title><a href='/x'>y</a>".encode(), "text/html", URL)
+    assert page == read("<title>한글</title><a href='/x'>y</a>") and page.links
+    monkeypatch.setattr(webpage, "READ_SECONDS", 0.01)
+    with pytest.raises(ModuleError):
+        await webpage.read_apart(b"<p>", "text/html", URL)

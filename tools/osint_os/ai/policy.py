@@ -546,7 +546,8 @@ class PolicyGateway:
         self._check_scope(case, ent, level)
         self._check_modules(a.get("modules"), ent.type, level)
         modules, note = self._passive_modules(case, ent, a.get("modules"), level)
-        gen = case.run(a["input"], modules=modules, level_max=level, actor=actor)
+        gen = case.run(a["input"], modules=modules, level_max=level, actor=actor,
+                       vouched=self.pages.allowed(case, ent))
         return {**await self._collect(gen, hider(case)), **note}
 
     async def _t_pivot_passive(self, actor: str, a: dict[str, Any], case: Any) -> Any:
@@ -555,7 +556,8 @@ class PolicyGateway:
         self._check_scope(case, ent, level)
         self._check_modules(a.get("modules"), ent.type, level)
         modules, note = self._passive_modules(case, ent, a.get("modules"), level)
-        gen = case.pivot(a["entity_id"], modules=modules, level_max=level, actor=actor)
+        gen = case.pivot(a["entity_id"], modules=modules, level_max=level, actor=actor,
+                       vouched=self.pages.allowed(case, ent))
         return {**await self._collect(gen, hider(case)), **note}
 
     async def _t_open_page(self, actor: str, a: dict[str, Any], case: Any) -> Any:
@@ -700,7 +702,9 @@ class PolicyGateway:
         if not _consume_approval(case, ap["id"], actor):
             raise Denied(f"approval {ap['id']} was already used")
         if action == "run":
-            gen = case.run(target, modules=modules, level_max=level, actor=actor)
+            gen = case.run(target, modules=modules, level_max=level, actor=actor,
+                       vouched=self.pages.allowed(case, ent))
         else:
-            gen = case.pivot(target, modules=modules, level_max=level, actor=actor)
+            gen = case.pivot(target, modules=modules, level_max=level, actor=actor,
+                       vouched=self.pages.allowed(case, ent))
         return {"approval_id": ap["id"], **(await self._collect(gen, hider(case)))}

@@ -18,7 +18,7 @@ that it made itself. API keys are kept in the password store, never in a file.
 
 1. Open a case in Studio and press **AI** at the top right.
 2. Choose **Open Claude Code** or **Open Codex**. The first time in a case you are asked once: may an outside AI read this
-   case, and may it open web pages itself? The switch for web pages is on beforehand; turn it off if you do not want that.
+   case, and may it open web pages itself? There is one button for both and one for reading the case only.
 3. The program opens on the right. The first time, type your login password; about 100 MB are downloaded. Only the fixed version
    is accepted: a file with another hash is not installed.
 4. Sign in with your own account as the program tells you. If Claude Code shows no sign-in, type `/login`. Studio asks before it opens a link in

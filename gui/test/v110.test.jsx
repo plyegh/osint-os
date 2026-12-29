@@ -34,6 +34,15 @@ for (const lang of ['en', 'ko']) {
       expect(opened).toHaveBeenCalled();
       expect(sent).toEqual([{ open: 'claude', case: 'demo' }]);
     });
+    it('external AI without web pages is one click too', async () => {
+      shell();
+      globalThis.fetch = vi.fn(async () => json({ ...CASE, allow_external_llm: true }));
+      view = await mount(card(), lang);
+      await click(button('Codex'));
+      await click(button(s['asst.allowNoWeb']));
+      await tick();
+      expect(JSON.parse(globalThis.fetch.mock.calls[0][1].body)).toEqual({ allow_external_llm: true, ai_web: false });
+    });
     it('opens at once when the case allows it, and says when the pane shows another case', async () => {
       shell();
       view = await mount(card({ caseInfo: { ...CASE, allow_external_llm: true }, pane: { open: 'claude', case: 'old' }, paneTitle: 'Old case' }), lang);

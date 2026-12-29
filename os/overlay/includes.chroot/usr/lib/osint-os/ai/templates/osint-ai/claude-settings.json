@@ -10,10 +10,10 @@
       "Edit",
       "Write",
       "NotebookEdit",
-      "WebFetch",
       "WebSearch"
     ],
     "deny": [
+      "WebFetch",
       "Bash(osint approvals*)",
       "Bash(osint approvals:*)",
       "Bash(sudo*)",

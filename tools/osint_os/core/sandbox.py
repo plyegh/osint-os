@@ -21,6 +21,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import seccomp
 from .errors import SandboxUnavailable
 from .fsutil import boot_and_start, private_umask, process_alive, write_private
 from .module import BinResult
@@ -201,13 +202,16 @@ def prlimit_argv(binary: str, timeout: float, tool: ToolLimits) -> list[str]:
 def build_bwrap_argv(bwrap: str, binary: str, args: list[str], *, workdir: str, network: bool,
                      limits: SandboxLimits, files: tuple[str, ...] = (), timeout: float = 300.0,
                      disable_userns: bool = False, tool: ToolLimits | None = None,
-                     sock: str | None = None) -> list[str]:
-    """``sock``: a unix socket of ours, reachable as /work/net.sock: the only way out of the sandbox."""
+                     sock: str | None = None, seccomp_fd: int | None = None) -> list[str]:
+    """``sock``: a unix socket of ours, reachable as /work/net.sock: the only way out of the sandbox.
+    ``seccomp_fd``: an open file with the filter of ``core/seccomp.py``."""
     name = Path(binary).name
     tool = tool or tool_limits(name, args)
     argv = [bwrap, "--unshare-all"]
     if disable_userns:
         argv += ["--unshare-user", "--disable-userns"]
+    if seccomp_fd is not None:
+        argv += ["--seccomp", str(seccomp_fd)]
     if network:
         # Known limitation (review L-10): --share-net shares the host network namespace, so a
         # networked tool can reach host loopback listeners. The engine never trusts loopback
@@ -316,13 +320,18 @@ async def run_sandboxed(argv: list[str], *, allowed_bins: tuple[str, ...], timeo
         raise ValueError("NUL byte in argv")
     binary = resolve_binary(argv[0], allowed_bins)
     bwrap = bwrap_path()
-    tmp = _workdir()
+    tmp, filter_fd = _workdir(), None
     try:
         _populate(Path(tmp), workdir_files)
         if bwrap is not None:
+            if rules := seccomp.program(network):
+                filter_fd = os.memfd_create("osint-seccomp")
+                os.write(filter_fd, rules)
+                os.lseek(filter_fd, 0, os.SEEK_SET)
             cmd = build_bwrap_argv(bwrap, binary, argv[1:], workdir=tmp, network=network, limits=limits,
                                    files=tuple(workdir_files or ()), timeout=timeout,
-                                   disable_userns=userns_can_be_disabled(bwrap), tool=tool, sock=sock)
+                                   disable_userns=userns_can_be_disabled(bwrap), tool=tool, sock=sock,
+                                   seccomp_fd=filter_fd)
             env: dict[str, str] | None = {"PATH": SAFE_PATH}
             cwd = None
         elif dev_no_sandbox():
@@ -336,9 +345,11 @@ async def run_sandboxed(argv: list[str], *, allowed_bins: tuple[str, ...], timeo
         proc = await asyncio.create_subprocess_exec(  # nosec B603
             *cmd, stdin=asyncio.subprocess.PIPE if stdin is not None else asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env, cwd=cwd,
-            start_new_session=True)
+            start_new_session=True, pass_fds=() if filter_fd is None else (filter_fd,))
         return await _communicate(proc, stdin, timeout, limits)
     finally:
+        if filter_fd is not None:
+            os.close(filter_fd)
         shutil.rmtree(tmp, ignore_errors=True)
 
 

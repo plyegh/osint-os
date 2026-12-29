@@ -51,6 +51,8 @@
   It does not include sending the case to an outside model: that is `allow_external_llm`.
 * **What an AI may put into an address or name** (`ai/pages.py`): anything the investigator entered (also an address
   in a message to Studio's chat) or a source of this case gave (entities with a source other than the AI's own input,
+  and without the attribute `ai_input`: what a module made of a long text that the AI typed does not count until the case
+  finds it another way;
   links on pages opened since the gateway started); else only short plain values: host up to 60 characters and 5 labels, path
   up to 100, query up to 80, names up to 64. Everything else is refused.
   * Residual: injected text can still make a model send about 240 characters per short address, or choose between

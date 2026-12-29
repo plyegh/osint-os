@@ -142,6 +142,6 @@ Runs on a removed item stay in the history with `entity_id: null` and an empty i
     A program that ended keeps its pane (with [Start again]), so `open` stays.
   * The same program and case again: the pane gets the focus. Another one: the old one is closed first, its conversation ends.
   * No handler (a browser, or a system without `gir1.2-vte-2.91`): the page shows `osint ai <name> --case <case>` to type in a terminal.
-  * The page asks for `allow_external_llm` before it sends `open`, in one question with `ai_web` (switched on beforehand). The shell
+  * The page asks for `allow_external_llm` before it sends `open`, in one question with `ai_web` (a button for both, a button without `ai_web`). The shell
     does not check it: without the permission the program starts, but the gateway shows it nothing of the case.
   * With `tor-strict` the page offers neither; `osint ai` refuses, too.

@@ -254,5 +254,5 @@ def _answer(stdout: bytes, timed_out: bool, refused: str, url: str) -> HttpRespo
         raise ModuleError(f"the page could not be rendered: {error[:300] or 'nothing was loaded'}",
                           code="offline")
     # WebKit makes a document of everything it shows, also of plain text
-    return HttpResponse(status=status or 200, url=final, headers={"content-type": "text/html; charset=utf-8"},
+    return HttpResponse(status=status, url=final, headers={"content-type": "text/html; charset=utf-8"},
                         content=html.encode("utf-8", "replace"), truncated=bool(got.get("cut")))

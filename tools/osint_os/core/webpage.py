@@ -8,11 +8,12 @@ refuses us is reported as such and never tried in another way.
 """
 from __future__ import annotations
 
-import asyncio
 import contextlib
+import json
 import re
+import sys
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from html.parser import HTMLParser
 from typing import Any, ClassVar
 from urllib.parse import unquote, urljoin, urlsplit
@@ -21,12 +22,14 @@ from .detect import mask_sensitive
 from .egress import EgressPolicy
 from .entities import Entity, Finding, InvalidEntity, LogEvent, Relation, normalize
 from .module import Context, HttpResponse, Module, ModuleError
+from .sandbox import run_worker
 
 MAX_PAGE = 3_000_000            # bytes that are read
 MAX_TEXT = 500_000              # characters of text that are kept
 MAX_LINKS, MAX_EMAILS = 2000, 20
 SHOWN_SAME, SHOWN_OUTSIDE = 40, 80      # links in one answer
 MAX_HITS, AROUND = 20, 200
+READ_SECONDS, _MEMORY = 20.0, 1 << 30
 _SHORT = 600                    # a page with less text than this and a password field is a login page
 
 _HEADERS = {"Accept": "text/html,application/xhtml+xml;q=0.9,text/plain;q=0.8,*/*;q=0.5",
@@ -155,11 +158,11 @@ class _Html(HTMLParser):
         elif tag in ("iframe", "frame") and a.get("src"):
             _add_link(page, self.base, a["src"], "[frame] " + a.get("title", ""), False)
         page.scripts = page.scripts or tag == "script"
-        if tag in _NOT_TEXT:
+        if tag in _NOT_TEXT and tag not in self.skip:   # its first end tag ends it: each name once
             self.skip.append(tag)
         if self.skip:
             return
-        if tag in _ASIDE:
+        if tag in _ASIDE and tag not in self.regions:
             self.regions.append(tag)
         if tag in _BLOCKS:
             self._say("\n" + ("# " if tag in ("h1", "h2", "h3") else "- " if tag == "li" else ""))
@@ -173,9 +176,9 @@ class _Html(HTMLParser):
             self.link = _add_link(page, self.base, a["href"], "", me)
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        before = len(self.skip)
         self.handle_starttag(tag, attrs)
-        if tag in _NOT_TEXT and self.skip:              # <svg/> has no content
-            self.skip.pop()
+        del self.skip[before:]                          # <svg/> has no content
 
     def handle_endtag(self, tag: str) -> None:
         if tag == "title" and self.titles is not None:
@@ -237,6 +240,28 @@ def read_page(content: bytes, content_type: str, url: str) -> Page:
     return page
 
 
+def worker(args: list[str]) -> None:
+    """Child process of ``read_apart``: a line of JSON and the page on stdin, a ``Page`` as JSON on stdout."""
+    import resource
+    resource.setrlimit(resource.RLIMIT_AS, (_MEMORY, _MEMORY))
+    head, _, content = sys.stdin.buffer.read().partition(b"\n")
+    json.dump(asdict(read_page(content, *json.loads(head))), sys.stdout)
+
+
+async def read_apart(content: bytes, content_type: str, url: str) -> Page:
+    """``read_page`` in a child process: a thread could not be stopped when a page is built to take long."""
+    res = await run_worker(__name__, [], stdin=json.dumps([content_type, url]).encode() + b"\n" + content,
+                           timeout=READ_SECONDS)
+    try:
+        got = json.loads(res.stdout) if res.returncode == 0 and not res.timed_out else None
+    except ValueError:
+        got = None
+    if got is None:
+        raise ModuleError("the page is built in a way that takes too long to read" if res.timed_out else
+                          "the page cannot be read within the memory limit", code="bad_input")
+    return Page(**{**got, "links": {k: Link(**v) for k, v in got["links"].items()}})
+
+
 def access(status: int, asked: str, final: str, headers: Mapping[str, str], raw: bytes, page: Page) -> str:
     """ok | login | captcha | blocked | not_found | error: does the site show this page to everybody?"""
     little = len(page.text) < _SHORT
@@ -250,7 +275,7 @@ def access(status: int, asked: str, final: str, headers: Mapping[str, str], raw:
     if status == 401 or little and page.password or (
             _LOGIN_PATH.search(final.partition("?")[0]) and not _LOGIN_PATH.search(asked.partition("?")[0])):
         return "login"
-    return "blocked" if status in _REFUSED else "error" if status >= 400 else "ok"
+    return "blocked" if status in _REFUSED else "error" if status >= 400 or not status else "ok"
 
 
 NOTES = {
@@ -258,7 +283,7 @@ NOTES = {
     "captcha": "The site asks for a CAPTCHA. Stop here: we never try to get past one.",
     "blocked": "The site refused us. Stop here and do not try to get round it.",
     "not_found": "There is no page at this address.",
-    "error": "The site answered with an error.",
+    "error": "The site answered with an error, or the page never finished loading.",
 }
 
 
@@ -339,12 +364,12 @@ class WebPage(Module):
         else:
             r = await ctx.http.get(entity.value, headers=_HEADERS, max_bytes=MAX_PAGE, timeout=30.0)
         kind = r.headers.get("content-type", "")
-        page = await asyncio.to_thread(read_page, r.content, kind, r.url)
+        page = await read_apart(r.content, kind, r.url)
         page.cut = page.cut or r.truncated
         how = access(r.status, entity.value, r.url, r.headers, r.content, page)
         final = Entity("url", r.url)
         ev = await ctx.save_evidence(r.content, url=r.url, content_type=kind, entity_ids=[final.id],
-                                     note=f"{self.name}: HTTP {r.status}, {how}"
+                                     note=f"{self.name}: HTTP {r.status or 'status unknown'}, {how}"
                                           + (", after its JavaScript ran" if self.render else ""))
         yield ev
         self.result.update(url=final.value, status=r.status, access=how, rendered=bool(self.render),

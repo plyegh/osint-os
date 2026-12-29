@@ -26,7 +26,6 @@ export function AssistantCard({ caseInfo, netMode, pane, paneTitle, onCaseSaved,
   const [asking, setAsking] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [web, setWeb] = useState(true);          // the answer in the question before the first start
   if (!caseInfo) return null;
   const [, name, company] = PROGRAMS.find(([id]) => id === asking) || [];
   const strict = netMode === 'tor-strict';
@@ -61,11 +60,13 @@ export function AssistantCard({ caseInfo, netMode, pane, paneTitle, onCaseSaved,
       ) : asking ? (
         <div className="assistant-ask" role="group" aria-label={t('asst.ask', { name })}>
           <p>{t('asst.sends', { name, company })}</p>
-          <Switch checked={web} onChange={setWeb} label={t('case.web')} describedBy="asst-web-hint" />
-          <p id="asst-web-hint" className="muted small">{t('case.webHint')}</p>
+          <p>{t('asst.web')}</p>
+          <p className="muted small">{t('case.webHint')}</p>
           <div className="row">
-            <button type="button" className="btn primary small" disabled={busy} 
-              onClick={() => change({ allow_external_llm: true, ai_web: web }, () => open(asking))}>{t('asst.allow')}</button>
+            <button type="button" className="btn primary small" disabled={busy}
+              onClick={() => change({ allow_external_llm: true, ai_web: true }, () => open(asking))}>{t('asst.allow')}</button>
+            <button type="button" className="btn secondary small" disabled={busy}
+              onClick={() => change({ allow_external_llm: true, ai_web: false }, () => open(asking))}>{t('asst.allowNoWeb')}</button>
             <button type="button" className="btn ghost small" disabled={busy} onClick={() => setAsking('')}>{t('common.cancel')}</button>
           </div>
         </div>

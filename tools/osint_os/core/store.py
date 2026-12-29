@@ -37,6 +37,9 @@ def _dumps(obj: Any) -> str:
 #: imported case and that no module of this computer has given since. ``checked_here``: False while no module
 #: at all has given one; also inside each result of ``PARTS`` until the module that makes it has run.
 FROM_SENDER, CHECKED_HERE = "from_sender", "checked_here"
+#: True while an item is known only through something that an AI typed (``Runtime.run(vouched=False)``): such
+#: an address may hold case data, so the gateway does not treat it as given by the case (ai/pages.py).
+AI_INPUT = "ai_input"
 PARTS = ("c2pa", "codes")
 FILE_FACTS = frozenset({"path", "sha256", "size", "source_url"})        # known without any check
 #: Before the note of evidence, and the author of a note, that came with an archive. Nothing here writes it.
@@ -351,6 +354,8 @@ class Store:
                  "first_seen": min(old["first_seen"], ent.first_seen),
                  "last_seen": max(old["last_seen"], ent.last_seen),
                  "trust": "analyst" if "analyst" in (old["trust"], ent.trust) else "untrusted"}
+        if d["attrs"].get(AI_INPUT) is False:
+            del d["attrs"][AI_INPUT]
         c.execute(
             "INSERT INTO entities(id, type, value, attrs_json, sources_json, tags_json, first_seen,"
             " last_seen, trust) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET"

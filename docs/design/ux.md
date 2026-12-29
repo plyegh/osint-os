@@ -254,8 +254,8 @@ Wireframe: `wireframes/05-ai-approval.md`.
 
 ### 6.0 Claude Code or Codex beside the case (1.1.0, `gui/src/components/Assistant.jsx`)
 * A card at the top of the panel: [Open Claude Code] [Open Codex]. It needs no provider and no API key, so it is also there when none is set up.
-* First start in a case: one question in the card, not a dialog. It names the program and the company that gets what is read, and has the
-  switch "AI may open web pages" (on beforehand) with its hint. [Allow and open] / [Cancel]. Nothing is changed before that.
+* First start in a case: one question in the card, not a dialog. It names the program and the company that gets what is read, and says
+  that the AI can open web pages too. [Allow both and open] / [Allow, but no web pages] / [Cancel]. Nothing is changed before that.
 * The program opens as a terminal at the right edge of the window (500 px, can be dragged) and the dock closes. Its header, made by the shell, names
   program and case. When it ends, the pane stays with "… has ended." and [Start again].
 * The open pane belongs to another case than the page: the card says so, and that opening it again ends that conversation.

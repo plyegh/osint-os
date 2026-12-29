@@ -482,7 +482,7 @@ class Case:
 
     async def run(self, text: str, *, modules: list[str] | None = None, level_max: str = "passive",
                   actor: str = "cli", run_id: str | None = None, allow_local_files: bool = False,
-                  type: str | None = None,
+                  type: str | None = None, vouched: bool = True,
                   options: Mapping[str, Any] | None = None) -> AsyncIterator[RunEvent]:
         """Run modules on ``text``. ``allow_local_files=True`` only for callers acting for the
         human investigator (CLI, Studio); the AI gateway never sets it. ``type`` replaces
@@ -494,7 +494,7 @@ class Case:
             ent.attrs["sha256"] = await _sha256_of(ent.attrs["path"])
             shown = mask_sensitive(shown)
         gen = runtime.run(ent, input_text=shown, modules=modules, level_max=level_max,
-                                  actor=actor, run_id=run_id)
+                                  actor=actor, run_id=run_id, vouched=vouched)
         async with contextlib.aclosing(gen):     # closing us must close (and cancel) the run
             async for ev in gen:
                 yield ev
@@ -505,6 +505,7 @@ class Case:
 
     async def pivot(self, entity_id: str, *, modules: list[str] | None = None,
                     level_max: str = "passive", actor: str = "cli", allow_local_files: bool = False,
+                    vouched: bool = True,
                     options: Mapping[str, Any] | None = None) -> AsyncIterator[RunEvent]:
         d = self.store.get_entity(entity_id)
         if d is None:
@@ -520,7 +521,7 @@ class Case:
         ent = Entity(type=d["type"], value=d["value"], attrs=attrs, sources=d["sources"],
                      tags=d["tags"], first_seen=d["first_seen"], last_seen=d["last_seen"], trust=d["trust"])
         gen = self._runtime(options).run(ent, input_text=entity_id, modules=modules, level_max=level_max,
-                                  actor=actor, seed=False)
+                                  actor=actor, seed=False, vouched=vouched)
         async with contextlib.aclosing(gen):
             async for ev in gen:
                 yield ev
