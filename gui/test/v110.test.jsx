@@ -1,7 +1,7 @@
 // 1.1.0: Claude Code and Codex beside the case.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
-import { AssistantCard, useAssistant } from '../src/components/Assistant.jsx';
+import { AssistantCard, useAssistant, WebConsent } from '../src/components/Assistant.jsx';
 import { STRINGS } from '../src/lib/i18n.js';
 import { click, json, mount, tick } from './helpers.jsx';
 
@@ -29,7 +29,7 @@ for (const lang of ['en', 'ko']) {
       expect(view.host.textContent).toContain('Anthropic');
       await click(button(s['asst.allow']));
       await tick();
-      expect(JSON.parse(globalThis.fetch.mock.calls[0][1].body)).toEqual({ allow_external_llm: true });
+      expect(JSON.parse(globalThis.fetch.mock.calls[0][1].body)).toEqual({ allow_external_llm: true, ai_web: true });
       expect(saved).toHaveBeenCalled();
       expect(opened).toHaveBeenCalled();
       expect(sent).toEqual([{ open: 'claude', case: 'demo' }]);
@@ -58,6 +58,22 @@ for (const lang of ['en', 'ko']) {
       await tick();
       expect(sent).toEqual([]);
       expect(view.host.querySelector('[role="alert"]')).not.toBe(null);
+    });
+    it('one switch lets the AI open pages', async () => {
+      shell();
+      globalThis.fetch = vi.fn(async () => json({ ...CASE, ai_web: true }));
+      view = await mount(card({ caseInfo: { ...CASE, allow_external_llm: true } }), lang);
+      await click(view.host.querySelector('[role="switch"]'));
+      expect(JSON.parse(globalThis.fetch.mock.calls[0][1].body)).toEqual({ ai_web: true });
+      expect(sent).toEqual([]);
+    });
+    it('the chat asks where the AI wanted a page', async () => {
+      const saved = vi.fn();
+      globalThis.fetch = vi.fn(async () => json({ ...CASE, ai_web: true }));
+      view = await mount(<WebConsent caseInfo={CASE} onCaseSaved={saved} />, lang);
+      await click(button(s['case.webAllow']));
+      await tick();
+      expect(saved).toHaveBeenCalled();
     });
     it('without the window of Studio it shows the command', async () => {
       view = await mount(card(), lang);

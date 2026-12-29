@@ -55,6 +55,8 @@ OSINT = "/usr/local/bin/osint"
 _CASE_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 _PANE_ENV = ("HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "XDG_RUNTIME_DIR")
 PANE_WIDTH = 500
+LINK_ROWS = 20                    # an address over more lines than this is not followed
+_LINK = r"https?://[^\s<>\"'`(){}|\\\\^\[\]]+[^\s<>\"'`(){}|\\\\^\[\].,;:!?]"
 
 
 def debug_enabled() -> bool:
@@ -212,6 +214,28 @@ def is_download(uri: str, origin: str) -> bool:
     """A file of a case. Asked for as a download at once, so that the page is not taken for being left."""
     return uri.startswith(f"{origin}/") and len(uri) <= MAX_URL \
         and _DOWNLOAD.fullmatch(urllib.parse.urlsplit(uri).path) is not None
+
+
+def link_at(lines: list[str], row: int, col: int, columns: int) -> str:
+    """The address at this place of the terminal, or "". Programs break a long address at the edge themselves,
+    so a line that reaches the edge goes on in the next one; a cut sign-in address would not work."""
+    if not 0 <= row < len(lines) or not 0 <= col < len(lines[row]):
+        return ""
+
+    def goes_on(i: int) -> bool:
+        return (0 <= i < len(lines) - 1 and len(lines[i]) >= columns
+                and not lines[i][-1:].isspace() and bool(lines[i + 1][:1].strip()))
+
+    first = last = row
+    while goes_on(first - 1):
+        first -= 1
+    while goes_on(last):
+        last += 1
+    at = sum(len(x) for x in lines[first:row]) + col
+    for m in re.finditer(_LINK, "".join(lines[first:last + 1])):
+        if m.start() <= at < m.end():
+            return m.group()
+    return ""
 
 
 def external_ok(uri: str) -> bool:
@@ -418,7 +442,8 @@ def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + Web
     try:                                               # an updated system may not have it yet
         gi.require_version("Vte", "2.91")
         from gi.repository import Vte
-    except (ImportError, ValueError):
+        Vte.get_major_version()                        # the library itself, not only its description
+    except (ImportError, ValueError, GLib.Error, AttributeError):
         Vte = None
 
     debug = debug_enabled()
@@ -708,6 +733,30 @@ def run_gui(argv: list[str]) -> int:  # pragma: no cover - needs a display + Web
             term = Vte.Terminal(allow_hyperlink=False, audible_bell=False, scrollback_lines=5000,
                                 scroll_on_output=False, scroll_on_keystroke=True)
             term.set_mouse_autohide(True)
+            ink, paper = Gdk.RGBA(), Gdk.RGBA()
+            ink.parse("#E6EDF3")
+            paper.parse("#0B0F14")
+            term.set_colors(ink, paper, None)
+            # an address in the text (sign-in first of all): the same question as for a link of the page
+            links = term.match_add_regex(Vte.Regex.new_for_match(_LINK, -1, 0x400), 0)     # PCRE2_MULTILINE
+            term.match_set_cursor_name(links, "pointer")
+
+            def on_click(_t: object, event: Gdk.EventButton) -> bool:
+                if event.button != 1 or event.type != Gdk.EventType.BUTTON_PRESS or event.state & (
+                        Gdk.ModifierType.SHIFT_MASK | Gdk.ModifierType.CONTROL_MASK):
+                    return False
+                top = int(term.get_vadjustment().get_value())
+                row = top + int(event.y // term.get_char_height())
+                first = max(top, row - LINK_ROWS)
+                got = term.get_text_range_format(Vte.Format.TEXT, first, 0, row + LINK_ROWS,
+                                                 term.get_column_count())
+                uri = link_at(((got[0] if got else "") or "").split("\n"), row - first,
+                              int(event.x // term.get_char_width()), term.get_column_count())
+                if uri:
+                    open_external(win, uri)
+                return bool(uri)
+
+            term.connect("button-press-event", on_click)
 
             def on_key(_t: object, event: Gdk.EventKey) -> bool:
                 both = Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK

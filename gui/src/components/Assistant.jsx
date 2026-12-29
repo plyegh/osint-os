@@ -3,7 +3,7 @@ import { api } from '../lib/api.js';
 import { problem } from '../lib/errors.js';
 import { useT } from '../lib/i18n.js';
 import { visible } from '../lib/safe.js';
-import { CommandLine } from './common.jsx';
+import { CommandLine, Switch } from './common.jsx';
 
 const PROGRAMS = [['claude', 'Claude Code', 'Anthropic'], ['codex', 'Codex', 'OpenAI']];
 
@@ -26,6 +26,7 @@ export function AssistantCard({ caseInfo, netMode, pane, paneTitle, onCaseSaved,
   const [asking, setAsking] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [web, setWeb] = useState(true);          // the answer in the question before the first start
   if (!caseInfo) return null;
   const [, name, company] = PROGRAMS.find(([id]) => id === asking) || [];
   const strict = netMode === 'tor-strict';
@@ -37,11 +38,12 @@ export function AssistantCard({ caseInfo, netMode, pane, paneTitle, onCaseSaved,
     shell().postMessage({ open: id, case: caseInfo.name });
     onOpened();
   };
-  const allow = async () => {
+  const change = async (body, then) => {
     setBusy(true);
+    setError('');
     try {
-      onCaseSaved(await api.patch(`/api/cases/${encodeURIComponent(caseInfo.name)}`, { allow_external_llm: true }));
-      open(asking);
+      onCaseSaved(await api.patch(`/api/cases/${encodeURIComponent(caseInfo.name)}`, body));
+      then?.();
     } catch (e) {
       setError(problem(e, t));
     } finally {
@@ -59,8 +61,11 @@ export function AssistantCard({ caseInfo, netMode, pane, paneTitle, onCaseSaved,
       ) : asking ? (
         <div className="assistant-ask" role="group" aria-label={t('asst.ask', { name })}>
           <p>{t('asst.sends', { name, company })}</p>
+          <Switch checked={web} onChange={setWeb} label={t('case.web')} describedBy="asst-web-hint" />
+          <p id="asst-web-hint" className="muted small">{t('case.webHint')}</p>
           <div className="row">
-            <button type="button" className="btn primary small" disabled={busy} onClick={allow}>{t('asst.allow')}</button>
+            <button type="button" className="btn primary small" disabled={busy} 
+              onClick={() => change({ allow_external_llm: true, ai_web: web }, () => open(asking))}>{t('asst.allow')}</button>
             <button type="button" className="btn ghost small" disabled={busy} onClick={() => setAsking('')}>{t('common.cancel')}</button>
           </div>
         </div>
@@ -74,10 +79,28 @@ export function AssistantCard({ caseInfo, netMode, pane, paneTitle, onCaseSaved,
             {pane.open && <button type="button" className="btn ghost small" onClick={() => shell().postMessage({ close: true })}>{t('asst.close')}</button>}
           </div>
           {pane.open && !here && <p className="warn-text small">{t('asst.other', { title: visible(paneTitle) })}</p>}
+          {caseInfo.allow_external_llm && <Switch checked={!!caseInfo.ai_web} disabled={busy} onChange={(v) => change({ ai_web: v })} label={t('case.web')} />}
           {netMode === 'tor' && <p className="muted small">{t('asst.tor')}</p>}
         </>
       )}
       {error && <p className="inline-error small" role="alert">{visible(error)}</p>}
     </section>
+  );
+}
+
+/** In the chat, where the AI wanted to open a page and the case does not allow it yet. */
+export function WebConsent({ caseInfo, onCaseSaved }) {
+  const { t } = useT();
+  const [error, setError] = useState('');
+  if (!caseInfo) return null;
+  if (caseInfo.ai_web) return <p className="ok-text small">{t('case.webOn')}</p>;
+  const allow = () => api.patch(`/api/cases/${encodeURIComponent(caseInfo.name)}`, { ai_web: true }).then(onCaseSaved, (e) => setError(problem(e, t)));
+  return (
+    <div className="card">
+      <p>{t('case.webAsk')}</p>
+      <p className="muted small">{t('case.webHint')}</p>
+      <button type="button" className="btn primary small" onClick={allow}>{t('case.webAllow')}</button>
+      {error && <p className="inline-error small" role="alert">{visible(error)}</p>}
+    </div>
   );
 }

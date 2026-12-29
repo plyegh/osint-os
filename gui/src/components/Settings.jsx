@@ -352,15 +352,15 @@ function CaseSection({ info, onSaved, ceiling, setCeiling, onDelete }) {
   const [msg, setMsg] = useState(null);
   useEffect(() => { setMsg(null); }, [info?.name]);
   if (!info) return <p className="muted">{t('set.noCase')}</p>;
-  const now = { title: info.title || '', description: info.description || '', scope: info.scope || [], allow_external_llm: !!info.allow_external_llm, ocr_langs: info.ocr_langs || [] };
-  const { title, description: desc, scope, allow_external_llm: ext, ocr_langs: langs } = { ...now, ...mine };
+  const now = { title: info.title || '', description: info.description || '', scope: info.scope || [], allow_external_llm: !!info.allow_external_llm, ai_web: !!info.ai_web, ocr_langs: info.ocr_langs || [] };
+  const { title, description: desc, scope, allow_external_llm: ext, ai_web: web, ocr_langs: langs } = { ...now, ...mine };
   const set = (k) => (v) => {
     const next = { ...mine, [k]: v };
     for (const x of Object.keys(next)) if (JSON.stringify(next[x]) === JSON.stringify(now[x])) delete next[x];
     setMsg(null);
     setMine(Object.keys(next).length ? next : null);
   };
-  const [setTitle, setDesc, setScope, setExt, setLangs] = ['title', 'description', 'scope', 'allow_external_llm', 'ocr_langs'].map(set);
+  const [setTitle, setDesc, setScope, setExt, setWeb, setLangs] = ['title', 'description', 'scope', 'allow_external_llm', 'ai_web', 'ocr_langs'].map(set);
   const dirty = Object.keys(mine).length > 0;
   const save = async (e) => {
     e.preventDefault();
@@ -383,6 +383,8 @@ function CaseSection({ info, onSaved, ceiling, setCeiling, onDelete }) {
       <ScopeEditor id="cs-scope" scope={scope} setScope={setScope} />
       <Switch checked={ext} onChange={setExt} label={t('nc.ext')} describedBy="cs-ext-hint" />
       <p id="cs-ext-hint" className="muted small">{t('nc.extHint')}</p>
+      <Switch checked={web} onChange={setWeb} label={t('case.web')} describedBy="cs-web-hint" />
+      <p id="cs-web-hint" className="muted small">{t('case.webHint')}</p>
       <OcrLanguages chosen={langs} onChange={setLangs} />
       <fieldset className="radio-row">
         <legend>{t('set.ceiling')}</legend>

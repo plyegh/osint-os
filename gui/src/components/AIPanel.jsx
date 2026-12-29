@@ -5,7 +5,7 @@ import { problem } from '../lib/errors.js';
 import { useT } from '../lib/i18n.js';
 import { jsonText, visible } from '../lib/safe.js';
 import { ApprovalQueue } from './Approval.jsx';
-import { AssistantCard } from './Assistant.jsx';
+import { AssistantCard, WebConsent } from './Assistant.jsx';
 import { LevelBadge } from './common.jsx';
 
 const PROVIDER_NAMES = { anthropic: 'Anthropic (Claude)', openai: 'OpenAI', xai: 'xAI (Grok)', ollama: 'Ollama' };
@@ -141,6 +141,7 @@ export function AIPanel({ caseInfo, onOpenExternal, onOpenSettings, approvals, a
           else if (ev.type === 'tool_call') setItems((xs) => [...xs, { tool: { id: ev.id, name: ev.name, args: ev.args, status: 'running' } }]);
           else if (ev.type === 'tool_result') setItems((xs) => xs.map((x) => (x.tool && x.tool.id === ev.id ? { tool: { ...x.tool, status: 'done', result: ev.result } } : x)));
           else if (ev.type === 'approval_required') onApprovalHint();
+          else if (ev.type === 'ai_web_required') setItems((xs) => [...xs, { web: true }]);
           else if (ev.type === 'error') setItems((xs) => [...xs, { error: String(ev.message || 'error') }]);
         },
       });
@@ -194,6 +195,7 @@ export function AIPanel({ caseInfo, onOpenExternal, onOpenSettings, approvals, a
         {!caseInfo && <p className="muted">{t('ai.noCase')}</p>}
         {items.map((it, i) => {
           if (it.tool) return <ToolCallCard key={`t${i}`} c={it.tool} />;
+          if (it.web) return <WebConsent key={`w${i}`} caseInfo={caseInfo} onCaseSaved={onCaseSaved} />;
           if (it.error) return <p key={`e${i}`} className="inline-error small">{visible(it.error)}</p>;
           return it.role === 'user'
             ? <div key={i} className="msg user"><p className="wrap">{visible(it.text)}</p></div>

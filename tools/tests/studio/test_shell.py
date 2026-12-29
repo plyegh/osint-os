@@ -228,3 +228,16 @@ def test_a_page_opened_by_the_script_is_asked_about_too() -> None:
     body = src.split("def on_create(", 1)[1].split("\n\n", 1)[0]
     assert "is_user_gesture()" in body and '== "external"' in body
     assert "return" not in body                    # no second web view
+
+
+def test_an_address_that_goes_on_in_the_next_line_of_the_terminal_is_whole():
+    from osint_os.studio.shell import link_at
+
+    url = "https://claude.ai/oauth/authorize?z=abcdefghij-klmnop_qrst"
+    lines = ["see:", url[:30], url[30:], "", "(https://example.org/a)."]
+    for row, col in ((1, 0), (1, 29), (2, 3)):
+        assert link_at(lines, row, col, 30) == url
+    assert link_at(lines, 4, 5, 30) == "https://example.org/a"
+    assert link_at(lines, 1, 2, 80) == url[:30]          # ends before the edge: nothing to join
+    assert link_at([url[:30], " text"], 0, 2, 30) == url[:30]
+    assert [link_at(lines, *at, 30) for at in ((0, 1), (3, 0), (9, 0), (2, 99), (4, 0))] == [""] * 5
