@@ -51,6 +51,7 @@ When it is on, the AI does these things without asking:
   files. One guarded way out leads to public addresses only, and the browser is thrown away after the page.
 - It can look at a page as you see it, with its images, and scroll down a list that loads more. The picture of the page is saved as evidence.
   Numbers and faces in such a picture cannot be hidden: the AI sees them as they are.
+- It can press buttons that show more of a page, such as tabs and "more". See [below](#buttons-that-show-more).
 - It runs tools that ask many sites for a name, such as Maigret, and checks that visit the target's site in the ordinary way.
 
 What it does not do:
@@ -64,6 +65,27 @@ What it does not do:
 
 The sites see the IP address of your connection. With **Tor**, pages are opened through Tor. To forbid it in all cases, set
 `allow_ai_web` to `false` in `/etc/osint-os/policy.toml` as administrator.
+
+### Buttons that show more
+
+Some pages show a part of their text only after a press on a tab, "more" or "next". The AI can press up to four such buttons in one step.
+
+- It never presses anything in a form, and nothing that by its name logs in, registers, agrees, sends, posts, votes, buys, deletes or downloads. Of a question
+  about cookies it can press only "reject" or "only necessary".
+- A button is told by its name, in English and Korean, and by how it is built. A site with unusual names can lead the AI to press a wrong one, and some
+  sites count the vote of a visitor without a login.
+- If a press leads to another site, a new window or a file, that is not opened. The AI sees the address and can open it afterwards like any link.
+- The log names the buttons, and so does the note on the saved page.
+
+### What is left to look at
+
+The AI can ask for a list of what in the case nobody has looked at yet: accounts, pages, user names, e-mail addresses, domains, pictures and files. What the subject's own
+pages and accounts name comes before what only has the same name.
+
+- For each item the list says how it is tied to the case and what can look at it. The list itself opens nothing and sends no requests. The AI decides what is worth following.
+- It also has links that the AI saw on pages, but not those that visitors left there, if the site marks them. After a restart these links are missing until the page is opened again.
+- The list says how many items were left out and why, for example pages behind a login and accounts judged to be somebody else.
+- It works in cases without web pages, too. Then it has only what can be looked at without them.
 
 ### An AI that sees your pictures
 

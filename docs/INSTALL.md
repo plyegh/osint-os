@@ -145,7 +145,7 @@ install from this ISO, easy or manual, gets the hardening listed above
 
 When a release has an update bundle (`osint-os-update-<version>.tar.gz`), an installed system goes to
 that version without a new ISO: cases, settings and API keys stay. A bundle updates
-exactly one version, the one it was built from. For 1.3.0 that is 1.2.0, 1.1.0 or 1.0.1: the release page says which. Built from an older one, it
+exactly one version, the one it was built from. For 1.4.0 that is 1.3.0, 1.2.0, 1.1.0 or 1.0.1: the release page says which. Built from an older one, it
 brings the steps of the versions in between along, and those are not installed one by one. On any other version it stops before it changes anything
 and names the version it needs. If you are further behind, apply the bundles one after the other.
 
@@ -155,7 +155,7 @@ and names the version it needs. If you are further behind, apply the bundles one
 4. In a terminal (one command; put your file name and the published SHA-256 at the end):
 
    ```sh
-   sudo bash -c 'set -eu; d=$(mktemp -d /root/osint-update.XXXXXX); trap "rm -rf $d" EXIT; cp -- "$1" "$d/b.tgz"; echo "$2  $d/b.tgz" | sha256sum -c --quiet -; tar -C "$d" --no-same-owner -xzf "$d/b.tgz"; bash "$d"/osint-os-update-*/apply.sh ${3:-}' update ~/Downloads/osint-os-update-1.3.0.tar.gz PUT-THE-PUBLISHED-SHA256-HERE
+   sudo bash -c 'set -eu; d=$(mktemp -d /root/osint-update.XXXXXX); trap "rm -rf $d" EXIT; cp -- "$1" "$d/b.tgz"; echo "$2  $d/b.tgz" | sha256sum -c --quiet -; tar -C "$d" --no-same-owner -xzf "$d/b.tgz"; bash "$d"/osint-os-update-*/apply.sh ${3:-}' update ~/Downloads/osint-os-update-1.4.0.tar.gz PUT-THE-PUBLISHED-SHA256-HERE
    ```
 
    Add ` --check` at the very end to see what would change; nothing is changed then.

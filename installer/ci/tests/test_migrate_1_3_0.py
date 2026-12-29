@@ -8,7 +8,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
-from test_migrate_1_1_0 import AS_1_2_0, CHROOT, OLD, PATH_FORM, POLICY, TODAY, Machine, values
+from test_migrate_1_1_0 import AS_1_2_0, AS_1_3_0, CHROOT, OLD, PATH_FORM, POLICY, Machine, values
 from test_migrate_1_1_0 import NOW as AS_1_1_0
 from test_migrate_1_2_0 import CLAUDE, CODEX, CONFIG, MIGRATIONS, REPO, SETTINGS, Computer, as_shipped, join
 
@@ -45,14 +45,14 @@ def pc(tmp_path):
 # ------------------------------------------------------------------------------ policy.toml
 def test_a_changed_policy_of_1_2_0_gets_what_is_new(pc):
     text, said = merged(pc, AS_1_2_0.replace("max_items = 200", "max_items = 100   # mine"))
-    assert values(text) == values(TODAY) | {"max_items": 100} and "max_items = 100   # mine" in text
+    assert values(text) == values(AS_1_3_0) | {"max_items": 100} and "max_items = 100   # mine" in text
     assert '"open_page", "look", "record"' in text and "look" in said and "allow_ai_images = true" in said
     assert text.index("allow_ai_web = true") < text.index("allow_ai_images = true") < text.index("max_calls_per_minute")
 
 
 def test_only_the_policy_is_named_and_changed(pc):
     assert pc.run("files").splitlines() == [POLICY] and PATH_FORM.match(POLICY)
-    assert merged(pc, TODAY) == (TODAY, "")
+    assert merged(pc, AS_1_3_0) == (AS_1_3_0, "")
     (pc.root / POLICY).unlink()
     assert pc.run("apply") == "" and not (pc.root / POLICY).exists()
 
@@ -91,14 +91,14 @@ def test_what_the_administrator_chose_stays(pc, old, new):
     assert AS_1_2_0.count(old) == 1
     mine = AS_1_2_0.replace(old, new)
     text, _ = merged(pc, mine)
-    assert values(text) == values(mine) | {"allow_ai_images": True, "tools": tools_of(TODAY)} and new in text
+    assert values(text) == values(mine) | {"allow_ai_images": True, "tools": tools_of(AS_1_3_0)} and new in text
 
 
 @pytest.mark.parametrize("line", ["allow_ai_images = false\n", "allow_ai_images = true\n"])
 def test_a_choice_about_pictures_that_is_there_already_stays(pc, line):
     mine = AS_1_2_0.replace("max_items = 200\n", f"max_items = 200\n{line}")
     text, said = merged(pc, mine)
-    assert text.count("allow_ai_images =") == 1 and line in text and tools_of(text) == tools_of(TODAY)
+    assert text.count("allow_ai_images =") == 1 and line in text and tools_of(text) == tools_of(AS_1_3_0)
     assert "allow_ai_images" not in said
 
 
@@ -110,7 +110,7 @@ def test_a_choice_about_pictures_that_is_there_already_stays(pc, line):
 def test_other_ways_to_write_it(pc, change):
     text, said = merged(pc, change(AS_1_2_0))
     got = values(text)
-    assert got["tools"] == tools_of(TODAY) and got["allow_ai_images"] is True and "please" not in said
+    assert got["tools"] == tools_of(AS_1_3_0) and got["allow_ai_images"] is True and "please" not in said
     assert text.count("\r\n") in (0, text.count("\n"))
     assert tomllib.loads(text).get("other") in (None, {"tools": ["open_page"], "allow_ai_web": True})
 
@@ -157,7 +157,7 @@ def test_from_an_older_release_in_one_update(tmp_path, start, policy):
     named = pc.run("files").splitlines()
     assert named.count(POLICY) == (3 if start == "1.0.1" else 2) and all(PATH_FORM.match(f) for f in named)
     text, said = pc.policy(policy.replace("max_items = 200", "max_items = 100"))
-    assert values(text) == values(TODAY) | {"max_items": 100}
+    assert values(text) == values(AS_1_3_0) | {"max_items": 100}
     assert said.index('"record"') < said.index('"look"') and "please" not in said
     assert text.index("allow_ai_web = true") < text.index("allow_ai_images = true")
     assert pc.policy(text) == (text, "")

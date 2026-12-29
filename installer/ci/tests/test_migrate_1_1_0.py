@@ -145,7 +145,8 @@ def test_folders_are_shown_in_the_language_they_were_made_in(tmp_path, made, boo
 POLICY = "etc/osint-os/policy.toml"
 TODAY = (CHROOT / POLICY).read_text()
 IMAGES = re.search(r'(?m)^# The case setting "AI may see pictures".*\n(?:#.*\n)*allow_ai_images = true\n', TODAY)[0]
-AS_1_2_0 = TODAY.replace('"look", ', "").replace(IMAGES, "")
+AS_1_3_0 = TODAY.replace('"leads", ', "")
+AS_1_2_0 = AS_1_3_0.replace('"look", ', "").replace(IMAGES, "")
 NOW = AS_1_2_0.replace('"record", ', "")        # as 1.1.0 had it; "record" came with 1.2.0
 # as 1.0.0 and 1.0.1 had it
 OLD = """# OSINT OS — AI gateway policy (role 11). Safest defaults. Read by osint-gatewayd and Studio.
