@@ -356,6 +356,18 @@ _KEEP_LEADING_ZERO = {"39", "378", "379"}
 _TRUNK = {"1": "1", "7": "8"}
 _E164_MAX = 15
 _KR_MOBILE = re.compile(r"01[016789]\d{7,8}")
+#: Korean numbers without the 0 in front -> what kind of line that is. 1588-0000 and the like never had a 0.
+_KR_LINES: tuple[tuple[str, str], ...] = (
+    (r"1[568]\d{6}", "nationwide service number of a business (15xx, 16xx, 18xx)"),
+    (r"1[016789]\d{7,8}", "mobile"),
+    (r"2\d{7,8}", "landline, Seoul"),
+    (r"(?:3[1-3]|4[1-4]|5[1-5]|6[1-4])\d{7,8}", "landline outside Seoul"),
+    (r"70\d{8}", "internet telephone (070)"),
+    (r"80\d{7,8}", "free for the caller (080)"),
+    (r"50\d{8,9}", "personal or relay number (050x): it forwards to a number that is not shown"),
+    (r"60\d{7,8}", "paid information service (060)"),
+)
+_KR_OTHER = re.compile("|".join(p if i == 0 else f"0(?:{p})" for i, (p, _) in enumerate(_KR_LINES)))
 
 
 def split_calling_code(digits: str) -> tuple[str, str] | None:
@@ -394,8 +406,11 @@ def default_code(ctx: Context, value: str) -> tuple[str | None, str]:
     dcc = str(opt(ctx, "person.phone", "default_calling_code", "") or "").lstrip("+").strip()
     if re.fullmatch(r"\d{1,3}", dcc) and (dcc in CALLING_CODES or dcc in NON_GEOGRAPHIC):
         return dcc, "setting default_calling_code"
-    if _KR_MOBILE.fullmatch(value) and korean_locale():
-        return "82", "Korean mobile number format and Korean system language"
+    if korean_locale():
+        if _KR_MOBILE.fullmatch(value):
+            return "82", "Korean mobile number format and Korean system language"
+        if _KR_OTHER.fullmatch(value):
+            return "82", "Korean number format and Korean system language"
     return None, ""
 
 
@@ -406,7 +421,10 @@ def analyse(value: str, default_cc: str | None = None) -> dict[str, object]:
     if value.startswith("+"):
         intl = value[1:]
         out["input_format"] = "international (+)"
-    elif value.startswith("00") and len(value) > 4:
+    elif value.startswith("000"):
+        out.update(valid=False, reason="no telephone number starts with 000")
+        return out
+    elif value.startswith("00") and len(value) >= 10:
         intl = value[2:]
         out["input_format"] = "international (00 prefix)"
         notes.append("assumed '00' is the international dialling prefix")
@@ -455,6 +473,12 @@ def analyse(value: str, default_cc: str | None = None) -> dict[str, object]:
     if rng is not None:
         out["expected_nsn_length"] = list(rng)
         plausible = plausible and rng[0] <= len(nsn) <= rng[1]
+    if cc == "82":
+        line = next((words for pattern, words in _KR_LINES if re.fullmatch(pattern, nsn)), None)
+        if line:
+            out["line_type"], plausible = line, True
+            if nsn.startswith("50"):
+                out["expected_nsn_length"] = [10, 11]
     if len(cc) + len(nsn) > _E164_MAX:
         notes.append("longer than the E.164 maximum of 15 digits")
     out["plausible_length"] = plausible

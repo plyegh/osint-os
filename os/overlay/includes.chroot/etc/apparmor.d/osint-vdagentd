@@ -1,0 +1,52 @@
+# vim:syntax=apparmor
+# OSINT OS (role 3): spice-vdagentd, the root half of clipboard sharing with the host (HARDENING #30). ENFORCE,
+# ALLOW-LIST. It takes messages from the host out of the SPICE port and hands them to the agent in the session. Attached
+# by osint-clipboard.service (which does not start without this profile) and by its path. No network, no home
+# directory, no other program, no capability.
+
+abi <abi/5.0>,
+
+include <tunables/global>
+
+# attach_disconnected: the unit has a mount namespace of its own; the sockets of systemd and D-Bus were made outside of it
+profile osint-vdagentd /usr/sbin/spice-vdagentd flags=(attach_disconnected) {
+  include <abstractions/base>
+  include <abstractions/dbus-strict>
+  include <abstractions/osint/deny-credentials>
+  include <abstractions/osint/deny-casedata>
+
+  /usr/sbin/spice-vdagentd mr,
+
+  # the port of the VM (a link to /dev/vportNpM) and the virtual mouse
+  /dev/virtio-ports/{,*} r,
+  /dev/vport[0-9]*p[0-9]* rw,
+  /dev/uinput rw,
+
+  # its socket, process number and screen layout
+  @{run}/spice-vdagentd/{,**} rwk,
+  unix (create, bind, listen, accept, connect, send, receive, getattr, getopt, setopt, shutdown) type=stream,
+  unix (create, connect, send, getattr, getopt, setopt, shutdown) type=dgram,
+
+  # whose session is it: only the agent of the session on the screen is served (systemd-logind)
+  @{PROC}/@{pids}/{cgroup,comm,sessionid,stat,status} r,
+  @{PROC}/@{pids}/fdinfo/* r,
+  @{PROC}/sys/kernel/random/boot_id r,
+  @{run}/systemd/{seats,sessions,users}/{,*} r,
+  @{sys}/fs/cgroup/{,**} r,
+  /etc/machine-id r,
+  dbus send bus=system path=/org/freedesktop/login1{,/**} peer=(name=org.freedesktop.login1),
+  dbus receive bus=system path=/org/freedesktop/login1{,/**},
+
+  # which graphics card, for the size of the screen
+  @{sys}/bus/pci/devices/ r,
+  @{sys}/devices/{,**} r,
+
+  signal (receive) peer=unconfined,
+
+  deny network inet,
+  deny network inet6,
+  deny @{HOME}/** mrwlkx,
+
+  # Site-specific additions and overrides.
+  include if exists <local/osint-vdagentd>
+}

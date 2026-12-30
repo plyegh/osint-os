@@ -1,0 +1,55 @@
+# OSINT OS (role 3): SPICE agent daemon: the clipboard and the screen size, shared with the host (UTM, virt-manager).
+# OFF as shipped. Only /usr/lib/osint-os/osint-clipboard turns it on, and "enabled" is the only place where the choice
+# is stored. Replaces the units of the package, which started by themselves (hook 0930). HARDENING #30.
+[Unit]
+Description=OSINT OS: clipboard shared with the host
+Documentation=man:spice-vdagentd(1)
+After=systemd-logind.service apparmor.service live-config.service
+Wants=systemd-logind.service
+ConditionPathExists=/dev/virtio-ports/com.redhat.spice.0
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=exec
+ExecStart=/usr/sbin/spice-vdagentd -x
+Restart=on-failure
+RestartSec=2
+# no "-": without the profile it does not start
+AppArmorProfile=osint-vdagentd
+# Sandbox. It reads what the host sends, as root: it gets the port, a virtual mouse and its own socket, nothing else.
+# NOT set: PrivateDevices (hides the port and /dev/uinput) and ProtectProc (it looks up whose session an agent is in).
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadOnlyPaths=/run
+RuntimeDirectory=spice-vdagentd
+RuntimeDirectoryMode=0755
+ProtectHome=yes
+PrivateTmp=disconnected
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+DevicePolicy=closed
+DeviceAllow=/dev/virtio-ports/com.redhat.spice.0 rw
+DeviceAllow=/dev/uinput rw
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+# the second one: clipboard sharing turned on in the settings of the VM while it runs
+WantedBy=multi-user.target
+WantedBy=dev-virtio\x2dports-com.redhat.spice.0.device

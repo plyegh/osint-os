@@ -10,19 +10,28 @@ allow_direct = false
 allow_active = false
 # Approved direct runs also need an in-scope target (active always does).
 direct_requires_scope = true
+# The case setting "AI may open web pages" (ai_web; off in every new case, only the investigator sets it)
+# lets an AI read public pages (open_page) and run modules that visit the target or look its name up, without
+# an approval for each. false: that setting has no effect on this computer. Active scans are never part of it.
+allow_ai_web = true
+# The case setting "AI may see pictures" (ai_images; the same way) lets an AI see the photos and screenshots of a
+# case (look). What is written in a picture, an identity number too, cannot be hidden from it. false: no effect on
+# this computer. Pictures of public web pages belong to allow_ai_web.
+allow_ai_images = true
 # Limits
-max_calls_per_minute = 30          # per AI actor (mcp:<client> / ai:<provider>)
+max_calls_per_minute = 60          # per AI actor (mcp:<client> / ai:<provider>)
 max_run_modules = 20               # modules per run / pivot
 max_pending_approvals = 5          # per actor and case (approval-fatigue guard)
 approval_ttl_seconds = 900         # an approval must be used within 15 min, once
 run_timeout_seconds = 900
-chat_max_steps = 8                 # provider <-> tool round trips per Studio chat turn
+chat_max_steps = 30                # provider <-> tool round trips per Studio chat turn
 max_result_chars = 200000
 max_string_chars = 4000
 max_items = 200
+max_page_chars = 12000             # text of a web page in one answer; the AI asks for the rest
 # Tools exposed to AI clients (MCP + Studio function calling). Remove entries to disable.
 tools = ["detect", "suggest", "list_modules", "case_list", "case_create", "run_passive",
-         "pivot_passive", "graph_query", "entity_get", "findings", "changes", "report", "request_active", "run_approved"]
+         "pivot_passive", "open_page", "look", "record", "write_summary", "graph_query", "leads", "entity_get", "findings", "changes", "report", "request_active", "run_approved"]
 # LLM providers Studio may use. Ollama is local; the others receive case data and are only
 # used for cases with "allow external LLM" enabled.
 providers = ["anthropic", "openai", "xai", "ollama"]

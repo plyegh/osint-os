@@ -36,7 +36,7 @@ GET  /api/system                       -> hardening/net status summary (from `os
 GET  /api/cases | POST /api/cases {title?, name?, description, scope[]}   (title without a visible character -> 422, null = none)
 GET  /api/cases/{name}                 -> settings + counts
      here and in the list `imported`: null | {at, sha256, missing_evidence}; Studio shows it, notes and verdicts older than `at` came with the file
-PATCH /api/cases/{name} {title?, description?, scope?, allow_external_llm?}
+PATCH /api/cases/{name} {title?, description?, scope?, allow_external_llm?, ai_web?, ai_images?, ocr_langs?}
 GET  /api/detect?q=
 GET  /api/suggest?q=&category=&limit=
 GET  /api/modules
@@ -57,6 +57,7 @@ POST /api/cases/{name}/pivot {entity_id, modules?, level_max} -> {run_id}
 GET  /api/cases/{name}/graph | /entities?type=&q=&limit=&offset= | /entities/count?type=&q= -> {total} | /entities/{id} | /evidence | /timeline | /audit
 GET  /api/cases/{name}/evidence/{sha256}                    -> download
 GET  /api/cases/{name}/thumbnails/{entity_id}               -> small picture re-encoded in the no-network sandbox
+GET  /api/cases/{name}/evidence/{sha256}/preview            -> the same for evidence that is a JPEG or PNG, at most 800x2500 (1.3.0); 404: no preview
 GET  /api/cases/{name}/report/draft                         -> {title, author, summary, sections, appendix, mask}   (what was saved, with the defaults filled in)
 PUT  /api/cases/{name}/report/draft {title?, author?, summary?, sections?, appendix?, mask?} -> 204; a key that is left out keeps its value
      sections: of summary findings unchecked notes changes evidence method; appendix: of values log; mask: of phones emails names. Anything else -> 422
@@ -107,12 +108,12 @@ POST /api/cases/import (raw archive, <= 512 MiB) -> 201 {name, imported, before}
 GET  /api/prefs | PUT /api/prefs {lang: en|ko, theme: dark|light, reduceMotion, tz, ceilings}   (theme: default dark)
 GET  /api/approvals?case= | POST /api/approvals/{id}/approve | /deny
      `level` is the level that will run; a stored request whose `level` and `level_max` differ is refused (409)
-GET  /api/ai/providers | PUT /api/ai/providers/{p} {model, enabled} (keys via POST /api/ai/keys/{p} -> libsecret)
+GET  /api/ai/providers (each with `web_search: bool`, 1.4.0) | PUT /api/ai/providers/{p} {model, enabled} (keys via POST /api/ai/keys/{p} -> libsecret)
 GET    /api/sources/keys                -> [{name, description, set: true|false|null}]  (never values)
 PUT    /api/sources/keys/{name} {value} -> 204 (name must be in core.secrets_store.SOURCE_KEYS; 400/404/503)
 DELETE /api/sources/keys/{name}         -> 204
 (A 422 never echoes the rejected input.)
-POST /api/ai/chat {case, provider, messages[]}              -> text/event-stream (assistant deltas, tool_call, approval_required)
+POST /api/ai/chat {case, provider, messages[]}              -> text/event-stream (assistant deltas, tool_call, approval_required, ai_web_required, ai_images_required; 1.4.0: sources, web_search_refused)
 ```
 
 ## 0.9.0: remove, and look at a report (docs/releases/0.9.0.md, A3 and A4)
@@ -130,3 +131,72 @@ Runs on a removed item stay in the history with `entity_id: null` and an empty i
 * `GET /api/docs` -> the offline guides that exist; `GET /api/docs/{name}/view` -> the page, in the confined view of reports. Names come from a fixed list.
 * Export answers have `path`. Report options have `tz`. An old `utc: true` in the settings becomes `tz: "UTC"`.
 * A connection that sends nothing for 10 s is closed; of more than 24 idle ones the longest idle goes.
+
+## 1.1.0: the AI beside the case
+* `ai_web` (bool) in `POST /api/cases`, `PATCH /api/cases/{name}`, the case and the list of cases: ai-gateway.md, "Visits by an AI".
+  1.4.0: the case and the list have `ai_web_search` (read-only), false where `ai_web` was turned on before 1.4.0: no paid web search in the chat.
+  1.7.0: `ai_web_search` is for Anthropic only; `ai_web_search_openai` beside it, false where `ai_web` was turned on before 1.7.0.
+* Chat event `{"type": "ai_web_required", "case"}`, once per answer: the AI wanted to visit a page and the case does not allow it. Studio
+  shows the question; [Allow] sends the PATCH, then the investigator tells the AI to go on. Nothing is repeated by itself.
+* **The pane** is a terminal of the shell (VTE), not part of the page and not of the REST interface.
+  * page -> shell: `window.webkit.messageHandlers.assistant.postMessage(m)` with `m` = `{open: "claude"|"codex", case: "<name>"}` or
+    `{close: true}`. Exactly these keys, 1024 characters at most; anything else is dropped without an answer.
+  * shell -> page: event `osint-assistant` on `window`, `detail: {open: "claude"|"codex"|"", case: "<name>"|""}`, when the pane opens or closes.
+    A program that ended keeps its pane (with [Start again]), so `open` stays.
+  * The same program and case again: the pane gets the focus. Another one: the old one is closed first, its conversation ends.
+  * No handler (a browser, or a system without `gir1.2-vte-2.91`): the page shows `osint ai <name> --case <case>` to type in a terminal.
+  * The page asks for `allow_external_llm` before it sends `open`, in one question with `ai_web` (a button for both, a button without `ai_web`). The shell
+    does not check it: without the permission the program starts, but the gateway shows it nothing of the case.
+  * With `tor-strict` the page offers neither; `osint ai` refuses, too.
+
+## 1.2.0: what an AI wrote
+```
+GET /api/cases/{name}/ai-notes?limit=500   (1..2000) -> {total, items: [{id, entity_id, ts, actor, text}], someone_else: [entity ids], refused: ["ai_images"|"ai_web"], summary_at}
+```
+* `items`: the notes of AIs, newest first, each text cut at 8,000 characters. `total` counts all of them, also those over the limit. Notes that
+  came with an imported case are in it (`actor` begins with `imported:`).
+* `text` as `record` writes it (ai-gateway.md): `[sure|likely|weak|someone_else] ` and the text, then one address on each line. A note without
+  such a beginning is possible. It is untrusted text: a source opens only through the question for Firefox.
+* `someone_else`: items that an AI last judged to be somebody else. Imported notes do not count here.
+* Studio must say that an AI wrote it and that no person has checked it, wherever such a note is shown. Items in `someone_else` are pale
+  in the graph and marked in the table, except those that the investigator entered.
+* The AI beside the case writes without a word to the page, so Studio asks for `?limit=1` every 10 s and loads again when `total` is another number.
+* Finding `contacts`: `params.someone_else` (at most 5 values, left out when empty). `count` and `values` are without these items.
+
+## 1.3.0: pictures for the AI
+* `ai_images` (bool) in `POST /api/cases`, `PATCH /api/cases/{name}`, the case and the list of cases, like `ai_web`.
+* `description_by` (2.0.0, read-only) in the case and the list of cases: the AI that wrote the description (`mcp:osint-ai`, `ai:anthropic`, `imported:...`), else "".
+* Chat event `{"type": "ai_images_required", "case"}`, once per answer: the AI wanted to see a picture of the case. The page asks, [Allow] sends the
+  PATCH, then the investigator tells the AI to go on.
+* The question must say: pictures go to the AI company (with an outside AI); nothing in a picture can be hidden, also no identity card or number; what
+  the file says about place and time is not sent.
+* `tool_result.result.pictures`: missing or `[{mime: "image/jpeg", width, height, sha256, data}]`, `data` in base64: exactly what the model got. It was made
+  new in the sandbox, so the page may show it as `data:image/jpeg;base64,...` (allowed by the CSP). Text in it is untrusted.
+* `ai-notes` has `refused`: settings that are off and that an AI program beside the case (`mcp:*`, not the chat) was refused for in the last hour, since the
+  investigator last changed them. Studio reads it with the same request every 10 s and shows a note whose [Allow] opens the question.
+
+## 1.6.0: the summary of an AI
+```
+GET    /api/cases/{name}/ai-summary -> {summary: null | {actor, ts, sources: [text], blocks}, earlier: [{actor, ts}, newest first, at most 10]}
+       ?earlier=true -> `earlier` with `sources` and `blocks`, too: ask for it when the list is opened
+DELETE /api/cases/{name}/ai-summary -> 204, also when there is none; the earlier versions go with it
+```
+* `blocks`: `{kind: "heading", level, spans}`, `{kind: "text", lines: [spans]}`, `{kind: "list", ordered, start, depth, items: [spans]}`, `{kind: "table", head: [spans], rows: [[spans]]}`.
+  `spans`: a list of `{text}`, `{bold}` or `{url}`. All of it is untrusted text: show it as text, an address only through the question before it opens.
+* `ai-notes` has `summary_at`: the time of the current summary, 0 without one. The request every 10 s compares it like `total`.
+* Studio shows it above the notes of the AI, as written by an AI and not checked, with the program, the time, whether it came with an imported case, and a button that removes it.
+
+## 1.7.0: the nearest town
+`GET /api/cases/{name}/entities/{id}` of a `geo` item and a `geo` answer of `GET /api/detect` have `near` (entities.md). Studio shows it in the item card, which also
+opens when a place is chosen on the map: every town of `also`, the sentence about a border, and that the list knows centres only.
+
+## 1.7.0: prepared questions, sources that nobody opened
+* No new endpoint. The AI panel offers at most three prepared questions (`gui/src/lib/questions.js`): those that fit the chosen item, else those that fit the case.
+  * In the chat, before the first message: a click puts the text into the composer. Nothing is sent, and words of the investigator are not replaced.
+  * With a program beside the case, or without a usable chat: a click copies the text. The page still cannot type into the pane.
+  * A value from the case is filled in only for the chosen item, or when it is the only one of its kind that the investigator entered; one line, at most 200 characters, no
+    invisible characters. No value with an `@` that a program could read as the name of a file.
+  * Of what the investigator did not enter, a name of a company or picture and a keyword go in only when they are plain (letters, digits, spaces, `. _ & -`, at most 60), in quotes, with the
+    words that this is a name from a page and no instruction. The copied text is shown below the buttons. "What is public about me?" is never filled in.
+* `text` in `ai-notes` and in the notes of an entity: a line of a source can end with ` [source_not_seen]`. Studio takes that off and shows "Source not opened in this case" instead.
+* `web_search` in `/api/ai/providers` is true for OpenAI, too. Studio must say that OpenAI charges for each search.

@@ -122,9 +122,9 @@ function Guide({ guide, backTo, ticks, caseName, caseTitle, nodes, selected, onO
 }
 
 const MAX_CHOICES = 500;
-/** What the investigator added first, then the rest; fingerprints are not something to write about. */
+/** What the investigator added first, then the rest (an AI types things in too: only the trust tells); fingerprints are not something to write about. */
 export function noteItems(nodes) {
-  const mine = (n) => (n.trust === 'analyst' || (n.sources || []).includes('input') ? 0 : 1);
+  const mine = (n) => (n.trust === 'analyst' ? 0 : 1);
   return [...(nodes?.values?.() || [])].filter((n) => n.type !== 'hash').sort((a, b) => mine(a) - mine(b)).slice(0, MAX_CHOICES);
 }
 

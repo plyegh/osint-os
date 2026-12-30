@@ -119,7 +119,8 @@ PHRASES: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
      ("company regist", "corporative regist", "business regist", "official regist", "national regist",
       "official company regist", "registration number", "vat number", "vat checker"),
      ("organization",)),
-    (r"(사기|피싱|가짜|위험한|수상한|의심\S*) ?(사이트|홈페이지|링크|주소|쇼핑몰|url)",
+    (r"(사기|피싱|가짜|위험한|수상한|의심\S*) ?(사이트|홈페이지|링크|주소|쇼핑몰|url)"
+     r"|(사이트|홈페이지|링크|쇼핑몰)[이가은는을를]? ?(사기|피싱|가짜|위험|수상|의심)",
      ("phish", "scam", "malicious", "malware detection", "typosquat"),
      ("url", "domain")),
     (r"(예전|옛날?|과거|사라진|지워진|삭제된|없어진) ?(홈페이지|웹사이트|사이트|웹페이지|페이지)",

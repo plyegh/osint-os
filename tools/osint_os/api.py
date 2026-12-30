@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import pathlib
+import re
 from typing import Any
 
 from .config import user_config_dir
@@ -15,6 +16,7 @@ from .core.case import cases_root as _cases_root
 from .core.detect import detect as _detect
 from .core.errors import CaseBusy, CaseDamaged, CaseNotFound, CaseUnavailable, InvalidCaseName, SensitiveInput
 from .core.module import RunEvent
+from .core.places import near_value
 from .core.registry import default_registry, missing_bins, unavailable_reason
 
 __all__ = ["Case", "CaseBusy", "CaseDamaged", "CaseNotFound", "CaseUnavailable", "InvalidCaseName",
@@ -25,7 +27,11 @@ log = logging.getLogger(__name__)
 
 
 def detect(text: str) -> list[dict[str, Any]]:
-    return _detect(text)
+    found: list[dict[str, Any]] = [*_detect(text)]
+    for c in found:
+        if c["type"] == "geo" and (town := near_value(c["value"])):
+            c["near"] = town
+    return found
 
 
 def list_modules() -> list[dict[str, Any]]:
@@ -42,6 +48,24 @@ def list_modules() -> list[dict[str, Any]]:
     return out
 
 
+#: what every text could be when it is nothing else
+_NAMES = frozenset({"keyword", "person", "organization", "username"})
+_COMPANY = re.compile(r"주식회사|유한회사|㈜|\(주\)")
+
+
+def _for_question(text: str) -> list[dict[str, Any]] | None:
+    """Catalog items for words that say what is asked for (a fake shop, a phone number), as on the tools page;
+    None when it can be a name. Of a sentence that is not understood only what has all of its words."""
+    from .catalog import browse, search
+    if _COMPANY.search(text):
+        return None
+    found = browse(text, limit=200)
+    if found["types"] or found["none"]:
+        return list(found["items"])
+    words = len(text.split())
+    return search(text, limit=200) if words > 3 or words == 3 and text.islower() else None
+
+
 def suggest(text_or_type: str, *, limit: int = 15, category: str | None = None) -> list[dict[str, Any]]:
     """Catalog items ranked for the detected input type (delegates to osint_os.catalog)."""
     try:
@@ -54,6 +78,8 @@ def suggest(text_or_type: str, *, limit: int = 15, category: str | None = None) 
     types = [t] if t in ENTITY_TYPES else [c["type"] for c in _detect(t)]
     if not types:
         return []
+    if t not in ENTITY_TYPES and _NAMES.issuperset(types) and (found := _for_question(t)) is not None:
+        return [x for x in found if not category or x["category"].lower() == category.strip().lower()][:limit]
     return list(suggest_for_types(types, limit=limit, category=category))
 
 
@@ -83,7 +109,8 @@ def list_cases(*, include_damaged: bool = False) -> list[dict[str, Any]]:
             with Case.open(root, p.name) as c:
                 s = c.settings
                 out.append({"name": c.name, "title": s["title"], "path": str(c.path), "created": s["created"],
-                            "entities": c.store.count("entities"), "description": s["description"]})
+                            "entities": c.store.count("entities"), "description": s["description"],
+                            "description_by": s["description_by"]})
         except CaseNotFound:
             continue                    # deleted since the list was made
         except Exception as e:  # noqa: BLE001 - whatever it is, the others are shown
@@ -96,9 +123,10 @@ def list_cases(*, include_damaged: bool = False) -> list[dict[str, Any]]:
 
 
 def create_case(name: str | None = None, *, title: str = "", description: str = "",
-                scope: list[str] | None = None, allow_external_llm: bool = False) -> Case:
+                scope: list[str] | None = None, allow_external_llm: bool = False,
+                actor: str = "system") -> Case:
     return Case.create(cases_root(), name, title=title, description=description, scope=scope,
-                       allow_external_llm=allow_external_llm)
+                       allow_external_llm=allow_external_llm, actor=actor)
 
 
 def import_case(path: str | pathlib.Path, *, name: str | None = None, actor: str) -> Case:
@@ -114,10 +142,13 @@ def open_case(name: str) -> Case:
 
 
 def delete_case(name: str, *, actor: str) -> None:
-    """The folder of the case with everything in it, for good. Raises CaseNotFound, CaseBusy (``code``
-    ``run_active``) and PermissionError for anyone but the investigator (``cli``, ``gui``)."""
+    """The folder of the case with everything in it, for good, and its lines in the log of the AI gateway.
+    Raises CaseNotFound, CaseBusy (``code`` ``run_active``) and PermissionError for anyone but the
+    investigator (``cli``, ``gui``)."""
     from .core.removal import delete_case as remove
     remove(cases_root(), name, actor)
+    from .ai.policy import GatewayLog
+    GatewayLog().forget(name)
     current = user_config_dir() / "current-case"
     with contextlib.suppress(OSError, UnicodeError):
         if current.read_text(encoding="utf-8").strip() == name:

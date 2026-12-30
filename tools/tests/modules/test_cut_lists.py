@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import json
 from collections.abc import Callable
+from functools import partial
 from types import SimpleNamespace
 from typing import Any
 
@@ -19,6 +20,7 @@ from osint_os.modules import REGISTRY
 from osint_os.modules.infra import crtsh_cert
 from osint_os.modules.infra._common import MAX_TXT
 from osint_os.modules.person import sanctions
+from osint_os.modules.person._profiles import _SITES
 from osint_os.modules.person.pgp import dearmor
 
 DOM, IP = Entity("domain", "example.com"), Entity("ip", "8.8.8.8")
@@ -46,6 +48,18 @@ def http(body: Any) -> Callable[[FakeContext], None]:
         ctx.http._do = do  # type: ignore[method-assign]
 
     return setup
+
+
+def github(url: str, params: Any, social: int = 0, profiles: int = 0, mails: int = 0, repos: int = 0,
+           **repo: str) -> Any:
+    if url.endswith("/social_accounts"):
+        return [{"provider": "generic", "url": f"https://{h}/"} for h in names(social)]
+    if url.endswith("/repos"):
+        return [{"name": f"r{i}", **{k: v.format(i) for k, v in repo.items()}} for i in range(repos)]
+    if url.endswith("/readme"):
+        found = [site[2].format(f"abc{i}") for site in _SITES.values() for i in range(profiles)]
+        return "\n".join(found + [f"mailto:{i}@example.co.kr" for i in range(mails)]).encode()
+    return {"login": "a"}
 
 
 def with_key(name: str, setup: Callable[[FakeContext], None]) -> Callable[[FakeContext], None]:
@@ -189,6 +203,16 @@ OVER: dict[str, list[tuple[Entity, Callable[[FakeContext], None]]]] = {
                              dns(MX=[f"{i} mx{i}.example.com." for i in range(21)])),
                             (Entity("email", "a@example.com"),
                              dns(TXT=[f'"v{i}"' for i in range(MAX_TXT + 1)]))],
+    "person.github": [(Entity("username", "a"), http(partial(github, **kw))) for kw in (
+        {"social": 21}, {"profiles": 3}, {"mails": 11}, {"repos": 16}, {"repos": 6, "language": "L{}"},
+        {"repos": 101}, {"repos": 16, "homepage": "https://h{}.example.com/"})],
+    "person.github_site": [(Entity("username", "a"), http(body)) for body in (
+        "".join(f'<html><a rel=me href="https://{h}/">' for h in names(61)).encode(),
+        "".join(f'<html><a href="mailto:{i}@example.co.kr">' for i in range(21)).encode())],
+    "person.keybase": [(Entity("username", "ab"), http({"them": [{
+        "basics": {"username": "ab"}, "proofs_summary": {"by_presentation_group": groups}}]})) for groups in (
+            {"github": [{"nametag": f"u{i}"} for i in range(51)]},
+            {f"s{i}": [{"nametag": "u", "service_url": f"https://s{i}.org/"}] for i in range(101)})],
     "person.gitxray": [gitxray(contributors=[{"name": f"u{i}", "results": {}} for i in range(501)]),
                        gitxray(results={"info": names(41)}), gitxray(anonymous_contributors=[{}] * 501),
                        gitxray(results={f"k{i}": ["x"] for i in range(101)})],
@@ -203,7 +227,7 @@ OVER: dict[str, list[tuple[Entity, Callable[[FakeContext], None]]]] = {
     "person.wikidata": [(WIKI, http(wikidata))],
 }
 # Nothing in their answer is a list of more than one thing, or it is left to the comparison (volatile).
-NO_LIST = {"person.github": "single values", "person.btc_explorer": "single values",
+NO_LIST = {"person.btc_explorer": "single values",
            "infra.hashlookup": "parents and children are volatile, their number is compared"}
 
 

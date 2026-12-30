@@ -157,7 +157,7 @@ def test_a_package_that_the_update_kept_is_told(box, tmp_path):
     ("50-auth", "id", "[ $1 != -u ] || echo 0", ["auth.kali_trusted"]),
     ("50-auth", "systemctl", "return 1", ["auth.tty_autologin"]),
     ("70-apt", "apt-config", "return 1", ["apt.no_build_proxy", "apt.seccomp"]),
-    ("80-privacy", "pgrep", "return 127", ["vm.vbox_clipboard", "vm.vmware_user", "vm.spice_vdagent"]),
+    ("80-privacy", "pgrep", "return 127", ["vm.vbox_clipboard", "vm.vmware_user", "vm.spice_vdagent", "vm.clipboard_units"]),
 ])
 def test_no_answer_is_no_pass(box, check, command, body, ids):
     box.stubs[command] = body
@@ -171,6 +171,18 @@ def test_the_same_checks_pass_with_an_answer(box):
                   "systemctl": '[ "$1" != cat ] || echo "ExecStart=-/usr/sbin/agetty - linux"'}
     got = box.run("50-auth")
     assert {got[i][0] for i in ("auth.sudo_effective", "auth.kali_trusted", "auth.tty_autologin")} == {"PASS"}
+
+
+# ------------------------------------------------------------------------------ 80-privacy.sh: clipboard with the host
+@pytest.mark.parametrize(("state", "running", "status", "word"), [
+    ("disabled", "", "PASS", "off"), ("disabled", "spice-vdagent", "FAIL", "agent of the session"),
+    ("disabled", "spice-vdagentd", "FAIL", "daemon"), ("enabled", "", "WARN", "no port"), ("not-found", "", "FAIL", "not-found")])
+def test_the_clipboard_is_off_or_said(box, state, running, status, word):
+    box.stubs["pgrep"] = f'case "$2" in systemd|"{running or "-"}") return 0 ;; *) return 1 ;; esac'
+    box.stubs["systemctl"] = f'case "$*" in *is-enabled*) echo {state} ;; esac'
+    got = box.run("80-privacy")
+    assert got["vm.spice_vdagent"][0] == status and word in got["vm.spice_vdagent"][1]
+    assert got["vm.clipboard_units"][0] == "FAIL"           # nothing is there on this computer
 
 
 # ------------------------------------------------------------------------------ 30-firewall.sh: ifupdown

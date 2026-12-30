@@ -343,7 +343,7 @@ def test_starts_under_restrict_suid_sgid(sockdir: Path, tmp_path: Path, mode: in
         assert r.returncode != 0 and "systemd-tmpfiles --create osint-gw.conf" in r.stderr
 
 
-async def test_dead_gateway_is_reported_with_one_next_step(make_gw, sockdir: Path, tmp_path: Path) -> None:
+async def test_dead_gateway_is_reported_with_one_next_step(make_gw, sockdir: Path, tmp_path: Path, monkeypatch) -> None:
     from osint_os.ai.client import START_CMD, gateway_problem
     stale = sockdir / "stale.sock"
     s = socket.socket(socket.AF_UNIX)
@@ -352,6 +352,9 @@ async def test_dead_gateway_is_reported_with_one_next_step(make_gw, sockdir: Pat
     for path in (tmp_path / "missing.sock", stale):
         msg = await asyncio.to_thread(gateway_problem, path)
         assert "not running" in msg and msg.count("systemctl") == 1 and msg.endswith(START_CMD)
+    monkeypatch.setenv("LC_ALL", "ko_KR.UTF-8")
+    msg = await asyncio.to_thread(gateway_problem, stale)
+    assert "꺼져 있습니다" in msg and "investigator" not in msg and msg.endswith(START_CMD)
     srv = await _server(make_gw(), sockdir, uids={os.getuid()})
     try:
         assert await asyncio.to_thread(gateway_problem, srv.path) is None

@@ -20,6 +20,7 @@ from urllib.parse import quote
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
 from ._common import clip, fetch, first, mk, rel
+from ._common import info as note
 
 API = "https://keys.openpgp.org/vks/v1/by-email/"
 ALGOS = {
@@ -156,8 +157,10 @@ class OpenPgpKey(Module):
     name = "person.pgp"
     title = "OpenPGP key (keys.openpgp.org)"
     title_ko = "OpenPGP 키 (keys.openpgp.org)"
-    description = "Verified OpenPGP key for an e-mail on keys.openpgp.org: fingerprint, created, user IDs."
-    description_ko = "keys.openpgp.org에서 이메일로 확인된 OpenPGP 키의 지문, 생성일, 사용자 ID를 조회합니다."
+    description = ("Verified OpenPGP key for an e-mail on keys.openpgp.org (it gets the address): "
+                   "fingerprint, created, user IDs.")
+    description_ko = ("keys.openpgp.org에 주소를 보내 이메일로 확인된 OpenPGP 키의 지문, 생성일, 사용자 ID를 "
+                      "조회합니다.")
     category = "person"
     input_types = frozenset({"email"})
     output_types = frozenset({"hash", "email", "url"})
@@ -173,6 +176,7 @@ class OpenPgpKey(Module):
             ctx, API + quote(entity.value, safe="@"), what="keys.openpgp.org", max_bytes=1_000_000
         )
         if f is None:
+            yield note("keys.openpgp.org: no key that was verified for this address", "no_result")
             return
         yield f.evidence
         ev = f.evidence.sha256

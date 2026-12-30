@@ -99,11 +99,15 @@ else
 		esac
 		# age of the last refresh that worked, whatever the last run did
 		ok="$(sed -n 's/^last_success=//p' "$ST" | head -n1 | tr -cd '0-9TZ:-')"
-		okd=9999
-		[ -z "$ok" ] || okd=$(( ($(date +%s) - $(date -u -d "$ok" +%s 2>/dev/null || echo 0)) / 86400 ))
+		said="last successful security update"
+		if [ -z "$ok" ]; then	# none yet: since the installation
+			ok="$(stat -c %w /etc/machine-id 2>/dev/null | grep '^[0-9]')"
+			said="no security update yet, installed"
+		fi
+		okd=$(( ($(date +%s) - $(date -u -d "${ok:-1970-01-01}" +%s 2>/dev/null || echo 0)) / 86400 ))
 		if [ "$okd" -gt 30 ]; then fail osint.autoupdate_age "no successful security update for more than 30 days: run 'osint update'"
-		elif [ "$okd" -gt 7 ]; then warn osint.autoupdate_age "last successful security update ${okd} days ago"
-		else pass osint.autoupdate_age "last successful security update ${okd} day(s) ago"; fi
+		elif [ "$okd" -gt 7 ]; then warn osint.autoupdate_age "${said} ${okd} days ago"
+		else pass osint.autoupdate_age "${said} ${okd} day(s) ago"; fi
 	fi
 	# Kali's index has no expiry date, so a mirror that stopped updating is not noticed by apt.
 	rel="$(find /var/lib/apt/lists -maxdepth 1 -name '*kali-rolling_InRelease' 2>/dev/null | head -n1)"

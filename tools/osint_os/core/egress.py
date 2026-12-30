@@ -62,7 +62,7 @@ def target_host(entity: Entity | None) -> str | None:
         return None
     if entity.type in ("domain", "ip"):
         return entity.value
-    if entity.type == "url":
+    if entity.type in ("url", "account") and entity.value.startswith(("http://", "https://")):
         return url_host(httpx.URL(entity.value)) or None
     if entity.type == "email":
         return entity.value.rpartition("@")[2]
@@ -85,7 +85,7 @@ class EgressPolicy:
         tgt, tport = None, None
         if LEVEL_ORDER[module.level] >= LEVEL_ORDER["direct"]:
             tgt = target_host(entity)
-            if entity is not None and entity.type == "url":
+            if tgt and entity is not None and entity.type in ("url", "account"):
                 tport = httpx.URL(entity.value).port
         return cls(module=module.name, hosts=frozenset(h.lower().rstrip(".") for h in module.hosts),
                    target=tgt, target_port=tport, allowed_ports=frozenset(allowed_ports),
@@ -94,6 +94,8 @@ class EgressPolicy:
     def host_allowed(self, host: str) -> bool:
         host = host.lower().rstrip(".")
         for pattern in self.hosts:
+            if pattern == "*":          # any public host: core/webpage.py only, no module of the registry
+                return True
             if pattern.startswith("*."):
                 if host.endswith(pattern[1:]):
                     return True

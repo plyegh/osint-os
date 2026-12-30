@@ -1,5 +1,6 @@
 #!/bin/bash
-# Sandbox of the network mode units (HARDENING #69), and that the self-test itself sees the real system.
+# Sandbox of the units that run as root: network mode (HARDENING #69) and the clipboard with the host (#30). Also that the
+# self-test itself sees the real system.
 # timeout: 120
 # shellcheck source=SCRIPTDIR/../lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
@@ -7,22 +8,32 @@
 D=/etc/systemd/system
 
 # ---- the settings in force (drop-ins included) ---------------------------------------------------------------------
-want=(NoNewPrivileges=yes ProtectSystem=strict ReadOnlyPaths=/run ProtectHome=yes PrivateDevices=yes PrivateTmpEx=disconnected ProtectKernelTunables=yes
+want=(NoNewPrivileges=yes ProtectSystem=strict ReadOnlyPaths=/run ProtectHome=yes PrivateTmpEx=disconnected ProtectKernelTunables=yes
 	ProtectKernelModules=yes ProtectKernelLogs=yes ProtectControlGroups=yes ProtectClock=yes ProtectHostname=yes
-	ProtectProc=invisible RestrictNamespaces=yes RestrictRealtime=yes RestrictSUIDSGID=yes LockPersonality=yes
+	RestrictNamespaces=yes RestrictRealtime=yes RestrictSUIDSGID=yes LockPersonality=yes
 	MemoryDenyWriteExecute=yes SystemCallArchitectures=native CapabilityBoundingSet= AmbientCapabilities=)
-for u in osint-net-boot osint-net-resume; do
+UNITS=(osint-net-boot osint-net-resume osint-clipboard)
+for u in "${UNITS[@]}"; do
 	now="$(systemctl show -a "$u.service" 2>/dev/null)"      # -a: also empty ones
 	bad=()
 	for w in "${want[@]}"; do grep -qxF -- "$w" <<<"$now" || bad+=("not $w"); done
 	grep -q '^SystemCallFilter=.' <<<"$now" || bad+=("no SystemCallFilter")
 	case "$u" in
+		osint-clipboard)      # it needs two devices and looks up whose session an agent is in
+			for w in PrivateNetwork=yes RestrictAddressFamilies=AF_UNIX DevicePolicy=closed; do grep -qxF -- "$w" <<<"$now" || bad+=("not $w"); done
+			dev="$(sed -n 's/^DeviceAllow=//p' <<<"$now" | sort | tr '\n' ',')"
+			dev="${dev/char-rtc r,/}"      # ProtectClock adds it: the clock can be read, not set
+			[ "$dev" = "/dev/uinput rw,/dev/virtio-ports/com.redhat.spice.0 rw," ] || bad+=("devices: ${dev:-none}") ;;
+		*) for w in PrivateDevices=yes ProtectProc=invisible; do grep -qxF -- "$w" <<<"$now" || bad+=("not $w"); done ;;
+	esac
+	case "$u" in
+		osint-clipboard) ;;
 		*-boot) grep -qx 'PrivateNetwork=yes' <<<"$now" || bad+=("has a network") ;;
 		*) grep -qxE 'RestrictAddressFamilies=(AF_UNIX AF_NETLINK|AF_NETLINK AF_UNIX)' <<<"$now" || bad+=("socket types not limited") ;;
 	esac
 	grep -qx 'Result=success' <<<"$now" || bad+=("ended with $(sed -n 's/^Result=//p' <<<"$now")")
 	if [ "${#bad[@]}" -eq 0 ]; then
-		pass "service.sandbox.$u" "no capability, read-only system, no home, few system calls; the unit worked"
+		pass "service.sandbox.$u" "no capability, read-only system, no home, few system calls; the unit did not fail"
 	else
 		fail "service.sandbox.$u" "$(IFS=';'; echo "${bad[*]}")"
 	fi
@@ -56,24 +67,29 @@ for line in open("/proc/self/status"):
         out.append("new-privileges")
 print(*out)'
 free="$(cd / && /usr/bin/python3 -I -c "$probe" 2>&1 | tail -n1)"
-# A copy of each unit with the probe as its program, so that systemd reads the lines as it reads the unit.
+# A copy of each unit with the probe as its program, so that systemd reads the lines as it reads the unit. (Without the
+# AppArmor profile of the clipboard daemon, which allows no other program, and without its directory in /run, which would
+# go away under the feet of a running daemon.)
 R=/run/systemd/system
 P="$(mktemp -d /run/osint-probe-sandbox.XXXXXX)"
-trap 'rm -rf -- "$P" "$R"/osint-probe-osint-net-*.service; systemctl daemon-reload' EXIT
+trap 'rm -rf -- "$P" "$R"/osint-probe-osint-*.service; systemctl daemon-reload' EXIT
 printf '%s\n' "$probe" >"$P/probe.py"
 chmod 0755 "$P"
 chmod 0644 "$P/probe.py"
 mkdir -p "$R"
-for u in osint-net-boot osint-net-resume; do
+for u in "${UNITS[@]}"; do
 	{ printf '[Unit]\nDescription=OSINT OS self-test: sandbox of %s\n' "$u"
-	sed -n '/^\[Service\]/,/^\[Install\]/p' "$D/$u.service" 2>/dev/null | grep -vE '^(ExecStart|RemainAfterExit|TimeoutStartSec|\[Install\]|#)'
-	printf 'ExecStart=/usr/bin/python3 -I %s\nTimeoutStartSec=40\nStandardOutput=file:%s\nStandardError=file:%s\n' "$P/probe.py" "$P/$u" "$P/$u"
+	sed -n '/^\[Service\]/,/^\[Install\]/p' "$D/$u.service" 2>/dev/null | grep -vE '^(ExecStart|RemainAfterExit|TimeoutStartSec|Type|Restart|RestartSec|AppArmorProfile|RuntimeDirectory=spice.*|RuntimeDirectoryMode|\[Install\]|#)'
+	printf 'Type=oneshot\nExecStart=/usr/bin/python3 -I %s\nTimeoutStartSec=40\nStandardOutput=file:%s\nStandardError=file:%s\n' "$P/probe.py" "$P/$u" "$P/$u"
 	} >"$R/osint-probe-$u.service"
 done
 systemctl daemon-reload
-for u in osint-net-boot osint-net-resume; do
+for u in "${UNITS[@]}"; do
 	expect="write:/run/osint-os cmdline"
-	[ "$u" = osint-net-boot ] || expect="write:/run/osint-os unix netlink cmdline"
+	case "$u" in
+		osint-net-resume) expect="write:/run/osint-os unix netlink cmdline" ;;
+		osint-clipboard) expect="unix cmdline" ;;
+	esac
 	if [[ "$free" != *write:/etc* || "$free" != *inet* || "$free" != *namespace* || "$free" != *capabilities* || "$free" != *new-privileges* ]]; then
 		fail "service.sandbox.probe.$u" "the probe does not work: ${free:0:200}"
 		continue

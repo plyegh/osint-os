@@ -1,0 +1,5 @@
+# OSINT OS (role 3): clipboard sharing with the host, for the user "osint". Like osint-net: only the exact form below
+# is allowed without a password, and it only RAISES the protection. "osint-clipboard on" has no rule here: it needs the
+# general, password-protected sudo rule (/etc/sudoers.d/live). "status" needs no root.
+Cmnd_Alias OSINT_CLIPBOARD_SAFE = /usr/lib/osint-os/osint-clipboard off
+osint ALL=(root) NOPASSWD: OSINT_CLIPBOARD_SAFE

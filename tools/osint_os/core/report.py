@@ -32,10 +32,13 @@ from typing import TYPE_CHECKING, Any
 import jinja2
 
 from .. import __version__
+from . import ai_summary
 from ._report_modules import NOTES, REASONS, SECRETS
 from .entities import ENTITY_TYPES
-from .findings import SUBJECT_VERDICTS, describe
+from .findings import SUBJECT_VERDICTS, describe, said_by_ai
 from .fsutil import write_private
+from .places import near_value
+from .places import words as near_words
 from .removal import removed_values
 from .report_made import template
 from .report_options import APPENDICES, MASKS, SECTIONS, merged
@@ -114,20 +117,51 @@ def _md_plain(text: str) -> str:
     return _MD_MARK.sub(r"\\\1", text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
+def _md_line(line: str) -> str:
+    out, last = "", 0
+    for m in re.finditer(r"\S+", line):
+        if _MD_LINK.search(m[0]):
+            out += _md_plain(line[last:m.start()]) + md_code(m[0], 100_000)
+            last = m.end()
+    return out + _md_plain(line[last:])
+
+
 def md_prose(text: Any) -> MdSafe:
     """Text of the investigator: readable, with its lines, and just as inert. Marks are escaped; what a
     viewer would turn into a link by itself becomes a code span."""
-    lines = []
-    for line in str(text).split("\n"):
-        line, out, last = _CTRL_RE.sub(" ", line).strip(), "", 0
-        for m in re.finditer(r"\S+", line):
-            if not _MD_LINK.search(m[0]):
-                continue
-            out += _md_plain(line[last:m.start()]) + md_code(m[0], 100_000)
-            last = m.end()
-        lines.append(out + _md_plain(line[last:]))
+    lines = [_md_line(_CTRL_RE.sub(" ", line).strip()) for line in str(text).split("\n")]
     return MdSafe("\n".join(x + "  " if x and i + 1 < len(lines) and lines[i + 1] else x
                             for i, x in enumerate(lines)))
+
+
+def _md_spans(parts: list[dict[str, str]]) -> str:
+    out = ""
+    for p in parts:
+        (kind, text), = p.items()
+        text = _CTRL_RE.sub(" ", text)
+        out += md_code(text, 100_000) if kind == "url" else f"**{_md_line(text)}**" if kind == "bold" \
+            else _md_line(text)
+    return out.strip()
+
+
+def md_blocks(parts: list[dict[str, Any]]) -> MdSafe:
+    """The pieces of an AI's summary as a quotation: nothing in it can pass for a part of the report."""
+    out: list[str] = []
+    for n, b in enumerate(parts):
+        if b["kind"] == "heading":
+            out.append(f"{'#' * min(b['level'] + 3, 6)} {_md_spans(b['spans'])}")
+        elif b["kind"] == "text":
+            out += [f"{_md_spans(x)}  " for x in b["lines"][:-1]] + [_md_spans(b["lines"][-1])]
+        elif b["kind"] == "list":
+            out += [f"{'    ' * b['depth']}{f'{b["start"] + i}.' if b['ordered'] else '-'} {_md_spans(x)}"
+                    for i, x in enumerate(b["items"])]
+            if n + 1 < len(parts) and parts[n + 1]["kind"] == "list":
+                continue                    # one inside the other
+        else:
+            rows = ["| " + " | ".join(map(_md_spans, r)) + " |" for r in (b["head"], *b["rows"])]
+            out += [rows[0], "|" + "---|" * len(b["head"]), *rows[1:]]
+        out.append("")
+    return MdSafe("\n".join(f"> {x}" if x else ">" for x in out[:-1]))
 
 
 # Headings and fixed words; the collected data itself is never translated.
@@ -186,7 +220,14 @@ WORDS: dict[str, tuple[str, str]] = {
                      "아닙니다."),
     "check_name": ("Check", "확인 작업"), "reason": ("Reason", "이유"), "inputs": ("For", "대상"),
     "more": ("and {n} more", "외 {n}개"),
-    "notes": ("Analyst notes", "조사자 메모"),
+    "notes": ("Notes", "메모"),
+    "by_ai": ("written by an AI, not checked by a person", "AI가 적음, 사람이 확인하지 않음"),
+    "source_ai": ("written by an AI", "AI가 적음"),
+    "ai_summary": ("Summary by an AI", "AI가 쓴 요약"),
+    "ai_summary_note": ("Written by an AI, not checked by a person. These are its conclusions, not findings "
+                        "of this report.",
+                        "AI가 적었고 사람이 확인하지 않았습니다. 이 보고서가 확인한 사실이 아니라 AI가 내린 "
+                        "결론입니다."),
     "no_notes": ("No notes.", "메모가 없습니다."),
     "changes": ("What changed", "달라진 것"),
     "changes_note": ("Seen by repeated checks of the same source.", "같은 출처를 다시 확인해서 알게 된 "
@@ -264,12 +305,23 @@ WORDS: dict[str, tuple[str, str]] = {
     "missing_evidence": ("Evidence files that were not in the archive: {n}",
                          "가져온 파일에 들어 있지 않던 증거 파일: {n}개"),
     "from_sender": ("from the sender of the archive", "보낸 쪽의 메모"),
+    "near": ("nearest town", "가까운 도시"),
     "sent": ("from the sender, not checked here", "보낸 쪽의 결과, 여기서 확인하지 않음"),
     "role_looks_alike": ("looks alike", "비슷해 보임"),
     "role_video_frame": ("picture from the video", "동영상 속 장면"),
     "role_registrar": ("registrar", "등록 기관"), "role_registrant": ("registrant", "등록자"),
+    "role_business_number": ("names this business number", "이 사업자등록번호를 적어 둠"),
     "role_abuse": ("abuse contact", "신고 연락처"),
+    "sure_both_ways": ("linked both ways", "서로 연결됨"),
+    "sure_both_ways_note": ("Linked both ways: each side names the other. This is strong evidence that both "
+                            "belong to the same person.",
+                            "서로 연결됨: 양쪽이 서로를 가리킵니다. 같은 사람이라는 강한 근거입니다."),
+    "sure_one_way": ("linked from one side only", "한쪽에서만 연결함"),
+    "sure_one_way_note": ("Linked from one side only: the other side does not confirm it. It may be somebody "
+                          "else.",
+                          "한쪽에서만 연결함: 다른 쪽에서는 확인되지 않습니다. 다른 사람일 수 있습니다."),
 }
+CERTAINTY = ("both_ways", "one_way")        # of a relation; anything else in a case has no words
 LANGS = ("en", "ko")
 TYPES: dict[str, tuple[str, str]] = {
     "domain": ("domain", "도메인"), "ip": ("IP address", "IP 주소"), "netblock": ("network", "네트워크 대역"),
@@ -452,6 +504,7 @@ def _env(fmt: str, lang: str, tz: str = "UTC") -> jinja2.Environment:
     env.filters["size"] = lambda n: ours(_size(n))
     env.filters["ours"] = ours
     env.filters["prose"] = md_prose if fmt == "md" else str
+    env.filters["blocks"] = lambda s: md_blocks(ai_summary.blocks(s)) if fmt == "md" else ai_summary.blocks(s)
     env.filters["short"] = _short
     env.filters["thing"] = lambda i: _thing(str(i), lang)
     env.filters["details"] = lambda t: _details(t, lang)
@@ -461,6 +514,20 @@ def _env(fmt: str, lang: str, tz: str = "UTC") -> jinja2.Environment:
 def _status_words(f: dict[str, Any], lang: str) -> str:
     own = SUBJECT_VERDICTS.get(f["status"]) if f["kind"] == "sanctions_candidate" else None
     return (own or WORDS[f["status"]])[lang == "ko"]
+
+
+def _certainty(r: dict[str, Any]) -> str:
+    """How sure a relation between two profiles is, or "" (the value comes from the case)."""
+    value = r["attrs"].get("certainty")
+    return value if isinstance(value, str) and value in CERTAINTY else ""
+
+
+def _certainty_text(r: dict[str, Any], imported: Any, ko: bool) -> str:
+    """In words; of an imported case also that nobody has checked it here since."""
+    if not (value := _certainty(r)):
+        return ""
+    theirs = bool(imported) and not r["ts"] > imported["at"]
+    return WORDS[f"sure_{value}"][ko] + (f" ({WORDS['sent'][ko]})" if theirs else "")
 
 
 # --------------------------------------------------------------------------- data
@@ -627,6 +694,7 @@ def report_data(case: Case, lang: str = "en", options: Mapping[str, Any] | None 
         "report": {**opts, "title": opts["title"] or s["title"] or case.name,
                    "date": dt.datetime.now(_zone(opts["tz"])).strftime("%Y-%m-%d")},
         "case": {"name": case.name, "title": s["title"], "description": s["description"],
+                 "description_by": s["description_by"],
                  "created": s["created"], "allow_external_llm": s["allow_external_llm"]},
         "scope": s["scope"],
         "findings": findings,
@@ -638,6 +706,8 @@ def report_data(case: Case, lang: str = "en", options: Mapping[str, Any] | None 
                       "note": "All collected values are untrusted data from third parties."},
     }
     data["counts"]["audit_entries"] = data["audit"]["entries"]
+    if s["description_by"]:             # belongs to what an AI wrote: without the notes it is out, too
+        data["case"] |= {"description_by_ai": True} | ({} if "notes" in parts else {"description": ""})
     if parts & {"unchecked", "method"}:
         runs = case.store.runs()
         data["unchecked"] = clean(_unchecked([*findings, *rejected], runs, case.watches()))
@@ -647,7 +717,9 @@ def report_data(case: Case, lang: str = "en", options: Mapping[str, Any] | None 
         data["method"] = _method(case, runs)
         del runs
     if "notes" in parts:
-        data["notes"] = case.store.notes()
+        data["notes"] = [said_by_ai(n, lang == "ko") for n in case.store.notes()]
+        summary = case.ai_summary()
+        data["ai_summary"] = summary and {**summary, "by_ai": True}
     if "changes" in parts:
         data["watched"] = len(case.watches())
         data["counts"]["changes"] = case.store.count("changes")
@@ -673,14 +745,24 @@ def report_data(case: Case, lang: str = "en", options: Mapping[str, Any] | None 
         for e in case.entities(limit=1_000_000):        # sorted by type
             if e["type"] in ("file", "image"):
                 e["attrs"].pop("path", None)        # a place on this computer, as in the exports
+            elif e["type"] == "geo" and (town := near_value(e["value"])):
+                key = WORDS["near"][lang == "ko"]
+                e["attrs"] = {key: f"{near_words(town, ko=lang == 'ko')} (GeoNames, CC BY 4.0)"} | {
+                    k: v for k, v in e["attrs"].items() if k != key}
             by_type.setdefault(e["type"], []).append(e)
         data["entities_by_type"] = by_type
         data["relations"] = case.relations()
         data["gone"] = case.gone()
     states = [case.files.state(e["sha256"]) for e in data["evidence"]] if "evidence" in parts else []
+    who = ai_summary.program(s["actor"]) if (s := data.get("ai_summary")) else ""
     if opts["mask"]:
         data = _hide(case, data, opts["mask"], lang)
     data["report"]["tz"] = opts["tz"]       # our words stay
+    if s := data.get("ai_summary"):
+        s["program"] = who or s["actor"].removeprefix("imported:")
+    for r in data.get("relations", ()):
+        if words := _certainty_text(r, data["imported"], lang == "ko"):
+            r["certainty_text"] = words
     for e, state in zip(data.get("evidence", ()), states, strict=False):
         e["state"] = state
     for f in (*data["findings"], *data.get("left_out", ())):    # after the hiding: our words stay
@@ -697,7 +779,8 @@ def _more_names(case: Case, data: dict[str, Any]) -> list[tuple[str, str]]:
     until = time.monotonic() + MASK_SECONDS / 2
     out: dict[tuple[str, str], None] = {}
     texts = [data["report"]["title"], data["report"]["summary"], data["case"]["title"],
-             data["case"]["description"], *(str(n["text"]) for n in case.store.notes())]
+             data["case"]["description"], *(str(n["text"]) for n in case.store.notes()),
+             *((s["text"], ai_summary.plain(s["text"]), *s["sources"]) if (s := case.ai_summary()) else ())]
     for text in texts:
         out |= dict.fromkeys(labelled_names(text))
     accounts: dict[tuple[str, str], None] = {}
@@ -745,6 +828,9 @@ def _hide(case: Case, data: dict[str, Any], mask: list[str], lang: str) -> dict[
     if "gone" in data:
         data["gone"] = {ids.get(k, k): v for k, v in data["gone"].items()}
     for key in list(data):              # in the order of the report: its first name is [name 1]
+        if key == "ai_summary" and (s := data[key]):    # shown without its marks: they can cut a name in two
+            s["text"] = ai_summary.hidden(s["text"], red.text)
+            s["sources"] = [ai_summary.hidden(x, red.text) for x in s["sources"]]
         data[key] = red.tree(data.pop(key), key)
     return data
 
@@ -816,11 +902,17 @@ def render(case: Case, fmt: str, lang: str = "en", options: Mapping[str, Any] | 
         f"limits_{m}" for m in ("names", "phones") if m in mask)))
     if left := [WORDS["kind_names" if m == "names" else f"mask_{m}"][ko] for m in MASKS if m not in mask]:
         limits += " " + WORDS["not_masked"][ko].format(what=", ".join(left))
+    for items in data.get("entities_by_type", {}).values():
+        for e in items:
+            e["sources"] = [WORDS["source_ai"][ko] if s == "ai" else s for s in e["sources"]]
     tpl = template(_env(fmt, lang, zone), fmt)
     for piece in tpl.generate(
             **data, t=t, lang=lang, fill=fill, gone_text=gone_text, role_text=role_text, role_of=role_of,
             why=why, title=title, confirmed=confirmed, opened=opened, gaps=gaps, max_inputs=MAX_INPUTS,
             cited=lambda shas: ours(e_numbers(shas, numbers)), facts=shown_facts, max_items=MAX_ITEMS,
+            sure=lambda r: ours(r.get("certainty_text", "")),
+            sure_notes=[t[f"sure_{c}_note"] for c in CERTAINTY
+                        if any(_certainty(r) == c for r in data.get("relations", ()))],
             type_name=lambda x: ours(TYPES[x][ko]) if x in TYPES else x,
             about=lambda ids: [i for i in ids if i.startswith(("file:", "image:"))] or ids,
             bad_files=sum(e.get("state", "ok") != "ok" for e in data.get("evidence", ())), zone=ours(zone),

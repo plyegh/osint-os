@@ -1,7 +1,7 @@
 # CLI (`osint`) — implemented by ⑤ in `tools/osint_os/cli.py` (argparse, no extra deps)
 
 ```
-osint detect <input>                       # show detected entity types
+osint detect <input>                       # show detected entity types; for coordinates also the nearest town (offline)
 osint suggest <input> [--category C] [--limit N] [--json]
 osint catalog stats | search <q> | show <id>
 osint modules [--json]
@@ -28,6 +28,7 @@ osint update --data [--check]                    # newest signed data pack (cata
 osint data status | update sanctions [--json]    # sanctions lists (OFAC, UN, UK) on this computer; downloads only on this command, a list that fails keeps its older copy (exit 4) (⑤)
 osint keys list [--json] | set NAME | rm NAME    # data-source API keys in the keyring; value from a hidden prompt or stdin, never argv or output (⑤)
 osint ai setup claude|codex|grok|ollama          # (⑪) configure provider / install pinned CLI
+osint ai claude|codex [--case NAME]              # (⑪) start it as osint-ai; the first start installs it (asks for the password). Not with "Tor only"
 osint studio                                     # start the GUI
 ```
 * Current case is stored in `~/.config/osint-os/current-case`.
@@ -101,3 +102,7 @@ Both ask first unless `--yes` is given, and exit with an error while a run goes 
 * `run NAME.ext` with a file ending and no such file: refused (`missing_file`), nothing is sent. `--type` overrides.
 * `report --tz ZONE` (IANA name, default UTC); the zone is named in the report.
 * `catalog search` without a hit says so, exit 2.
+
+## 1.1.0
+* `/usr/bin/osint` starts the command where `PATH` has no `/usr/local/bin` (`sudo`, root terminal). With `sudo`, commands that work
+  on cases say on stderr that they use the cases of root.

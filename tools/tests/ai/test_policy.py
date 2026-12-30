@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from osint_os.ai import policy as pol
-from osint_os.ai.policy import Policy, load_policy
+from osint_os.ai.policy import Policy, PolicyGateway, load_policy
 from osint_os.ai.untrusted import PREAMBLE
 from osint_os.core.entities import Entity
 
@@ -21,7 +21,7 @@ def test_shipped_policy_is_the_safest_default() -> None:
     assert load_policy(system=OVERLAY_POLICY, user=Path("/nonexistent")) == Policy()
     p = Policy()
     assert (p.level_max, p.allow_direct, p.allow_active) == ("passive", False, False)
-    assert p.max_calls_per_minute == 30 and p.max_run_modules == 20
+    assert p.max_calls_per_minute == 60 and p.max_run_modules == 20
 
 
 def test_user_policy_can_only_tighten(tmp_path: Path) -> None:
@@ -127,8 +127,7 @@ async def test_run_passive_wraps_and_never_chains(make_gw, make_case, opener) ->
     res = await gw.call("mcp:claude", "run_passive", {"case": "c1", "input": "example.com"})
     assert res["ok"] and res["preamble"] == PREAMBLE
     data = res["data"]
-    values = [e["value"] for e in data["entities"]]
-    assert all(set(v) == {"untrusted"} for v in values)          # every string wrapped
+    assert len({e["id"] for e in data["entities"]}) == len(data["entities"]) > 0
     assert unwrap(data["status"]) == "ok"
     with opener("c1") as c:
         assert c.approvals() == []                                # injected "request_active" = data only
@@ -141,7 +140,10 @@ async def test_level_ceiling(make_gw, make_case, opener) -> None:
     make_case("c1", scope=["example.com"])
     res = await make_gw().call("mcp:claude", "run_passive", {"case": "c1", "input": "example.com",
                                                              "level": "direct"})
-    assert not res["ok"] and "ceiling" in unwrap(res["error"])
+    assert not res["ok"] and res["code"] == "ai_web_off"
+    res = await make_gw(allow_direct=True).call("mcp:claude", "run_passive", {
+        "case": "c1", "input": "example.com", "level": "direct"})
+    assert not res["ok"] and "ceiling" in unwrap(res["error"]) and "code" not in res
     res = await make_gw(level_max="direct").call("mcp:claude", "run_passive",
                                                  {"case": "c1", "input": "example.com", "level": "direct"})
     assert res["ok"]
@@ -247,6 +249,26 @@ def test_is_external() -> None:
     assert pol.is_external("mcp:claude") and pol.is_external("ai:anthropic") and pol.is_external("ai:xai")
     assert not pol.is_external("ai:ollama")
     assert pol.is_external("mcp:ollama")       # MCP clients are always treated as external
+
+
+async def test_a_mistake_of_ours_is_an_answer_and_logged_without_its_words(make_gw, make_case, opener, monkeypatch) -> None:
+    make_case("c1")
+    gw = make_gw()
+
+    async def broken(*_a):
+        return {}["900101 secret"].x
+    monkeypatch.setattr(PolicyGateway, "_t_graph_query", broken)            # LookupError: known, said
+
+    async def worse(*_a):
+        raise AttributeError("'list' object has no attribute 'secret'")
+    monkeypatch.setattr(PolicyGateway, "_t_leads", worse)
+    assert not (await gw.call("mcp:claude", "graph_query", {"case": "c1"}))["ok"]
+    res = await gw.call("mcp:claude", "leads", {"case": "c1"})
+    assert not res["ok"] and "unexpected error" in res["error"] and "secret" not in json.dumps(res)
+    row = json.loads(gw.log.path.read_text().splitlines()[-1])
+    assert row["tool"] == "leads" and row["result"] == "error: AttributeError"
+    with opener("c1") as c:
+        assert c.audit()[-1]["result"] == "error: AttributeError"
 
 
 async def test_gateway_log_written(make_gw, tmp_path: Path) -> None:

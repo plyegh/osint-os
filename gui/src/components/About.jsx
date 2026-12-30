@@ -5,7 +5,8 @@ import { useLoad } from '../lib/load.js';
 
 const SOURCE = 'https://github.com/plyegh/osint-os';
 const CREDITS = [['cipher387', 'https://github.com/cipher387/osint_stuff_tool_collection', 'catalog'],
-  ['Maigret', 'https://github.com/soxoj/maigret', 'maigret'], ['Kali Linux', 'https://www.kali.org/', 'kali']];
+  ['Maigret', 'https://github.com/soxoj/maigret', 'maigret'], ['Kali Linux', 'https://www.kali.org/', 'kali'],
+  ['GeoNames', 'https://www.geonames.org/', 'geonames']];
 
 /** A guide that is part of the system, in the same closed frame as a report: no script, nothing is loaded. */
 function DocView({ name, onClose }) {

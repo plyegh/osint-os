@@ -15,6 +15,7 @@ from typing import Any
 
 from ._tlds import TLDS
 from .entities import InvalidEntity, normalize
+from .kr_numbers import business_number
 
 _MAX_INPUT = 4096
 INVISIBLE = dict.fromkeys([0x200B, 0x200E, 0x200F, 0xFEFF, *range(0x202A, 0x202F), *range(0x2066, 0x206A)])
@@ -123,12 +124,6 @@ def _checksum(digits: str, weights: tuple[int, ...], extra: int = 0) -> int:
     return sum(int(c) * w for c, w in zip(digits, weights, strict=False)) + extra
 
 
-def _biz_ok(digits: str) -> bool:
-    """Korean business registration number (10 digits)."""
-    s = _checksum(digits, (1, 3, 7, 1, 3, 7, 1, 3, 5), int(digits[8]) * 5 // 10)
-    return (10 - s % 10) % 10 == int(digits[9])
-
-
 def _rrn(yy: str, mm: str, dd: str, code: str) -> bool:
     """Plausible birth date of a Korean resident registration number. The check digit is no help:
     numbers given out since October 2020 have none. Company registration numbers have the same
@@ -213,6 +208,8 @@ def _phone(n: str) -> str | None:
         return None
     if v == digits and len(digits) == 15 and _luhn(digits):      # IMEI
         return None
+    if digits.startswith("000"):                # 0000-0000 of a template: person.phone says that it is none
+        return digits
     if v.startswith("00") and len(digits) >= 10:
         v = "+" + digits[2:]
     elif v.startswith("+"):
@@ -347,12 +344,15 @@ def _numbers(n: str) -> tuple[list[tuple[str, str] | None], bool]:
     """Candidates for an all-number input, and whether a plain keyword is the better guess."""
     digits = re.sub(r"\D", "", n)
     phone = _try("phone", _phone(n))
-    if _BIZ_RE.match(n):
-        return ([_try("organization", n)], False) if _biz_ok(digits) else ([], True)
+    biz = business_number(n)
+    if biz and n != digits:
+        return [_try("organization", biz)], False
+    if _BIZ_RE.match(n):                        # written like one, but the check digit is wrong
+        return [], True
     if _CORP_RE.match(n):
         return [_try("organization", n)], False
-    if n == digits and len(digits) == 10 and digits[0] != "0" and _biz_ok(digits):
-        return [phone, _try("organization", n)], False
+    if biz:
+        return [phone, _try("organization", biz)], False
     if n.isdigit() and len(n) > 12:             # an id or a timestamp
         return [], True
     return [phone], phone is None and bool(re.fullmatch(r"[\d\s.,/+-]+", n))

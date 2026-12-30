@@ -1,0 +1,71 @@
+# vim:syntax=apparmor
+# OSINT OS (role 3): spice-vdagent, the half of clipboard sharing in the desktop session (HARDENING #30). ENFORCE,
+# ALLOW-LIST. It reads and sets the clipboard of the X session with data from the host. Started by clipboard-share with
+# aa-exec, so without this profile it does not run at all. No network, no session bus, no other program (it would
+# start xdg-open for a received file), and of the home directory only the key to the display: a file from the host has
+# no place to go, even if the option that turns file transfer off were gone.
+
+abi <abi/5.0>,
+
+include <tunables/global>
+
+profile osint-vdagent /usr/bin/spice-vdagent flags=(attach_disconnected) {
+  include <abstractions/base>
+  include <abstractions/X>
+  include <abstractions/osint/deny-credentials>
+  include <abstractions/osint/deny-casedata>
+  include <abstractions/osint/deny-persistence>
+  include <abstractions/osint/deny-escape>
+
+  # it starts itself again when the daemon has another version
+  /usr/bin/spice-vdagent mrix,
+
+  @{run}/spice-vdagentd/ r,
+  @{run}/spice-vdagentd/spice-vdagent-sock rw,
+  unix (create, connect, send, receive, getattr, getopt, setopt, shutdown) type=stream,
+  unix (create, connect, send, getattr, getopt, setopt, shutdown) type=dgram,
+
+  # GTK: pictures are decoded by glycin or gdk-pixbuf modules that are only read here, never started
+  /usr/lib/@{multiarch}/{gtk-3.0,gdk-pixbuf-2.0,gio}/{,**} mr,
+  /usr/share/{glib-2.0,gtk-3.0,icons,themes,mime,pixmaps,fonts,fontconfig,drirc.d,libdrm}/{,**} r,
+  /etc/{fonts,gtk-3.0}/{,**} r,
+  /var/cache/fontconfig/{,**} r,
+  /etc/{fstab,machine-id,drirc} r,
+  /var/lib/dbus/machine-id r,
+  @{PROC}/{filesystems,cmdline} r,
+  owner @{PROC}/@{pid}/{cgroup,cmdline,mountinfo,stat,status,fd/} r,
+
+  # the names of the screens, for their size
+  /dev/dri/ r,
+  /dev/dri/card[0-9]* rw,
+  @{sys}/class/drm/ r,
+  @{sys}/devices/{,**} r,
+  @{sys}/bus/pci/devices/ r,
+
+  # osint-clipboard off
+  signal (receive) peer=unconfined,
+
+  deny network inet,
+  deny network inet6,
+  deny network netlink,
+  # GTK and Mesa ask for these and do without: caches, sound (its volume would follow the host's), the session bus
+  deny /dev/snd/{,**} rw,
+  deny /etc/{asound.conf,alsa/**} r,
+  deny /usr/share/alsa/{,**} r,
+  deny /dev/{udmabuf,dma_heap/**} rw,
+  # it draws no text (character maps, fonts of the administrator) and needs no names of users: HOME is set by clipboard-share
+  deny /usr/share/poppler/{,**} r,
+  deny /usr/local/share/fonts/{,**} r,
+  deny /etc/{nsswitch.conf,passwd} r,
+  deny @{run}/user/*/bus rw,
+  deny @{run}/dbus/system_bus_socket rw,
+  deny dbus,
+  # The home directory is not listed above, so it is refused. These are asked for at every start: refused without a line
+  # in the log. (No "deny @{HOME}/**": it would also take the key to the display, ~/.Xauthority.)
+  deny @{HOME}/.{cache,config,local,fontconfig,fonts,icons,themes}/{,**} mrwlkx,
+  deny @{HOME}/.{drirc,fonts.conf} r,
+  deny @{HOME}/{Downloads,Desktop,다운로드,바탕화면}/{,**} mrwlkx,
+
+  # Site-specific additions and overrides.
+  include if exists <local/osint-vdagent>
+}

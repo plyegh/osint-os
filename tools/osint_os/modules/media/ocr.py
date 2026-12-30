@@ -145,12 +145,14 @@ class Ocr(Module):
             if many and first and first[0] * first[1] <= MAX_PIXELS_FIXED and kind in ("gif", "tiff"):
                 ctx.log("warning", "too many pages or pictures in this file: only the first one is read")
                 return "first.pgm", await grey(ctx, data, str(kind), SCALE, "pgm")
-            if size is None:
+            if size is None or 0 in size:
                 raise ModuleError("cannot read the picture's size; convert it to PNG first", code="bad_input")
             if size[0] * size[1] > MAX_PIXELS_FIXED:
                 raise ModuleError(f"picture too large for OCR ({size[0]}x{size[1]} in all); convert it to "
                                   "PNG first", code="bad_input")
             return fname, data
+        if 0 in size:
+            raise ModuleError("the picture has no size: it is damaged", code="bad_input")
         if RESCALE_OUTSIDE[0] <= max(size) <= RESCALE_OUTSIDE[1]:
             return fname, data
         need = check_size(data, "png" if data.startswith(b"\x89PNG") else "jpeg")

@@ -13,7 +13,7 @@ from collections.abc import AsyncIterator
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module, ModuleError
 from ._accounts import account
-from ._common import as_dict, as_list, fetch_json, mk, rel, s
+from ._common import as_dict, as_list, fetch_json, info, mk, rel, s
 
 
 def gravatar_hashes(email: str) -> dict[str, str]:
@@ -25,7 +25,8 @@ class Gravatar(Module):
     name = "person.gravatar"
     title = "Gravatar profile"
     title_ko = "Gravatar 프로필"
-    description = "Public Gravatar profile (display name, linked accounts, URLs) for an e-mail hash."
+    description = ("Public Gravatar profile (display name, linked accounts, URLs) for an e-mail address; "
+                   "only a hash of it is sent.")
     description_ko = "이메일 해시로 공개 Gravatar 프로필(표시 이름, 연결된 계정, URL)을 조회합니다."
     category = "person"
     input_types = frozenset({"email"})
@@ -44,6 +45,7 @@ class Gravatar(Module):
         )
         if f is None:
             yield mk("email", entity.value, n, gravatar={"profile": False, **h}) or entity
+            yield info("gravatar: no public profile for this address", "no_result")
             return
         yield f.evidence
         ev = f.evidence.sha256

@@ -8,8 +8,10 @@ import { middle, visible } from './safe.js';
 import { typeLabel } from './visual.js';
 
 const GROUP = { location: 'place', date: 'date', document_field: 'text', ocr_text: 'text', contacts: 'contact', signature_altered: 'file', signature_valid: 'file', signature_unknown: 'file', video_frames: 'file', looks_alike: 'file', code_secret: 'text',
-  sanctions_candidate: 'match', list_outdated: 'match', list_missing: 'match', list_left_out: 'match', disposable_email: 'contact', email_suspicious: 'file', dangerous_attachment: 'file', ai_generated: 'file', type_mismatch: 'file', edited_with: 'file', hidden_text: 'text', module_failed: '' };
-const ICON = { location: 'geo', date: 'keyword', taken: 'image', document_field: 'file', ocr_text: 'image', contacts: 'email', edited_with: 'file', code: 'image', looks_alike: 'image', signature_valid: 'file', signature_unknown: 'file', video_frames: 'file' };
+  sanctions_candidate: 'match', list_outdated: 'match', list_missing: 'match', list_left_out: 'match', disposable_email: 'contact', email_suspicious: 'file', dangerous_attachment: 'file', ai_generated: 'file', type_mismatch: 'file', edited_with: 'file', hidden_text: 'text', module_failed: '',
+  same_business_number: 'site', shared_certificate: 'site', young_domain: 'site', shared_ip: 'site', same_favicon: 'site', same_picture: 'site' };
+const ICON = { location: 'geo', date: 'keyword', taken: 'image', document_field: 'file', ocr_text: 'image', contacts: 'email', edited_with: 'file', code: 'image', looks_alike: 'image', signature_valid: 'file', signature_unknown: 'file', video_frames: 'file',
+  same_business_number: 'organization', shared_certificate: 'certificate', young_domain: 'domain', shared_ip: 'ip', same_favicon: 'domain', same_picture: 'image' };
 export const LISTS_COMMAND = 'osint data update sanctions';
 const FIELD = { place: 'place', date: 'date', contact: 'contact' };
 export const findingGroup = (f) => (f.kind === 'document_field' && FIELD[f.params?.group]) || (GROUP[f.kind] ?? 'text');
@@ -92,6 +94,22 @@ export function describeFinding(f, { t, lang, nodes, modules }) {
       return out(t('finding.hidden_text'), [str(p.text, 160) || str(p.characters)]);
     case 'disposable_email':
       return out(t('finding.disposable_email', { value: str(p.email) || item }));
+    case 'same_business_number': {
+      const more = Number(p.count) - (Array.isArray(p.domains) ? p.domains.length : 0);
+      return out(t('finding.same_business_number', { value: str(p.number, 20) || item }), [str(p.domains) + (more > 0 ? ', …' : ''), t('finding.same_business_number.sub')]);
+    }
+    case 'shared_certificate':
+      return out(t('finding.shared_certificate', { list: str(p.domains) || '?' }), [str(p.since, 20) ? t('finding.shared_certificate.since', { date: str(p.since, 20) }) : '', t('finding.shared_certificate.sub')]);
+    case 'young_domain':
+      return out(t('finding.young_domain', { value: str(p.domain, 100) || item, n: str(p.days, 10) || '?' }), [t('finding.young_domain.sub', { date: str(p.registered, 20) || '?' })]);
+    case 'shared_ip':
+      return out(t('finding.shared_ip', { list: str(p.domains) || '?' }), [str(p.ips) === item ? '' : str(p.ips), t('finding.shared_ip.sub')]);
+    case 'same_favicon':
+      return { ...out(t('finding.same_favicon', { list: str(p.domains) || '?' })), sub: [t('finding.same_favicon.sub')] };
+    case 'same_picture': {
+      const near = Number.isInteger(p.distance);
+      return out(t(near ? 'finding.same_picture.near' : 'finding.same_picture', { list: str(p.domains) || '?' }), [near ? t('alike.distance', { n: p.distance }).replace(/^\(|\)$/g, '') : '', t('finding.same_picture.sub')]);
+    }
     case 'location':
       return { ...out(t('finding.location', { value: [str(p.lat), str(p.lon)].filter(Boolean).join(', ') })), sub: [str(p.file, 60)].filter(Boolean) };
     case 'taken':
@@ -107,8 +125,10 @@ export function describeFinding(f, { t, lang, nodes, modules }) {
     }
     case 'contacts': {
       const values = Array.isArray(p.values) ? p.values : [];
+      const others = Array.isArray(p.someone_else) ? p.someone_else : [];        // an AI said so
       return { ...out(t('finding.contacts', { list: `${typeLabel(str(p.type), lang)} ${Number(p.count) || values.length}` })),
-        sub: [str(values.map((v) => middle(String(v), 60))) + (p.count > values.length ? ', …' : '')], icon: str(p.type) };
+        sub: [str(values.map((v) => middle(String(v), 60))) + (p.count > values.length ? ', …' : ''),
+          others.length ? t('finding.contacts.else', { list: str(others.map((v) => middle(String(v), 60))) }) : ''].filter(Boolean), icon: str(p.type) };
     }
     case 'edited_with': {
       const date = fileDate(p.date) || str(p.date);

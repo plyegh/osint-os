@@ -16,6 +16,7 @@ fi
 EXPECT_NET='osint ALL=(root) NOPASSWD: OSINT_NET_SAFE'
 EXPECT_AI='osint ALL=(osint-ai) NOPASSWD: OSINT_AI_LAUNCH'
 EXPECT_TOOLS='osint ALL=(root) NOPASSWD: OSINT_TOOLS_VERIFY'
+EXPECT_CLIP='osint ALL=(root) NOPASSWD: OSINT_CLIPBOARD_SAFE'
 MANIFEST=/usr/lib/osint-os/selftest/sudoers.sha256
 PENDING=/run/osint-os/initial-password-pending
 
@@ -50,16 +51,17 @@ if needs_root auth.sudo_nopasswd; then
 			if [ "$f" = /etc/sudoers.d/osint-net ] && [ "$l" = "$EXPECT_NET" ]; then continue; fi
 			if [ "$f" = /etc/sudoers.d/osint-ai ] && [ "$l" = "$EXPECT_AI" ]; then continue; fi
 			if [ "$f" = /etc/sudoers.d/osint-tools ] && [ "$l" = "$EXPECT_TOOLS" ]; then continue; fi
+			if [ "$f" = /etc/sudoers.d/osint-clipboard ] && [ "$l" = "$EXPECT_CLIP" ]; then continue; fi
 			bad+=("${f}: ${l}")
 		done < <(grep -h 'NOPASSWD' "$f" 2>/dev/null | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
 	done
 	if [ ! -r "$MANIFEST" ]; then
 		bad+=("${MANIFEST} missing")
 	elif ! (cd / && sha256sum --quiet --strict -c "$MANIFEST" >/dev/null 2>&1); then
-		bad+=("sudoers.d/osint-net, osint-ai or osint-tools differs from the shipped file")
+		bad+=("sudoers.d/osint-net, osint-ai, osint-tools or osint-clipboard differs from the shipped file")
 	fi
 	if [ "${#bad[@]}" -eq 0 ]; then
-		pass auth.sudo_nopasswd "only the shipped osint-net (status/strict/deny), osint-ai (launch) and osint-tools (install-tool --verify) rules"
+		pass auth.sudo_nopasswd "only the shipped osint-net (status/strict/deny), osint-ai (launch), osint-tools (install-tool --verify) and osint-clipboard (off) rules"
 	else
 		fail auth.sudo_nopasswd "${bad[*]}"
 	fi
@@ -93,7 +95,7 @@ if needs_root auth.sudo_nopasswd; then
 	else
 		fail auth.sudoers_tools "$T is not the shipped rule set"
 	fi
-	for f in /etc/sudoers.d/osint-net /etc/sudoers.d/osint-ai /etc/sudoers.d/osint-tools /etc/sudoers.d/live; do
+	for f in /etc/sudoers.d/osint-net /etc/sudoers.d/osint-ai /etc/sudoers.d/osint-tools /etc/sudoers.d/osint-clipboard /etc/sudoers.d/live; do
 		[ -e "$f" ] || continue
 		m="$(stat -c '%a %U %G' "$f")"
 		if [ "$m" = "440 root root" ]; then pass "auth.perms.$(basename "$f")" "$m"; else fail "auth.perms.$(basename "$f")" "$m"; fi
@@ -160,7 +162,7 @@ R=/etc/polkit-1/rules.d/10-osint-ai.rules
 rdir="$(stat -c '%a %U %G' /etc/polkit-1/rules.d 2>/dev/null)"   # polkitd must be able to read it
 if [ "$(id -u)" -ne 0 ] && [ ! -x /etc/polkit-1/rules.d ]; then
 	# 0750 root:polkitd is the hardened mode: an ordinary user cannot look inside.
-	skip auth.polkit_ai_denied "needs root (checked after every boot; now: sudo /usr/local/bin/osint doctor); rules.d is ${rdir:-?}"
+	skip auth.polkit_ai_denied "needs root (checked after every boot; now: sudo osint doctor); rules.d is ${rdir:-?}"
 elif [ -f "$R" ] && [ "$(stat -c '%a %U %G' "$R" 2>/dev/null)" = "644 root root" ] \
 	&& { [ "$rdir" = "750 root polkitd" ] || [ "$rdir" = "755 root root" ]; } \
 	&& grep -Eq '^[[:space:]]*if \(subject\.user == "osint-ai"\) \{$' "$R" \

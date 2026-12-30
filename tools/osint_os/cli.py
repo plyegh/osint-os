@@ -27,6 +27,7 @@ from .core.confirm import human_confirm, sanitize
 from .core.errors import CaseNotFound, InvalidCaseName
 from .core.fsutil import ensure_private_dir, write_private
 from .core.module import RunEvent
+from .core.places import words as place_words
 
 EXIT_OK, EXIT_USAGE, EXIT_NOT_FOUND, EXIT_DENIED, EXIT_PARTIAL = 0, 1, 2, 3, 4
 
@@ -95,6 +96,8 @@ def cmd_detect(a: argparse.Namespace) -> int:
         return EXIT_NOT_FOUND
     for c in cands:
         out_json(c) if a.json else out(f"{c['type']:15} {c['value']}")
+        if c.get("near") and not a.json:
+            out(f"{'':15} {place_words(c['near'])}")
         if c.get("sensitive"):
             err(f"looks like an identity or payment number ({c['sensitive']}); `osint run` will not use it "
                 "unless you choose a type")
@@ -209,7 +212,8 @@ def cmd_case(a: argparse.Namespace) -> int:
     if a.action == "delete":
         name = validate_name(a.name)
         what = (f"Delete the case {name} with its items, notes, evidence, reports and exports.\n"
-                "This cannot be undone. It is no secure erase: a disk can keep traces of deleted files.")
+                "This cannot be undone. It is no secure erase: a disk can keep traces of deleted files.\n"
+                "Claude Code and Codex keep their own conversations: docs/PRIVACY.md says how to delete them")
         if (code := _confirm_removal(a, "OSINT OS - delete a case", what, name)) != EXIT_OK:
             return code
         _api().delete_case(name, actor="cli")
@@ -681,6 +685,8 @@ def cmd_show(a: argparse.Namespace) -> int:
     out(f"{e['type']}: {e['value']}")
     if e["gone"]:
         out(_gone(e["gone"]))
+    if e.get("near"):
+        out(place_words(e["near"]))
     out(f"sources: {', '.join(e['sources'])}  trust: {e['trust']}")
     out(json.dumps(e["attrs"], indent=2, ensure_ascii=False, sort_keys=True, default=str))
     for r in e["relations"]:
@@ -1017,7 +1023,7 @@ def cmd_ai(a: argparse.Namespace) -> int:
         return sysc.cmd_ai_setup(a.provider)
     # `osint ai claude|codex`: start the pinned CLI as the unprivileged osint-ai user
     from .ai import launch
-    return launch.main([a.action])
+    return launch.main([a.action], validate_name(a.case) if a.case else "")
 
 
 def _read_key_value(name: str) -> str:
@@ -1250,6 +1256,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = cmd("ai", cmd_ai, "AI provider setup / start an AI agent CLI as osint-ai")
     sp.add_argument("action", choices=["setup", "claude", "codex"])
     sp.add_argument("provider", nargs="?", choices=["claude", "codex", "grok", "ollama"])
+    sp.add_argument("--case", metavar="NAME", help="tell the AI which case to work on (claude, codex)")
     sp = cmd("keys", cmd_keys, "data-source API keys in the OS keyring (list / set / rm)", js=True)
     sp.add_argument("action", choices=["list", "set", "rm"])
     sp.add_argument("name", nargs="?", help="key name (the value is read from a prompt or stdin)")
@@ -1262,9 +1269,21 @@ def _needs_name(a: argparse.Namespace) -> bool:
                                                    or a.action == "new" and not a.title)
 
 
+# commands that work on the cases of whoever runs them
+_CASE_COMMANDS = {"approvals", "case", "entities", "findings", "graph", "item", "note", "pivot", "report",
+                  "run", "show", "suggest", "watch"}
+
+
+def _note_root(command: str) -> None:
+    """`sudo osint case list` shows the cases of root: say so."""
+    if os.geteuid() == 0 and os.environ.get("SUDO_USER") and command in _CASE_COMMANDS:
+        err("running as administrator: this uses the cases of root, not yours. Run it without sudo.")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     a = parser.parse_args(argv)
+    _note_root(a.command)
     if _needs_name(a) or (a.command == "catalog" and a.action in ("search", "show") and not a.arg):
         parser.error(f"{a.command} {a.action}: missing argument")
     try:

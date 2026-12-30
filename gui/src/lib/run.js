@@ -75,7 +75,8 @@ const NOTES = ['list_missing', 'list_damaged', 'list_unsupported', 'list_outdate
   'text_too_long', 'name_too_common', 'partial', 'more_matches', 'recent_only',
   'picture_unsupported', 'picture_heic', 'picture_too_big', 'video_unsupported', 'no_codes', 'code_secret', 'code_wifi', 'code_hidden', 'code_cut', 'codes_more',
   'c2pa_valid', 'c2pa_unknown_signer', 'c2pa_altered', 'c2pa_none', 'c2pa_remote', 'c2pa_older', 'c2pa_uncovered', 'c2pa_time', 'c2pa_draft', 'c2pa_unsupported',
-  'looks_alike', 'not_a_name_there', 'other_site', 'no_text', 'link_nothing', 'link_deep', 'chat_unsupported', 'chat_archive', 'chat_dates_unknown', 'chat_damaged', 'chat_stopped', 'link_secret', 'text_secret', 'ocr_lang_missing'];
+  'looks_alike', 'not_a_name_there', 'other_site', 'no_text', 'link_nothing', 'link_deep', 'chat_unsupported', 'chat_archive', 'chat_dates_unknown', 'chat_damaged', 'chat_stopped', 'link_secret', 'text_secret', 'ocr_lang_missing',
+  'posts_opted_out', 'posts_not_read', 'copy_of_account', 'shared_certificate', 'business_invalid', 'business_not_asked'];
 export const knownNote = (code) => NOTES.includes(code);
 // codes whose sentence holds values: they are taken out of the English message of the module (modules/media/_notes.py)
 const VALUES = {
@@ -100,7 +101,7 @@ export const altered = (run) => Object.values(run.checks).some((c) => c.notes.so
 const LISTS_CHECK = 'person.sanctions';
 // the file is simply not of the kind that this check reads: not looked at, and nothing is missing because of it
 const NOT_MEANT = ['chat_unsupported', 'chat_archive', 'other_site'];
-const NOT_ASKED = ['not_a_name_there', 'private_not_sent', 'text_too_long', 'name_too_common'];
+const NOT_ASKED = ['not_a_name_there', 'business_invalid', 'business_not_asked', 'private_not_sent', 'text_too_long', 'name_too_common'];
 const UNREAD = ['picture_heic', 'picture_too_big', 'c2pa_draft'];           // there is something, but it could not be read
 const ORDER = ['failed', 'not_checked', 'found', 'nothing', 'facts'];
 const rows = (v) => (Array.isArray(v) ? v : []);

@@ -6,7 +6,7 @@ Implemented by ⑤ in `tools/osint_os/api.py` on top of `osint_os.core`. Nothing
 ```python
 from osint_os import api
 
-api.detect(text: str) -> list[dict]            # [{"type": "domain", "value": "example.com"}], best first
+api.detect(text: str) -> list[dict]            # [{"type": "domain", "value": "example.com"}], best first; geo: + "near" (entities.md)
 api.list_modules() -> list[dict]               # Module.info() + {"available": bool, "missing": [...], "reason": str}  # reason "" or e.g. "not installed: missing binary maigret"
 api.suggest(text_or_type: str, *, limit: int = 15, category: str | None = None) -> list[dict]
         # catalog items (catalog.md) ranked for the detected input type; includes alive/flags
@@ -21,7 +21,7 @@ class Case:
     settings: dict                              # {"description","scope","allow_external_llm","created"}
     def update_settings(self, **kw) -> None     # audited
     def entities(self, *, type: str | None = None, q: str | None = None, limit: int = 1000) -> list[dict]
-    def entity(self, entity_id: str) -> dict | None   # + "relations": [...], "evidence": [...]
+    def entity(self, entity_id: str) -> dict | None   # + "relations": [...], "evidence": [...]; geo: + "near" (entities.md)
     def relations(self) -> list[dict]
     def graph(self) -> dict                    # {"nodes":[{"data":{...}}], "edges":[{"data":{...}}]} (Cytoscape JSON)
     def evidence(self) -> list[dict]
@@ -150,3 +150,22 @@ The audit log keeps type and value of a removed item; texts, notes and evidence 
 * `Case.entities(..., limit, offset, q)`, `Case.count_entities(q=None, type=None)`, `Case.verify_database()`.
 * `Case.report` option `tz` (default `UTC`). It is kept apart from the draft, so that 0.9.0 can read the case. JSON has `evidence[].state`: `ok|missing|changed`.
 * A run that ends through an error has status `error` and the reason in `stats.reason`.
+
+## 1.1.0
+* `case.settings["ai_web"]` (bool, default False): an AI may open public web pages in this case without asking each time
+  (ai-gateway.md). `case.update_settings(ai_web=...)` only by `cli` or `gui`: every other actor gets `PermissionError`, and the audit log
+  records it. Not a bool: `TypeError`. An import does not take it over (`not_taken_over`). `create_case` has no such argument.
+* A page read by `open_page` is a run of the module `web.page`. It is in runs, history, evidence and reports, but not in `list_modules()`.
+
+## 1.2.0
+* Reports: each note has `by_ai` (bool) and `said` (certainty in words, or ""). `text` of a note by an AI is without `[sure]` and the like. HTML and
+  Markdown write "written by an AI, not checked by a person". Notes of an imported case say that they came with the file, not that an AI wrote them.
+
+## 1.3.0
+* `case.settings["ai_images"]` (bool, default False): an AI may see the pictures of this case (ai-gateway.md, "Pictures"). The rules are those of `ai_web`:
+  only `cli` or `gui` change it, every change and refusal is in the audit log, an import does not take it over.
+* `case.settings["ai_web_pictures"]` (bool, read-only): set by the engine together with `ai_web`. False in a case where `ai_web` was turned on before 1.3.0:
+  the question did not name pictures of pages then (ai-gateway.md, "Pictures").
+* (1.4.0) `case.settings["ai_web_search"]` (bool, read-only): the same for the paid web search in Studio's chat, false where `ai_web` was turned on before 1.4.0.
+  (1.7.0) `case.settings["ai_web_search_openai"]` (bool, read-only): the same for OpenAI, false where `ai_web` was turned on before 1.7.0.
+* A picture of a page is evidence of the module `web.page` with `content_type` `image/png`.

@@ -6,7 +6,7 @@ import { useT } from '../lib/i18n.js';
 import { useLoad } from '../lib/load.js';
 import { moduleTitle } from '../lib/modules.js';
 import { formatSize, formatTs, middle, shortHash, visible } from '../lib/safe.js';
-import { ActorBadge, EmptyState, LoadError, EntityChip, EntityIcon, ImportedNote } from './common.jsx';
+import { ActorBadge, EmptyState, LoadError, EntityChip, EntityIcon, ImportedNote, Zoomable } from './common.jsx';
 import { RunHistory } from './RunLog.jsx';
 import { ChangesView } from './Watch.jsx';
 
@@ -53,8 +53,8 @@ export function EvidencePage({ caseName, version, focusSha, onFocus, modules, on
         {error && <LoadError text={t('ev.loadFailed')} why={error} retry={retry} />}
         {!data && error ? null : loading && !data ? <div className="skeleton block" /> : rows.length === 0 ? <EmptyState title={t(data?.length ? 'ev.noMatch' : 'ev.empty')} /> : (
           <table className="data-table">
-            <thead><tr><th scope="col">{t('ev.item')}</th><th scope="col">{t('ev.module')}</th><th scope="col">{t('ev.size')}</th>
-              <th scope="col">{t('ev.retrieved')}</th><th scope="col">{t('ev.sha')}</th></tr></thead>
+            <thead><tr><th scope="col">{t('ev.item')}</th><th scope="col">{t('ev.module')}</th><th scope="col" className="opt">{t('ev.size')}</th>
+              <th scope="col">{t('ev.retrieved')}</th><th scope="col" className="opt">{t('ev.sha')}</th></tr></thead>
             <tbody>
               {rows.map((e) => {
                 const item = evidenceItem(e);
@@ -63,9 +63,9 @@ export function EvidencePage({ caseName, version, focusSha, onFocus, modules, on
                     <td><button type="button" className="link-btn" onClick={() => { setSel(e.sha256); onFocus?.(e.sha256); }} title={visible(item?.value || e.url)}>
                       {item && <EntityIcon type={item.type} size={14} />} {middle(item?.value || e.url || e.note || '—', 44)}</button></td>
                     <td className="small">{visible(moduleTitle(e.module, lang, modules))}</td>
-                    <td className="small nowrap">{formatSize(e.size)}</td>
+                    <td className="small nowrap opt">{formatSize(e.size)}</td>
                     <td className="small nowrap">{formatTs(e.retrieved_at, tz)}</td>
-                    <td className="mono small nowrap" title={e.sha256}>{shortHash(e.sha256)}</td>
+                    <td className="mono small nowrap opt" title={e.sha256}>{shortHash(e.sha256)}</td>
                   </tr>
                 );
               })}
@@ -93,6 +93,7 @@ export function EvidencePage({ caseName, version, focusSha, onFocus, modules, on
             {verify[cur.sha256] === 'ok' && <p className="ok-text" role="status">{t('ev.verifyOk')}</p>}
             {verify[cur.sha256] === 'bad' && <p className="inline-error" role="status">{t('ev.verifyBad')}</p>}
             {!['ok', 'bad', 'busy', undefined].includes(verify[cur.sha256]) && <p className="inline-error" role="alert">{t('ev.verifyFailed')} {verify[cur.sha256]}</p>}
+            {/^image\/(png|jpeg)$/i.test(cur.content_type || '') && <Zoomable key={cur.sha256} src={`${path.evidence(caseName, cur.sha256)}/preview`} title={t('ev.preview')} className="ev-picture" />}
             <h3>{t('ev.linked')}</h3>
             <ul className="plain">
               {(cur.entity_ids || []).map((id) => {

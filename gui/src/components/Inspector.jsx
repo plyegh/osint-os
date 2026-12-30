@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { byAi } from '../lib/ainotes.js';
 import { api, path } from '../lib/api.js';
-import { facts, fingerprints, nextLinks, sunTable } from '../lib/attrs.js';
+import { facts, fingerprints, nextLinks, profileOf, sunTable } from '../lib/attrs.js';
 import { defaultCountry } from '../lib/countries.js';
 import { draftKey, useDraftOf } from '../lib/drafts.js';
 import { problem } from '../lib/errors.js';
@@ -9,9 +10,11 @@ import { codesOf, distanceOf, framesOf, fromSender, listed, ocrLangsOf, signatur
 import { moduleTitle } from '../lib/modules.js';
 import { cameAlong, formatTs, hasInvisible, idnInfo, jsonText, visible } from '../lib/safe.js';
 import { MONO_TYPES, typeLabel } from '../lib/visual.js';
-import { ActorBadge, CopyButton, EntityChip, EntityIcon, HashText, StateIcon, TrustBadge } from './common.jsx';
+import { AiNote } from './AiNotes.jsx';
+import { ActorBadge, Certainty, CertaintyNotes, CopyButton, EntityChip, EntityIcon, HashText, StateIcon, TrustBadge } from './common.jsx';
 import { incomingLabel, relationLabel } from './Graph.jsx';
 import { CountrySelect } from './Omni.jsx';
+import { Profile } from './Profile.jsx';
 import { GoneMark, WatchBox } from './Watch.jsx';
 
 const NO_CHECKS = [];
@@ -194,7 +197,9 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
   const read = ocrLangsOf(attrs, t);
   const frames = framesOf(ent);
   const relations = listed(ent);
-  const special = sun || sig || codes.length > 0 || frames.length > 0;       // has a part of its own below
+  const shows = profileOf(attrs);
+  const profile = Object.values(shows).some((x) => x.length > 0);
+  const special = profile || sun || sig || codes.length > 0 || frames.length > 0;       // has a part of its own below
   const relGroups = {};
   for (const r of relations) {
     (relGroups[(r.src === ent.id ? relationLabel : incomingLabel)(r.kind, t, r.attrs?.role)] ||= []).push(r);
@@ -254,6 +259,7 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
       )}
       {(read || attrs.ocr_text) && <p className="small ocr-used">{read && <span>{t('ocr.used', { names: read })} </span>}
         {onOcrLangs && <button type="button" className="link-btn underlined" onClick={onOcrLangs}>{t('ocr.change')}</button>}</p>}
+      {profile && <Profile key={ent.id} shows={shows} onOpen={onOpenExternal} />}
       {sun && <SunTable sun={sun} />}
       {sig && <SignatureResult sig={sig} sender={fromSender(ent, attrs.c2pa)} />}
       {codes.length > 0 && <Codes codes={codes} sender={fromSender(ent, codes.find((c) => c.checked_here === false))} />}
@@ -289,14 +295,14 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
                   {rels.slice(0, 100).map((r) => {
                     const other = r.src === ent.id ? r.dst : r.src;
                     const [ty, ...rest] = other.split(':');
-                    return <li key={r.id}><EntityChip type={ty} value={rest.join(':')} onClick={() => onSelect(other)} />{distanceOf(r) !== null && <span className="muted small"> {t('alike.distance', { n: distanceOf(r) })}</span>}{r.attrs?.messages > 0 && <span className="muted small"> {t('rel.messages', { n: r.attrs.messages })}</span>} <GoneMark gone={gone[r.id]} link modules={modules} tz={tz} /></li>;
+                    return <li key={r.id}><EntityChip type={ty} value={rest.join(':')} onClick={() => onSelect(other)} />{distanceOf(r) !== null && <span className="muted small"> {t('alike.distance', { n: distanceOf(r) })}</span>}{r.attrs?.messages > 0 && <span className="muted small"> {t('rel.messages', { n: r.attrs.messages })}</span>} <Certainty r={r} /> <GoneMark gone={gone[r.id]} link modules={modules} tz={tz} /></li>;
                   })}
                 </ul>{rels.some((r) => r.attrs?.role === 'looks_alike') && <p className="muted small">{t('alike.note')}</p>}</div>
-            ))}</details>
+            ))}<CertaintyNotes rels={Object.values(relGroups).flatMap((rels) => rels.slice(0, 100))} imported={imported} /></details>
         )}
         <details ref={notesRef} open={notes.length > 0 || !!note}><summary>{t('insp.notes', { n: notes.length })}</summary>
           <ul className="plain">
-            {notes.map((n) => (
+            {notes.map((n) => (byAi(n.actor) ? <AiNote key={n.id || n.ts} note={n} onOpen={onOpenExternal} tz={tz} /> :
               <li key={n.id || n.ts} className="note"><span className="muted small">{formatTs(n.ts, tz)}</span>{String(n.actor).startsWith('imported:') && <> <ActorBadge actor={n.actor} /></>}<p className="wrap">{visible(n.text)}</p></li>
             ))}
           </ul>
@@ -310,7 +316,7 @@ export function Inspector({ caseName, entityId, version, modules, onSelect, onPi
         <details><summary>{t('insp.raw')}</summary>
           <table className="attrs"><tbody>
             {Object.entries(attrs).map(([k, v]) => <tr key={k}><th scope="row" className="muted">{visible(k)}</th><td><RawValue value={v} /></td></tr>)}
-            <tr><th scope="row" className="muted">{t('insp.sources')}</th><td className="mono wrap">{(ent.sources || []).map(visible).join(', ') || '—'}</td></tr>
+            <tr><th scope="row" className="muted">{t('insp.sources')}</th><td className="mono wrap">{(ent.sources || []).map((m) => (m === 'ai' ? moduleTitle(m, lang) : visible(m))).join(', ') || '—'}</td></tr>
             <tr><th scope="row" className="muted">{t('insp.firstSeen')}</th><td>{formatTs(ent.first_seen, tz)}</td></tr>
             <tr><th scope="row" className="muted">{t('insp.lastSeen')}</th><td>{formatTs(ent.last_seen, tz)}</td></tr>
           </tbody></table></details>

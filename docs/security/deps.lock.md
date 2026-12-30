@@ -1,7 +1,7 @@
-# Pinned dependencies and tools: OSINT OS 1.0.0
+# Pinned dependencies and tools: OSINT OS 2.0.0
 
 Owner: role ⑩ (QA & security). Last checked: **2026-12-27** for every row of the tables below; the dated sections at the end say when they were
-checked. Rules: guidelines §7.5 and CLAUDE.md rule 1.
+checked, the last ones on 2026-12-29. 2.0.0 adds and changes no pin since 1.7.0. Rules: guidelines §7.5 and CLAUDE.md rule 1.
 
 How each row was checked on 2026-12-27 (OSV, CISA KEV 2026.12.23, EPSS of 2026-12-26):
 - **Python**: `installer/audit-locks.sh` for every lock: `pip-audit` with PyPI and OSV by package name, and `audit-git.py`, OSV by Git repository. The
@@ -398,7 +398,7 @@ Version is from the package list of the 0.9.0 image. The hash source is APT (sig
 | firefox-esr | 153.8.0esr-2 | MPL-2.0 | 103 | **103 fixable**, see os-package-cves |
 | theharvester | 4.11.1-0kali2 | GPL-2.0 | 0 | clean (tracker) |
 | dnsrecon | 1.6.3-1 | GPL-2.0 | 0 | clean (tracker) |
-| libimage-exiftool-perl | 13.55+dfsg-1 | Artistic/GPL | 1 | **1 fixable**: CVE-2026-151084 (EPSS 0.113), needs copying of tags, our module only reads; confined |
+| libimage-exiftool-perl | 13.55+dfsg-1 | Artistic/GPL | 1 | **1 fixable**: CVE-2026-151084 (EPSS 0.113), needs copying of tags or the option Struct; our one call has neither (`test_exiftool_only_reads`). Since 1.6.0 hostile sites choose files for it; confined, see exceptions.md |
 | poppler-utils | 26.11.0-3 | GPL-2.0 | 15 open, 0 fixable | see "Text extraction (0.3.0)" |
 | tesseract-ocr | 5.5.4-1 | Apache-2.0 | 0 | clean (tracker; all 16 entries resolved) |
 | tesseract-ocr-eng, -kor (+ -osd); -cym until 0.7.0; more languages: see 0.8.0 | 1:4.1.0-2 | Apache-2.0 | 0 | data only, clean (tracker) |
@@ -438,8 +438,22 @@ entry has a fixed version, so nothing blocks under the release-gate policy. Open
 
 This judgement comes from the advisory texts, not from a code audit. Therefore every one of these
 programs runs in the bubblewrap sandbox without network, sees only the one input file under a
-constant name, and has a time and output limit. ffmpeg is told the demuxer and decoder (PNG or
-JPEG only), so a crafted file cannot select another parser.
+constant name, and has a time and output limit. ffmpeg is told the demuxer and decoder, which our own look
+at the first bytes chooses, so a crafted file cannot select another parser.
+
+**Exposure since 1.6.0 (2026-12-29).** Until then a person chose every file. Now, in a case with "AI may open web
+pages", `open_page` takes pictures and documents from pages, so a hostile site chooses the file:
+
+| Program | Files from the web that reach it |
+|---|---|
+| exiftool | all that are taken: JPEG, PNG, WebP, GIF, BMP, TIFF, HEIC, AVIF; PDF, RTF, Word, Excel, PowerPoint, OpenDocument, HWP |
+| ffmpeg | JPEG, PNG, WebP, GIF, BMP, TIFF (one fixed demuxer and decoder for each) |
+| tesseract with leptonica | the same six; large and small JPEG and PNG only after ffmpeg has drawn them again |
+| pdftotext | PDF |
+
+HEIC, AVIF and SVG are never decoded. At most 10 MB a file as shipped, one file in a call. The sandbox stays as
+above: no network, no home, limits of time and memory. "Possibly reachable" above therefore counts more than before,
+so a fixed version of these four packages is to be taken as soon as Kali has it.
 
 ## Data pins (signed data packs, `installer/datapack/sources.json`, added 2026-12-22)
 Data only (no code is executed). Bump a pin only in a reviewed PR after reading the upstream diff.
@@ -582,7 +596,7 @@ Kali packages that a new build brings, found missing in the image of 1.0.0:
 Without a fixed release: accountsservice 26.27.3-2, CVE-2026-155683 (line breaks in password data change any account). Changing the data of an account
 needs the administrator's password here. Watched by `osint security`.
 
-From Debian, before Kali has it (`os/ahead-of-kali.lock`, approved by the owner on 2026-12-28 for 1.0.1 only):
+From Debian, before Kali has it (`os/ahead-of-kali.lock`, approved by the owner on 2026-12-28 for 1.0.1 and on 2026-12-30 for 2.0.0):
 
 | Package | From | To | SHA-256 of the `.deb` | Fixes |
 |---|---|---|---|---|
@@ -592,3 +606,80 @@ Kali hands on Debian's file unchanged: the amd64 `.deb` of 153.8.0esr-2 has the 
 Debian's archive of all versions over https and checks the hash; hook 0400 installs it with `dpkg` and fetches nothing else. No source of packages is added:
 later versions come from Kali as before. The line leaves the lock as soon as Kali has this version, and the build says so. An update from 1.0.0 does not
 bring this Firefox; `osint security` shows it there when Kali has it.
+
+## 1.1.0: packages (checked 2026-12-29)
+
+Four new entries in the package list. `spice-vdagent` and `gir1.2-vte-2.91`: at the owner's request. `fcitx5-frontend-qt6`: without it no Hangul can be
+typed in the terminal (QTerminal, Qt 6). `libgtk-3-bin` was in the image already, as a dependency; the page renderer needs its `broadwayd`, so it is named now.
+All come from Kali, signed: versions and hashes are from its index of 2026-12-29, whose SHA-256 is the one in `InRelease`. No Critical or High with a fix
+is open for any of them, and none of their CVEs is in CISA KEV (catalogue 2026.12.28).
+
+| Package | Version | SHA-256 of the amd64 `.deb` | Why |
+|---|---|---|---|
+| spice-vdagent | 0.23.0-4 | `3fb6070ceb5516a231de7024bca444e0f424b0a2f0a27219f86d6b1e01f99718` | clipboard with the host, off as shipped (HARDENING #30). Needs nothing that was not there |
+| gir1.2-vte-2.91 | 0.84.1-1+b1 | `e0e8978c540a8aa2b2644fefcddf01b4ef73122cf39cb675d7cad345b7edfea6` | terminal in Studio |
+| libvte-2.91-0 | 0.84.1-1+b1 | `88c13557d0045e157e6e7e8e4b9dee96f2a6a924f529fa27bae4b483e59464db` | needed by it |
+| libvte-2.91-common | 0.84.1-1+b1 | `dd4c8284fc8f51c10e2d289fce935688d3e2548abe97ad19c80c9f21d90e617d` | needed by it |
+| libsimdutf35 | 9.3.0+really9.1.2-1 | `bdd29648959ed9e9e231c2f0d52a27f5118a6966149d5d40f02c06ac6891d8ed` | needed by libvte: checks and converts UTF-8 |
+| fcitx5-frontend-qt6 | 5.1.17-1 | `34e374c9aa7d4e094cbca1184cc0605f2d8c19a2f1239a2627280aae00d021bc` | Hangul in Qt 6 programs: terminal, KeePassXC |
+| libfcitx5-qt6-1 | 5.1.17-1 | `ef37f04964a409adbc5b8f7dbfee2cb26c8c6d871caa6d425443b3a8f5925f6e` | needed by it |
+| libfcitx5-qt-data | 5.1.17-1 | `7ac900169342d5c74003d85d13da144f06874baebc22329a895ebe394c864204` (all architectures) | needed by it |
+| libqt6waylandclient6 | 6.11.2+dfsg-5 | `d8a6af4e5f374c5c2b641bf5b643d787cf040406a66960a66ccd0be18bda3c52` | needed by it; in the image since before 1.0.1 |
+| libgtk-3-bin | 3.24.52-3 | `662fd05cac29935b0df66ab78815763d90d6941abeec53e814a9318c517f28a6` | `broadwayd` for pages with JavaScript; in the image before |
+
+Kali is a rolling archive: the hash is of the file that was read, a later build takes the version of its day.
+
+| Package | CVE | Fixed in |
+|---|---|---|
+| spice-vdagent | CVE-2026-57965 (integer and heap overflow, data from the host), CVE-2026-57966 (path of a transferred file) and CVE-2026-57964 (Debian gives no text) | 0.23.0-3 |
+| spice-vdagent | CVE-2020-25650, -25651, -25652, -25653 | 0.20.0-2 |
+| spice-vdagent | CVE-2017-15108 | 0.18.0-1 |
+| vte2.91 | CVE-2024-37535 (OSV lists it for our version too; Debian's tracker, which OSV takes it from, says fixed) | 0.76.3-6 |
+| gtk+3.0 | CVE-2024-6655 | 3.24.43-1 |
+| gtk+3.0 | CVE-2013-7447, CVE-2014-1949 | 3.11.8-1 |
+| fcitx5-qt, simdutf | none known, neither in the tracker nor in OSV | - |
+
+Still to come from Kali: `qt6-base` 6.11.2+dfsg-10. All Qt 6 programs of the image have used 6.11.2+dfsg-5 since before 1.0.1; `libqt6waylandclient6` is one
+library of the same source and is only used under Wayland (the desktop is X11). Debian has fixed eight CVEs since, none of them High. Kali's pool has the
+packages on 2026-12-29, its index does not name them yet: a build takes them as soon as it does.
+
+| CVE | CVSS 4.0 base | EPSS | Fixed in | What |
+|---|---|---|---|---|
+| CVE-2026-105923 | 6.7 Medium | 0.002 | -8 | an SVG picture stops a QML program |
+| CVE-2026-105924 | 6.8 Medium | not asked | -8 | CBOR to JSON, crash |
+| CVE-2026-15037 | 6.3 Medium | not asked | -6 | text written into XML without escaping |
+| CVE-2026-95620, -96432 | 5.9 Medium | 0.003 | -8 | an HTTP/2 server stops the program |
+| CVE-2026-131915 | 5.8 Medium | 0.003 | -10 | XML reader keeps old state |
+| CVE-2026-82292 | 5.7 Medium | 0.002 | -9 | XML document, crash |
+| CVE-2026-116337 | 2.3 Low | 0.004 | -9 | HTTP answer uses much memory |
+
+`osint security` watches all of them. Known fault without a security effect: the agent crashes when its daemon ends.
+
+## 1.3.0: packages (checked 2026-12-29)
+
+One new entry in the package list. The page renderer (`core/webkit_page.py`) gets WebKit's picture of a page as a cairo surface, and Python cannot read that
+without this package. It was in the image already, as a dependency of `mat2`; it is named so that it does not leave with it. Version and hash are from Kali's
+index of 2026-12-29 07:01 UTC, whose SHA-256 is the one in `InRelease`. No CVE is known for either source package, neither in OSV nor in Debian's tracker, and
+none is in CISA KEV (catalogue 2026.12.28).
+
+| Package | Version | SHA-256 of the amd64 `.deb` | Why |
+|---|---|---|---|
+| python3-gi-cairo (source `pygobject` 3.58.1-1) | 3.58.1-1+b1 | `efa350c42bdca3dc84371050c8a3f8160fae42f831597d8fcbb89a6cbba341ad` | the picture of a page |
+| python3-cairo (source `pycairo`) | 1.29.2-1 | `627d80652fbf7ff38704bff66e4ba1dfa0f26b418b78b9b5bdb5db6213846766` | needed by it; in the image before |
+
+## 1.7.0: list of towns (data only, checked 2026-12-29)
+
+`tools/osint_os/data/places.bin`: 144,665 towns to name the nearest one of a position without a network (`core/places.py`). 1,284,503 bytes, sha256
+`45f75b5d10ed3970e7bdb23e4fc475efe58ff3324e1645ad41dc64f74f8bafd8`. `tools/scripts/make_places.py` checks the hashes below and writes it from two packages of PyPI, which
+it reads as archives: nothing in them is installed, run or shipped. No package was added to any lock.
+
+| Input | Pin (as PyPI's JSON gives it) | Taken out of it | Advisories |
+|---|---|---|---|
+| reverse_geocoder 1.5.1, sdist (2016-09-15, LGPL) | `2a2e781b5f69376d922b78fe8978f1350c84fce0ddb07e02c834ecf98b57c75c` | `rg_cities1000.csv`, of 2015-04-11, sha256 `1de56dc32b0308c6094d5d833441c8ca25827f24e9a6a4cc144223ab5f9b65bf`: the world without South Korea | none on PyPI |
+| geonamescache 3.0.2, wheel (2026-07-28, MIT) | `b830e8942f2d58c7e68782dcf4dff2ffe8c4104a35ee881ed1ad4023cefcdba4` | the 306 places of South Korea in `data/cities1000.json`, with Korean names | none on PyPI |
+
+- Both are data of [GeoNames](https://www.geonames.org/), CC BY 4.0. The host of GeoNames could not be reached from the build machine; the licence was read in the
+  copy of its readme in [Android](https://android.googlesource.com/platform/external/geonames/). Attribution: `third-party-data.txt`, Studio > About, item card, report.
+- Two packages, because the first is from 2015, has half as many Korean places, and gives some of them Japanese readings (`Neietsu` for 영월).
+- Changed by us: see the head of the script. 50 Korean names are set by hand there (`KO`) and can be reviewed line by line.
+- The reader compares the SHA-256 with the one in `core/places.py` once, and checks the size of the file, of the head and of every block while unpacking; a damaged file means no town, not an error.

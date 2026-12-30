@@ -36,7 +36,7 @@ Windows (PowerShell): `Get-FileHash osint-os-*.iso -Algorithm SHA256` and compar
 | Disk | **30 GiB or more** (new, empty virtual disk) |
 | Firmware | BIOS or UEFI both work (Secure Boot off) |
 | Network | **NAT** (not bridged) |
-| Host integration | shared folders, clipboard and drag-and-drop **off** |
+| Host integration | shared folders and drag-and-drop **off**; clipboard: your choice in UTM and virt-manager ([below](#copy-and-paste-with-your-computer)), **off** elsewhere |
 
 * **VirtualBox**: New → name `OSINT OS`, ISO image = the ISO, type Linux / Debian (64-bit), tick
   **"Skip Unattended Installation"** (VirtualBox's own unattended install does not know this
@@ -53,7 +53,8 @@ Windows (PowerShell): `Get-FileHash osint-os-*.iso -Algorithm SHA256` and compar
   qemu-system-x86_64 -enable-kvm -m 4096 -smp 2 -drive file=osint-os.qcow2,if=virtio \
     -cdrom osint-os-<version>-amd64.iso -boot d -nic user,model=virtio-net-pci -vga virtio
   ```
-  (libvirt / virt-manager: NAT network, no `spicevmc` / `qemu-vdagent` channel, no shared folders.)
+  (libvirt / virt-manager: NAT network, no shared folders. For copy and paste with your computer: *Add Hardware* →
+  *Channel* → `com.redhat.spice.0`, type `spicevmc`; without that channel it is not possible.)
 
 ### Mac: UTM (Apple Silicon: M1 and later)
 
@@ -66,9 +67,30 @@ Use the **arm64** ISO. The amd64 ISO only runs under slow CPU emulation on these
 4. Storage **40 GiB**.
 5. Shared directory: **none**.
 6. Before the first start, open the VM's settings: *Network* → **Shared Network** (NAT);
-   *Sharing* → clipboard sharing **off**, directory share **none**.
+   *Sharing* → directory share **none**; clipboard sharing **on** if you want to copy and paste between the Mac and
+   OSINT OS ([below](#copy-and-paste-with-your-computer)), otherwise **off**.
 7. Start the VM and follow section 3. After the install, clear the ISO from the VM's CD/DVD drive
    if it boots into the ISO menu again.
+
+### Copy and paste with your computer
+
+Works in UTM and virt-manager and needs two switches; both are off or closed until you want it:
+
+1. In the settings of the VM, while it is shut down: UTM → *Sharing* → **Enable Clipboard Sharing** (virt-manager: the
+   channel above). Leave directory sharing at **None**.
+2. In OSINT OS: the setup at the first login asks. Later: menu **OSINT OS → Clipboard sharing**. Turning it on needs your
+   password, turning it off does not. It works at once and stays as you set it after a restart (a live system forgets it).
+
+Copy with Cmd+C on the Mac, with Ctrl+C / Ctrl+V in OSINT OS (terminal: Ctrl+Shift+C / Ctrl+Shift+V). Text and pictures go
+both ways; files do not.
+
+While it is on, programs in OSINT OS can read what you copy on the Mac, passwords too, and the Mac sees what you copy
+here. Turn it off for work where that matters, for example when you open files you do not trust.
+
+A `spice-vdagent` that you installed yourself on 1.0.1 or older is taken over by the update to 1.1.0 and is **off**
+afterwards: turn it on in the menu.
+
+### arm64
 
 The arm64 image is UEFI only. Its kernel command line has the same policy as amd64, with the arm64
 spellings (`kpti=1`, `ssbd=force-on`) and without the x86-only parameters.
@@ -105,11 +127,16 @@ install from this ISO, easy or manual, gets the hardening listed above
 ## 4. First steps
 
 * The first-login wizard asks for the language and the connection (Direct / Tor / Tor only; in a live
-  session for a password, too). OSINT Studio starts after it.
+  session for a password, too). In a VM with a SPICE port (UTM, virt-manager) it also asks about copy and paste. OSINT Studio starts after it.
+* Korean input: right Alt (on a Mac the right Option key), the Hangul key or Shift+Space, once you chose Korean in the wizard. In an
+  English session only the Hangul key switches. The Caps Lock or globe key of the Mac does not reach OSINT OS as a language key.
 * The user guide (backup, what others can see, PDF, help) is in the OSINT OS menu and in Studio under
   Settings, About. It works offline: [GUIDE.md](GUIDE.md), Korean: [GUIDE.ko.md](GUIDE.ko.md).
 * Terminal: `osint doctor` (self-test), `osint case new demo --scope example.com`,
-  `osint run example.com`, `osint report --format html`. AI agents: `osint ai setup claude`.
+  `osint run example.com`, `osint report --format html`.
+* AI, if you want it: open a case in Studio, press **AI** and choose Claude Code or Codex; in a terminal `osint ai claude`.
+  The program is downloaded at the first start. Claude Code needs a paid Claude plan or an Anthropic Console account, and neither
+  works with *Tor only*: [AI.md](AI.md).
 * Updates: the system looks for security updates of Kali every day; install them with **Updates** in the menu
   or `osint update`. `osint update --check` only shows them.
 * A new OSINT OS version, without reinstalling: section 5.
@@ -121,7 +148,9 @@ install from this ISO, easy or manual, gets the hardening listed above
 
 When a release has an update bundle (`osint-os-update-<version>.tar.gz`), an installed system goes to
 that version without a new ISO: cases, settings and API keys stay. A bundle updates
-exactly one version (1.0.1 updates 1.0.0); after skipping releases, apply the bundles one after the other.
+exactly one version, the one it was built from. The release page says which. For 2.0.0 that is 1.0.1: the bundle
+brings the steps of all versions in between along, and those are not installed one by one. From 1.1.0 to 1.7.0 you need a bundle that was built from your version. On any other version it stops before it changes anything
+and names the version it needs. If you are further behind, apply the bundles one after the other.
 
 1. Take a VM snapshot, if your VM program has them.
 2. Download the bundle inside the VM. Copy its SHA-256 from the release page.
@@ -129,7 +158,7 @@ exactly one version (1.0.1 updates 1.0.0); after skipping releases, apply the bu
 4. In a terminal (one command; put your file name and the published SHA-256 at the end):
 
    ```sh
-   sudo bash -c 'set -eu; d=$(mktemp -d /root/osint-update.XXXXXX); trap "rm -rf $d" EXIT; cp -- "$1" "$d/b.tgz"; echo "$2  $d/b.tgz" | sha256sum -c --quiet -; tar -C "$d" --no-same-owner -xzf "$d/b.tgz"; bash "$d"/osint-os-update-*/apply.sh ${3:-}' update ~/Downloads/osint-os-update-1.0.1.tar.gz PUT-THE-PUBLISHED-SHA256-HERE
+   sudo bash -c 'set -eu; d=$(mktemp -d /root/osint-update.XXXXXX); trap "rm -rf $d" EXIT; cp -- "$1" "$d/b.tgz"; echo "$2  $d/b.tgz" | sha256sum -c --quiet -; tar -C "$d" --no-same-owner -xzf "$d/b.tgz"; bash "$d"/osint-os-update-*/apply.sh ${3:-}' update ~/Downloads/osint-os-update-2.0.0.tar.gz PUT-THE-PUBLISHED-SHA256-HERE
    ```
 
    Add ` --check` at the very end to see what would change; nothing is changed then.
@@ -164,7 +193,8 @@ What it does:
 * refuses live sessions (use the new ISO), other versions, and older versions.
 
 Download: nothing for 0.4.0 to 0.5.0 and the versions after it, about 35 MB for 0.3.0 to 0.4.0 (23 MB package lists, 12 MB packages; 0.2.0 to 0.3.0 needed
-about 85 MB, 75 MB of it package lists). A bundle without new packages needs no network at all.
+about 85 MB, 75 MB of it package lists). The update to 1.1.0 downloads a few small packages (clipboard sharing, the
+terminal in Studio, Korean input in the terminal) and the package lists, so it needs the network; so does a later bundle that updates 1.0.1. A bundle without new packages needs no network at all.
 
 ## 6. Live session instead of installing
 
@@ -174,7 +204,7 @@ is kept after shutdown unless you export it.
 
 ## 7. Known limits
 
-* **Firefox ESR** 153.9 with Mozilla's security fixes is in the ISO of 1.0.1. A system updated from an earlier version
+* **Firefox ESR** 153.9 with Mozilla's security fixes is in the ISOs since 1.0.1. A system updated from an earlier version
   keeps its Firefox until Kali has 153.9; the daily check shows that update when it arrives. Until then open unknown
   sites there only inside the virtual machine.
 * Update bundles have no signature of their own: compare the SHA-256 and check the attestation (section 1).

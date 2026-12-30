@@ -45,6 +45,17 @@ def test_html_escapes_everything(case: Case) -> None:
     assert "complete and unchanged" in html
 
 
+@pytest.mark.parametrize("lang, name", [("en", "written by an AI"), ("ko", "AI가 적음")])
+def test_what_an_ai_typed_in_names_its_source(case: Case, lang: str, name: str) -> None:
+    case.store.upsert_entity(Entity("domain", "from-ai.example", sources=["ai", "ai.other"]))
+    for fmt in ("html", "md"):
+        row = next(x for x in render(case, fmt, lang, ALL).decode().splitlines() if "from-ai.example" in x)
+        assert name in row and "ai.other" in row
+    data = json.loads(render(case, "json", lang, ALL))
+    assert [e["sources"] for e in data["entities_by_type"]["domain"] if e["value"] == "from-ai.example"] == [
+        ["ai", "ai.other"]]
+
+
 def _outside_code_spans(md: str) -> str:
     return re.sub(r"(`+) .*? \1", "", md)
 
@@ -142,6 +153,34 @@ def test_json_marks(case: Case) -> None:
     assert len(data["gone"]) == 2 and data["imported"]["missing_evidence"] == 3
 
 
+@pytest.mark.parametrize("lang, both, one, person, sender", [
+    ("en", "linked both ways", "linked from one side only", "strong evidence", "not checked here"),
+    ("ko", "서로 연결됨", "한쪽에서만 연결함", "강한 근거", "여기서 확인하지 않음")])
+def test_how_sure_a_link_is(case: Case, lang: str, both: str, one: str, person: str, sender: str) -> None:
+    """Said in words in every format; only the two known values have any."""
+    s, me = case.store, "domain:example.com"
+    said = {"a.example": "both_ways", "b.example": "one_way", "c.example": "<i>sure</i>",
+            "d.example": ["both_ways"], "e.example": {"x": 1}, "f.example": None}
+    for n, (host, value) in enumerate(said.items(), 1):
+        s.upsert_entity(Entity("domain", host))
+        s.upsert_relation(Relation(me, f"domain:{host}", "links_to", "m", {"certainty": value}, float(n)))
+
+    def made(fmt: str, name: str) -> str:
+        return case.report(fmt, lang=lang, out=case.path / name, options=ALL).read_text()
+    for fmt in ("html", "md"):
+        text = made(fmt, f"a.{fmt}")
+        rows = [x for x in text.splitlines() if re.search("links[_ ]to", x) and "example" in x]
+        assert [both in x for x in rows] == [True] + 5 * [False]
+        assert [one in x for x in rows] == [False, True] + 4 * [False]
+        assert text.count(person) == 1 and "sure</i>" not in text and sender not in text
+    words = {r["dst"]: r.get("certainty_text") for r in json.loads(made("json", "a.json"))["relations"]}
+    assert [words[f"domain:{h}"] for h in said] == [both, one, None, None, None, None]
+    s.set_settings({"imported": {"at": 86400.0, "sha256": "a" * 64, "missing_evidence": 0}})
+    theirs = json.loads(made("json", "b.json"))["relations"]
+    assert sum(sender in r.get("certainty_text", "") for r in theirs) == 2
+    assert sender in made("html", "b.html") and sender in made("md", "b.md")
+
+
 # ------------------------------------------------------------------ options, draft, order
 def test_draft_and_options(case: Case) -> None:
     from osint_os.core.report_options import SECTIONS
@@ -195,12 +234,12 @@ def test_order_and_numbers(case: Case) -> None:
     page = case.report("html", options={"summary": "My conclusion", "author": "Me"}).read_text()
     marks = ["Me</dd>", "1. Summary and conclusion", "My conclusion", "2. Key findings", "Confirmed by",
              "does not match its name", "Not confirmed</h3>", "made by AI", "3. What could not",
-             "4. Analyst notes",
+             "4. Notes",
              "5. What changed", "6. Evidence", "Files examined", "7. Method", "no network used (1)"]
     at = [page.index(m) for m in marks]
     assert at == sorted(at)
     assert re.search(r"made by AI.*?<td>(E\d)</td>", page, re.DOTALL)
-    cut = page[page.index("3. What could not"):page.index("4. Analyst")]
+    cut = page[page.index("3. What could not"):page.index("4. Notes")]
     assert "took too long" in cut and "needs an access key" in cut and "a.png" in cut
     assert "Appendix" not in page and "/home/me" not in page
     n = next(e["number"] for e in json.loads(case.report("json").read_text())["evidence"]

@@ -1,0 +1,85 @@
+#!/bin/bash
+# clipboard-share - OSINT OS (role 3): clipboard shared with the host, for the user (HARDENING #30). Runs as the user.
+#   clipboard-share          the window of the menu entry: shows the state and changes it
+#   clipboard-share agent    at login and after turning on: keeps the program of the session running while it is on
+# The daemon and the stored choice belong to osint-clipboard (root).
+set -euo pipefail
+umask 077
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+# shellcheck source=SCRIPTDIR/lang.sh
+. /usr/lib/osint-os/lang.sh
+# shellcheck source=SCRIPTDIR/clipboard-lib.sh
+. /usr/lib/osint-os/clipboard-lib.sh
+
+usage() { echo "usage: clipboard-share [agent]" >&2; exit 64; }
+[ "$(id -u)" -ne 0 ] || { echo "clipboard-share: not as root" >&2; exit 1; }
+
+session_open() {
+	local s
+	[ -n "${XDG_SESSION_ID:-}" ] || return 0
+	s="$(loginctl show-session "$XDG_SESSION_ID" -p State --value 2>/dev/null)" || return 1
+	[ -n "$s" ] && [ "$s" != closing ]
+}
+
+# spice-vdagent 0.23 crashes when the daemon ends, so it is started again. In an empty environment: nothing from the
+# session (GTK modules, library paths) and no session bus; "-f" names no directory and "-o 0" opens nothing: files from
+# the host are refused, and the profile has no place for them. aa-exec fails when the profile is not loaded.
+agent() {
+	local run="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" quick=0 start env
+	[ -n "${DISPLAY:-}" ] && [ -d "$run" ] || return 0
+	exec 9>"${run}/osint-clipboard.${XDG_SESSION_ID:-0}.lock"
+	flock -n 9 || return 0
+	env=(PATH=/usr/bin:/bin HOME="$HOME" DISPLAY="$DISPLAY" LANG=C.UTF-8 XDG_CONFIG_HOME=/nonexistent DBUS_SESSION_BUS_ADDRESS=disabled:
+		GDK_BACKEND=x11 "GDK_DISABLE=gl,vulkan,dmabuf" GSK_RENDERER=cairo GSETTINGS_BACKEND=memory GIO_USE_VFS=local
+		GIO_USE_VOLUME_MONITOR=unix NO_AT_BRIDGE=1 GTK_A11Y=none)
+	[ -z "${XAUTHORITY:-}" ] || env+=(XAUTHORITY="$XAUTHORITY")
+	while clip_enabled && clip_port && session_open; do
+		start="$SECONDS"
+		env -i "${env[@]}" aa-exec -p osint-vdagent -- /usr/bin/spice-vdagent -x -f xdg-download -o 0 9>&- || true
+		if [ "$((SECONDS - start))" -ge 30 ]; then quick=0; else quick=$((quick + 1)); fi
+		if [ "$quick" -ge 10 ]; then
+			logger -t osint-clipboard "spice-vdagent ends at once, ${quick} times: gave up until the next login" 2>/dev/null || true
+			return 1
+		fi
+		sleep 2
+	done
+}
+
+menu() {
+	command -v zenity >/dev/null || exit 1
+	clip_texts "$OSINT_UI"
+	pending() { [ -e /run/osint-os/initial-password-pending ]; }
+	ask_password() { /usr/lib/osint-os/firstboot --password || true; }
+	# GSK_RENDERER=cairo: see firstboot
+	z() { GSK_RENDERER=cairo zenity --title="${C[title]}" --width=640 "$@" 2>/dev/null; }
+	problem() { z --error --no-markup --ok-label="${C[close]}" --text="$1" || true; }
+	tell() { z --info --no-markup --ok-label="${C[close]}" --text="$1" || true; }
+	if ! clip_port; then
+		if clip_enabled; then
+			z --question --default-cancel --no-markup --ok-label="${C[off]}" --cancel-label="${C[close]}" --text="${C[waiting]}
+
+${C[noport]}" || exit 0
+			! clip_set off || tell "${C[now_off]}"
+		else
+			tell "${C[noport]}"
+		fi
+		exit 0
+	fi
+	clip_dialog || exit 0
+	if clip_enabled; then
+		tell "${C[now_on]}
+
+${C[keys]}
+
+${C[host]}"
+	else
+		tell "${C[now_off]}"
+	fi
+}
+
+case "$#:${1:-}" in
+	0:) menu ;;
+	1:agent) agent ;;
+	*) usage ;;
+esac

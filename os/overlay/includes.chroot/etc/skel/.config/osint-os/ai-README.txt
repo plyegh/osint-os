@@ -6,6 +6,8 @@ Start them ONLY like this:
     osint ai claude
     osint ai codex
 
+The first start downloads the program and asks for your password.
+
 These commands run the pinned CLI as the separate, unprivileged user "osint-ai"
 (home /var/lib/osint-ai). That user cannot read your home directory, your cases,
 your keyring or the approval database, cannot use sudo, and its network access

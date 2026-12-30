@@ -18,6 +18,7 @@ import httpx
 
 from ..config import Config
 from . import cuts
+from .backlinks import agree
 from .context import RunContext
 from .egress import LOCAL_SUFFIXES, EgressPolicy, is_public_ip, parse_ip_literal
 from .entities import LEVEL_ORDER, Entity, Evidence, InvalidEntity, Level, LogEvent, Relation
@@ -29,7 +30,7 @@ from .registry import check_level, default_registry, entity_from_id, missing_bin
 from .sandbox import SandboxLimits
 from .scope import in_scope
 from .secrets_store import lookup_secret
-from .store import CHECKED_HERE, FROM_SENDER, Store, from_sender, why
+from .store import AI_INPUT, CHECKED_HERE, FROM_SENDER, Store, from_sender, why
 
 if TYPE_CHECKING:
     from .watch import Given
@@ -104,6 +105,12 @@ def _end_later(path: Path, run_id: str, end: Callable[[Store], None]) -> None:
             time.sleep(RETRY)
 
 
+def known_without_ai(row: Mapping[str, Any]) -> bool:
+    """The investigator entered it, or a module found it in something that was not an AI's own words."""
+    found = bool(set(row["sources"]) - {"input", "ai"}) and not row["attrs"].get(AI_INPUT)
+    return found or row["trust"] == "analyst"
+
+
 class Runtime:
     def __init__(self, *, case_name: str, store: Store, files: EvidenceFiles, config: Config,
                  case_settings: Mapping[str, Any], registry: Mapping[str, type[Module]] | None = None,
@@ -118,6 +125,7 @@ class Runtime:
         self.registry = registry if registry is not None else default_registry()
         self.transport = transport
         self.options = dict(options or {})
+        self._vouched = True
         base = secret_lookup or (lambda name: lookup_secret(name))
         cache: dict[str, str | None] = {}
 
@@ -159,8 +167,10 @@ class Runtime:
     # ----------------------------------------------------------------- run
     async def run(self, entity: Entity, *, input_text: str, modules: list[str] | None = None,
                   level_max: str = "passive", actor: str = "cli", run_id: str | None = None,
-                  seed: bool = True, given: Given | None = None) -> AsyncIterator[RunEvent]:
-        """``given`` (watches only) is filled with what each module itself gave."""
+                  seed: bool = True, given: Given | None = None,
+                  vouched: bool = True) -> AsyncIterator[RunEvent]:
+        """``given`` (watches only) is filled with what each module itself gave. ``vouched=False``: the input
+        is an AI's own words, so what comes out of it and was not known before is marked ``AI_INPUT``."""
         lvl = check_level(level_max)
         self._gate_active(entity, lvl)
         selected = self.select(entity, modules)
@@ -187,6 +197,7 @@ class Runtime:
         self._input = entity.id
         self._notes, self._gave, self._results = {}, {}, []
         self._given = given
+        self._vouched = vouched
         status = "cancelled"
         queue: asyncio.Queue[tuple[str, str, Any]] = asyncio.Queue()
         shared = SharedNet(self.config, transport=self.transport)
@@ -427,6 +438,15 @@ class Runtime:
         stats["evidence"] = len({sha for _, sha in self._evidence_seen})
         return True
 
+    def _mark(self, f: Entity) -> None:
+        f.attrs.pop(AI_INPUT, None)
+        row = self.store.get_entity(f.id)
+        if self._vouched:
+            if row is not None and AI_INPUT in row["attrs"]:
+                f.attrs[AI_INPUT] = False               # a source of its own: the mark goes
+        elif row is None or not known_without_ai(row):
+            f.attrs[AI_INPUT] = True
+
     def _merge(self, run_id: str, module: str, f: Any, stats: dict[str, Any]) -> RunEvent | None:
         if isinstance(f, Entity):
             f.trust = "untrusted"
@@ -435,6 +455,7 @@ class Runtime:
             f.attrs.pop("path", None)
             f.attrs.pop(FROM_SENDER, None)
             f.attrs.pop(CHECKED_HERE, None)
+            self._mark(f)
             if module not in f.sources:
                 f.sources.append(module)
             row = self.store.upsert_entity(f)
@@ -454,6 +475,7 @@ class Runtime:
                     stub = entity_from_id(eid)
                     if stub is None:
                         raise ValueError(f"relation endpoint {eid!r} unknown")
+                    self._mark(stub)
                     stub.sources.append(module)
                     self.store.upsert_entity(stub)
             f.source = f.source or module
@@ -461,7 +483,7 @@ class Runtime:
             self._gave.setdefault(module, set()).add("more")
             if self._given is not None:
                 self._given.relation(module, f)
-            return self._ev("relation", run_id, module, self.store.upsert_relation(f))
+            return self._ev("relation", run_id, module, agree(self.store, self.store.upsert_relation(f)))
         if isinstance(f, Evidence):
             if not self.files.path_for(f.sha256).is_file():
                 raise ValueError("evidence must be stored with ctx.save_evidence() first")

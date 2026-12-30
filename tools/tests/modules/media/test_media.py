@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
 from conftest import FakeContext, resp, run_module
 
+import osint_os
 from osint_os.core.entities import Entity
 from osint_os.core.module import BinResult, ModuleError
 from osint_os.modules.media.exif import Exif, extract_gps
@@ -116,6 +119,24 @@ def test_extract_gps_variants():
     assert extract_gps({"Composite:GPSLatitude": "nan", "Composite:GPSLongitude": "inf"}) is None
     assert extract_gps({"Composite:GPSLatitude": True, "Composite:GPSLongitude": [1]}) is None
     assert extract_gps({}) is None
+
+
+async def test_exiftool_only_reads(tmp_path):
+    """CVE-2026-151084 needs the copying of tags or the option Struct (docs/security/exceptions.md): the only
+    call in the engine has neither, whatever the file is called."""
+    f = tmp_path / "-tagsFromFile x.jpg"
+    f.write_bytes(b"\xff\xd8\xff")
+    ctx = FakeContext(Exif)
+    ctx.bins["exiftool"] = BinResult(0, b"[{}]", b"")
+    await run_module(Exif, ctx, _file_entity(f, "image"))
+    assert [c["argv"] for c in ctx.bin_calls] == [
+        ["exiftool", "-json", "-n", "-G", "-api", "largefilesupport=1", "input.jpg"]]
+    engine = Path(osint_os.__file__).parent
+    texts = {x.name: x.read_text("utf-8") for x in engine.rglob("*.py")}
+    calls = r"""["'](?:/usr/bin/)?exiftool["'],\s*["'*]"""
+    options = r"""(?i)["']-(?:struct|tagsfrom(?:file)?)\b"""
+    assert [n for n, t in texts.items() if re.search(calls, t)] == ["exif.py"]
+    assert not [n for n, t in texts.items() if re.search(options, t)]
 
 
 async def test_exif_hostile_outputs(tmp_path):

@@ -98,3 +98,21 @@ Name what is missing when you can, and the rest is still compared: `warn(msg, "p
 An answer without anything in it is believed only the second time in a row (`empty_answer`); a check that failed in between does not count.
 So never add a fact of your own ("no DMARC") to an answer in which no source said anything. Tell "asked, nothing known" (`no_result`)
 from "could not ask" (`ModuleError`) all the same.
+
+## 1.1.0
+* `web.page` (`core/webpage.py`) is the one module with `hosts = ("*",)`, any public host. It is not in `REGISTRY`: only the gateway starts it, for one
+  address at a time (`open_page`, ai-gateway.md). A module of the registry must not use `"*"`.
+* `person.page_links` (`direct`) and `person.github_site` (`passive`, `*.github.io`) do not follow a redirect to another host: the address is reported
+  as a `url` entity and the note says that it was not visited. Modules that follow links between profiles set `certainty` (entities.md).
+* A program that reserves far more memory than it uses can be started with `ToolLimits(data=...)` (`RLIMIT_DATA`) instead of `memory`.
+
+## 1.2.0
+* `account` whose value is an http(s) address: the host in it is the target, as with a `url` (rule 2, and the case scope). A `direct` module that takes
+  `account` may contact this host, its subdomains and the port in the address. Accounts of chat exports are names and have no host.
+  Affected now: `person.mastodon` only. A new `direct` module with `account` in `input_types` must check the address itself: most accounts are at
+  a platform, not on a server of their owner.
+* `person.mastodon` (`direct`, `account` and `url`): asks only the server in the address, never the server a copy came from.
+* Codes of notes: `posts_opted_out` (the owner does not want to be found or indexed: profile only), `posts_not_read` (account suspended),
+  `copy_of_account` (this server has only a copy, posts can be missing), `shared_certificate` (1.5.0: a certificate also names other sites),
+  `business_invalid`, `business_not_asked` (1.5.0: Korean business registration numbers).
+* A list that shows an account at one time belongs into `_AS_READ` of `core/store.py`, or a merge keeps old entries beside new ones (entities.md).

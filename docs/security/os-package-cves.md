@@ -1,4 +1,23 @@
-# Image packages and known vulnerabilities: OSINT OS 0.9.0
+# Image packages and known vulnerabilities: OSINT OS 2.0.0
+
+Last look at the tracker: **2026-12-29**, see the next section. The tables below it are from **2026-12-27** and of the 0.9.0 image; they were not made
+anew for 2.0.0. The gate of the build has the list of the image itself (`*.gate.txt`).
+
+## Since then (2026-12-29)
+
+New, fixed in Debian, and waiting for Kali:
+
+| Source package | CVE entries | Remark |
+|---|---|---|
+| perl | 11 | fixed in 5.44.0-4 |
+| wpa | 5 | Wi-Fi |
+| icu | 1 | Unicode library |
+| linux | more than in the table below | mostly bulk entries of the kernel CNA |
+
+Still waiting for Kali: sqlite3 3.55.0 and libimage-exiftool-perl 13.68. Firefox is 153.9.0esr-1 from Debian since 1.0.1 (`os/ahead-of-kali.lock`), so its row below no longer
+describes the image, and the KEV exception for 153.8.0esr-2 is no longer used.
+
+## The list of 2026-12-27
 
 Checked **2026-12-27**. Inputs: package list of the 0.9.0 image (amd64, 1,259 binary packages, 815 source packages); Debian Security Tracker, release
 `sid`; Kali index of 2026-12-25; CISA KEV 2026.12.23; EPSS of 2026-12-26. 1.0.0 adds and removes no package; check again with its own list before
@@ -51,7 +70,7 @@ that are not "unimportant": 0.033.
 
 | CVE | Package | State | Assessment |
 |---|---|---|---|
-| CVE-2023-5217 (libvpx, VP8), EPSS 0.490 | firefox-esr 153.8.0esr-2 | open in the tracker, "unimportant" | false positive: Debian builds Firefox with the system `libvpx12`, which is 1.17.0-1 here and has the fix. Accepted for this one version ([exceptions.md](exceptions.md)) |
+| CVE-2023-5217 (libvpx, VP8), EPSS 0.490 | firefox-esr 153.8.0esr-2 | open in the tracker, "unimportant" | false positive: Debian builds Firefox with the system `libvpx12`, which is 1.17.0-1 here and has the fix. Accepted for this one version ([exceptions.md](exceptions.md)); not used since 1.0.1, which has 153.9.0esr-1 with an exception of its own |
 
 ## What to do
 
@@ -59,3 +78,4 @@ that are not "unimportant": 0.033.
    Its exception for CVE-2023-5217 ends on 2027-01-11 ([exceptions.md](exceptions.md)).
 2. **libimage-exiftool-perl 13.68**: take it as soon as Kali has it.
 3. **linux 7.3.11**: rebuild when Kali has it.
+4. **sqlite3 3.55.0, perl 5.44.0-4, wpa, icu**: the same.

@@ -316,3 +316,27 @@ def test_a_held_or_odd_rate_file_never_blocks(tmp_path) -> None:
     os.mkfifo(tmp_path / "rate-b")
     with pytest.raises(OSError):
         _turn(tmp_path / "rate-b", 5)
+
+
+async def test_both_sides_say_it_whoever_was_read_first(case: Case) -> None:
+    from osint_os.core.backlinks import agree
+    from osint_os.core.entities import Relation
+    me, home, mail = "account:https://m.example/@kim", "url:https://kim.example/", "email:kim@kim.example"
+    for i in (me, home, mail):
+        case.store.upsert_entity(Entity(*i.split(":", 1)))
+
+    def say(src: str, dst: str, kind: str = "links_to", sure: str | None = "one_way") -> str | None:
+        attrs = {"certainty": sure} if sure else {}
+        return agree(case.store, case.store.upsert_relation(Relation(src, dst, kind, "m", attrs))
+                     )["attrs"].get("certainty")
+
+    assert say(me, home, sure=None) is None and say(home, me) == "one_way"      # a name search says nothing
+    assert say(me, home, "mentions") == "both_ways"
+    assert say(home, me) == "both_ways"                                         # read again: it stays
+    assert {r["attrs"].get("certainty") for r in case.store.relations(home)} >= {"both_ways"}
+    page = "url:https://m.example/@kim"         # the same profile, opened as a page
+    case.store.upsert_entity(Entity("url", "https://m.example/@kim"))
+    other = "url:https://shop.example/"
+    case.store.upsert_entity(Entity("url", "https://shop.example/"))
+    assert say(page, other) == "one_way" and say(other, me) == "both_ways"
+    assert say(home, mail, "mentions") == say(mail, home, "mentions") == "one_way"

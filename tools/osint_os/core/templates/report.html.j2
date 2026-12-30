@@ -36,6 +36,9 @@ code{font:12.5px/1.5 "Noto Sans Mono","Noto Sans Mono CJK KR",ui-monospace,Menlo
 .gone{color:#a40e26;font-size:13px}
 .note{border-left:4px solid #d0d7de;padding:2px 0 2px 14px;margin:0 0 18px}
 .note p{margin:0}
+.ai{border-left-color:#8250df;padding-top:8px;padding-bottom:8px}
+.ai p{margin:0 0 8px}.ai h4{font-size:16px;line-height:1.4;margin:14px 0 6px}.ai h5{font-size:15px;margin:12px 0 4px}
+.ai ul,.ai ol{margin:0 0 8px;padding-left:22px}.ai .d1{margin-left:22px}.ai .d2{margin-left:44px}.ai .d3{margin-left:66px}
 .facts{margin:0;font-size:13px;line-height:1.45}.facts div{margin:0 0 2px}.facts dt{display:inline;color:#57606a}.facts dt::after{content:": "}.facts dd{display:inline;margin:0}
 .appendix{border-top:3px solid #1f3a5f;margin-top:56px}
 .appendix table{font-size:13px}
@@ -46,7 +49,7 @@ h1{font-size:21pt}h2{font-size:14.5pt;margin-top:9mm}h3{font-size:11.5pt}
 table{font-size:9.5pt}thead th{font-size:8.5pt}.small,.tag{font-size:9pt}
 code,.appendix table,.facts{font-size:8pt}.sha{font-size:7.5pt}
 h2,h3{break-after:avoid}h2+p,h3+p{break-after:avoid}
-thead{display:table-header-group}tr,.note,.hidden{break-inside:avoid}
+thead{display:table-header-group}tr,.note:not(.ai),.hidden{break-inside:avoid}
 .appendix{break-before:page;margin-top:0}
 p,.text{orphans:3;widows:3}
 .hidden{-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -55,6 +58,23 @@ p,.text{orphans:3;widows:3}
 </head>
 <body>
 {% macro inputs(items) %}{{ items[:max_inputs]|join(", ") }}{% if items|length > max_inputs %} {{ fill("more", n=items|length - max_inputs) }}{% endif %}{% endmacro %}
+{% macro spans(parts) %}{% for p in parts %}{% if "url" in p %}<code>{{ p.url }}</code>{% elif "bold" in p %}<strong>{{ p.bold }}</strong>{% else %}{{ p.text }}{% endif %}{% endfor %}{% endmacro %}
+{% macro ai_text(text) %}
+{% for b in text|blocks %}
+{% if b.kind == "heading" %}
+{% set h = "h4" if b.level < 3 else "h5" %}
+<{{ h }}>{{ spans(b.spans) }}</{{ h }}>
+{% elif b.kind == "text" %}
+<p>{% for line in b.lines %}{{ spans(line) }}{% if not loop.last %}<br>{% endif %}{% endfor %}</p>
+{% elif b.kind == "list" %}
+{% set l = "ol" if b.ordered else "ul" %}
+<{{ l }} class="d{{ b.depth }}"{% if b.ordered and b.start != 1 %} start="{{ b.start }}"{% endif %}>{% for x in b["items"] %}<li>{{ spans(x) }}</li>{% endfor %}</{{ l }}>
+{% else %}
+<table><thead><tr>{% for c in b.head %}<th>{{ spans(c) }}</th>{% endfor %}</tr></thead>
+<tbody>{% for r in b.rows %}<tr>{% for c in r %}<td>{{ spans(c) }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
+{% endif %}
+{% endfor %}
+{% endmacro %}
 {% macro finding(f, open) %}<tr{% if open and f.severity == "check" %} class="check"{% endif %}><td>{{ f.text }}</td><td>{% if open %}<span class="tag">{{ t.to_check if f.severity == "check" else t.info }}</span><br>{% endif %}<span class="tag">{{ f.status_text }}</span></td><td>{{ cited(f.evidence) }}</td></tr>
 {% endmacro %}
 {% macro findings_table(rows, open) %}<table class="{{ "no" if open else "yes" }}">
@@ -90,6 +110,8 @@ p,.text{orphans:3;widows:3}
 
 {% if case.description.strip() %}
 <h3>{{ t.about_case }}</h3>
+{% if case.description_by %}<p class="small">{{ t.by_ai }}</p>
+{% endif %}
 <div class="text">{{ case.description.strip() }}</div>
 {% endif %}
 {% elif part == "findings" %}
@@ -128,11 +150,19 @@ p,.text{orphans:3;widows:3}
 <p>{{ t.no_unchecked }}</p>
 {% endif %}
 {% elif part == "notes" %}
+{% if ai_summary %}
+<h3>{{ t.ai_summary }}</h3>
+<p class="small">{{ t.ai_summary_note }}<br>{{ ai_summary.ts|when }} {{ zone }} · {{ ai_summary.program }}{% if ai_summary.actor.startswith("imported:") %} · {{ t.sent }}{% endif %}</p>
+<div class="note ai">{{ ai_text(ai_summary.text) }}{% if ai_summary.sources %}<p class="small">{{ t.sources }}</p><ul>{% for s in ai_summary.sources %}<li><code>{{ s }}</code></li>{% endfor %}</ul>{% endif %}</div>
+{% if notes %}<h3>{{ t.notes }}</h3>{% endif %}
+
+{% endif %}
 {% for n in notes %}
-<div class="note"><p class="small">{{ n.ts|when }} {{ zone }} · {{ n.entity_id|thing }}{% if n.actor.startswith("imported:") %} · {{ t.from_sender }}{% endif %}</p>
+<div class="note"><p class="small">{{ n.ts|when }} {{ zone }} · {{ n.entity_id|thing }}{% if n.actor.startswith("imported:") %} · {{ t.from_sender }}{% endif %}{% if n.by_ai %} · {{ t.by_ai }}{% if n.said %}: {{ n.said }}{% endif %}{% endif %}</p>
 <div class="text">{{ n.text }}</div></div>
 {% else %}
-<p class="small">{{ t.no_notes }}</p>
+{% if not ai_summary %}<p class="small">{{ t.no_notes }}</p>{% endif %}
+
 {% endfor %}
 {% elif part == "changes" %}
 {% if changes %}
@@ -213,10 +243,12 @@ p,.text{orphans:3;widows:3}
 {% endfor %}
 <h3>{{ t.relations }}</h3>
 {% if relations %}
+{% for note in sure_notes %}<p class="small">{{ note }}</p>
+{% endfor %}
 <table>
 <thead><tr><th>{{ t.from }}</th><th style="width:19%">{{ t.kind }}</th><th>{{ t.to }}</th><th style="width:19%">{{ t.source }}</th></tr></thead>
 <tbody>
-{% for r in relations %}<tr><td>{{ r.src|thing }}</td><td>{{ r.kind|replace("_", " ") }}{% if role_of(r.attrs) %} ({{ role_text(role_of(r.attrs)) }}){% endif %}</td><td>{{ r.dst|thing }}{% if r.id in gone %}<br><span class="gone">{{ gone_text(r.id) }}</span>{% endif %}</td><td>{{ r.source }}</td></tr>
+{% for r in relations %}<tr><td>{{ r.src|thing }}</td><td>{{ r.kind|replace("_", " ") }}{% if role_of(r.attrs) %} ({{ role_text(role_of(r.attrs)) }}){% endif %}{% if sure(r) %}<br><span class="tag">{{ sure(r) }}</span>{% endif %}</td><td>{{ r.dst|thing }}{% if r.id in gone %}<br><span class="gone">{{ gone_text(r.id) }}</span>{% endif %}</td><td>{{ r.source }}</td></tr>
 {% endfor %}
 </tbody></table>
 {% else %}

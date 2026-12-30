@@ -21,7 +21,7 @@ updates:
     cooldown: { default-days: 7 }
     open-pull-requests-limit: 5
     labels: [dependencies, javascript]
-  # Pinned AI CLIs (installed by /usr/lib/osint-os/ai/install-cli with npm ci --ignore-scripts).
+  # Pinned AI CLIs (installed by /usr/lib/osint-os/ai/install-cli, which reads the lockfile).
   - package-ecosystem: npm
     directory: /installer/locks/ai-clis/claude
     schedule:

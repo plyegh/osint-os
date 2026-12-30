@@ -1,6 +1,6 @@
 #!/bin/sh
 # OSINT OS (role 3): remove passwordless-root paths, pre-empt live-config components we do
-# not want, point Firefox's distribution policy at ours, and hide VM clipboard/DnD agents.
+# not want, point Firefox's distribution policy at ours, hide VM clipboard/DnD agents and keep the SPICE one off.
 # Idempotent.
 set -e
 
@@ -39,13 +39,21 @@ if [ -d /usr/share/firefox-esr/distribution ]; then
 fi
 
 # Hypervisor clipboard / drag-and-drop user agents: hide their autostart entries.
-# (VirtualBox: VBoxClient --clipboard/--draganddrop; VMware: vmtoolsd -n vmusr; SPICE: vdagent.)
+# (VirtualBox: VBoxClient --clipboard/--draganddrop; VMware: vmtoolsd -n vmusr.)
 for a in /etc/xdg/autostart/kali-vboxclient.desktop /etc/xdg/autostart/vboxclient.desktop \
-	/etc/xdg/autostart/vmware-user.desktop /etc/xdg/autostart/spice-vdagent.desktop; do
+	/etc/xdg/autostart/vmware-user.desktop; do
 	[ -f "$a" ] || continue
 	grep -qx 'Hidden=true' "$a" || printf 'Hidden=true\n' >>"$a"
 done
-if [ -e /usr/lib/systemd/system/spice-vdagentd.service ]; then
-	ln -sfn /dev/null /etc/systemd/system/spice-vdagentd.service
-	ln -sfn /dev/null /etc/systemd/system/spice-vdagentd.socket
-fi
+
+# SPICE (UTM, virt-manager): the package is in the image, but only osint-clipboard.service and clipboard-share start its
+# programs, when the user asked for it (HARDENING #30). Its own ways to start go; dpkg.cfg.d/osint-os keeps them away.
+# The same list: migrations/1.1.0/migrate.sh, self-test vm.clipboard_units.
+rm -f /etc/init.d/spice-vdagent /etc/rc?.d/[SK]??spice-vdagent /etc/xdg/autostart/spice-vdagent.desktop \
+	/usr/share/gdm/greeter/autostart/spice-vdagent.desktop /usr/lib/udev/rules.d/70-spice-vdagentd.rules \
+	/usr/lib/systemd/system/spice-vdagent.service /usr/lib/systemd/system/spice-vdagentd.service /usr/lib/systemd/system/spice-vdagentd.socket \
+	/usr/lib/systemd/user/spice-vdagent.service /usr/lib/systemd/user/graphical-session.target.wants/spice-vdagent.service
+mkdir -p /etc/systemd/user
+for u in system/spice-vdagent.service system/spice-vdagentd.service system/spice-vdagentd.socket user/spice-vdagent.service; do
+	ln -sfn /dev/null "/etc/systemd/$u"
+done

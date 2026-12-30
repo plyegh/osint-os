@@ -10,6 +10,8 @@
 # command line or removed packages need a reviewed migration: installer/update/migrations/<version>/ (README
 # there; its debs.txt pins new Kali packages that travel in the bundle). A release that only changes the app and
 # overlay files (a hotfix) needs none, and no network on the installed system.
+# <from-commit> may be older than the release before: then the migrations of the releases in between are in the bundle
+# too and run in their order (installer/update/join.py).
 # Built from `git archive HEAD`: commit first. The result, osint-os-update-<version>.tar.gz, is
 # reproducible (same commits = same bytes) and works on amd64 and arm64 (pure-Python wheel, tool wheels for
 # both, packages without an architecture; others come from Kali).
@@ -110,24 +112,31 @@ done
 # packages: new entries of the image's list, and the reviewed list of removals
 comm -13 <(pkgs "$FROM") <(pkgs "$HEAD") > "$B/packages.txt"
 : > "$B/remove.txt"
-[ ! -f "$WORK/tree/$MIG/remove.txt" ] || cp "$WORK/tree/$MIG/remove.txt" "$B/"
-[ ! -f "$WORK/tree/$MIG/migrate.sh" ] || cp "$WORK/tree/$MIG/migrate.sh" "$B/"
+# migrate.sh, remove.txt and debs.txt of every release after <from-commit>, as one of each
+mkdir "$WORK/steps"
+python3 -I "$WORK/tree/installer/update/join.py" "$WORK/tree/installer/update/migrations" "$from_version" "$version" "$WORK/steps" \
+	|| die "the migrations after $from_version cannot be joined"
+[ ! -f "$WORK/steps/remove.txt" ] || cp "$WORK/steps/remove.txt" "$B/"
+[ ! -f "$WORK/steps/migrate.sh" ] || { bash -n "$WORK/steps/migrate.sh" && cp "$WORK/steps/migrate.sh" "$B/"; }
 ! grep -qvE '^(#|(remove|orphan|unused|keep|frees) [a-z0-9][a-z0-9.+-]+$)' "$B/remove.txt" || die "bad line in remove.txt"
 gone="$(comm -23 <(comm -23 <(pkgs "$FROM") <(pkgs "$HEAD")) <(sed -nE 's/^(remove|unused|keep) //p' "$B/remove.txt" | sort -u))"
 [ -z "$gone" ] || die "removed from the image but not in $MIG/remove.txt: ${gone//$'\n'/ }"
+back="$(comm -12 <(pkgs "$HEAD") <(sed -nE 's/^(remove|unused|orphan) //p' "$B/remove.txt" | sort -u))"
+[ -z "$back" ] || die "the image has them, but a migration removes them: ${back//$'\n'/ }"
 
 # new packages that travel in the bundle: "<sha256> <path below the Kali mirror>"
-if [ -f "$WORK/tree/$MIG/debs.txt" ]; then
+if [ -f "$WORK/steps/debs.txt" ]; then
 	while read -r sha path; do
 		file="${path##*/}"
 		[[ "$sha" =~ ^[0-9a-f]{64}$ && "$path" =~ ^pool/[A-Za-z0-9./+-]+/[a-z0-9.+-]+_[A-Za-z0-9.+~-]+_all\.deb$ && "$path" != *..* ]] \
-			|| die "bad line in $MIG/debs.txt: $path"
-		grep -qxF "${file%%_*}" "$B/packages.txt" || die "${file%%_*} is in $MIG/debs.txt, but it is not a new package"
+			|| die "bad line in debs.txt: $path"
+		grep -qxF "${file%%_*}" "$B/packages.txt" || die "${file%%_*} is in debs.txt, but it is not a new package"
+		[ -z "$(find "$B/debs" -name "${file%%_*}_*")" ] || die "${file%%_*} is twice in debs.txt of the migrations"
 		if [ -f "${DEB_CACHE:-}/$file" ]; then cp -- "$DEB_CACHE/$file" "$B/debs/$file"
 		else curl -q -sS --fail --location --proto =https --proto-redir =https --max-filesize "$MAX_BUNDLE" \
 			-o "$B/debs/$file" -- "$KALI_MIRROR/$path" || die "cannot download $file (another version by now?)"; fi
 		echo "$sha  $B/debs/$file" | sha256sum --quiet --strict -c - || die "$file is not the pinned file"
-	done < <(sed -E '/^(#|$)/d' "$WORK/tree/$MIG/debs.txt")
+	done < <(sed -E '/^(#|$)/d' "$WORK/steps/debs.txt")
 fi
 
 # changed system files: "<mode, or delete> <sha256 of the previous version or -> <path>"

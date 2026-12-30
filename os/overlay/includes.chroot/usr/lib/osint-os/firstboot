@@ -1,12 +1,14 @@
 #!/bin/bash
 # OSINT OS first-boot wizard (role 3). Autostarted by /etc/xdg/autostart/osint-firstboot.desktop.
-# Three steps, in the language chosen in the first one:
+# Up to four steps, in the language chosen in the first one:
 #   1. language: Korean or English - session locale, Hangul toggle keys, Studio's language
 #   2. password: while /run/osint-os/initial-password-pending exists the user has the PUBLIC
 #      password "osint" and NO sudo; the root helper set-initial-password (pkexec, polkit action
 #      org.osintos.set-initial-password) sets the new one and enables password-protected sudo.
 #      Skipped when the user already has a password.
-#   3. connection: normal / Tor for the engine / Tor only, via osint-net
+#   3. copy and paste with the host: off as shipped. Only in a VM with a SPICE port (UTM, virt-manager);
+#      texts and work in clipboard-lib.sh, shared with the menu entry "Clipboard sharing"
+#   4. connection: normal / Tor for the engine / Tor only, via osint-net
 # Then the wizard is done (stamp file) and Studio opens. No closing question; "First setup" in the
 # OSINT OS menu starts it again.
 #
@@ -40,6 +42,8 @@ esac
 # Studio's autostart waits for this marker; always leave it behind, whatever happens.
 finish() { : >"$RUN_MARKER" 2>/dev/null || true; }
 trap finish EXIT
+# shellcheck source=SCRIPTDIR/clipboard-lib.sh
+. /usr/lib/osint-os/clipboard-lib.sh
 
 command -v zenity >/dev/null || exit 0
 [ "$(id -u)" -ne 0 ] || exit 0
@@ -57,6 +61,7 @@ L=en
 case "$(head -c 5 "$LOCALE_FILE" 2>/dev/null || true)${LANG:-}" in ko*) L=ko ;; esac
 declare -A T
 load_texts() {
+	clip_texts "$L"
 	UILANG=en_US.UTF-8
 	if [ "$L" = ko ]; then
 		UILANG=ko_KR.UTF-8
@@ -78,9 +83,9 @@ load_texts() {
 자세한 내용: Studio 설정 > 정보 > 책임 있는 사용"
 			[net]="인터넷에 어떻게 연결할까요? 나중에 Studio 설정에서 바꿀 수 있어요."
 			[mode]="연결 방식" [what]="설명"
-			[direct]="직접 연결" [direct_d]="빠르고 모든 기능이 됩니다. 접속한 곳에 내 IP 주소가 보여요."
-			[tor]="Tor (조사 도구만)" [tor_d]="Studio와 osint 명령만 Tor를 써요. Firefox와 다른 프로그램은 보호되지 않아요."
-			[strict]="Tor 전용 (권장: 신원 보호)" [strict_d]="Tor가 아닌 연결은 모두 막아요. Firefox도 막혀요. 느리고 일부 기능이 안 돼요."
+			[direct]="직접 연결" [direct_d]="AI와 모든 기능을 쓸 때. 빨라요. 접속한 곳에 내 IP 주소가 보여요."
+			[tor]="Tor (조사 도구만)" [tor_d]="Studio와 osint 명령만 Tor를 써요. Firefox와 다른 프로그램(AI 포함)은 보호되지 않아요."
+			[strict]="Tor 전용" [strict_d]="내 IP 주소를 아무도 보면 안 될 때. AI 프로그램(Claude Code, Codex)과 Firefox는 막혀요. 느려요."
 			[torwait]="Tor를 시작하고 있어요…"
 			[torpw]="'Tor (조사 도구만)'은 비밀번호를 정한 뒤에 쓸 수 있어요. 지금은 연결 방식을 바꾸지 않았어요.
 ('Tor 전용'은 비밀번호 없이도 쓸 수 있어요.)"
@@ -107,9 +112,9 @@ At least 12 characters, with two or more of: lower case, upper case, digits, sym
 More: Studio settings > About > Responsible use"
 			[net]="How should this system connect? You can change this later in Studio's settings."
 			[mode]="Connection" [what]="What it means"
-			[direct]="Direct connection" [direct_d]="Fast, everything works. Sites you visit see your IP address."
-			[tor]="Tor (investigation tools only)" [tor_d]="Only Studio and the osint command use Tor. Firefox and other programs are NOT protected."
-			[strict]="Tor only (best for anonymity)" [strict_d]="Everything that does not go through Tor is blocked, also Firefox. Slower; some features do not work."
+			[direct]="Direct connection" [direct_d]="For the AI and all functions. Fast. Sites you visit see your IP address."
+			[tor]="Tor (investigation tools only)" [tor_d]="Only Studio and the osint command use Tor. Firefox and other programs (also the AI) are NOT protected."
+			[strict]="Tor only" [strict_d]="When nobody may see your IP address. Blocks the AI programs (Claude Code, Codex) and Firefox. Slow."
 			[torwait]="Starting Tor…"
 			[torpw]="'Tor (investigation tools only)' needs your own password first. The connection was not changed.
 ('Tor only' works without a password.)"
@@ -121,7 +126,7 @@ and save it on another drive, or install OSINT OS."
 }
 load_texts
 
-STEP="" STEPS=3
+STEP="" STEPS=2
 # GSK_RENDERER=cairo: GTK4's GL renderer (Mesa llvmpipe in GPU-less VMs) segfaulted every
 # dialog in the QEMU live test; these dialogs are simple, software rendering is enough.
 z() {
@@ -193,8 +198,10 @@ language_step() {
 	local choice rc=0 ko=TRUE en=FALSE lang
 	# English is preselected only when it was chosen (or installed) before.
 	case "$(cat "$LOCALE_FILE" 2>/dev/null || true)${LANG:-}" in en*) ko=FALSE en=TRUE ;; esac
-	choice="$(z --list --radiolist --hide-header --height=260 --print-column=2 --hide-column=2 \
-		--text="언어를 고르세요  /  Choose your language" \
+	choice="$(z --list --radiolist --hide-header --height=300 --print-column=2 --hide-column=2 \
+		--text="언어를 고르세요  /  Choose your language
+
+한글과 영어는 오른쪽 Option(Mac), 한/영 키, Shift+Space로 바꿔요." \
 		--column="" --column=id --column=name \
 		--ok-label="다음 / Next" --cancel-label="나중에 / Later" \
 		"$ko" ko "한국어" "$en" en "English")" || rc=$?
@@ -260,7 +267,15 @@ ${out}"
 	done
 }
 
-# ---- 3. connection --------------------------------------------------------------------------
+# ---- 3. copy and paste with the host ------------------------------------------------------
+ask_password() { set_initial_password; }
+clipboard_step() {
+	if clip_dialog && clip_enabled; then z --info --no-markup --ok-label="${T[next]}" --text="${C[now_on]}
+
+${C[host]}" || true; fi
+}
+
+# ---- 4. connection --------------------------------------------------------------------------
 # forgets: 0 on a live session that keeps nothing (tmpfs on top). With persistence the home directory is on a disk.
 # When in doubt: yes.
 forgets() {
@@ -314,12 +329,17 @@ if [ "$MODE" = password ]; then
 	if pending; then set_initial_password; else change_password; fi
 	exit 0
 fi
-pending || STEPS=2
-STEP=1
+ask_clip=0 STEP=1 STEPS=2
+if pending; then STEPS=$((STEPS + 1)); fi
+if clip_port; then ask_clip=1 STEPS=$((STEPS + 1)); fi
 language_step || exit 0
 if pending; then
-	STEP=2
+	STEP=$((STEP + 1))
 	set_initial_password
+fi
+if [ "$ask_clip" = 1 ]; then
+	STEP=$((STEP + 1))
+	clipboard_step
 fi
 STEP="$STEPS"
 network_step

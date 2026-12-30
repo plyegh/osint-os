@@ -24,7 +24,7 @@ from urllib.parse import quote, quote_plus
 
 from ...core.entities import Entity, Finding
 from ...core.module import Context, Module
-from ._common import as_dict, as_list, fetch_json, info, mk, opt_int, rel, s
+from ._common import as_dict, as_list, business_note, fetch_json, info, mk, opt_int, rel, s
 
 API = "https://api.gleif.org/api/v1/lei-records"
 _LEI = re.compile(r"[0-9A-Z]{18}[0-9]{2}")
@@ -76,6 +76,9 @@ class Gleif(Module):
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
         n = self.name
+        if (note := business_note(entity, "gleif")) is not None:
+            yield note
+            return
         query = entity.value.strip()
         if len(query) < 2 or len(query) > MAX_QUERY:
             yield info("gleif: organization name too short or too long, nothing asked",
@@ -159,6 +162,10 @@ class Gleif(Module):
             yield info("gleif: no usable LEI records in the answer")
 
 
+#: no address of a form: none that takes a number is documented by its owner
+_BY_HAND = "; Hometax of the National Tax Service shows whether the business is active: type the number there"
+
+
 class OrgRegistryLinks(Module):
     name = "infra.org_registry_links"
     title = "Company registry search links"
@@ -178,6 +185,9 @@ class OrgRegistryLinks(Module):
     volatile_attrs = ("*",)
 
     async def run(self, ctx: Context, entity: Entity) -> AsyncIterator[Finding]:
+        if (note := business_note(entity, "company registers", _BY_HAND)) is not None:
+            yield note
+            return
         name = entity.value.strip()[:MAX_QUERY]
         upd = mk("organization", entity.value, self.name, registry_links=registry_links(name))
         if upd:

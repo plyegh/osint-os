@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import platform
 import shutil
 
 import pytest
 
-from osint_os.core import sandbox
+from osint_os.core import sandbox, seccomp
 from osint_os.core.errors import SandboxUnavailable
 from osint_os.core.sandbox import SandboxLimits, build_bwrap_argv, resolve_binary, run_sandboxed
 
@@ -178,3 +179,24 @@ async def test_work_directory_is_removed_and_named_after_the_process(monkeypatch
     monkeypatch.setenv("OSINT_DEV_NO_SANDBOX", "1")
     r = await run_sandboxed(["pwd"], allowed_bins=("pwd",))
     assert f"osint-sbx-{__import__('os').getpid()}-" in r.stdout.decode() and not list(tmp_path.iterdir())
+
+
+@needs_bwrap
+@pytest.mark.skipif(not seccomp.program(False), reason="no filter for this processor")
+@pytest.mark.parametrize("network", [False, True])
+async def test_system_calls_that_no_tool_needs_are_refused(network) -> None:
+    calls = seccomp.CALLS[platform.machine()][2]
+    refused = [calls["keyctl"], calls["ptrace"], calls["bpf"], 425]
+    code = ("import ctypes, socket\n"
+            "print([x.split()[1] for x in open('/proc/self/status') if x.startswith('Seccomp:')][0])\n"
+            "c = ctypes.CDLL(None, use_errno=True)\n"
+            f"for n in {refused}:\n"
+            "    print(c.syscall(n, 0, 0, 0, 0, 0), ctypes.get_errno())\n"
+            "for f in (1, 2, 16, 17, 38, 40):\n"
+            "    try: socket.socket(f, 3 if f == 16 else 1).close(); print(f, 'open')\n"
+            "    except OSError as e: print(f, e.errno)\n")
+    r = await run_sandboxed(["python3", "-c", code], allowed_bins=("python3",), network=network)
+    lines = r.stdout.decode().splitlines()
+    assert lines[:5] == ["2"] + ["-1 1"] * 4, r.stderr
+    assert lines[5:] == ["1 open", "2 open", "16 open" if network else "16 97",
+                         "17 97", "38 97", "40 97"]

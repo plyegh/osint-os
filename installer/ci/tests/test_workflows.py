@@ -209,6 +209,17 @@ def test_the_commit_that_the_bundle_starts_from(history):
     assert r.returncode == 1 and "the tag v0.9.0 is" in r.stderr
 
 
+def test_a_new_major_version_starts_from_the_newest_tag(history):
+    git, commit, ask, _ = history
+    for version in ("1.0.1", "1.10.0", "1.9.0"):
+        commit(version)
+        git("tag", f"v{version}")
+    commit("2.0.0")
+    git("tag", "v2.0.0")
+    git("tag", "v3.0.0")
+    assert ask().stdout.strip() == git("rev-parse", "v1.10.0")
+
+
 def test_a_first_release_has_nothing_to_start_from(history):
     _, commit, ask, _ = history
     commit("0.1.0")

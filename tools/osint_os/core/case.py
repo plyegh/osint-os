@@ -23,6 +23,7 @@ from .errors import CaseNotFound, CaseUnavailable, InvalidCaseName, SensitiveInp
 from .evidence import EvidenceFiles
 from .fsutil import ensure_private_dir
 from .module import Module, RunEvent
+from .places import near_value
 from .scope import parse_scope
 from .store import IMPORTED, Store
 
@@ -35,6 +36,13 @@ NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 MAX_TITLE = 120
 RESOLVER_ACTORS = frozenset({"cli", "gui"})
 MAX_NOTE = 100_000
+#: setting: the AI that wrote the description (``case_create``). Older versions read the case as before
+DESCRIPTION_BY = "description_by"
+_AI_ACTOR = re.compile(rf"(?:{IMPORTED})?(?:ai|mcp):[a-z0-9][a-z0-9._-]{{0,31}}")
+
+
+def by_ai(actor: Any) -> bool:
+    return isinstance(actor, str) and _AI_ACTOR.fullmatch(actor) is not None
 
 
 def validate_name(name: str) -> str:
@@ -78,6 +86,10 @@ def generated_names() -> Iterator[str]:
     return (f"case-{day}-{n}" for n in range(1, 10_000))
 
 
+#: What only the investigator turns on, and what it lets an AI do.
+AI_CONSENTS = {"ai_web": "open web pages", "ai_images": "see the pictures of a case"}
+
+
 def _clean_settings(kw: Mapping[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for k, v in kw.items():
@@ -87,9 +99,9 @@ def _clean_settings(kw: Mapping[str, Any]) -> dict[str, Any]:
             out[k] = clean_title(v)
         elif k == "scope":
             out[k] = parse_scope(v.split(",") if isinstance(v, str) else list(v or []))
-        elif k == "allow_external_llm":
+        elif k in ("allow_external_llm", *AI_CONSENTS):
             if not isinstance(v, bool):
-                raise TypeError("allow_external_llm must be a bool")
+                raise TypeError(f"{k} must be a bool")
             out[k] = v
         elif k == ocr_langs.KEY:
             out[k] = ocr_langs.clean(v)
@@ -275,6 +287,8 @@ class Case:
         settings = _clean_settings({"title": title, "description": description, "scope": scope or [],
                                     "allow_external_llm": allow_external_llm})
         settings["created"] = time.time()
+        if settings["description"] and by_ai(actor):
+            settings[DESCRIPTION_BY] = actor
         # Built beside the final place and renamed when complete: nobody ever opens a half-made case,
         # and a full disk leaves nothing behind.
         tmp = Path(tempfile.mkdtemp(prefix=".new-", dir=root))
@@ -326,8 +340,18 @@ class Case:
     def settings(self) -> dict[str, Any]:
         raw = self.store.settings()
         return {"title": raw.get("title", ""), "description": raw.get("description", ""),
+                # the AI that wrote it, "" when the investigator did
+                DESCRIPTION_BY: by if by_ai(by := raw.get(DESCRIPTION_BY)) else "",
                 "scope": raw.get("scope", []),
                 "allow_external_llm": bool(raw.get("allow_external_llm", False)),
+                "ai_web": raw.get("ai_web") is True,    # an AI may open web pages without asking each time
+                # 1.3.0: was it said, when that was allowed, that the AI also sees pictures of these pages?
+                "ai_web_pictures": raw.get("ai_web") is True and raw.get("ai_web_pictures") is True,
+                # 1.4.0: was it said that Claude searches in Studio's chat, and that each search costs?
+                "ai_web_search": raw.get("ai_web") is True and raw.get("ai_web_search") is True,
+                # 1.7.0: the same for OpenAI, which the question did not name before
+                "ai_web_search_openai": raw.get("ai_web") is True and raw.get("ai_web_search_openai") is True,
+                "ai_images": raw.get("ai_images") is True,      # an AI may see the pictures of the case
                 "created": raw.get("created", 0.0),
                 ocr_langs.KEY: raw.get(ocr_langs.KEY) or list(ocr_langs.DEFAULT),
                 "imported": raw.get("imported")}    # None | {at, sha256, missing_evidence}
@@ -337,6 +361,16 @@ class Case:
         clean = _clean_settings(kw)
         if clean.get("title") == "":
             raise ValueError("a case title needs 1 to 120 visible characters")
+        asked = [what for key, what in AI_CONSENTS.items() if key in clean]
+        if asked and actor not in RESOLVER_ACTORS:
+            self.store.audit_append(actor, "case.update_settings", clean, "denied: actor")
+            raise PermissionError(f"only the investigator may let an AI {' or '.join(asked)}")
+        if "ai_web" in clean:       # who is asked now is told of the pictures and of paid searches, too
+            clean |= dict.fromkeys(("ai_web_pictures", "ai_web_search", "ai_web_search_openai"),
+                                   clean["ai_web"])
+        now = self.settings
+        if now[DESCRIPTION_BY] and clean.get("description", now["description"]) != now["description"]:
+            clean[DESCRIPTION_BY] = ""
         self.store.set_settings(clean)
         self.store.audit_append(actor, "case.update_settings", clean)
 
@@ -384,6 +418,8 @@ class Case:
         ent["relations"] = self.store.relations(entity_id)
         ent["evidence"] = self.store.evidence(entity_id)
         ent["notes"] = self.store.notes(entity_id)
+        if ent["type"] == "geo" and (town := near_value(ent["value"])):
+            ent["near"] = town          # looked up now, not kept: never what a file or an imported case says
         return ent
 
     def relations(self) -> list[dict[str, Any]]:
@@ -413,22 +449,25 @@ class Case:
             since <= ev["retrieved_at"] <= now)
 
     def frame_path(self, entity: Mapping[str, Any]) -> Path | None:
-        """The stored picture of a frame that ``media.frames`` took out of a video. Such an item has no file
+        """The stored picture of a frame that ``media.frames`` took out of a video, or the picture or document
+        that an AI took from a web page (``web.page``, ai/files.py). Such an item has no file
         of its own. It is found by the evidence of this case, never by an attribute: every module that looks
         at the frame writes some of those, and an imported case can say anything. A picture that was made here
         comes before one of the sender, whatever its date; one that was replaced on disk is not shown."""
-        if entity["type"] != "image" or entity["attrs"].get("path"):
+        if entity["type"] not in ("image", "file") or entity["attrs"].get("path"):
             return None
         root = (self.path / "evidence").resolve()
         rows = [ev for ev in reversed(self.store.evidence(entity["id"]))        # the newest first
-                if ev["module"] == "media.frames" and ev["content_type"] == "image/jpeg"]
+                if ev["module"] == "web.page" or ev["module"] == "media.frames"
+                and ev["content_type"] == "image/jpeg" and entity["type"] == "image"]
         for ev in sorted(rows, key=self.sent_evidence()):
             path = self.files.path_for(ev["sha256"])
             if not path.resolve().is_relative_to(root) or not self.files.unchanged(ev["sha256"]):
                 continue
             with path.open("rb") as fh:
-                if fh.read(3) == b"\xff\xd8\xff":
-                    return path
+                head = fh.read(3)
+            if head == b"\xff\xd8\xff" or ev["module"] == "web.page":
+                return path
         return None
 
     def evidence_path(self, sha256: str) -> Path:
@@ -462,7 +501,22 @@ class Case:
             raise LookupError(f"no entity {entity_id!r}")
         text = str(text)[:MAX_NOTE]
         self.store.add_note(entity_id, text, actor)
-        self.store.audit_append(actor, "note.add", {"entity_id": entity_id, "chars": len(text)})
+        self.store.audit_append(actor, "note.add",
+                                {"entity_id": mask_sensitive(entity_id), "chars": len(text)})
+
+    def ai_summary(self, *, earlier: bool = False) -> dict[str, Any] | None:
+        """What an AI wrote last about the state of the investigation: ``{text, sources, actor, ts}``. It is
+        no note and no finding. ``earlier``: also the ones that it has replaced."""
+        from . import ai_summary
+        return ai_summary.read(self.store, earlier=earlier)
+
+    def write_ai_summary(self, text: str, sources: list[str], *, actor: str) -> dict[str, Any]:
+        from . import ai_summary
+        return ai_summary.write(self.store, text, sources, actor)
+
+    def remove_ai_summary(self, *, actor: str) -> bool:
+        from . import ai_summary
+        return ai_summary.remove(self.store, actor)
 
     def remove_entity(self, entity_id: str, *, actor: str) -> dict[str, Any]:
         """Take an item out of the case: ``{relations, notes, evidence, files, wiped}`` (core/removal.py)."""
@@ -478,7 +532,7 @@ class Case:
 
     async def run(self, text: str, *, modules: list[str] | None = None, level_max: str = "passive",
                   actor: str = "cli", run_id: str | None = None, allow_local_files: bool = False,
-                  type: str | None = None,
+                  type: str | None = None, vouched: bool = True,
                   options: Mapping[str, Any] | None = None) -> AsyncIterator[RunEvent]:
         """Run modules on ``text``. ``allow_local_files=True`` only for callers acting for the
         human investigator (CLI, Studio); the AI gateway never sets it. ``type`` replaces
@@ -490,7 +544,7 @@ class Case:
             ent.attrs["sha256"] = await _sha256_of(ent.attrs["path"])
             shown = mask_sensitive(shown)
         gen = runtime.run(ent, input_text=shown, modules=modules, level_max=level_max,
-                                  actor=actor, run_id=run_id)
+                                  actor=actor, run_id=run_id, vouched=vouched)
         async with contextlib.aclosing(gen):     # closing us must close (and cancel) the run
             async for ev in gen:
                 yield ev
@@ -501,6 +555,7 @@ class Case:
 
     async def pivot(self, entity_id: str, *, modules: list[str] | None = None,
                     level_max: str = "passive", actor: str = "cli", allow_local_files: bool = False,
+                    vouched: bool = True,
                     options: Mapping[str, Any] | None = None) -> AsyncIterator[RunEvent]:
         d = self.store.get_entity(entity_id)
         if d is None:
@@ -516,7 +571,7 @@ class Case:
         ent = Entity(type=d["type"], value=d["value"], attrs=attrs, sources=d["sources"],
                      tags=d["tags"], first_seen=d["first_seen"], last_seen=d["last_seen"], trust=d["trust"])
         gen = self._runtime(options).run(ent, input_text=entity_id, modules=modules, level_max=level_max,
-                                  actor=actor, seed=False)
+                                  actor=actor, seed=False, vouched=vouched)
         async with contextlib.aclosing(gen):
             async for ev in gen:
                 yield ev
