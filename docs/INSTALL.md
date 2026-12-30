@@ -204,7 +204,7 @@ is kept after shutdown unless you export it.
 
 ## 7. Known limits
 
-* **Firefox ESR** 153.9 with Mozilla's security fixes is in the ISO of 1.0.1. A system updated from an earlier version
+* **Firefox ESR** 153.9 with Mozilla's security fixes is in the ISOs since 1.0.1. A system updated from an earlier version
   keeps its Firefox until Kali has 153.9; the daily check shows that update when it arrives. Until then open unknown
   sites there only inside the virtual machine.
 * Update bundles have no signature of their own: compare the SHA-256 and check the attestation (section 1).

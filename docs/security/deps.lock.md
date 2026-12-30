@@ -596,7 +596,7 @@ Kali packages that a new build brings, found missing in the image of 1.0.0:
 Without a fixed release: accountsservice 26.27.3-2, CVE-2026-155683 (line breaks in password data change any account). Changing the data of an account
 needs the administrator's password here. Watched by `osint security`.
 
-From Debian, before Kali has it (`os/ahead-of-kali.lock`, approved by the owner on 2026-12-28 for 1.0.1 only):
+From Debian, before Kali has it (`os/ahead-of-kali.lock`, approved by the owner on 2026-12-28 for 1.0.1 and on 2026-12-30 for 2.0.0):
 
 | Package | From | To | SHA-256 of the `.deb` | Fixes |
 |---|---|---|---|---|
